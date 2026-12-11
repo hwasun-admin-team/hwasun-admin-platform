@@ -25,7 +25,7 @@ npm run test:team
 2. `develop`, `release/production`과 개인 시작 브랜치는 이미 원격에 있습니다. 최신 ref와 [설정 적용 상태](SETUP-STATUS.md)를 대조하고 기존 `main`과 개발 이력을 보존합니다.
 3. 각자의 Cloud 환경 시작 브랜치를 `develop`으로 선택합니다. GitHub 기본 브랜치는 변경됐지만 과거 Cloud 환경에 저장된 `main`은 자동 변경됐다고 가정하지 않습니다.
 4. 각 clone에서 `npm run team:hooks -- <GitHub계정>`을 실행합니다. 새 작업은 `npm run team:worktree -- <GitHub계정> <새-작업명>`으로 만듭니다. 이미 준비된 `start` 브랜치와 같은 이름으로 다시 만들지 않습니다.
-5. 개인 브랜치에서 정상 push하고 `develop` 대상 PR을 만듭니다. `collaboration-check`와 다른 동업자의 검토를 거쳐 통합합니다. 상세 역할과 다섯 단계는 [다음 작업 안내](NEXT-WORK.md)를 따릅니다.
+5. 개인 브랜치에서 정상 push하고 `develop` 대상 PR을 만듭니다. 필요한 자동 검사를 확인하고 통합합니다. 상세 역할과 다섯 단계는 [다음 작업 안내](NEXT-WORK.md)를 따릅니다.
 
 ## 서버 보호 정책
 
@@ -36,7 +36,7 @@ gh api --method POST repos/hwasun-admin-team/hwasun-admin-platform/rulesets --in
 gh api repos/hwasun-admin-team/hwasun-admin-platform/rulesets
 ```
 
-동일 이름의 정책이 이미 있으면 중복 생성하지 않고 기존 정책을 조회해 비교합니다. 준비한 정책은 공유 브랜치에 PR·다른 사람의 승인 1개·CODEOWNERS 검토·최신 기준 검사·미해결 대화 해소를 요구하고, 강제 갱신·삭제를 막으며 관리자도 예외로 두지 않습니다. 적용 후 실제 필수 검사 이름과 규칙의 강제 여부를 확인합니다. Actions 사용량·요금 설정을 임의로 바꾸지 않습니다.
+동일 이름의 정책이 이미 있으면 중복 생성하지 않고 기존 정책을 조회해 비교합니다. 준비한 정책은 공유 브랜치에 PR을 요구하고 강제 갱신·삭제를 제한합니다. 적용 후 실제 규칙의 강제 여부를 확인합니다. Actions 사용량·요금 설정을 임의로 바꾸지 않습니다.
 
 ## 동업자의 서비스 권한
 

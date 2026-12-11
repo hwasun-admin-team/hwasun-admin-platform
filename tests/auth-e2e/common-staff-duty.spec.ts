@@ -862,7 +862,7 @@ test("personal calendar opens first and uses the signed-in assignee while admini
       await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toHaveCount(0);
     }
     await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
-    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 2건/);
+    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 2건, 공유 업무 있음/);
     expect(await staffCalendar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     expect(await staff.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     const touchTarget = await day(staffCalendar, today).boundingBox();

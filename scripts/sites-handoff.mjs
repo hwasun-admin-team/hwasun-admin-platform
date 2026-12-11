@@ -55,7 +55,7 @@ export function createReadiness(input) {
       run_attempt: input.runAttempt,
       url: 'https://github.com/' + HANDOFF_TARGET.repository + '/actions/runs/' + input.runId + '/attempts/' + input.runAttempt,
     },
-    review: { state: 'not_verified', requirement: 'Verify the exact release changes and authorization before publication.' },
+    review: { state: 'not_verified', requirement: "Confirm the exact release and the user’s publication authorization before publishing." },
     publication: {
       state: 'not_started',
       automatic: false,
