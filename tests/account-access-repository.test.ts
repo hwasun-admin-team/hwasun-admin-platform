@@ -92,8 +92,10 @@ it("falls back through prior projections only when their opt-in overloads are mi
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.account.readAdmin(scope)).toEqual(admin());
   expect(f.rpc.mock.calls).toEqual([
+    ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true }],
     ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true, p_include_receiving: true }],
     ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true }],
     ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project }],

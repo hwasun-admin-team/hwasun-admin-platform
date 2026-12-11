@@ -11,7 +11,7 @@ type ShortageRow = {
   row: StockItem; band: Band; current: boolean; transitionDate: string; lastChange: number; code: string; intent?: InventoryReorderIntent;
 };
 type ReorderCommand = Extract<InventoryCommand, { type: "saveReorderIntent" }>;
-type Props = { snapshot: InventorySnapshot; canWrite: boolean; busy: boolean; onConfirm: (command: ReorderCommand) => Promise<boolean>; onRestock: (id: string) => void; onOrder?: (id: string) => void };
+type Props = { snapshot: InventorySnapshot; canWrite: boolean; busy: boolean; onConfirm: (command: ReorderCommand) => Promise<boolean>; onRestock?: (id: string) => void; onOrder?: (id: string) => void };
 const statusName: Record<InventoryReorderStatus, string> = { planned: "주문 예정", hold: "보류", ordered: "주문 완료" };
 const number = (value: number) => value.toLocaleString("ko-KR");
 const signed = (value: number) => (value > 0 ? "+" : "") + number(value);
@@ -128,7 +128,7 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
             {order ? <p>{order.vendor} · {number(order.quantity)}{unit} 발주{order.memo && " · " + order.memo}</p> : closure ? <p>종결 사유 · {closure.reason}</p> : intent?.note && <p>{intent.note}</p>}</div>
             <div>{writable && data.active && !order && <button type="button" data-reorder-edit disabled={locked || editing} onClick={() => edit(entry)}>{intent ? "주문 기록 수정" : "주문 여부 기록"}</button>}
               {writable && data.active && !order && onOrder && <button type="button" disabled={locked} onClick={() => onOrder(id)}>발주 등록</button>}
-              {order && <small>연결된 발주의 입고는 발주 관리에서 진행하세요.</small>}{!order && canWrite && data.active && <button type="button" data-shortage-restock disabled={locked} onClick={() => onRestock(id)}>재입고</button>}</div></div>
+              {order && <small>연결된 발주의 입고는 발주 관리에서 진행하세요.</small>}{!order && canWrite && data.active && onRestock && <button type="button" data-shortage-restock disabled={locked} onClick={() => onRestock(id)}>재입고</button>}</div></div>
           {editing && <form className="si-shortage-editor" onSubmit={e => { e.preventDefault(); void save(entry); }}>
             <fieldset disabled={locked || !data.active}>
               {stale && <div role="alert" className="si-shortage-stale"><strong>다른 검토자가 주문 기록을 바꿨습니다.</strong>

@@ -23,6 +23,11 @@ const categoryNames = Object.fromEntries(accessCategories.map(category => [
   category, categoryScreens[category].map(id => sidebarPageTitle(findScreen(id)!)).join("·"),
 ])) as Record<AccessCategory, string>;
 const actionNames = { read: "조회", write: "수정·등록", delete: "삭제·복구", receive: "재고 등록·입고 확정" };
+const receivingSetting = (value: boolean | undefined) => value === false ? "개별 회수" : value === true ? "개별 허용" : "팀 기본값";
+function setReceivingOverride(permissions: AccessPermissions, value: boolean | undefined) {
+  if (value === undefined) delete permissions.inventory.receive;
+  else permissions.inventory.receive = value;
+}
 const categoryGroups = ([
   ["programs", "enrollments"], ["learners"], ["instructors"], ["inventory"], ["documents"],
 ] as const).map(categories => ({ ...groupForPage(categoryScreens[categories[0]][0])!, categories: [...categories] as AccessCategory[] }));
@@ -173,7 +178,7 @@ export class AccountEntryWorkspace extends AccessWorkspaceBase {
   }
 }
 
-type AccountDraft = { userId: string; name: string; kind: "staff" | "instructor"; status: "active" | "suspended"; instructorId: string | null; permissions: AccessPermissions; revision: number; initial: string; requestId: string; advancedOpen: boolean; comparison?: AccessAccount };
+type AccountDraft = { userId: string; name: string; kind: "staff" | "instructor"; status: "active" | "suspended"; instructorId: string | null; permissions: AccessPermissions; revision: number; initial: string; requestId: string; advancedOpen: boolean; receivingEdited?: boolean; comparison?: AccessAccount };
 type InstitutionDraft = { code: string; label: string; enabled: boolean; revision: number; initial: string; requestId: string };
 type AdminRequest = AccessAdmin["requests"][number];
 type VerifiedRow = AdminRequest & { signupKind: SignupKind };
@@ -371,7 +376,21 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const inspected = admin.instructors.find(person => person.id === this.inspectedInstructorId);
     return `<details class="aa-directory-finder" ${!comparedId || this.instructorSearch || inspected ? "open" : ""}><summary>이 화면에서 강사 명부 조회</summary><label>강사 명부 검색<input id="aa-instructor-search" type="search" value="${esc(this.instructorSearch)}" placeholder="이름·실제 전화번호"></label><p class="aa-help">현재 기관의 저장된 강사 ${instructors.length}명 · 정보를 조회한 뒤 신청의 대조 결과를 확인하세요.</p><div class="aa-directory-options">${instructors.map(person => `<button type="button" data-aa-inspect="${esc(person.id)}" aria-pressed="${person.id === this.inspectedInstructorId}" ${this.frozen() ? "disabled" : ""}><strong>${esc(person.name)}</strong><span>${esc(person.phone || "미입력")}</span></button>`).join("") || '<p class="aa-empty">검색 조건에 맞는 강사가 없습니다.</p>'}</div>${inspected && inspected.id !== comparedId ? this.instructorDetail(admin, inspected.id) : inspected ? '<p class="aa-help">선택한 강사의 정보는 위 명부 대조 영역에 표시되어 있습니다.</p>' : ""}</details>`;
   }
-  private permissions(draft: AccountDraft, inventoryAccess: AccessPresetInventory) {
+  private receivingPermission(draft: AccountDraft, inventoryAccess: AccessPresetInventory, account?: AccessAccount) {
+    const value = draft.permissions.inventory.receive;
+    if (account?.inventoryReceiveDefault !== undefined) {
+      if (!account.inventoryReceiveDefault && value === undefined) return "";
+      return `<label for="aa-permission-inventory-receive">${actionNames.receive}
+        <select id="aa-permission-inventory-receive" data-aa-inventory-receive-setting aria-describedby="aa-inventory-receive-help" ${draft.status !== "active" || !account.inventoryReceiveEligible ? "disabled" : ""}>
+          <option value="default" ${value === undefined ? "selected" : ""}>팀 기본값 따르기</option>
+          <option value="deny" ${value === false ? "selected" : ""}>개별 회수</option>
+          ${account.permissions.inventory.receive === true ? `<option value="allow" ${value ? "selected" : ""}>개별 허용</option>` : ""}
+        </select>
+      </label><p class="aa-help" id="aa-inventory-receive-help">승인된 활성 교육팀·행정팀 직원은 팀 기본값으로 증빙을 검수하고 입고를 확정할 수 있습니다.</p>`;
+    }
+    return inventoryAccess === "receive" || value === true ? `<label class="aa-check"><input id="aa-permission-inventory-receive" type="checkbox" data-aa-inventory-receive ${value ? "checked" : ""}>${actionNames.receive}</label><p class="aa-help">영수증 스캔, 증빙 검수와 입고 확정을 허용합니다.</p>` : "";
+  }
+  private permissions(draft: AccountDraft, inventoryAccess: AccessPresetInventory, account?: AccessAccount) {
     const teacher = draft.kind === "instructor";
     const help: Partial<Record<AccessCategory, string>> = {
       programs: "교육과정과 시간표의 프로그램 자료에 함께 적용됩니다.",
@@ -386,7 +405,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       return `<div class="aa-permission-group"><div class="aa-heading"><h3>${esc(group.label)}</h3>${groupControl}</div><div class="aa-table-scroll"><table class="aa-permissions" aria-label="${esc(group.label)} 업무 자료 권한"><thead><tr><th scope="col">업무</th><th scope="col">조회</th><th scope="col">수정·등록</th><th scope="col">삭제·복구</th></tr></thead><tbody>${group.categories.map(category => `<tr><th scope="row">${esc(categoryNames[category])}${help[category] ? `<small>${help[category]}</small>` : ""}</th>${(["read", "write", "delete"] as const).map(action => {
         const supported = teacher ? action === "read" && instructorCategories.includes(category) : action === "read" || action === "write" && category !== "documents" || action === "delete" && ["learners", "instructors"].includes(category);
         return `<td><label class="aa-permission-check" ${supported ? "" : 'title="지원 범위 아님"'}><input id="aa-permission-${category}-${action}" type="checkbox" data-aa-permission="${category}.${action}" aria-label="${esc(categoryNames[category])} ${action === "read" ? "조회" : action === "write" ? "수정·등록" : "삭제·복구"}" ${draft.permissions[category][action] ? "checked" : ""} ${!supported ? "disabled" : ""}></label></td>`;
-      }).join("")}</tr>`).join("")}</tbody></table></div>${group.categories.includes("inventory") && (inventoryAccess === "receive" || draft.permissions.inventory.receive) ? `<label class="aa-check"><input id="aa-permission-inventory-receive" type="checkbox" data-aa-inventory-receive ${draft.permissions.inventory.receive ? "checked" : ""}>${actionNames.receive}</label><p class="aa-help">영수증 스캔, 증빙 검수와 입고 확정을 허용합니다.</p>` : ""}</div>`;
+      }).join("")}</tr>`).join("")}</tbody></table></div>${group.categories.includes("inventory") ? this.receivingPermission(draft, inventoryAccess, account) : ""}</div>`;
     }).join("")}<p class="aa-help">이 표는 현재 공동 저장에 연결된 업무의 권한입니다. 예산·회계, 전자결재 등 아직 연결하지 않은 화면의 개별 권한은 준비 중입니다.</p></fieldset>`;
   }
   private presetPreview(draft: AccountDraft, inventoryAccess: AccessPresetInventory) {
@@ -397,7 +416,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       <h3 id="aa-preset-title">기본 업무 권한 선택</h3>
       <p class="aa-help">선택한 권한은 초안에 적용됩니다. 세부 권한을 확인한 뒤 저장하세요.</p>
       <div class="aa-preset-grid">${options.map(preset => {
-        const receipt = inventoryAccess === "receive" ? preset.receiving : undefined;
+        const receipt = inventoryAccess === "receive" || inventoryAccess === "team-default" ? preset.receiving : undefined;
         const unconfirmed = inventoryAccess === "none" && preset.id === "admin";
         const summary = unconfirmed ? "강사·교육자료 열람" : receipt?.summary ?? preset.summary;
         const note = unconfirmed ? "재고 등록은 같은 기관의 승인·활성 상태와 소속을 확인한 뒤 설정할 수 있습니다." : receipt?.scopeNote ?? preset.scopeNote;
@@ -416,21 +435,34 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     let changes: ReturnType<typeof diffAccessPermissions> = [], matched: ReturnType<typeof matchingAccessPreset> = null;
     try { changes = diffAccessPermissions(original?.permissions || emptyAccessPermissions(), draft.permissions, draft.kind); matched = matchingAccessPreset(draft.permissions, draft.kind, inventoryAccess); }
     catch { return '<section id="aa-permission-summary" class="aa-comparison"><h3>저장할 권한 확인</h3><p>현재 권한 조합을 확인해 주세요. 수강배정 조회에는 필요한 교육과정·교육생 조회가 함께 선택되어야 합니다.</p></section>'; }
-    const receiving = draft.permissions.inventory.receive ? `<li><strong>물품관리</strong><span>${actionNames.receive}</span></li>` : "";
+    const modern = original?.inventoryReceiveDefault !== undefined;
+    const override = draft.permissions.inventory.receive;
+    const receiving = override !== undefined || original?.inventoryReceiveDefault
+      ? `<li><strong>물품관리</strong><span>${actionNames.receive}${modern ? ` · ${receivingSetting(override)}` : ""}${draft.status === "suspended" ? " · 이용 정지" : ""}</span></li>` : "";
     const summary = accessCategories.map(category => {
       const actions = (["read", "write", "delete"] as const).filter(action => draft.permissions[category][action]).map(action => actionNames[action]);
       return actions.length ? `<li><strong>${esc(categoryNames[category])}</strong><span>${actions.join(" · ")}</span></li>` : "";
     }).join("") + receiving;
-    return `<section id="aa-permission-summary" class="aa-permission-summary" aria-label="저장 전 권한 요약"><div class="aa-heading"><h3>저장할 권한 확인</h3><strong>${esc(matched ? `${matched.label} 기본` : "사용자 지정")}</strong></div><ul>${summary || '<li>허용된 업무 없음</li>'}</ul>${draft.kind === "instructor" ? '<p class="aa-help">연결된 담당 프로그램과 허용된 교육자료에 적용됩니다.</p>' : ""}<p>${changes.length ? `저장하면 권한 ${changes.length}개가 변경됩니다.` : original ? "저장된 권한과 같습니다." : "선택된 업무 권한이 없습니다."}</p>${changes.length ? `<div class="aa-change-list" aria-label="저장값과 달라진 권한">${changes.map(change => `<span class="${change.after ? "aa-added" : "aa-removed"}">${change.after ? "+" : "−"} ${esc(change.action === "receive" ? "물품관리" : categoryNames[change.category])} ${actionNames[change.action]}</span>`).join("")}</div>` : ""}</section>`;
+    const preview = changes.map(change => {
+      if (change.action === "receive" && modern) {
+        const style = change.after === false ? "aa-removed" : "aa-added";
+        return `<span class="${style}">${actionNames.receive} · ${receivingSetting(change.before)} → ${receivingSetting(change.after)}</span>`;
+      }
+      const name = change.action === "receive" ? "물품관리" : categoryNames[change.category];
+      return `<span class="${change.after ? "aa-added" : "aa-removed"}">${change.after ? "+" : "−"} ${esc(name)} ${actionNames[change.action]}</span>`;
+    }).join("");
+    return `<section id="aa-permission-summary" class="aa-permission-summary" aria-label="저장 전 권한 요약"><div class="aa-heading"><h3>저장할 권한 확인</h3><strong>${esc(matched ? `${matched.label} 기본` : "사용자 지정")}</strong></div><ul>${summary || '<li>허용된 업무 없음</li>'}</ul>${draft.kind === "instructor" ? '<p class="aa-help">연결된 담당 프로그램과 허용된 교육자료에 적용됩니다.</p>' : ""}<p>${changes.length ? `저장하면 권한 ${changes.length}개가 변경됩니다.` : original ? "저장된 권한과 같습니다." : "선택된 업무 권한이 없습니다."}</p>${preview ? `<div class="aa-change-list" aria-label="저장값과 달라진 권한">${preview}</div>` : ""}</section>`;
   }
   private presetInventoryAccess(admin: AccessAdmin, account?: AccessAccount): AccessPresetInventory {
+    if (account?.inventoryReceiveDefault === true) return "team-default";
     return account?.inventoryReceiveEligible ? "receive" : admin.inventoryReceiveDefaults ? "none" : "legacy";
   }
   private accountForm(admin: AccessAdmin) {
     const d = this.account;
     if (!d) return "";
     const original = admin.accounts.find(account => account.userId === d.userId), linked = admin.instructors.find(person => person.id === d.instructorId);
-    const inventoryAccess = this.presetInventoryAccess(admin, d.status === "active" && original?.revision === d.revision ? original : undefined);
+    const current = original?.revision === d.revision ? original : undefined;
+    const inventoryAccess = this.presetInventoryAccess(admin, d.status === "active" ? current : undefined);
     const kind = d.kind === "instructor" ? "기존 명부에 연결된 강사" : this.approvedSignupKinds(admin).get(d.userId) === "volunteer" ? "자원봉사자" : "부분 권한 직원";
     const linkedInstructor = d.kind === "instructor" ? `<p class="aa-scope">연결 강사 · ${esc(linked?.name || "기존 연결 명부")}. 명부 연결을 변경하려면 신청을 승인하세요.${original?.status === "revoked" ? " 연결이 해제된 계정은 재승인이 필요합니다." : ""}</p>` : "";
     return `<section class="aa-card aa-editor">
@@ -448,7 +480,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
         ${d.revision ? "" : '<p class="aa-help">새 직원이 가입·로그인한 뒤 본인의 내 계정에서 계정 연결번호를 확인할 수 있습니다.</p>'}
         ${linkedInstructor}${this.presetPreview(d, inventoryAccess)}
         <details id="aa-advanced-permissions" class="aa-advanced-permissions" ${d.advancedOpen ? "open" : ""}>
-          <summary>세부 권한 직접 조정</summary>${this.permissions(d, inventoryAccess)}
+          <summary>세부 권한 직접 조정</summary>${this.permissions(d, inventoryAccess, current)}
         </details>
         ${this.permissionSummary(d, inventoryAccess, original)}
         <div class="aa-actions aa-save-actions">
@@ -482,6 +514,13 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     if (!read) return "물품관리 메뉴 허용 설정 · 원장 조회 미허용. 권한 수정에서 물품관리 조회를 설정할 수 있습니다.";
     return write ? "물품관리 원장 · 조회 및 수정·등록" : "물품관리 원장 · 조회만";
   }
+  private inventoryReceivingStatus(account: AccessAccount): string {
+    if (account.inventoryReceiveDefault === undefined || account.kind !== "staff") return "";
+    const override = account.permissions.inventory.receive;
+    if (override === undefined && !account.inventoryReceiveDefault) return "";
+    const limited = account.inventoryReceiveEffective === false && override !== false ? " · 현재 이용 제한" : "";
+    return `${actionNames.receive} · ${receivingSetting(override)}${limited}`;
+  }
   private accountList(admin: AccessAdmin) {
     const signupKinds = this.approvedSignupKinds(admin);
     const snap = this.pageRoles?.snapshot() ?? null;
@@ -498,14 +537,15 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const rows = accounts.map(({ account, kind }) => {
       const assignment = pageAssignments.get(account.userId);
       const policy = assignment ? pagePolicies.get(assignment.role) : undefined;
-      const inventoryStatus = this.inventoryLedgerStatus(account, assignment, policy);
+      const receivingStatus = this.inventoryReceivingStatus(account);
+      const inventoryStatus = receivingStatus || this.inventoryLedgerStatus(account, assignment, policy);
       const allowed = accessCategories.flatMap(category => {
         const { read, write, delete: canDelete } = account.permissions[category];
-        if (category === "inventory" && inventoryStatus) return [];
+        if (category === "inventory" && inventoryStatus && !receivingStatus) return [];
         const actions = read ? [write ? "수정" : "조회"] : [];
         if (canDelete) actions.push("삭제");
         const labels = actions.length ? [[categoryNames[category], ...actions].join(" · ")] : [];
-        if (category === "inventory" && account.permissions.inventory.receive) labels.push(`물품관리 · ${actionNames.receive}`);
+        if (category === "inventory" && !receivingStatus && account.permissions.inventory.receive) labels.push(`물품관리 · ${actionNames.receive}`);
         return labels.map(esc);
       }).join("<br>");
       return `<tr data-aa-account="${esc(account.userId)}">
@@ -678,7 +718,8 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       const draft = this.account;
       if (!draft || this.frozen()) return;
       draft.status = (event.target as HTMLSelectElement).value as AccountDraft["status"];
-      if (draft.status === "suspended") delete draft.permissions.inventory.receive;
+      const current = this.admin()?.accounts.find(account => account.userId === draft.userId && account.revision === draft.revision);
+      if (draft.status === "suspended" && current?.inventoryReceiveDefault === undefined) delete draft.permissions.inventory.receive;
       this.paint();
       this.root?.querySelector<HTMLSelectElement>("#aa-account-status")?.focus({ preventScroll: true });
     });
@@ -689,7 +730,9 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       const d = this.account, admin = this.admin(), preset = accessPermissionPresets.find(row => row.id === button.dataset.aaPreset);
       if (!d || !admin || !preset || preset.kind !== d.kind || this.frozen()) return;
       const original = admin.accounts.find(account => account.userId === d.userId && account.revision === d.revision);
+      const override = d.permissions.inventory.receive;
       d.permissions = buildAccessPresetPermissions(preset.id, d.kind, this.presetInventoryAccess(admin, d.status === "active" ? original : undefined));
+      if (original?.inventoryReceiveDefault !== undefined) setReceivingOverride(d.permissions, override);
       this.notice = `${preset.label} 기본 권한을 입력에 적용했습니다. 세부 권한과 저장 전 요약을 확인한 뒤 계정 권한 저장을 눌러 주세요.`;
       this.paint();
       this.root?.querySelector<HTMLButtonElement>(`#aa-preset-${preset.id}`)?.focus({ preventScroll: true });
@@ -703,6 +746,19 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       else delete draft.permissions.inventory.receive;
       this.paint();
       this.root?.querySelector<HTMLInputElement>("[data-aa-inventory-receive]")?.focus({ preventScroll: true });
+    });
+    root.querySelector<HTMLSelectElement>("[data-aa-inventory-receive-setting]")?.addEventListener("change", event => {
+      const draft = this.account;
+      if (!draft || draft.status !== "active" || this.frozen()) return;
+      const current = this.admin()?.accounts.find(account => account.userId === draft.userId && account.revision === draft.revision);
+      if (current?.inventoryReceiveDefault === undefined || !current.inventoryReceiveEligible) return;
+      const selected = (event.target as HTMLSelectElement).value;
+      const previous = current.permissions.inventory.receive;
+      const next = selected === "deny" ? false : selected === "allow" && previous === true ? true : undefined;
+      setReceivingOverride(draft.permissions, next);
+      draft.receivingEdited = next !== previous;
+      this.paint();
+      this.root?.querySelector<HTMLSelectElement>("[data-aa-inventory-receive-setting]")?.focus({ preventScroll: true });
     });
     root.querySelectorAll<HTMLInputElement>("[data-aa-permission]").forEach(input => { input.onchange = () => { const [category, action] = input.dataset.aaPermission!.split(".") as [AccessCategory, "read" | "write" | "delete"]; this.permissionChanged(category, action, input.checked); }; });
     root.querySelectorAll<HTMLInputElement>("[data-aa-group-read]").forEach(input => {
@@ -720,7 +776,18 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
         this.paint();
       };
     });
-    root.querySelector<HTMLFormElement>("#aa-account-form")?.addEventListener("submit", event => { event.preventDefault(); const d = this.account; if (!d || !this.admin() || this.frozen()) return; void this.execute({ command: { type: "saveAccount", userId: d.userId, name: d.name, kind: d.kind, status: d.status, instructorId: d.instructorId, permissions: structuredClone(d.permissions), expectedRevision: d.revision }, projectId: this.projectId, requestId: d.requestId, context: "account" }); });
+    root.querySelector<HTMLFormElement>("#aa-account-form")?.addEventListener("submit", event => {
+      event.preventDefault();
+      const d = this.account, admin = this.admin();
+      if (!d || !admin || this.frozen()) return;
+      const saved = admin.accounts.find(account => account.userId === d.userId && account.revision === d.revision);
+      const inherits = saved?.inventoryReceiveDefault !== undefined && saved.permissions.inventory.receive !== undefined &&
+        d.receivingEdited && d.permissions.inventory.receive === undefined;
+      const command: AccessCommand = { type: "saveAccount", userId: d.userId, name: d.name, kind: d.kind, status: d.status,
+        instructorId: d.instructorId, permissions: structuredClone(d.permissions), expectedRevision: d.revision,
+        ...(inherits ? { inheritInventoryReceiving: true } : {}) };
+      void this.execute({ command, projectId: this.projectId, requestId: d.requestId, context: "account" });
+    });
     root.querySelector<HTMLButtonElement>("#aa-account-close")?.addEventListener("click", () => {
       if (this.frozen()) return;
       const account = this.account;
@@ -730,7 +797,23 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
       (edit ?? root.querySelector<HTMLElement>("#aa-account-search"))?.focus();
     });
     root.querySelector<HTMLButtonElement>("#aa-account-compare")?.addEventListener("click", () => { void this.compareAccount(); });
-    root.querySelector<HTMLButtonElement>("#aa-account-rebase")?.addEventListener("click", () => { const d = this.account; if (!d?.comparison || this.frozen()) return; if (d.comparison.kind !== d.kind || d.comparison.instructorId !== d.instructorId || d.comparison.status === "revoked") { this.notice = "계정의 연결이나 분류가 바뀌었습니다. 편집을 닫고 최신 계정을 다시 선택해 주세요."; this.paint(); return; } d.revision = d.comparison.revision; d.comparison = undefined; d.requestId = crypto.randomUUID(); this.notice = "최신 버전과 대조했습니다. 현재 권한을 확인한 뒤 저장하세요."; this.paint(); });
+    root.querySelector<HTMLButtonElement>("#aa-account-rebase")?.addEventListener("click", () => {
+      const d = this.account, latest = d?.comparison;
+      if (!d || !latest || this.frozen()) return;
+      if (latest.kind !== d.kind || latest.instructorId !== d.instructorId || latest.status === "revoked") {
+        this.notice = "계정의 연결이나 분류가 바뀌었습니다. 편집을 닫고 최신 계정을 다시 선택해 주세요.";
+        this.paint();
+        return;
+      }
+      if (latest.inventoryReceiveDefault !== undefined && !d.receivingEdited) {
+        setReceivingOverride(d.permissions, latest.permissions.inventory.receive);
+      }
+      d.revision = latest.revision;
+      d.comparison = undefined;
+      d.requestId = crypto.randomUUID();
+      this.notice = "최신 버전과 대조했습니다. 현재 권한을 확인한 뒤 저장하세요.";
+      this.paint();
+    });
     root.querySelector<HTMLButtonElement>("#aa-unlink")?.addEventListener("click", () => { const d = this.account; if (!d || !this.admin() || this.frozen()) return; if (!window.confirm("이 계정의 강사 연결을 해제할까요? 담당 프로그램 접근이 중지되며 다시 이용하려면 연결 신청을 승인해야 합니다. 로그인 계정과 강사 명부는 삭제하지 않습니다.")) return; void this.execute({ command: { type: "unlinkAccount", userId: d.userId, expectedRevision: d.revision }, projectId: this.projectId, requestId: crypto.randomUUID(), context: "account" }); });
   }
 }

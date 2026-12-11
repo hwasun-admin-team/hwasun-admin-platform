@@ -12,20 +12,32 @@ const origin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 const inventoryPath = "/?view=operations-inventory";
 const stamp = "2031-04-09T01:00:00Z";
 
-async function receiveFixture(page: Page, role: "education" | "admin" | "operator") {
+function syntheticReceipt(item: string, filename = "synthetic-receipt.csv") {
+  const source = [
+    "분류,물품명,규격,단위,수량,단가,취득일,거래처",
+    `사무용품,${item},A4,개,2,750,2031-04-09,SYNTHETIC_VENDOR`,
+  ].join("\n");
+  return { name: filename, mimeType: "text/csv", buffer: Buffer.from(source) };
+}
+
+async function receiveFixture(page: Page, role: "education" | "admin" | "operator", receivingRevoked = false) {
   const manager = role === "operator";
+  const writable = manager || receivingRevoked;
   const actor: AccessFixtureActor = manager ? "operator" : "staff";
   const actorId = ids[actor];
-  const policy = rolePageRouteService(role);
+  const policy = rolePageRouteService(role, false, { verifiedReceivingStaff: manager ? [] : [ids.staff] });
   const accounts = await policy.attach(page);
   const staff = accounts.accounts.get(ids.staff)!;
-  staff.permissions.inventory = { receive: true, read: false, write: false, delete: false };
+  staff.permissions.inventory = receivingRevoked
+    ? { read: true, write: true, delete: false, receive: false }
+    : { read: false, write: false, delete: false };
   staff.permissions.learners.read = true;
   const ledger: OpsSnapshot = {
     contractVersion: "operations-ledger-1", projectId: ids.project, role: "operator",
     programs: [], learners: [], enrollments: [], purchases: [], movements: [], items: [],
   };
   const requests: { requestId: string; command: InventoryCommand }[] = [];
+  const inventoryAttempts: string[] = [];
   const receipts = new Map<string, InventoryReceipt>();
   let unclearReply = role === "education";
   if (manager) {
@@ -54,16 +66,18 @@ async function receiveFixture(page: Page, role: "education" | "admin" | "operato
   }
   await page.route(`${origin}/rest/v1/rpc/portal_inventory_*`, async route => {
     const body = route.request().postDataJSON(), path = new URL(route.request().url()).pathname;
-    const allowed = manager || staff.permissions.inventory.receive === true;
+    inventoryAttempts.push(path);
+    const allowed = writable || policy.canReceive(staff);
     expect(body.p_expected_actor_id).toBe(actorId);
     expect(body.p_project_id).toBe(ids.project);
     if (!allowed) return route.fulfill({ status: 403, json: { code: "42501" } });
     if (path.endsWith("portal_inventory_field_read_v1")) {
-      expect(body.p_include_receiving).toBe(true);
-      const snapshot = inventoryFieldFixtureProjection(manager ? ledger : { ...ledger, purchases: [] }, actorId,
-        { write: manager, recipients: false });
+      expect(body).toMatchObject({ p_include_receiving: true, p_include_receiving_revocations: true });
+      const snapshot = inventoryFieldFixtureProjection(writable ? ledger : { ...ledger, purchases: [] }, actorId,
+        { write: writable, recipients: false });
       snapshot.revision = ledger.purchases.length;
-      if (!manager) snapshot.permissions = { read: false, write: false, recipients: false, receive: true };
+      if (receivingRevoked) snapshot.permissions.receive = false;
+      else if (!manager) snapshot.permissions = { read: false, write: false, recipients: false, receive: true };
       return route.fulfill({ json: snapshot });
     }
     expect(path).toMatch(/\/portal_inventory_command_v1$/u);
@@ -71,6 +85,7 @@ async function receiveFixture(page: Page, role: "education" | "admin" | "operato
     const requestId = body.p_request_id as string;
     expect(command.type).toBe("receive");
     requests.push({ requestId, command });
+    if (receivingRevoked) return route.fulfill({ status: 403, json: { code: "42501" } });
     const existing = receipts.get(requestId);
     if (existing) return route.fulfill({ json: existing });
     for (const line of command.lines) if (line.item) {
@@ -89,11 +104,11 @@ async function receiveFixture(page: Page, role: "education" | "admin" | "operato
     if (unclearReply) { unclearReply = false; return route.fulfill({ json: null }); }
     return route.fulfill({ json: receipt });
   });
-  return { actor: actor as AccessFixtureActor, accounts, staff, ledger, requests };
+  return { actor: actor as AccessFixtureActor, accounts, staff, ledger, requests, inventoryAttempts };
 }
 
 for (const role of ["education", "admin", "operator"] as const) {
-  test(`${role} can review and confirm through the normal inventory route`, async ({ page }) => {
+  test(`${role} can review and confirm through the normal inventory route without an individual receiving grant`, async ({ page }) => {
     if (role === "admin") await page.setViewportSize({ width: 390, height: 844 });
     const fixture = await receiveFixture(page, role);
     await loginAccessActor(page, fixture.actor);
@@ -108,17 +123,13 @@ for (const role of ["education", "admin", "operator"] as const) {
     if (role === "operator") await receive.click();
     await expect(receive).toHaveAttribute("aria-selected", "true");
     if (role !== "operator") {
+      expect(fixture.staff.permissions.inventory.receive).toBeUndefined();
+      expect(fixture.accounts.entryResponses.some(entry => entry.projects.some(project => project.permissions.inventory.receive === true))).toBe(true);
       await expect(page.locator("#operations-inventory [role=tab]")).toHaveCount(1);
       await expect(page.locator("#si-tab-scan, #si-tab-stock, #si-tab-orders, #smart-inventory-camera")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeVisible();
     }
-    const source = [
-      "분류,물품명,규격,단위,수량,단가,취득일,거래처",
-      "사무용품,SYNTHETIC_RECEIPT_ITEM,A4,개,2,750,2031-04-09,SYNTHETIC_VENDOR",
-    ].join("\n");
-    await page.locator("#oi-receipt-file").setInputFiles({
-      name: "synthetic-receipt.csv", mimeType: "text/csv", buffer: Buffer.from(source),
-    });
+    await page.locator("#oi-receipt-file").setInputFiles(syntheticReceipt("SYNTHETIC_RECEIPT_ITEM"));
     const status = page.getByRole("status", { name: "문서 판독·검수 상태" });
     await expect(status).toContainText("1차 판독 완료");
     const name = page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true });
@@ -146,17 +157,49 @@ for (const role of ["education", "admin", "operator"] as const) {
     }
     await expect.poll(() => fixture.ledger.purchases.flatMap(row => row.data.lines.map(line => line.quantity))).toEqual([2]);
     expect(fixture.ledger.items.map(item => item.data.name)).toEqual(["SYNTHETIC_REVIEWED_ITEM"]);
+    expect(fixture.accounts.calls.filter(call => call.kind === "accountCommand")).toEqual([]);
     expect(fixture.accounts.unexpected).toEqual([]);
-    if (role === "education") {
-      delete fixture.staff.permissions.inventory.receive;
+    if (role !== "operator") {
+      const privateDraft = "SYNTHETIC_DRAFT_BEFORE_ACCESS_CHANGE";
+      await expect(page.locator("#si-notice")).toContainText("입고를 확정했습니다.");
+      await page.locator("#oi-receipt-file").setInputFiles(syntheticReceipt(privateDraft, "synthetic-unsaved.csv"));
+      await expect(name).toHaveValue(privateDraft);
+      await goToReceiptConfirmation(page);
+      await page.locator("#oi-purchase-confirm").check();
+      await expect(confirm).toBeEnabled();
+      fixture.staff.status = role === "education" ? "revoked" : "suspended";
       fixture.staff.revision++;
-      await page.goto(inventoryPath + "&inventory=receive");
-      await expect(page.locator("#role-page-access-gate, #inventory-ledger-access-gate")).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(page.locator("#oi-receipt-file, #oi-purchase-confirm")).toHaveCount(0);
-      expect(fixture.requests).toHaveLength(2);
+      await expect(page.locator("#main")).not.toContainText(privateDraft);
+      const beforeDirectEntry = fixture.inventoryAttempts.length;
+      await page.goto(inventoryPath + "&inventory=receive");
+      await expect(page.getByRole("heading", { name: "업무 권한을 기다리는 동안 둘러보세요" })).toBeVisible();
+      await expect(page.locator("#oi-receipt-file, #oi-purchase-confirm, #si-tab-receive")).toHaveCount(0);
+      expect(fixture.inventoryAttempts).toHaveLength(beforeDirectEntry);
+      expect(fixture.requests).toHaveLength(role === "education" ? 2 : 1);
+      expect(fixture.ledger.purchases).toHaveLength(1);
     }
   });
 }
+
+test("a staff writer with a receipt revocation keeps unrelated inventory access", async ({ page }) => {
+  const fixture = await receiveFixture(page, "admin", true);
+  await loginAccessActor(page, fixture.actor);
+  await page.goto(inventoryPath + "&inventory=receive");
+  await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(url => !url.searchParams.has("inventory"));
+  await expect(page.locator("#si-tab-receive, #oi-receipt-file, #oi-purchase-confirm, #si-quick-open")).toHaveCount(0);
+  await page.locator("#si-tab-stock").click();
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#si-tab-items").click();
+  await expect(page.locator("#oi-new-purchase")).toBeDisabled();
+  await expect(page.locator("#oi-new-item")).toBeDisabled();
+  await expect(page.locator("#oi-new-movement")).toBeEnabled();
+  await expect(page.locator("#si-tab-history, #si-tab-orders")).toHaveCount(2);
+  expect(fixture.requests).toEqual([]);
+  expect(fixture.accounts.unexpected).toEqual([]);
+});
 
 for (const actor of ["teacher", "applicant"] as const) {
   test(`${actor} cannot open receipt intake by URL`, async ({ page }) => {
