@@ -62,7 +62,7 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
   const rows = records.result?.rows.filter(row => row.stepKey === stepKey) ?? [];
   if (!editable && !rows.length) return null;
   return <div className="workflow-stage-help">
-    <WorkflowActionButton icon="help" label={stepTitle + " 자료·도움 요청"} aria-haspopup="dialog"
+    <WorkflowActionButton icon="help" label={stepTitle + " 자료·도움 요청"} caption="협조" aria-haspopup="dialog"
       disabled={locked} onClick={() => { setMessage(""); setDraft({}); }} />
     {message && <p role="status">{message}</p>}
     {draft && <CalendarDrawerShell navigation={navigation} centered title="자료·도움 요청" blocked={locked} onClose={() => setDraft(null)}>

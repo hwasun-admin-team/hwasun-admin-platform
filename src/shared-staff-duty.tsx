@@ -1865,11 +1865,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       task={drawerTask} childIndex={drawerChild} section={drawerSection ?? dutySection(drawerTask)} middle={middleTitles.get(drawerTask.id)}
       blocked={blocked} saving={saving} error={writeError} trashAvailable={snapshot?.trashAvailable}
       shareAction={drawerChild === undefined && (manager || drawerTask.assigneeId === userId) ?
-        <button type="button" className="duty-share-trigger" disabled={blocked} onClick={event => {
-          shareOpener.current = event.currentTarget;
-          setShareTarget({ duty: drawerTask, caseId: drawerCaseId, occurrenceOn: calendarDrawer?.occurrenceOn ?? null,
-            repeats: !!drawerTask.calendar?.repeat });
-        }}>업무 공유</button> : undefined}
+        <WorkflowActionButton icon="share" label="업무 공유" caption="공유" className="duty-share-trigger"
+          aria-haspopup="dialog" disabled={blocked} onClick={event => {
+            shareOpener.current = event.currentTarget;
+            setShareTarget({ duty: drawerTask, caseId: drawerCaseId, occurrenceOn: calendarDrawer?.occurrenceOn ?? null,
+              repeats: !!drawerTask.calendar?.repeat });
+          }} /> : undefined}
       canEdit={canEditDetails(drawerTask, drawerChild)} canDeleteTask={canDeleteTask(drawerTask,drawerChild)} budgetEditable={drawerSummary?.status !== "closed"}
       sections={editableSections} shareTeam={shareTeamFor(drawerTask)}
       initialAction={calendarDrawer?.initialAction} initialDate={calendarDrawer?.initialDate}
