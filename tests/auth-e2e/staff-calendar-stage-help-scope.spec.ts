@@ -18,8 +18,15 @@ test("shared calendar includes only the already-visible parents of the account's
   await scenario(page, "staff", [linked, other], {
     calendarOverrides: overrides,
     helpRpc: async (route, rpc) => {
-      expect(rpc).toBe("portal_staff_workflow_help_count_v1");
-      await route.fulfill({ json: 0 });
+      if (rpc === "portal_staff_workflow_help_count_v1") {
+        await route.fulfill({ json: 0 });
+        return;
+      }
+      expect(rpc).toBe("portal_staff_workflow_help_v1");
+      expect(route.request().postDataJSON()).toEqual({
+        p_project_id: ids.project, p_expected_actor_id: ids.staff, p_case_id: null, p_help_id: null,
+      });
+      await route.fulfill({ json: [] });
     },
   });
   const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });

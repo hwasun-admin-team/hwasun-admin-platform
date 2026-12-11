@@ -218,10 +218,18 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await expect(sentItem).toHaveAccessibleDescription("캘린더에서 이 점 업무 표시");
     await sentItem.click();
     await expect(senderScope.getByRole("button", { name: "공유 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(sender.locator('[data-inbox-highlight]')).toBeFocused();
+    await expect(senderCalendar.locator('[data-inbox-highlight][data-inbox-identity="dot:' + rows[0].id +
+      '"][data-inbox-day="' + due + '"]')).toBeFocused();
     await expect(sender.locator('[data-shared-calendar-date="' + due + '"]')).toHaveAttribute("aria-pressed", "true");
     const senderSelection = sender.getByRole("region", { name: "협조 요청 상세", exact: true });
+    const senderHeading = senderSelection.getByRole("heading", { name: dotTitle, exact: true });
+    await expect(senderHeading).toBeVisible();
     await expect(senderSelection).toContainText(note);
+    await senderSelection.getByRole("button", { name: "상세 닫기", exact: true }).click();
+    await expect(senderSelection).toHaveCount(0);
+    await expect(sentItem).toBeVisible();
+    await expect(sentItem).toHaveAttribute("aria-pressed", "false");
+    await sentItem.click();
     await senderSelection.getByRole("button", { name: "요청 열기", exact: true }).click();
     const owner = sender.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(owner.getByText("합성 차량 예약을 확인했습니다.",{exact:true})).toBeVisible();
