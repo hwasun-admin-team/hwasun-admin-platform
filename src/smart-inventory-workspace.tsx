@@ -3082,8 +3082,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     {stage === "upload" ? <div className="si-intake-start">
       {orderPicker}
       {evidenceInput}
-      {w.canWrite() ? <button type="button" id="si-quick-open" disabled={pendingOrder || w.locked()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>
-        : w.canReceive() && <div className="si-actions">
+      {w.canWrite() || !w.canReceive() ? <button type="button" id="si-quick-open" disabled={pendingOrder || w.locked() || !w.canWrite()} onClick={() => w.openQuickReceive()}>신규상품 간단추가</button>
+        : <div className="si-actions">
           <button type="button" disabled={w.locked()} onClick={() => setStage("review")}>수기 입고</button>
           <button type="button" disabled={w.locked()} onClick={() => w.newItem()}>물품 등록</button>
         </div>}

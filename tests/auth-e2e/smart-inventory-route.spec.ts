@@ -285,6 +285,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       expect(route.request().postDataJSON()).toEqual({
         p_expected_actor_id: actorId,
         p_include_signups: true,
+        p_include_receiving: true,
       });
       return ok(route, {
         contractVersion: "account-access-1",
