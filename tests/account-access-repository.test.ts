@@ -6,7 +6,7 @@ it("reads an authenticated own entry without a project membership and verifies i
   const f = repositoryFixture();
   expect(await f.account.readEntry(actor)).toEqual({ ...entry(), supportsVerifiedSignups: true });
   expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_account_entry", { p_expected_actor_id: actor, p_include_signups: true, p_include_receiving: true });
 });
 it("freezes the exact command and nullable scope before awaiting authentication", async () => {
   const f = repositoryFixture(), gate = deferred<Awaited<ReturnType<typeof f.getUser>>>();
@@ -85,11 +85,16 @@ it("fences lifecycle responses through auth events and refuses cancelled actor u
   expect(await old).toMatchObject({ code: "access" });
 });
 
-it("falls back to the prior projection only when the exact signup-aware overload is missing", async () => {
+it("falls back through prior projections only when their opt-in overloads are missing", async () => {
   const f = repositoryFixture();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  expect(await f.account.readAdmin(scope)).toMatchObject({ supportsVerifiedSignups: true });
+  f.rpc.mockClear();
+  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.account.readAdmin(scope)).toEqual(admin());
   expect(f.rpc.mock.calls).toEqual([
+    ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true, p_include_receiving: true }],
     ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project, p_include_signups: true }],
     ["portal_account_admin", { p_expected_actor_id: actor, p_project_id: project }],
   ]);

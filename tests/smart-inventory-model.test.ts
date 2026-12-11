@@ -55,6 +55,19 @@ it("allows sanitized recipients-only data and rejects contact or unrelated progr
   expect(() => parseInventorySnapshot(result, scope)).toThrow();
 });
 
+it("accepts an actor-bound receiving catalog and refuses unrelated ledger data in that response", () => {
+  const result = snapshot();
+  result.permissions = { read: false, write: false, recipients: false, receive: true };
+  result.operations.items.push(itemRecord());
+  result.itemMetadata.push({ itemId, category: "소모품" });
+  result.stockExpiries = [];
+  expect(parseInventorySnapshot(result, scope)).toEqual(result);
+  expect(() => parseInventorySnapshot({ ...result, permissions: { ...result.permissions, receive: undefined } }, scope)).toThrow();
+  result.operations.learners.push({ id: learnerId, revision: 1, updatedAt: at, updatedBy: actor,
+    data: { institutionNumber: "", name: "수령인", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } });
+  expect(() => parseInventorySnapshot(result, scope)).toThrow("입고 업무 범위");
+});
+
 it("calculates corrected current records and excludes canceled transactions while reporting unknown-price lines", () => {
   const result = snapshot(); result.operations.items.push(itemRecord()); result.itemMetadata.push({ itemId, category: "" });
   const purchase = { id: purchaseId, revision: 2, updatedAt: at, updatedBy: actor, data: { date: "2026-11-12", vendor: "", documentType: "manual" as const, evidenceId: null, reference: "", notes: "", lines: [{ itemId, quantity: 8, unitPrice: 0 }, { itemId, quantity: 2, unitPrice: 0 }, { itemId, quantity: 3, unitPrice: 100 }] } };

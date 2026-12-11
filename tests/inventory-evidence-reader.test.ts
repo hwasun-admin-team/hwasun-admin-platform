@@ -75,6 +75,55 @@ async function readPositionedReceipt(rows: string[][], uncertainNameRow = -1, ra
   return createInventoryEvidenceReader({ recognize })(new File(["photo"], "synthetic.jpg"), () => {});
 }
 
+test("a synthetic statement with 13 complete item rows preserves every item", async () => {
+  const products = Array.from({ length: 13 }, (_, index) => [
+    "합성 문구 " + (index + 1), "2", "500", "1000",
+  ]);
+  const result = await readPositionedReceipt([
+    ["품명", "수량", "단가", "금액"],
+    ...products,
+    ["합계 금액", "", "", "13000"],
+  ]);
+  expect(result.lines.map(line => line.name)).toEqual(products.map(row => row[0]));
+  expect(result.lines.every(line => line.quantity === 2 && line.unitPrice === 500)).toBe(true);
+});
+
+test("reviewing both regions of a synthetic two-column scan keeps 23 items and flags an unclear cell", async () => {
+  const file = new File(["simulated two-column scan"], "synthetic-two-column.jpg");
+  const reader = createInventoryRegionReader({
+    async recognizeRegion(_file, region) {
+      const left = region.x < .5;
+      const items = Array.from({ length: left ? 12 : 11 }, (_, index) => [
+        "합성 물품 " + (index + (left ? 1 : 13)), "2", "500", "1000",
+      ]);
+      const rows = [["품명", "수량", "단가", "금액"], ...items];
+      const text = rows.map(row => row.join("\t")).join("\n");
+      const tokens = rows.flatMap((row, index) => row.map((text, column) => ({
+        text, x: 15 + column * 110, y: 20 + index * 24, width: Math.min(96, text.length * 7), height: 10,
+        confidence: !left && index === 1 && column === 0 ? 50 : 98,
+      })));
+      return {
+        date: "", vendor: "", reference: "", rawText: text, lines: [], warnings: [],
+        layoutPages: [{ page: 1, width: 455, height: 390, text, tokens }],
+      };
+    },
+  });
+  const [left, right] = await Promise.all([0, .52].map(x =>
+    reader(file, { page: 1, x, y: 0, width: .48, height: 1 }, () => {})));
+  expect([...left.lines, ...right.lines].map(line => line.name))
+    .toEqual(Array.from({ length: 23 }, (_, index) => "합성 물품 " + (index + 1)));
+  expect(right.sourceTables?.[0].rows[1].uncertainCells).toContain(0);
+  expect(right.ocrReview?.join(" ")).toContain("이름을 원본에서");
+});
+
+test("a synthetic card slip without item lines creates zero stock candidates", async () => {
+  const result = await readPositionedReceipt([
+    ["카드매출전표"], ["거래일자", "2031-04-09"], ["결제금액", "15000"], ["카드승인내역"], ["승인번호", "SYNTHETIC_APPROVAL"],
+  ]);
+  expect(result.lines).toEqual([]);
+  expect(result.rawText).not.toContain("SYNTHETIC_APPROVAL");
+});
+
 test("a recognized retail grid keeps numbered two-line products, orphan quantities and the original code rows", async () => {
   const result = await readPositionedReceipt([
     ["코드", "품명및 규격", "수량", "단가", "금액"],

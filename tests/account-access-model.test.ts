@@ -33,6 +33,16 @@ it("bounds staff permissions, dependencies, unsupported deletion and the narrowe
   const teacher = permissions("instructor"); teacher.learners.read = true; expect(() => parseAccessPermissions(teacher, "instructor")).toThrow();
   expect(parseAccessPermissions(permissions("operator"), "operator").documents.write).toBe(true);
 });
+it("keeps inventory receiving independent from the legacy ledger and library actions", () => {
+  const value = emptyAccessPermissions();
+  value.inventory.receive = true;
+  expect(parseAccessPermissions(value, "staff").inventory).toEqual({ read: false, write: false, delete: false, receive: true });
+  expect(() => parseAccessPermissions(value, "instructor")).toThrow(AccessValidationError);
+  const bad = { ...value, inventory: { ...value.inventory, receive: "true" } };
+  expect(() => parseAccessPermissions(bad, "staff")).toThrow(AccessValidationError);
+  value.inventory.receive = false;
+  expect(parseAccessPermissions(value, "staff")).toEqual(emptyAccessPermissions());
+});
 it("requires a full unmasked phone and exact command fields without reading injected accessors", () => {
   expect(parseAccessCommand({ type: "requestLink", institutionCode: "synthetic-institution", name: "합성 강사", phone: "+82 10-0000-0000" })).toMatchObject({ type: "requestLink" });
   expect(parseAccessCommand({ type: "requestLink", institutionCode: "synthetic-institution", name: "합성 강사", phone: "02-000-0000" })).toMatchObject({ type: "requestLink" });

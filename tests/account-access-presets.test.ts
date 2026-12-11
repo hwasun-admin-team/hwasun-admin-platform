@@ -3,6 +3,16 @@ import { emptyAccessPermissions, parseAccessPermissions } from "../src/account-a
 import { accessPermissionPresets, buildAccessPresetPermissions, diffAccessPermissions, matchingAccessPreset, type AccessPresetId } from "../src/account-access-presets";
 
 describe("minimum role permission drafts", () => {
+  it.each(["education", "admin"] as const)("adds receiving without legacy inventory privileges to the %s default for eligible staff", id => {
+    const draft = buildAccessPresetPermissions(id, "staff", "receive");
+    expect(draft.inventory).toEqual({ read: false, write: false, delete: false, receive: true });
+    expect(matchingAccessPreset(draft, "staff", "receive")?.id).toBe(id);
+    const unconfirmed = buildAccessPresetPermissions(id, "staff", "none");
+    expect(unconfirmed.inventory).toEqual(emptyAccessPermissions().inventory);
+    expect(diffAccessPermissions(unconfirmed, draft, "staff")).toEqual([
+      { category: "inventory", action: "receive", before: false, after: true },
+    ]);
+  });
   it("allows education work with the enrollment prerequisites while leaving destructive and stock actions off", () => {
     const education = buildAccessPresetPermissions("education", "staff");
     expect(parseAccessPermissions(education, "staff")).toEqual(education);

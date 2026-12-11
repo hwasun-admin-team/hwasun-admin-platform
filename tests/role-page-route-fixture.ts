@@ -56,7 +56,12 @@ export function rolePageRouteService(initialStaffRole: StaffPageRole = "educatio
     }
     function baseFor(actorId: string): string[] {
       const role = effectiveRole(actorId), eligiblePages = eligible(actorId);
-      return (policies.get(role) ?? fixtureRoleDefaults[role]).filter(view => eligiblePages.includes(view));
+      const existing = (policies.get(role) ?? fixtureRoleDefaults[role]).filter(view => eligiblePages.includes(view));
+      const receiveView = "operations-inventory";
+      const account = base.accounts.get(actorId);
+      return account?.permissions.inventory.receive === true && eligiblePages.includes(receiveView) &&
+        ["education", "education-lead", "admin"].includes(role) && !blockedPages.get(role)!.includes(receiveView)
+        ? [...new Set([...existing, receiveView])] : existing;
     }
     function personalFor(actorId: string): string[] {
       const role = effectiveRole(actorId);
