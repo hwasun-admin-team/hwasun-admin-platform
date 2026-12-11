@@ -245,7 +245,7 @@ export function StaffWorkflowComposer({
                 onClick={() => onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)))}>제외</button>}
             </div>
               {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
-              <WorkflowStagePlanFields step={step} index={index} dots={usesMap}
+              <WorkflowStagePlanFields step={step} index={index} dots={usesMap} dotExpenses={!usesBoard}
                 dotSettings={people && (dotKey => <NewWorkflowDotPlan stepKey={step.key} dotKey={dotKey}
                   value={value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey)}
                   people={people} onChange={setDotPlan} />)}

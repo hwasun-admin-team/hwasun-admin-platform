@@ -2,9 +2,7 @@ import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import type { WorkflowFileReference } from "./staff-workflow-map-files";
 import { WorkflowDotActions } from "./staff-workflow-dot-actions";
-import {
-  parseWorkflowDotExpense, workflowDotExpensePaymentMethods, workflowDotExpenseSources, workflowDotExpenseSubjectLimit,
-} from "./staff-workflow-dot-expense";
+import { expenseDraftFor, expenseFromDraft, WorkflowDotExpenseChoice, type WorkflowDotExpenseDraft } from "./workflow-dot-expense-fields";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   workflowStageSubtaskLimit, workflowStepEstimateLimit, workflowStepTitleLimit,
@@ -149,17 +147,19 @@ export function WorkflowDotExpenseEditor({ step, subtask, locked, stale, onCance
 }) {
   const form = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLSelectElement>(null);
-  const [budgetSource, setBudgetSource] = useState<string>(subtask.expense?.budgetSource ?? "");
-  const [paymentMethod, setPaymentMethod] = useState<string>(subtask.expense?.paymentMethod ?? "");
-  const [subject, setSubject] = useState(subtask.expense?.subject ?? "");
-  const expense = parseWorkflowDotExpense({ budgetSource, paymentMethod, subject });
-  const dirty = budgetSource !== (subtask.expense?.budgetSource ?? "") || paymentMethod !== (subtask.expense?.paymentMethod ?? "") ||
-    subject !== (subtask.expense?.subject ?? "");
-  const canSave = !!expense && dirty && !locked && !stale;
+  const [draft, setDraft] = useState<WorkflowDotExpenseDraft>(() => {
+    const initial = expenseDraftFor(subtask.expense);
+    return { ...initial, mode: initial.mode === "inherit" ? "expense" : initial.mode };
+  });
+  const saved = expenseDraftFor(subtask.expense);
+  const expense = expenseFromDraft(draft);
+  const dirty = draft.mode === "none" ? saved.mode !== "none" : draft.mode === "expense" &&
+    (JSON.stringify(draft.fields) !== JSON.stringify(saved.fields) || saved.mode === "none");
+  const canSave = expense !== undefined && dirty && !locked && !stale;
   useLayoutEffect(() => first.current?.focus(), []);
 
   function save() {
-    if (!canSave || !expense) return false;
+    if (!canSave || expense === undefined) return false;
     return onSave({ action: "update", title: step.title, estimatedMinutes: step.estimatedMinutes ?? null,
       subtasks: (step.subtasks ?? []).map(item => item.key === subtask.key ? { ...item, expense } : item) });
   }
@@ -176,21 +176,8 @@ export function WorkflowDotExpenseEditor({ step, subtask, locked, stale, onCance
   }}>
     <fieldset disabled={locked || stale}>
       <legend>지출 방법</legend>
-      <label>예산 출처
-        <select ref={first} required value={budgetSource} onChange={event => setBudgetSource(event.currentTarget.value)}>
-          <option value="">선택</option>
-          {workflowDotExpenseSources.map(source => <option key={source}>{source}</option>)}
-        </select>
-      </label>
-      <label>결제 방식
-        <select required value={paymentMethod} onChange={event => setPaymentMethod(event.currentTarget.value)}>
-          <option value="">선택</option>
-          {workflowDotExpensePaymentMethods.map(method => <option key={method}>{method}</option>)}
-        </select>
-      </label>
-      <label className="workflow-timeline-editor-wide">지출과목 (선택)
-        <input type="text" maxLength={workflowDotExpenseSubjectLimit} value={subject} onChange={event => setSubject(event.currentTarget.value)} />
-      </label>
+      {subtask.expense === undefined && <p className="workflow-timeline-editor-wide">현재는 상위 업무 예산을 따릅니다.</p>}
+      <WorkflowDotExpenseChoice value={draft} onChange={setDraft} allowInherit={subtask.expense === undefined} first={first} />
     </fieldset>
     {stale && <p role="alert" className="workflow-error">다른 저장으로 단계가 변경되었습니다. 최신 내용으로 편집을 다시 시작해 주세요.</p>}
     <div className="workflow-controls">
@@ -219,6 +206,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     ...(subtask?.color && { color: subtask.color }), ...(subtask?.recurrence && { recurrence: subtask.recurrence }),
   });
   const [stageDots, setStageDots] = useState<WorkflowStageSubtask[]>([]);
+  const [expenseDraft, setExpenseDraft] = useState(() => expenseDraftFor(undefined));
   const [reuseFiles, setReuseFiles] = useState<WorkflowFileReference[]>([]);
   const [applied, setApplied] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -227,7 +215,9 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
   const estimate = minutes.trim() === "" ? null : Number(minutes);
   const invalidEstimate = estimate !== null && (!Number.isInteger(estimate) || estimate < 1 || estimate > workflowStepEstimateLimit);
   const atLimit = intent.kind === "addDot" && initialSubtasks.length >= workflowStageSubtaskLimit;
-  const invalid = stale || locked || atLimit || (!removing && (!title.trim() || (!dot && invalidEstimate)));
+  const newDotExpense = expenseFromDraft(expenseDraft);
+  const incompleteExpense = intent.kind === "addDot" && expenseDraft.mode === "expense" && newDotExpense === undefined;
+  const invalid = stale || locked || atLimit || incompleteExpense || (!removing && (!title.trim() || (!dot && invalidEstimate)));
   const subject = dot ? "점 업무" : "단계";
 
   useLayoutEffect(() => {
@@ -237,7 +227,7 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
     if (intent.kind === "editStep" && first instanceof HTMLInputElement) first.select();
   }, [intent.kind]);
 
-  const signature = JSON.stringify([title, minutes, requirement, important, done, evidenceHint, dotSettings, stageDots, reuseFiles]);
+  const signature = JSON.stringify([title, minutes, requirement, important, done, evidenceHint, dotSettings, stageDots, reuseFiles, expenseDraft]);
   const initial = useRef(signature);
   const dirty = !removing && signature !== initial.current;
   useCalendarDrawerDraft({ dirty, busy: locked, canSave: !invalid, label: subject + " 저장", save });
@@ -266,7 +256,8 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
         if (intent.kind === "addDot") {
           createdSubtaskKey.current ??= crypto.randomUUID();
           subtasks = [...initialSubtasks, { key: createdSubtaskKey.current, title: title.trim(), important, done: false, ...dotSettings,
-            ...(evidenceHint.trim() ? { evidenceHint: evidenceHint.trim() } : {}) }];
+            ...(evidenceHint.trim() ? { evidenceHint: evidenceHint.trim() } : {}),
+            ...(newDotExpense !== undefined ? { expense: newDotExpense } : {}) }];
         } else if (intent.kind === "editDot") {
           subtasks = initialSubtasks.map(value => value.key === intent.subtask.key ?
             { ...value, title: title.trim(), important, done, ...dotSettings,
@@ -318,6 +309,11 @@ export function StaffWorkflowTimelineEditor({ intent, headingBadges, locked = fa
             onChange={event => setTitle(event.currentTarget.value)} />
         </label>}
         {dot && <WorkflowDotSettingsFields value={dotSettings} onChange={change => setDotSettings(old => ({ ...old, ...change }))} />}
+        {intent.kind === "addDot" && <details className="workflow-timeline-editor-wide"
+          onInvalidCapture={event => { event.currentTarget.open = true; }}>
+          <summary>점 업무 지출</summary>
+          <WorkflowDotExpenseChoice value={expenseDraft} onChange={setExpenseDraft} />
+        </details>}
         {dot && <label className="workflow-timeline-editor-wide">준비할 자료
           <input type="text" value={evidenceHint} maxLength={workflowStepTitleLimit} placeholder="필요한 양식이나 증빙 이름"
             onChange={event => setEvidenceHint(event.currentTarget.value)} />
