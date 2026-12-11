@@ -54,7 +54,7 @@ test("holds a numbered stage through scrolling and drops it on another stage car
   await expandCalendarStage(drawer,seedStep.key);
   const handle = drawer.getByRole("button", {name: "1단계 순서 변경 · " + seedStep.title});
   const target = drawer.getByRole("heading", {name: "물품 수령", exact: true});
-  const list = drawer.locator("ol.workflow-timeline");
+  const list = drawer.getByRole("region", { name: "업무 진행과 증빙", exact: true }).locator("ol.workflow-timeline");
   await list.evaluate(node => {
     for (const type of ["dragstart", "drop"]) {
       node.addEventListener(type, event => { if (event.isTrusted) node.dataset[type] = "received"; }, {once:true});

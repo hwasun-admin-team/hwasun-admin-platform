@@ -74,62 +74,47 @@
   width: 100%;
   min-width: 0;
   display: grid;
-  gap: .6rem;
-  padding: .8rem .9rem;
+  gap: .5rem;
   color: var(--drawer-ink);
-  background: #fff;
-  border: 1px solid var(--drawer-line);
-  border-radius: 8px;
+  --workflow-muted: var(--drawer-muted);
 }
 .duty-stage-summary p { margin: 0; }
 .duty-stage-diagram-count { color: var(--drawer-muted); font-size: .875rem; }
-.duty-stage-diagram, .duty-stage-dots {
-  display: grid;
-  gap: .35rem;
+.duty-stage-diagram {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.duty-stage-diagram > li {
-  min-width: 0;
-  display: grid;
-  gap: .25rem;
-  padding: .35rem .5rem;
-  border: 1px solid var(--drawer-line);
-  border-radius: .45rem;
-}
-.duty-stage-diagram > li[aria-current="step"] {
-  background: var(--drawer-pale);
-  border-color: var(--drawer-accent);
-}
 .duty-stage-summary-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  column-gap: .45rem;
+  gap: 2px 6px;
 }
-.duty-stage-summary-row > small { margin-inline-start: auto; }
-.shared-duty-task-drawer .duty-stage-summary-row > button {
-  flex: 1 1 auto;
+.shared-duty-task-drawer button.duty-stage-title {
   min-width: 0;
-  min-height: 44px;
+  padding: 0;
   border: 0;
-  padding: .2rem 0;
   background: transparent;
-  color: var(--drawer-accent);
+  color: var(--drawer-ink);
   text-align: start;
-  font: inherit;
   overflow-wrap: anywhere;
 }
-.shared-duty-task-drawer .duty-stage-summary-row > button:hover:not(:disabled) { text-decoration: underline; }
-.duty-stage-dots {
-  padding-inline-start: .55rem;
-  border-inline-start: 2px solid var(--drawer-line);
+.shared-duty-task-drawer button.duty-stage-title:not(:disabled):hover { color: var(--drawer-accent); text-decoration: underline; }
+.duty-stage-summary-row .duty-stage-title { flex: 1 1 auto; min-height: 32px; }
+.duty-stage-dots .workflow-timeline-branch-label { align-items: start; padding-block: 3px; }
+.duty-stage-dots .workflow-timeline-branch-text { white-space: normal; overflow-wrap: anywhere; }
+.duty-stage-dots .workflow-dot-color { margin-block-start: .4rem; }
+.duty-stage-dot-status, .duty-stage-dot-detail, .duty-stage-attachment-count {
+  color: var(--drawer-muted);
+  font-size: .78rem;
 }
-.duty-stage-dots > li { min-width: 0; }
-.duty-stage-diagram small { color: var(--drawer-muted); }
-.duty-stage-attachment-count, .duty-stage-evidence-hint { font-size: .825rem; }
-.duty-stage-evidence-hint { overflow-wrap: anywhere; }
+.duty-stage-dot-status { text-align: end; }
+.duty-stage-dot-detail { grid-column: 1 / -1; }
+@media (pointer: coarse) {
+  .shared-duty-task-drawer button.duty-stage-title { min-height: 44px; }
+}
 @media (forced-colors: active) {
   .duty-detail-progress-ring { border: 1px solid CanvasText; }
 }

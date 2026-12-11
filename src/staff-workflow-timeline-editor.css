@@ -304,7 +304,7 @@
   white-space: nowrap;
 }
 .workflow-step-heading .workflow-stage-toggle { grid-row: 1 / 3; align-self: stretch; }
-.workflow-stage-actions.workflow-controls { gap: 2px 4px; }
+.workflow-stage-actions.workflow-controls { align-items: flex-start; gap: 2px 4px; }
 .workflow-stage-actions .workflow-stage-help { margin: 0; }
 .workflow-removal-dialog {
   box-sizing: border-box;
