@@ -9,6 +9,7 @@ import { SITE_TARGET, runSiteGit, gitEnvironment } from './sites-source.mjs';
 import { buildSettings, packageSite, staticFiles } from './sites-package.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
+const SHA256 = /^[a-f0-9]{64}$/;
 const GITHUB_REMOTE = 'https://github.com/hwasun-admin-team/hwasun-admin-platform.git';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export class SitePrepareError extends Error {
@@ -107,6 +108,19 @@ async function preparationPaths({ githubCheckout, checkout, archive }) {
   if (nested(githubCheckout, checkout) || nested(checkout, githubCheckout) || nested(checkout, archive) || nested(githubCheckout, archive)) stop('separate_paths');
 }
 
+function archivedJson(archive, entry) {
+  // Read only fixed, small metadata entries. Never extract the archive to a checkout.
+  const result = spawnSync('tar', ['-xOzf', archive, '--', entry], {
+    env: { PATH: process.env.PATH },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 15000,
+    maxBuffer: 64 * 1024,
+  });
+  if (result.status !== 0 || result.error) stop('archived_release_metadata');
+  try { return JSON.parse(result.stdout); } catch { stop('archived_release_metadata'); }
+}
+
 async function cachedArchive({ recordPath, archive, checkout, githubSha, sourceTree, sitesSha, settingsFingerprint, settings }) {
   const archiveExists = await exists(archive), recordExists = await exists(recordPath);
   if (!archiveExists && !recordExists) return null;
@@ -114,14 +128,29 @@ async function cachedArchive({ recordPath, archive, checkout, githubSha, sourceT
   if (!archiveExists || !recordExists || !(await lstat(archive)).isFile() || !(await lstat(recordPath)).isFile()) stop('existing_archive');
   let record;
   try { record = JSON.parse(await readFile(recordPath, 'utf8')); } catch { stop('preparation_record'); }
-  if (record.schemaVersion !== 1 || record.kind !== 'sites_prepared_release' || record.project_id !== SITE_TARGET.projectId || record.githubSha !== githubSha || record.sourceTree !== sourceTree || record.commit_sha !== sitesSha || record.archive !== archive || record.settingsFingerprint !== settingsFingerprint || record.archive_sha256 !== hash(await readFile(archive))) stop('preparation_record');
-  const files = await staticFiles(join(checkout, 'dist'));
-  if (hash(JSON.stringify(files)) !== record.asset_hash || files.length !== record.file_count) stop('cached_assets_changed');
-  const release = JSON.parse(await readFile(join(checkout, 'dist/release.json'), 'utf8'));
-  if (release.githubSha !== githubSha || release.sitesSha !== sitesSha || release.sourceTree !== sourceTree || release.projectId !== SITE_TARGET.projectId) stop('cached_release_source');
-  const code = (await Promise.all(files.filter(file => /\.(?:js|html)$/.test(file.path)).map(file => readFile(join(checkout, 'dist', file.path), 'utf8')))).join('\n');
-  if (!code.includes(settings.VITE_SUPABASE_URL) || !code.includes(settings.VITE_SUPABASE_PUBLISHABLE_KEY)) stop('cached_connection');
-  return { project_id: record.project_id, commit_sha: record.commit_sha, archive: record.archive, archive_sha256: record.archive_sha256, asset_hash: record.asset_hash, file_count: record.file_count };
+  if (record?.schemaVersion !== 1 || record.kind !== 'sites_prepared_release' || record.project_id !== SITE_TARGET.projectId ||
+      record.githubSha !== githubSha || record.sourceTree !== sourceTree || record.commit_sha !== sitesSha ||
+      record.settingsFingerprint !== settingsFingerprint || !SHA256.test(record.asset_hash ?? '') ||
+      !Number.isSafeInteger(record.file_count) || record.file_count < 2 || record.archive_sha256 !== hash(await readFile(archive))) stop('preparation_record');
+
+  const dist = join(checkout, 'dist');
+  let release;
+  if (await exists(dist)) {
+    const files = await staticFiles(dist);
+    if (hash(JSON.stringify(files)) !== record.asset_hash || files.length !== record.file_count) stop('cached_assets_changed');
+    release = JSON.parse(await readFile(join(dist, 'release.json'), 'utf8'));
+    const code = (await Promise.all(files.filter(file => /\.(?:js|html)$/.test(file.path)).map(file => readFile(join(dist, file.path), 'utf8')))).join('\n');
+    if (!code.includes(settings.VITE_SUPABASE_URL) || !code.includes(settings.VITE_SUPABASE_PUBLISHABLE_KEY)) stop('cached_connection');
+  } else {
+    // The original preparation record pins the complete bytes and public build settings.
+    const hosting = archivedJson(archive, '.openai/hosting.json');
+    if (hosting?.project_id !== SITE_TARGET.projectId || hosting.static?.directory !== 'dist') stop('archived_release_metadata');
+    release = archivedJson(archive, 'dist/release.json');
+  }
+  if (release?.schemaVersion !== 1 || release.kind !== 'build_source_record' ||
+      release.repository !== 'hwasun-admin-team/hwasun-admin-platform' || release.projectId !== SITE_TARGET.projectId ||
+      release.githubSha !== githubSha || release.sitesSha !== sitesSha || release.sourceTree !== sourceTree) stop('cached_release_source');
+  return { project_id: record.project_id, commit_sha: record.commit_sha, archive, archive_sha256: record.archive_sha256, asset_hash: record.asset_hash, file_count: record.file_count };
 }
 
 export async function prepareSiteRelease(options) {
