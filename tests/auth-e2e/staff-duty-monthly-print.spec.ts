@@ -11,10 +11,13 @@ test("the six-week month prints its calendar, team briefing and institution foot
     calendar: { startOn: "2026-05-10", recurring: false, importance: "normal", color: null },
   }]]) });
 
+  await page.getByRole("group", { name: "업무 범위", exact: true })
+    .getByRole("button", { name: "공유 업무", exact: true }).click();
   const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
   await calendar.getByRole("button", { name: "월간", exact: true }).click();
   const grid = calendar.locator('.shared-duty-calendar-grid[data-mode="month"]');
   await expect(grid.locator(".shared-duty-calendar-cell")).toHaveCount(42);
+  await expect(grid.getByRole("button", { name: "업무 상세 보기 · " + task.title, exact: true })).toBeVisible();
   const briefing = calendar.locator(".shared-calendar-print-briefing");
   const brand = calendar.locator(".shared-calendar-print-brand");
   await expect(briefing).toBeHidden();
