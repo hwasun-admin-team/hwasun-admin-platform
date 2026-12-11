@@ -23,7 +23,7 @@ async function journalService(page: Page) {
     const request = route.request();
     expect(request.method()).toBe("POST");
     expect(actor(request.headers().authorization)).toBe(actors.a);
-    expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true });
+    expect(request.postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true, p_include_receiving: true });
     if (holdEntry) await new Promise<void>(resolve => { entryReleases.push(resolve); });
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({
       contractVersion: "account-access-1", actorId: actors.a, institutions: [], projects: [], requests: [],

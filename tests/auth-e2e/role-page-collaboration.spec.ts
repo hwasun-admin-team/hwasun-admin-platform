@@ -11,7 +11,7 @@ test("checked collaboration pages read only the current page's collections when 
     if (match && collections.has(match[1])) reads.push(match[1]);
   });
   await page.route(educationOrigin + "/rest/v1/rpc/portal_account_entry", route => {
-    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true });
+    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actors.a, p_include_signups: true, p_include_receiving: true });
     return route.fulfill({ json: { contractVersion: "account-access-1", actorId: actors.a, projects: [], requests: [], institutions: [] } });
   });
   let policyReads = 0;

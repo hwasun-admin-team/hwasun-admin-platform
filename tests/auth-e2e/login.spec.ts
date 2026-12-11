@@ -97,7 +97,7 @@ async function mock(
         return ok({ code: "42501", message: "Authentication required" }, 401);
       }
       expect(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
-      expect(body).toEqual({ p_expected_actor_id: ids[active], p_include_signups: true });
+      expect(body).toEqual({ p_expected_actor_id: ids[active], p_include_signups: true, p_include_receiving: true });
       // Legacy collaboration membership does not grant a managed business account.
       return ok({ contractVersion: "account-access-1", actorId: ids[active], institutions: [], projects: [], requests: [] });
     }
@@ -1250,11 +1250,11 @@ test('verified coordinator loads checked account management for its current proj
     replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true, legacyWorkspace: true }));
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true });
+    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(entry) });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true });
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true });
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });
