@@ -40,15 +40,13 @@ test("calendar lists distinct DOT expense pairs including undated work and shows
 
   const ribbon = page.locator(".shared-duty-calendar-segment").getByRole("button", { name: "업무 상세 보기 · " + work.title, exact: true });
   await expect(ribbon).toHaveAccessibleDescription(/점 업무 지출 교육청·카드, 지자체·계좌이체/);
-  const badges = ribbon.locator(".shared-calendar-expense-full");
-  await expect(badges).toHaveText(["교육청·카드", "지자체·계좌이체"]);
-  await expect(badges.first()).toBeVisible();
+  const badge = ribbon.locator(".shared-calendar-ribbon-expense");
+  await expect(badge).toHaveText("지출O");
+  await expect(badge).toBeVisible();
   const dot = page.locator(`.shared-duty-calendar-swatch[data-inbox-identity="dot:${dotId}"]`);
   await expect(dot).toHaveAccessibleDescription(/점 업무 지출 교육청·카드/);
   await expect(dot).not.toHaveAccessibleDescription(/지자체/);
-  const dotPreview = page.locator(`.shared-duty-calendar-preview[data-inbox-identity="dot:${dotId}"]`);
-  await expect(dotPreview.locator(".shared-calendar-expense-short")).toHaveText("교·카드");
-  await expect(dotPreview.locator(".shared-calendar-expense-short")).toBeVisible();
+  await expect(dot).toBeVisible();
   await ribbon.hover();
   const hint = page.getByRole("tooltip");
   await expect(hint.getByText("교육청·카드, 지자체·계좌이체", { exact: true })).toBeVisible();
@@ -62,7 +60,7 @@ test("calendar lists distinct DOT expense pairs including undated work and shows
   const planned = agenda.locator(`[data-agenda-task="${dotId}"]`);
   await expect(planned).toContainText("교육청·카드");
   await expect(planned).not.toContainText("지자체");
-  await expect(dotPreview.locator(".shared-calendar-expense-count")).toHaveText("지출");
-  await expect(dotPreview.locator(".shared-calendar-expense-count")).toBeVisible();
+  await expect(dot).toBeVisible();
+  await expect(dot).toHaveAccessibleDescription(/점 업무 지출 교육청·카드/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 });

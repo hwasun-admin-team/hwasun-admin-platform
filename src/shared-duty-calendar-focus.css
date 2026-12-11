@@ -18,7 +18,7 @@
   color: var(--shared-duty-ink);
 }
 .shared-calendar-focus-surface[data-calendar-focus] > :is(.shared-duty-page-heading,.shared-duty-navigation),
-.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-main > :is(.shared-calendar-quick-rail,.shared-duty-calendar-right) {
+.shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar-main > :is(.shared-calendar-left-rail,.shared-duty-calendar-right) {
   display: none;
 }
 .shared-calendar-focus-surface[data-calendar-focus] .shared-duty-calendar .shared-duty-calendar-main {
