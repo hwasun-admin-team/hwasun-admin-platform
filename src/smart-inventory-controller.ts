@@ -243,7 +243,10 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value.mutationOutcome = "uncertain";
       this.emit(); return false;
     }
-    if (!this.pending && (this.value.phase !== "ready" || !this.value.snapshot?.permissions.write || (command.type === "dispatch" || command.type === "issueRecipientQr" || command.type === "revokeRecipientQr") && !this.value.snapshot.permissions.recipients)) {
+    const permissions = this.value.snapshot?.permissions;
+    const receiving = permissions?.receive && (command.type === "receive" || command.type === "saveItem" && command.expectedRevision === 0);
+    const needsRecipients = command.type === "dispatch" || command.type === "issueRecipientQr" || command.type === "revokeRecipientQr";
+    if (!this.pending && (this.value.phase !== "ready" || !(permissions?.write || receiving) || needsRecipients && !permissions?.recipients)) {
       this.value.message = "현재 물품 수정·수령인 확인 권한을 확인한 뒤 다시 진행하세요.";
       this.emit(); return false;
     }

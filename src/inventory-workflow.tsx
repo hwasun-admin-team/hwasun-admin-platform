@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { inventoryTabNames, inventoryTabs, type InventoryTab } from "./inventory-navigation";
 export { inventoryTabNames, inventoryTabs, type InventoryTab } from "./inventory-navigation";
 
-type NavigationProps = { active: InventoryTab; onSelect: (tab: InventoryTab) => void };
+type NavigationProps = { active: InventoryTab; onSelect: (tab: InventoryTab) => void; tabs?: readonly InventoryTab[] };
 
-export function InventoryWorkspaceTabs({ active, onSelect }: NavigationProps) {
+export function InventoryWorkspaceTabs({ active, onSelect, tabs = inventoryTabs }: NavigationProps) {
   const list = useRef<HTMLDivElement>(null);
   const [vertical, setVertical] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -12,22 +12,22 @@ export function InventoryWorkspaceTabs({ active, onSelect }: NavigationProps) {
     const element = list.current;
     if (!element) return;
     const nav = element.parentElement!;
-    const tabs = Array.from(element.children, child => child as HTMLElement);
+    const tabButtons = Array.from(element.children, child => child as HTMLElement);
     const measure = () => {
       const column = getComputedStyle(element).flexDirection === "column";
       const style = getComputedStyle(nav);
       const available = nav.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
-      const needed = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) + gap * (tabs.length - 1);
+      const needed = tabButtons.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) + gap * (tabButtons.length - 1);
       setVertical(column);
       setOverflowing(!column && needed > available + 1);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(nav);
-    tabs.forEach(tab => observer.observe(tab));
+    tabButtons.forEach(tab => observer.observe(tab));
     return () => observer.disconnect();
-  }, []);
+  }, [tabs]);
   useLayoutEffect(() => {
     const strip = list.current;
     const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -39,13 +39,13 @@ export function InventoryWorkspaceTabs({ active, onSelect }: NavigationProps) {
 
   return <nav className="si-tabs" aria-label="물품 업무">
     <div ref={list} role="tablist" aria-label="물품 업무" aria-orientation={vertical ? "vertical" : "horizontal"}>
-      {inventoryTabs.map((tab, index) =>
+      {tabs.map((tab, index) =>
         <button type="button" role="tab" key={tab} id={"si-tab-" + tab} aria-selected={active === tab}
           aria-controls={"si-panel-" + tab} tabIndex={active === tab ? 0 : -1}
           onClick={() => onSelect(tab)} onKeyDown={event => {
             const forward = vertical ? "ArrowDown" : "ArrowRight";
             const back = vertical ? "ArrowUp" : "ArrowLeft";
-            const count = inventoryTabs.length;
+            const count = tabs.length;
             let next: number;
             if (event.key === forward) next = (index + 1) % count;
             else if (event.key === back) next = (index + count - 1) % count;
@@ -53,7 +53,7 @@ export function InventoryWorkspaceTabs({ active, onSelect }: NavigationProps) {
             else if (event.key === "End") next = count - 1;
             else return;
             event.preventDefault();
-            onSelect(inventoryTabs[next]);
+            onSelect(tabs[next]);
             list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }}>{inventoryTabNames[tab]}</button>)}
     </div>
@@ -61,7 +61,7 @@ export function InventoryWorkspaceTabs({ active, onSelect }: NavigationProps) {
       <span aria-hidden="true">전체 <span className="si-tab-caret" /></span>
       <select aria-label="물품 업무 전체 목록" value={active}
         onChange={event => onSelect(event.target.value as InventoryTab)}>
-        {inventoryTabs.map(tab => <option key={tab} value={tab}>{inventoryTabNames[tab]}</option>)}
+        {tabs.map(tab => <option key={tab} value={tab}>{inventoryTabNames[tab]}</option>)}
       </select>
     </label>}
   </nav>;

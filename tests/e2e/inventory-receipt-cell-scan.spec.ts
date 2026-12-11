@@ -292,6 +292,7 @@ test("compares the crop to the initial receipt value even after a reviewer edite
 
 test("failed and late field reads cannot overwrite reviewed values or cross to another receipt", async ({ page }) => {
   await mount(page);
+  const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
   await page.locator("#oi-receipt-file").setInputFiles([await receiptPdf("first.pdf"), await receiptPdf("second.pdf")]);
   await page.getByRole("button", { name: "first.pdf 문서 선택" }).click();
   const firstName = nameIn(row(page, 0));
@@ -302,11 +303,13 @@ test("failed and late field reads cannot overwrite reviewed values or cross to a
   await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.outcome = "fail"; });
   await readButton(page).click();
   await expect(editor(page)).toContainText("선택 영역에 글자가 없습니다.");
+  await expect(progress).toContainText("2차 선택 영역 재판독 실패");
   await expect(editor(page).getByRole("button", { name: "표에 반영" })).toBeDisabled();
   await expect(firstName).toHaveValue("먼저 검수한 품목");
   await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.outcome = "read"; });
   await readButton(page).click();
   await expect(editor(page).getByLabel("판독값 수정")).toHaveValue("판독 연필");
+  await expect(progress).toContainText("2차 선택 영역 재판독 완료");
   const left = editor(page).getByRole("spinbutton", { name: "왼쪽" });
   await left.fill("");
   await expect(editor(page).getByLabel("판독값 수정")).toHaveCount(0);
@@ -344,6 +347,7 @@ test("failed and late field reads cannot overwrite reviewed values or cross to a
   });
   expect(aborted).toBe(true);
   await expect(firstName).toHaveValue("second.pdf 첫 품목");
+  await expect(progress).toContainText("2차 선택 영역 재판독 미실시");
   await expect(page.getByText("이전 증빙의 늦은 결과", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "first.pdf 문서 선택" }).click();
   await expect(firstName).toHaveValue("직접 고친 최종 품목명");

@@ -78,7 +78,7 @@ async function setup(page: Page, mode: Mode, withPagePolicy = false) {
             if (command.type === "approveLink") admin.accounts.push({ userId: row.userId, email: row.email, name: row.name, kind: "instructor", status: "active", instructorId: command.instructorId, revision: 1, permissions: structuredClone(teacher) });
           }
           if (command.type === "saveAccount") {
-            const old = admin.accounts.find(row => row.userId === command.userId), record: AccessAccount = { userId: command.userId, email: old?.email || "synthetic-new@example.invalid", name: command.name, kind: command.kind, status: command.status, instructorId: command.instructorId, revision: command.expectedRevision + 1, permissions: structuredClone(command.permissions) };
+            const old = admin.accounts.find(row => row.userId === command.userId), record: AccessAccount = { userId: command.userId, email: old?.email || "synthetic-new@example.invalid", name: command.name, kind: command.kind, status: command.status, instructorId: command.instructorId, revision: command.expectedRevision + 1, permissions: structuredClone(command.permissions), inventoryReceiveEligible: old?.inventoryReceiveEligible && command.status === "active" };
             admin.accounts = [record, ...admin.accounts.filter(row => row.userId !== record.userId)];
           }
           if (command.type === "unlinkAccount") { const row = admin.accounts.find(row => row.userId === command.userId); if (row) { row.status = "revoked"; row.revision++; } }
@@ -162,6 +162,41 @@ test("inventory ledger status follows the verified menu and saved account permis
   await expect(status).toHaveCount(0);
 });
 
+test("a verified staff account can save and revoke only the receiving capability", async ({ page }) => {
+  await setup(page, "admin", true);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    for (const admin of [fixture.admin, fixture.state.admin!]) {
+      admin.inventoryReceiveDefaults = true;
+      admin.accounts[0].inventoryReceiveEligible = true;
+    }
+    fixture.emit();
+  });
+  const row = page.locator(`[data-aa-account="${staff}"]`);
+  const edit = row.getByRole("button", { name: "업무 권한 수정", exact: true });
+  const grant = page.getByRole("checkbox", { name: "재고 등록·입고 확정", exact: true });
+  await edit.click();
+  await openAdvancedPermissions(page);
+  await expect(grant).not.toBeChecked();
+  await grant.check();
+  await expect(page.locator('#aa-permission-summary .aa-added')).toHaveText(/재고 등록·입고 확정/);
+  await expect(page.getByRole("checkbox", { name: "물품관리·도서관리 조회", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true })).not.toBeChecked();
+  await page.locator("#aa-account-save").click();
+  await expect(row.locator("[data-aa-inventory-status]")).toHaveText("물품관리 · 재고 등록·입고 확정");
+  await edit.click();
+  await openAdvancedPermissions(page);
+  await grant.uncheck();
+  await page.locator("#aa-account-save").click();
+  await expect(row.locator("[data-aa-inventory-status]")).toHaveCount(0);
+  const commands = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls.map(call => call.command));
+  expect(commands).toMatchObject([
+    { type: "saveAccount", userId: staff, expectedRevision: 2, permissions: { inventory: { read: false, write: false, delete: false, receive: true } } },
+    { type: "saveAccount", userId: staff, expectedRevision: 3, permissions: { inventory: { read: false, write: false, delete: false } } },
+  ]);
+  expect(commands[1]).not.toHaveProperty("permissions.inventory.receive");
+});
+
 test("an unconnected account submits only its own identity and preserves the exact unknown request", async ({ page }) => {
   await setup(page, "entry");
   await expect(page.locator("#ae-link-form")).toBeVisible();
@@ -238,7 +273,7 @@ test("teacher view exposes assigned minimum roster and closes on link or project
   await expect(page.locator("[data-tp-learner]")).toHaveCount(1); await expect(page.getByText("SYNTHETIC_ASSIGNED_LEARNER")).toBeVisible();
   await expect(page.getByText("000-0000-0000", { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-go="기초자료 연결"]')).toBeVisible();
-  if (testInfo.project.name === "mobile") { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await page.screenshot({ path: "/tmp/account-access-teacher-mobile.png", fullPage: true }); }
+  if (testInfo.project.name === "mobile") { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await page.screenshot({ path: testInfo.outputPath("account-access-teacher.png"), fullPage: true }); }
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.entry.projects = []; f.state.entry = structuredClone(f.entry); f.emit(); });
   await expect(page.locator("[data-tp-program]")).toHaveCount(0); await expect(page.getByText("SYNTHETIC_ASSIGNED_LEARNER")).toHaveCount(0);
   await page.evaluate(scope => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.show("teacher", scope); }, otherProject);
@@ -319,7 +354,7 @@ test("candidate revision changes invalidate identity confirmation and directory 
   await page.locator("[data-aa-directory-refresh]").click();
   await expect(page.locator("[data-aa-confirm]")).not.toBeChecked();
   await expect(page.locator("[data-aa-approve]")).toBeDisabled();
-  await page.screenshot({ path: `/tmp/access-review-${testInfo.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("access-review.png"), fullPage: true });
   const duplicate = "93000000-0000-4000-8000-000000000002";
   await page.evaluate(duplicate => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -371,7 +406,7 @@ test("education and administration presets remain editable drafts until an expli
   await expect(page.locator('[data-aa-preset="education"]')).toBeFocused();
   await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
   await expectContainedPage(page);
-  await page.locator(".aa-editor").screenshot({ path: `/tmp/access-presets-editor-${testInfo.project.name}.png` });
+  await page.locator(".aa-editor").screenshot({ path: testInfo.outputPath("access-presets-editor.png") });
   for (const category of ["programs", "learners", "enrollments"]) {
     await expect(page.locator(`[data-aa-permission="${category}.read"]`)).toBeChecked();
     await expect(page.locator(`[data-aa-permission="${category}.write"]`)).toBeChecked();
@@ -391,7 +426,7 @@ test("education and administration presets remain editable drafts until an expli
   await expect(page.locator('[data-aa-permission="inventory.read"]')).toBeChecked();
   await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", true);
   await expectContainedPage(page);
-  await page.screenshot({ path: `/tmp/access-presets-${testInfo.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("access-presets.png"), fullPage: true });
   await page.locator("#aa-account-save").click();
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
   expect(calls).toHaveLength(1);
