@@ -17,7 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 8f79afbbc367b1b56368f98c333a8d2ea9f59666
           persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "8f79afbbc367b1b56368f98c333a8d2ea9f59666"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -26,12 +29,17 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Type check
         run: npm run typecheck
-      - name: Verify release script and sidebar setting
-        run: |
-          node --test tests/sites-verify-live.test.mjs tests/sites-prepare-release.test.mjs .github/workflows/site-release.test.mjs
-          npm test -- tests/shared-duty-calendar-sidebar.test.ts
+      - name: Unit and local SQL tests
+        run: npm test
+      - name: Worktree and delivery guard tests
+        run: npm run test:team
+      - name: Protected preview security tests
+        run: npm run test:cloudflare
+      - name: Build without production connection settings
+        # This job already ran typecheck on the same checkout.
+        run: node scripts/cloudflare-build.mjs --check
 
-  browser-auth:
+  release-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
@@ -42,7 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 8f79afbbc367b1b56368f98c333a8d2ea9f59666
           persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "8f79afbbc367b1b56368f98c333a8d2ea9f59666"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -60,5 +71,75 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
-      - name: Verify calendar for owner and staff
-        run: npm run test:auth-ui -- tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts --reporter=list
+      - name: Verify the common footer and cooperation across accounts
+        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts --reporter=list
+
+  develop-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2056e81e9c6ee72bb46b7c52a199a76b4c0cdea8
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "2056e81e9c6ee72bb46b7c52a199a76b4c0cdea8"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Verify the common footer and cooperation across accounts
+        run: npm run test:auth-ui -- tests/auth-e2e/privacy-notice.spec.ts tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts --reporter=list
+
+  readonly-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8f79afbbc367b1b56368f98c333a8d2ea9f59666
+          persist-credentials: false
+      - name: Verify candidate revision
+        run: test "$(git rev-parse HEAD)" = "8f79afbbc367b1b56368f98c333a8d2ea9f59666"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Verify read-only receipt evidence without writing stock
+        run: npm run test:e2e -- tests/e2e/inventory-evidence-workspace.spec.ts --reporter=list
