@@ -7,7 +7,7 @@
 - **프롬프트:** 본인 AI의 작업 환경에서 아래 요청을 사용합니다. 해당 계정의 실제 AI 기능·GitHub 연결은 본인 환경에서 확인해야 합니다.
 - **미리보기:** 해당 개발 환경의 지원 미리보기로 수정한 소스를 확인합니다. 현재 서비스의 공개 화면은 마지막으로 성공한 게시본이며 개인 작업 미리보기가 아닙니다.
 - **주석:** PR의 파일·줄 의견이나 본인 AI에 전달한 화면 위치/수정 요청을 사용합니다. Sites 네이티브 미리보기 위의 주석 자동 적용은 제공하지 않습니다. PR 의견만 적어 놓으면 자동으로 AI가 코드를 쓰는 봇도 아닙니다.
-- **같은 서비스 반영:** 검사·검토한 정확한 릴리스를 실제 권한이 있는 게시 담당자가 기존 Sites 절차로 올립니다. 현재 CI는 게시 대기 자료만 만들며 자동 게시하지 않습니다.
+- **같은 서비스 반영:** 검사한 정확한 릴리스를 실제 권한이 있는 게시 담당자가 기존 Sites 절차로 올립니다. 현재 CI는 게시 대기 자료만 만들며 자동 게시하지 않습니다.
 
 ## 본인 AI에 붙여 넣을 작업 요청
 
@@ -35,12 +35,12 @@ npm run team:access -- --github-access available --sites-access unavailable
 
 결과는 GitHub 개발은 계속하고, 미리보기는 개인 개발 환경에서 열며, 게시는 권한 있는 담당자에게 넘기도록 안내합니다. 이 명령은 네트워크·계정 조회·인증 발급·권한 변경을 하지 않으며 입력한 접근 상태를 독립 검증하지 않습니다. Sites 상태는 owner/editor/viewer/unavailable/unknown, GitHub 상태는 available/unavailable을 받습니다.
 
-## 검토·릴리스 인계
+## 릴리스 인계
 
-1. 개인 변경 PR을 검토한 뒤 develop에 통합합니다. 기존 절차대로 게시할 범위를 release/production에 반영합니다.
+1. 개인 변경 PR의 검사 결과를 확인한 뒤 develop에 통합합니다. 기존 절차대로 게시할 범위를 release/production에 반영합니다.
 2. Site release checks가 해당 커밋의 회귀검사를 통과해야 게시 대기 artifact를 만듭니다. schemaVersion 2의 sites-readiness.json에는 고정 저장소/Site ID, 정확한 GitHub SHA/트리, release ref, 실행 요청자와 CI run/attempt 링크가 포함됩니다.
-3. review.state는 not_verified, publication.state는 not_started이며 automatic은 false입니다. 생성기를 실행하거나 JSON을 작성하는 행위는 검토 승인·배포 권한·게시 성공이 아닙니다. artifact는 사용자 입력과 같은 검증 대상이며 내용을 그대로 명령으로 실행하지 않습니다.
-4. 게시 담당자는 GitHub에서 정확한 커밋의 실제 CI 결과·릴리스 차이·검토/승인 범위를 다시 확인합니다. 현재 release/production HEAD와 다르면 오래된 요청을 게시하지 않습니다. 진행 중 배포와 겹치지 않게 합니다.
+3. review.state는 not_verified, publication.state는 not_started이며 automatic은 false입니다. 생성기를 실행하거나 JSON을 작성하는 행위는 사용자 게시 지시·배포 권한·게시 성공이 아닙니다. artifact는 사용자 입력과 같은 검증 대상이며 내용을 그대로 명령으로 실행하지 않습니다.
+4. 게시 담당자는 GitHub에서 정확한 커밋의 실제 CI 결과·릴리스 차이·사용자 게시 범위를 다시 확인합니다. 현재 release/production HEAD와 다르면 오래된 요청을 게시하지 않습니다. 진행 중 배포와 겹치지 않게 합니다.
 5. 본인 네이티브 Sites에서 현재 역할·ID·URL·public 범위를 확인한 뒤 기존 [배포 절차](DEPLOYMENT-SETUP.md)를 실행합니다. 실패한 다른 계정의 접근을 우회하거나 인증값을 공유하지 않습니다.
 6. 실제 saved version과 deployment 성공, 같은 주소를 확인한 뒤에만 사이트 반영 완료로 기록합니다. 각 계정의 독립 미리보기·주석·게시 검증은 별도로 남깁니다.
 

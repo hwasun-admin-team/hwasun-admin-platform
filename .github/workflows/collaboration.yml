@@ -1,4 +1,4 @@
-name: Collaboration checks
+name: Automated release verification
 
 # Early development: full checks run only on explicit dispatch or release workflow calls.
 on:
@@ -508,8 +508,9 @@ jobs:
             docker --host=unix:///var/run/docker.sock rm --force hwasun-staff-directory-pg
           fi
 
-  collaboration-check:
-    # Stable final check: skipped or cancelled required jobs never count as passing.
+  record-validation:
+    name: Record automated validation evidence
+    # A skipped or cancelled required job cannot produce a successful validation record.
     if: always()
     needs: [plan, core, browser-demo, browser-auth, education-postgres-check, presentation]
     runs-on: ubuntu-24.04
