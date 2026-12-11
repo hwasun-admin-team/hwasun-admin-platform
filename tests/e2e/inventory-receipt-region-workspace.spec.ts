@@ -80,6 +80,7 @@ async function correctCandidateName(page: Page, value: string) {
 test("failed and discarded crops preserve reviewed values; append changes only the item rows", async ({ page }) => {
   await mount(page);
   await chooseImage(page);
+  const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
   const name = page.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true });
   await name.fill("담당자가 고친 품목");
   await page.locator("#oi-purchase-vendor").fill("담당자가 고친 거래처");
@@ -88,11 +89,13 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await setOutcome(page, "fail");
   await read(page).click();
   await expect(page.locator("#si-notice")).toContainText("영역에 품목이 없습니다");
+  await expect(progress).toContainText("2차 선택 영역 재판독 실패");
   await expect(result(page)).toHaveCount(0);
   await expect(name).toHaveValue("담당자가 고친 품목");
   await setOutcome(page, "hold");
   await read(page).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as RegionWindow).regionProbe.release)).toBe(true);
+  await expect(progress).toContainText("2차 선택 영역 재판독 중");
   await regionEditor(page).getByRole("button", { name: "닫기", exact: true }).click();
   const aborted = await page.evaluate(() => {
     const probe = (window as unknown as RegionWindow).regionProbe;
@@ -100,6 +103,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
     return probe.calls.at(-1)?.signal?.aborted;
   });
   expect(aborted).toBe(true);
+  await expect(progress).toContainText("2차 선택 영역 재판독 취소");
   await expect(regionEditor(page)).toHaveCount(0);
   await expect(name).toHaveValue("담당자가 고친 품목");
   await openRegion(page);
@@ -107,6 +111,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await setOutcome(page, "success");
   await read(page).click();
   await expect(result(page)).toContainText("영역 판독 품목");
+  await expect(progress).toContainText("2차 선택 영역 재판독 완료");
   await correctCandidateName(page, "폐기할 품명");
   await expect(rows(page)).toHaveCount(1);
   await expect(itemNames(page)).toHaveValue("담당자가 고친 품목");
@@ -125,6 +130,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
   await expect(rows(page)).toHaveCount(2);
   await expect(itemNames(page).nth(0)).toHaveValue("담당자가 고친 품목");
   await expect(itemNames(page).nth(1)).toHaveValue("원본 대조 후 고친 품명");
+  await expect(progress).toContainText("검수표 2품목");
   await expect(page.locator("#oi-purchase-vendor")).toHaveValue("담당자가 고친 거래처");
   await expect(regionEditor(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
@@ -157,6 +163,8 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
   await page.locator("#si-region-replace").click();
   await expect(rows(page)).toHaveCount(1);
   await expect(itemNames(page)).toHaveValue("영역 판독 품목");
+  await expect(page.getByRole("status", { name: "문서 판독·검수 상태" }))
+    .toContainText("1차 판독 실패 · 2차 선택 영역 재판독 완료");
   await expect(regionEditor(page)).toHaveCount(0);
 });
 

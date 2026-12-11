@@ -26,6 +26,7 @@ export function accessRouteAllowed(project: PageAccessScope, page: string, appro
   if (["안내", "내 계정", "계정 생성", "내정보", "도움말"].includes(page)) return true;
   if (project.mode === "operator") return true;
   if (page === (project.mode === "instructor" ? "외부강사 대시보드" : "직원 대시보드")) return true;
+  if (page === "구매·물품" && project.mode === "staff" && !approvedVolunteer && project.permissions?.inventory.receive === true) return true;
   if (isCommonDocumentPage(page) && (project.mode !== "staff" || approvedVolunteer)) return false;
   const category = categoryForPage(page);
   if (!category || !project.permissions?.[category]?.read) return false;

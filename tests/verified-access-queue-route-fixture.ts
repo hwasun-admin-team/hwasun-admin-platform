@@ -81,7 +81,7 @@ export async function mockVerifiedAccessQueue(page: Page) {
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     const actorId = actor(route);
     expect(route.request().method()).toBe("POST");
-    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true });
+    expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: actorId, p_include_signups: true, p_include_receiving: true });
     if (actorId === ids.applicant) { expect(verified).toBe(true); registerVerifiedSignup(); }
     const account = base.accounts.get(actorId), active = account?.status === "active";
     const operator = actorId === ids.operator;
@@ -100,7 +100,7 @@ export async function mockVerifiedAccessQueue(page: Page) {
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
     const actorId = actor(route), body = route.request().postDataJSON();
     expect(route.request().method()).toBe("POST");
-    expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId, p_include_signups: true });
+    expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId, p_include_signups: true, p_include_receiving: true });
     if (actorId !== ids.operator) return ok(route, { code: "42501" }, 403);
     base.calls.push({ kind: "admin", actor: actorId, projectId: ids.project });
     return ok(route, { contractVersion: "account-access-1", projectId: ids.project,

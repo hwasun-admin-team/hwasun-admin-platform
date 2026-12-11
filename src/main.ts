@@ -445,6 +445,8 @@ function syncStageNotifications() {
   }, revision);
 }
 function canOpenPage(page: string) {
+  const inventory = cloud?.accountAccess?.permissions.inventory;
+  if (page === libraryPage && inventory?.receive && !inventory.read) return false;
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);
 }
 function withinBusinessScope(page: string): boolean {
@@ -492,6 +494,11 @@ const operatorWorkspace = new OperatorAccessWorkspace(operatorAccess);
 function currentPermissions(): AccessPermissions | null {
   if (!cloud || !connected) return null;
   return cloud.accountAccess?.permissions ?? fullAccessPermissions();
+}
+function hasInventoryWorkspaceAccess() {
+  const page = "구매·물품";
+  const inventory = currentPermissions()?.inventory;
+  return canOpenPage(page) && withinBusinessScope(page) && !!(inventory?.read || inventory?.receive);
 }
 const libraryPage = "도서관리";
 let librarySession: { key: string; root: Root; host: HTMLElement } | null = null;
@@ -607,7 +614,7 @@ const inventoryOperations = new SmartInventoryWorkspace(operations, {
   // The repository temporarily clears projectId while authenticating a reload.
   // Keep the verified draft owner stable; accessReady hides it until reverified.
   scope: () => verifiedDraftScope.user && verifiedDraftScope.project && authUserId === verifiedDraftScope.user ? { userId: verifiedDraftScope.user, projectId: verifiedDraftScope.project } : null,
-  accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && !!currentPermissions()?.inventory.read,
+  accessReady: () => tab === "구매·물품" && connected && !loadingData && !isTeacherAccount() && hasInventoryWorkspaceAccess(),
   ocr: inventoryReceiptOCR,
   readEvidence: createInventoryEvidenceReader(inventoryReceiptOCR),
   readEvidenceRegion: createInventoryRegionReader(inventoryReceiptOCR),
@@ -1544,7 +1551,7 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
         else foundationLibrary.disconnect();
         if (!isTeacherAccount()) {
           operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" && tab !== libraryPage || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext() || needsEvaluationData());
-          smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && !!currentPermissions()?.inventory.read);
+          smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && hasInventoryWorkspaceAccess());
           people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext() || isOperationsEducation() && !!currentPermissions()?.instructors.read || needsEvaluationData() && !!currentPermissions()?.instructors.read);
           peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
         }

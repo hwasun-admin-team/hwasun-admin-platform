@@ -246,9 +246,15 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withActorLabels ? ["actorLabels"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withExpiries ? ["stockExpiries"] : []), ...(withPurposes ? ["purposeGroups", "itemPurposes"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
-  const permissions = exact(row.permissions, ["read", "write", "recipients"]);
-  if (permissions.read !== true || typeof permissions.write !== "boolean" || typeof permissions.recipients !== "boolean") fail();
+  const hasReceive = object(row.permissions) && Object.hasOwn(row.permissions, "receive");
+  const permissions = exact(row.permissions, ["read", "write", "recipients", ...(hasReceive ? ["receive"] : [])]);
+  if (typeof permissions.read !== "boolean" || typeof permissions.write !== "boolean" || typeof permissions.recipients !== "boolean" ||
+      hasReceive && permissions.receive !== true || !permissions.read && (!hasReceive || permissions.write || permissions.recipients)) fail();
   const operations = inventoryOperations(row.operations, scope.projectId.toLowerCase(), permissions.recipients);
+  if (!permissions.read && (operations.learners.length || operations.purchases.length || operations.movements.length ||
+      ["recipients", "transactions", "events", "labels", "inspections", "quarterlyAudits", "itemRegistrations", "stockExpiries"].some(key =>
+        Object.hasOwn(row, key) && array(row[key], 100000).length > 0) ||
+      withNumbers || withClosures || withCorrections || withActorLabels || withAuditMethods || withPurposes)) fail("입고 업무 범위를 벗어난 원장 응답입니다.");
   const itemIds = new Set(operations.items.map(item => item.id));
   const closedOrders = withClosures ? array(row.closedOrders, 100000).map((value): InventoryClosedOrder => {
     const entry = exact(value, ["orderId", "itemId", "orderNote", "reason", "closedAt", "actorId", "receivedQuantity"]);
@@ -326,7 +332,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     });
     unique(actorLabels.map(label => label.actorId));
   }
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: true, write: permissions.write, recipients: permissions.recipients }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withPurposes ? parseItemPurposes(row, itemIds, transactions) : {}), ...(actorLabels ? { actorLabels } : {}), ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...catalog, ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: permissions.read, write: permissions.write, recipients: permissions.recipients, ...(hasReceive ? { receive: true as const } : {}) }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withPurposes ? parseItemPurposes(row, itemIds, transactions) : {}), ...(actorLabels ? { actorLabels } : {}), ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...catalog, ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
 }
 
 /** A new client must not mistake a missing migration for an empty label list. */

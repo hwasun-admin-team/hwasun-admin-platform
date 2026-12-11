@@ -21,9 +21,13 @@ export interface PeopleLifecycleRepository {
 }
 type SignupReadRPC = "portal_account_entry" | "portal_account_admin";
 
-/** Only a missing opt-in overload can fall back to the older read projection. */
+/** Only a missing opt-in overload can fall back to an older read projection. */
 export async function fetchSignupAwareAccess(client: SupabaseClient, name: SignupReadRPC, parameters: Record<string, unknown>, checkCurrent: () => void) {
-  const response = await client.rpc(name, { ...parameters, p_include_signups: true });
+  const signupParameters = { ...parameters, p_include_signups: true };
+  const receiving = await client.rpc(name, { ...signupParameters, p_include_receiving: true });
+  checkCurrent();
+  if (receiving.error?.code !== "PGRST202") return { response: receiving, withSignups: true };
+  const response = await client.rpc(name, signupParameters);
   checkCurrent();
   if (response.error?.code !== "PGRST202") return { response, withSignups: true };
   const legacy = await client.rpc(name, parameters);

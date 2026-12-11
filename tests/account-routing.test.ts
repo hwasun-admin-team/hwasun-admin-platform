@@ -22,6 +22,30 @@ it("lets staff open only granted categories and their own dashboard", () => {
   expect(accessRouteAllowed(scope, "직원 대시보드")).toBe(true); expect(accessRouteAllowed(scope, "기관·기준정보")).toBe(false);
   expect(accessRouteAllowed(scope, "사용자·권한")).toBe(false);
 });
+it("opens the inventory navigation for a receiver only if the verified role permits it", () => {
+  const scope = base();
+  scope.permissions.inventory.receive = true;
+  expect(accessRouteAllowed(scope, "구매·물품")).toBe(true);
+  expect(accessRouteAllowed(scope, "구매·물품", true)).toBe(false);
+  expect(accessRouteAllowed(scope, "도서관리")).toBe(false);
+  expect(accessRouteAllowed({ ...scope, mode: "instructor" }, "구매·물품")).toBe(false);
+  const page = "operations-inventory";
+  const policy: RolePageAccessSnapshot = {
+    contractVersion: "role-page-5", projectId: scope.id, actorId: "97000000-0000-4000-8000-000000000003",
+    role: "education", canManage: false, legacyWorkspace: false, revision: 1,
+    allowedPages: [page], mandatoryPages: ["home", "account", "profile", "help"],
+    blockedPages: [], roleExceptionPages: [], personalPages: [page],
+  };
+  const context: AdministrationContext = {
+    role: "staff", staffFocus: "education", verified: true, developmentAccess: false,
+    pagePolicy: policy, accountMode: "staff", accountPermissions: scope.permissions,
+  };
+  expect(administrationVisible(findScreen("구매·물품")!, context)).toBe(true);
+  expect(administrationVisible(findScreen("도서관리")!, context)).toBe(false);
+  expect(administrationVisible(findScreen("구매·물품")!, {
+    ...context, pagePolicy: { ...policy, allowedPages: [], blockedPages: [page], personalPages: [] },
+  })).toBe(false);
+});
 it("limits teachers to the dedicated assigned-program and document views", () => {
   const scope = base("instructor"); scope.permissions.programs.read = scope.permissions.enrollments.read = scope.permissions.documents.read = true;
   expect(accessRouteAllowed(scope, "외부강사 대시보드")).toBe(true); expect(accessRouteAllowed(scope, "교육과정")).toBe(true);

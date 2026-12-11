@@ -34,6 +34,8 @@ const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "ED
 export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
   if (screen.page === staffDutyPage) return context.staffDutyAccess === true;
   if (!policyShowsPage(context.pagePolicy, screen.page)) return false;
+  const inventory = context.accountPermissions?.inventory;
+  if (screen.page === "도서관리" && inventory?.receive && !inventory.read) return false;
   return pageAccessException(context.pagePolicy, screen.page) || administrationBusinessVisible(screen, context);
 }
 
