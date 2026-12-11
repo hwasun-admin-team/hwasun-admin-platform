@@ -86,8 +86,12 @@ dl.shared-duty-drawer-category,
 }
 .shared-duty-summary-facts > .shared-duty-fact-wide { grid-column: 1 / -1; }
 .shared-duty-drawer-summary .shared-duty-summary-facts > div { grid-template-columns: 4rem minmax(0, 1fr); gap: 4px; }
-.shared-duty-summary-tools { width: 100%; }
-.shared-duty-summary-tools .shared-duty-drawer-end-actions { margin-inline-start: auto; }
+.shared-duty-summary-tools { width: 100%; gap: 3px; }
+.shared-duty-summary-tools .shared-duty-drawer-end-actions { margin-inline-start: auto; gap: 3px; }
+.shared-duty-task-drawer .shared-duty-drawer-statuses .duty-share-trigger {
+  border-color: var(--drawer-line);
+  color: var(--drawer-accent);
+}
 .shared-duty-drawer-actions button { min-height: 44px; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete { border-color: #45806c; color: #145e4f; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete:not(:disabled):hover { border-color: #145e4f; background: #edf5f0; }
@@ -411,8 +415,8 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer .workflow-timeline-panel > .workflow-purchase-picker > button,
 .shared-duty-task-drawer .workflow-timeline-panel .workflow-link-retry button { color: var(--drawer-muted); }
 .shared-duty-task-drawer .workflow-dot-material-summary:hover { background: var(--drawer-pale); color: var(--drawer-accent); }
-.shared-duty-task-drawer .workflow-action-icon:not([data-icon="remove"]) { color: var(--drawer-muted); }
-.shared-duty-task-drawer .workflow-action-icon:not([data-icon="remove"]):is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--drawer-accent); background: var(--drawer-pale); }
+.shared-duty-task-drawer .workflow-action-icon:not([data-icon="remove"], .shared-duty-drawer-danger, .duty-share-trigger) { color: var(--drawer-muted); }
+.shared-duty-task-drawer .workflow-action-icon:not([data-icon="remove"], .shared-duty-drawer-danger):is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--drawer-accent); background: var(--drawer-pale); }
 .shared-duty-task-drawer :is(button, input, select, textarea, summary):focus-visible { outline-color: var(--drawer-accent); }
 .shared-duty-task-drawer .staff-workflow-workspace :is(select, textarea, input:not([type="checkbox"])),
 .shared-duty-task-drawer .staff-workflow-workspace button:not(.workflow-action-icon, .workflow-stage-marker, .workflow-primary, [role="menuitem"], .workflow-purchase-picker > button, .workflow-link-retry button),
@@ -421,12 +425,6 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer button.shared-duty-drawer-complete:enabled:hover { border-color: var(--drawer-accent); background: var(--drawer-pale); }
 @media (max-width: 36rem) {
   .shared-duty-task-drawer { --drawer-inline-padding: 12px; }
-}
-
-.shared-duty-summary-tools .shared-duty-saved-relations-trigger {
-  padding-inline: 10px;
-  color: var(--drawer-accent);
-  font-weight: 650;
 }
 .shared-duty-saved-relations {
   display: grid;

@@ -13,6 +13,18 @@ button.workflow-action-icon.workflow-action-icon {
   color: #315b52;
   line-height: 1;
 }
+button.workflow-action-icon.workflow-action-labelled {
+  align-content: center;
+  grid-template-columns: max-content;
+  justify-content: center;
+  row-gap: 2px;
+}
+.workflow-action-caption {
+  font-size: 7pt;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
 button.workflow-action-icon:not(:disabled):hover, button.workflow-action-icon:focus-visible {
   border-color: #9ab9ae;
   background: #edf5f0;

@@ -4,7 +4,7 @@ import { seoulToday } from "./directory-presentation";
 import { CaseFiles, StageMaterialShelf } from "./workflow-stage-material-shelf";
 import { CalendarDrawerDraftContext, type CalendarDraftRef, useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { stageMaterials } from "./workflow-stage-materials";
-import { dutyStageSnapshot, type DutyStageSnapshot, type DutyStageTarget } from "./shared-duty-detail-overview";
+import { DutyStageProgressSummary, dutyStageSnapshot, type DutyDotTarget, type DutyStageSnapshot, type DutyStageTarget } from "./shared-duty-detail-overview";
 import { CalendarTimelineMaterials, type CalendarTimelineCompanion } from "./calendar-timeline-companion";
 import { dutyAssigneeLabel, dutyAssignees, isDutyAssignedTo } from "./shared-duty-assignees";
 import { createDutySearch } from "./shared-duty-search";
@@ -78,7 +78,12 @@ type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active"
   relatedCases?: WorkflowCaseSummary[];
   initialStepTitle?: string;
 };
-type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string; dotOccurrenceOn?: string | null; relatedDuties?: ReactNode; stageJump?: RefObject<((target: DutyStageTarget) => void) | null>; onStageSummary?: (value: DutyStageSnapshot) => void; companion?: CalendarTimelineCompanion };
+type CalendarProgressSummary = {
+  target: HTMLDivElement | null;
+  taskId: string;
+  onOpenItem?: (target: DutyStageTarget) => void;
+};
+type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string; dotOccurrenceOn?: string | null; relatedDuties?: ReactNode; stageJump?: RefObject<((target: DutyStageTarget) => void) | null>; onStageSummary?: (value: DutyStageSnapshot) => void; progressSummary?: CalendarProgressSummary; companion?: CalendarTimelineCompanion };
 type View = "open" | "closed" | "standards" | "materials";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
@@ -428,7 +433,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
 }
 
 function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
-  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, initialOriginalId, dotOccurrenceOn = null, calendarDrawer = false, inputsLocked = false, relatedDuties, onStageSummary, stageJump, companion }: {
+  onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, initialOriginalId, dotOccurrenceOn = null, calendarDrawer = false, inputsLocked = false, relatedDuties, onStageSummary, stageJump, progressSummary, companion }: {
   id: string;
   tasks?: readonly SharedDuty[];
   allCases?: WorkflowCaseSummary[];
@@ -456,6 +461,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   relatedDuties?: ReactNode;
   onStageSummary?: (value: DutyStageSnapshot) => void;
   stageJump?: CalendarPanelProps["stageJump"];
+  progressSummary?: CalendarProgressSummary;
   companion?: CalendarTimelineCompanion;
 }) {
   const [details, setDetails] = useState<WorkflowDetails | null>(null);
@@ -481,6 +487,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [feedback, setFeedback] = useState("");
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [summaryDot, setSummaryDot] = useState<{ target: DutyDotTarget; occurrenceOn: string | null }>();
+  const retainedSummaryDot = summaryDot && summaryDot.occurrenceOn === dotOccurrenceOn ? summaryDot.target : undefined;
   const [occurrencePlans, setOccurrencePlans] = useState<{ api: WorkflowApi; date: string; caseId: string; rows: WorkflowDotPlan[] }>();
   useEffect(() => {
     if (!dotOccurrenceOn) return;
@@ -841,9 +849,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   // while loading so open DOT material panels and their drafts stay mounted.
   const stageProjection = useMemo(() => !readError && snapshot?.id === id
     ? dutyStageSnapshot(snapshot, dotOccurrenceOn ? { date: dotOccurrenceOn, plans: plansForDate } : undefined,
-      calendarDrawer ? { files: filesLoading || filesError ? null : files, links: stepLinks } : undefined)
+      calendarDrawer ? { files: filesLoading || filesError ? null : files, links: stepLinks } : undefined, retainedSummaryDot)
     : undefined,
-  [id, readError, snapshot, dotOccurrenceOn, plansForDate, calendarDrawer, filesLoading, filesError, files, stepLinks]);
+  [id, readError, snapshot, dotOccurrenceOn, plansForDate, calendarDrawer, filesLoading, filesError, files, stepLinks, retainedSummaryDot]);
   const stageProgress = useMemo<DutyStageSnapshot>(() => !loading && stageProjection ? stageProjection
     : { id, state: readError ? "error" : "loading" }, [id, loading, readError, stageProjection]);
   useEffect(() => { onStageSummary?.(stageProgress); }, [onStageSummary, stageProgress]);
@@ -1136,6 +1144,25 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     };
   }
 
+  function canToggleDot(step: CaseStep, dot: WorkflowStageSubtask) {
+    if (!dotOccurrenceOn) return true;
+    const plan = plansForDate?.find(row => row.stepKey === step.key && row.dotKey === dot.key);
+    return plan ? plan.canManage || plan.canWork : snapshot?.assigneeId === scope.userId || review;
+  }
+
+  function summaryCompletion(target: DutyDotTarget) {
+    const step = snapshot?.steps.find(candidate => candidate.key === target.stepKey);
+    const dot = step?.subtasks?.find(candidate => candidate.key === target.dotKey);
+    if (!step || !dot || !canToggleDot(step, dot)) return;
+    const toggle = dotCompletionAction(step);
+    if (!toggle) return;
+    return () => {
+      if (timelineActionsLocked || !active()) return;
+      setSummaryDot({ target, occurrenceOn: dotOccurrenceOn });
+      toggle(dot);
+    };
+  }
+
   function endStageDrag() {
     stagePointer.current = null;
     setDraggedStep(null);
@@ -1186,6 +1213,10 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     {dotPlanTarget && snapshot && <DotPlanEditor api={api.dotPlans} target={dotPlanTarget} primaryId={snapshot.assigneeId} actorId={scope.userId}
       files={files} filesReady={!filesLoading && !filesError} loadPeople={loadHelpRecipients}
       onClose={() => setDotPlanTarget(null)} onSaved={onChanged} />}
+    {progressSummary?.target && createPortal(
+      <DutyStageProgressSummary taskId={progressSummary.taskId} caseId={id} stage={stageProjection ?? stageProgress}
+        onOpenItem={progressSummary.onOpenItem} completionFor={summaryCompletion} completionLocked={timelineActionsLocked} />,
+      progressSummary.target)}
     {companion?.target && companion.selection && createPortal(inspectedStage && (!companion.selection.dotKey || inspectedDot)
       ? <CalendarTimelineMaterials key={JSON.stringify(companion.selection)} step={inspectedStage} dot={inspectedDot}
         done={inspectedDot && (dotOccurrenceOn ? plansForDate?.some(plan => plan.stepKey === inspectedStage.key && plan.dotKey === inspectedDot.key && plan.done) : inspectedDot.done)}
@@ -1402,10 +1433,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                 inspectedDotKey={step.key === inspectedStage?.key ? inspectedDot?.key : undefined}
                 onHelp={(edit || review) && editing?.key !== step.key ? dot => composeStageHelp(id, step.key, { dotKey: dot.key }) : undefined}
                 doneFor={dotOccurrenceOn ? dot => !!plansForDate?.find(plan => plan.stepKey === step.key && plan.dotKey === dot.key)?.done : undefined}
-                canToggleDot={dotOccurrenceOn ? dot => {
-                  const plan = plansForDate?.find(row => row.stepKey === step.key && row.dotKey === dot.key);
-                  return plan ? plan.canManage || plan.canWork : snapshot.assigneeId === scope.userId || review;
-                } : undefined}
+                canToggleDot={dot => canToggleDot(step, dot)}
                 onAdd={!calendarDrawer && canEditStep(step) ? () => openTimelineEditor({ kind: "addDot", step }) : undefined}
                 onPlan={open && !details.workCompletedAt && (step.requirement !== "required" || step.status !== "skipped") && (snapshot.assigneeId === scope.userId || review) ? dot => setDotPlanTarget({
                   caseId: id, stepKey: step.key, dotKey: dot.key, title: dot.title, occurrenceOn: dotOccurrenceOn,
@@ -1459,14 +1487,16 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
                     stageFiles={files.filter(file => file.stepKey === step.key && file.kind === "material" && !file.originalFileId)}
                     filesReady={!filesLoading && !filesError} dots={step.subtasks ?? []}
                     editable={edit || review} locked={locked || keepsDraft} records={helpRecords} loadRecipients={loadHelpRecipients} onPending={setHelpBusy} />
-                  <WorkflowActionButton icon="memo" label="단계 메모" aria-expanded={memoStep === step.key} disabled={locked || keepsDraft}
+                  <WorkflowActionButton icon="memo" label="단계 메모" caption="메모" aria-expanded={memoStep === step.key} disabled={locked || keepsDraft}
                     onClick={() => setMemoStep(memoStep === step.key ? null : step.key)} />
                   {edit && step.status !== "skipped" && step.status !== "not_applicable" && <WorkflowActionButton
-                    icon="check" label={step.title + (step.status === "done" ? " 단계 완료 취소" : " 단계 완료")}
+                    icon={step.status === "done" ? "undo" : "check"} label={step.title + (step.status === "done" ? " 단계 완료 취소" : " 단계 완료")}
+                    caption={step.status === "done" ? "완료 취소" : "완료"}
                     tooltip={step.status === "done" ? "단계 완료 취소" : "단계 완료"} aria-pressed={step.status === "done"}
                     disabled={timelineActionsLocked} onClick={() => command({ op: "step", id, expectedRevision: snapshot.revision,
                       stepKey: step.key, status: step.status === "done" ? "active" : "done", note: step.note, followUpOn: null })} />}
-                  {calendarDrawer && (edit || materials.length > 0) && <WorkflowActionButton data-stage-file-trigger="tools" icon={materials.length ? "attach" : "add"}
+                  {calendarDrawer && (edit || materials.length > 0) && <WorkflowActionButton data-stage-file-trigger="tools" icon={showStageFiles || materials.length ? "attach" : "add"}
+                    caption={showStageFiles || materials.length ? "자료함" : "자료 추가"}
                     label={step.title + (showStageFiles ? " 자료함 접기" : materials.length ? " 자료함 열기" : " 자료 추가")}
                     tooltip={showStageFiles ? "자료함 닫기" : materials.length ? "단계 자료함" : "단계 공통 자료 추가"}
                     aria-expanded={uploaderStep === step.key} aria-controls={uploaderStep === step.key ? uploaderId : undefined}
@@ -1588,13 +1618,13 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
 }
 
 export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, initialStepKey, dotOccurrenceOn, client, scope, active, canManage, onOpenMap,
-  onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked, relatedDuties, onStageSummary, stageJump, companion }: CalendarPanelProps) {
+  onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked, relatedDuties, onStageSummary, stageJump, progressSummary, companion }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
     <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
-      dialogMode="evidence" calendarDrawer onStageSummary={onStageSummary} stageJump={stageJump} companion={companion} relatedDuties={relatedDuties} dotOccurrenceOn={dotOccurrenceOn} initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
+      dialogMode="evidence" calendarDrawer onStageSummary={onStageSummary} stageJump={stageJump} progressSummary={progressSummary} companion={companion} relatedDuties={relatedDuties} dotOccurrenceOn={dotOccurrenceOn} initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
   </div>;
