@@ -14,7 +14,8 @@ test('validated release produces only a pending handoff with exact Site identity
   assert.match(workflow, /needs: validate/);
   assert.match(workflow, /VALIDATION_RESULT: \$\{\{ needs\.validate\.result \}\}/);
   assert.match(workflow, /run: node scripts\/sites-handoff\.mjs/);
-  assert.match(workflow, /No website was published/);
+  assert.match(workflow, /This workflow does not publish/);
+  assert.match(workflow, /sites-verify-live\.mjs .*--snapshot/);
   assert.match(workflow, /path: \.release\/sites-readiness\.json/);
   assert.match(builder, /state: 'awaiting_sites_publication'/);
   assert.match(builder, /appgprj_6ae94f0251048191b9645ccf5f5eca2d/);
