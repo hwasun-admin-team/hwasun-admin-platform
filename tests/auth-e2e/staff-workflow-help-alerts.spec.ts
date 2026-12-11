@@ -86,13 +86,15 @@ for (const width of [598, 360]) {
     await refresh();
     await expect(toasts.getByText(quiet.caseTitle, { exact: true })).toHaveCount(0);
     await bell().click();
-    const restore = page.getByRole("button", { name: "팝업 알림 켜기", exact: true });
-    await expect(restore).toBeVisible();
+    const preference = page.getByRole("switch", { name: "팝업 알림", exact: true });
+    await expect(preference).toBeVisible();
+    await expect(preference).not.toBeChecked();
     await expect(page.locator("[data-stage-notification-list]")).toContainText(quiet.caseTitle);
     await page.reload();
-    await expect(restore).toBeVisible();
-    await restore.click();
-    await expect(page.getByRole("button", { name: "팝업 알림 끄기", exact: true })).toBeVisible();
+    await expect(preference).toBeVisible();
+    await expect(preference).not.toBeChecked();
+    await preference.press("Space");
+    await expect(preference).toBeChecked();
     await expect(toasts.getByText(quiet.caseTitle, { exact: true })).toHaveCount(0);
 
     await page.locator("[data-stage-notification-list]").getByRole("link", { name: new RegExp(quiet.caseTitle) }).click();

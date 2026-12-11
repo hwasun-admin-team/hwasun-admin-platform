@@ -1,0 +1,41 @@
+name: Verify PR 383 decisions
+on:
+  push:
+    branches:
+      - collab/wngk1149-spec/verify-pr-383-20261211
+permissions:
+  contents: read
+jobs:
+  browser-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Type check
+        run: npm run typecheck
+      - name: Verify received and sent notices and dismissal settings
+        run: npm run test:auth-ui -- tests/auth-e2e/staff-stage-notification-inbox.spec.ts tests/auth-e2e/staff-workflow-help-alerts.spec.ts --reporter=list
