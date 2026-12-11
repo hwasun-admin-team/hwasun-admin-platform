@@ -1036,6 +1036,12 @@
     min-inline-size: min(40px, 100%);
     min-block-size: 44px;
   }
+  .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-week:has(.shared-duty-calendar-date-head > button:nth-of-type(4)) {
+    --calendar-date-height: 84px;
+  }
+  .shared-duty-calendar-board[data-calendar-width~="compact"] .shared-duty-calendar-week:has(.shared-duty-calendar-date-head > button:nth-of-type(6)) {
+    --calendar-date-height: 100px;
+  }
 }
 
 @page shared-duty-month {
