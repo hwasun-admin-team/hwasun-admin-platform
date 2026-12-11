@@ -1314,7 +1314,7 @@ export class SmartInventoryWorkspace {
         const ledger = this.snapshot();
         const alreadyRecorded = ledger ? matchesRecordedIntake(preview, document.draft.lines, ledger.transactions) : undefined;
         document.message = alreadyRecorded ? "같은 증빙번호 또는 품목·수량·단가로 등록된 입고 이력이 있습니다. 최근 입출고에서 거래와 취소 여부를 확인하세요." : !preview.lines.length
-          ? "판독된 품목이 없습니다. 주문 상세나 거래명세서를 확인하거나 원문 표에서 품목 행과 열을 지정하세요."
+          ? "문서는 읽었지만 품목 후보가 없습니다. 주문 상세나 거래명세서를 확인하거나 원문 표에서 품목 행과 열을 지정하세요."
           : preview.ocrReview?.length
           ? "품목을 읽었지만 원본 대조가 필요합니다. 확인할 내용을 보거나 품목 영역을 선택해 다시 읽으세요."
           : "자동 분류 완료 · 필요한 값만 수정한 뒤 등록하세요.";
@@ -2901,7 +2901,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       type={key === "unit" ? "text" : "date"} required={key === "unit"} maxLength={key === "unit" ? 30 : undefined}
       onChange={event => w.change(() => { line[key] = event.target.value; })} /></Field>
   );
-  const namedLines = r.lines.filter(line => line.name.trim()).length;
+  const namedReceiptLines = r.lines.filter(line => line.name.trim());
+  const namedLines = namedReceiptLines.length;
   const pendingCellKeys = new Set(activeDocument?.pendingCells?.map(cell => cell.lineKey));
   const reviewCaption = activeDocument && inventoryScanReviewCaption({
     firstRead: activeDocument.status === "reading" && !activeDocument.readingRegion ? "reading" : activeDocument.firstRead ?? "queued",
@@ -2934,7 +2935,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     {!scanning && r.linkedOrder && <p>발주와 연결된 물품의 수량·단가를 검수하세요. 품목을 바꾸려면 발주 연결을 해제하세요.</p>}
   </>;
   const firstUnreadQuantity = photographic && photographic.status !== "saved" && !scanning && !locked &&
-    r.lines.length && r.lines.every(line => !line.quantity.trim()) ? r.lines[0] : undefined;
+    r.lines.every(line => !line.quantity.trim()) ? namedReceiptLines[0] : undefined;
   const reviewTools = <>
     {firstUnreadQuantity && <div className="si-evidence-prompt" aria-label="수량 판독 보완">
       <p>수량을 읽지 못했습니다. {scanDisabledReason ? "원본을 확인하고 검수표에 수량을 입력하세요." : "원본의 수량 칸을 선택하거나 검수표에 직접 입력하세요."}</p>
