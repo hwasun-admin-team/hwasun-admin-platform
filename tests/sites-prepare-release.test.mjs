@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SITE_TARGET } from '../scripts/sites-source.mjs';
 import { prepareSiteRelease, prepareDependencies, preparationArguments, connectedBuildEnvironment, SitePrepareError } from '../scripts/sites-prepare-release.mjs';
+import { writeReceiptOcrFixture } from './sites-ocr-asset-fixture.mjs';
 
 const GITHUB = 'https://github.com/hwasun-admin-team/hwasun-admin-platform.git';
 const TOKEN = 'synthetic-credential-never-print';
@@ -66,6 +67,7 @@ async function fixture(t) {
       mkdirSync(join(checkout, 'dist/assets'), { recursive: true });
       writeFileSync(join(checkout, 'dist/index.html'), '<script type="module" src="/assets/index-fixture.js"></script>');
       writeFileSync(join(checkout, 'dist/assets/index-fixture.js'), SETTINGS.VITE_SUPABASE_URL + ' ' + SETTINGS.VITE_SUPABASE_PUBLISHABLE_KEY);
+      writeReceiptOcrFixture(join(checkout, 'dist'));
       return { status: 0, stdout: '' };
     }
     const actual = [...args];
