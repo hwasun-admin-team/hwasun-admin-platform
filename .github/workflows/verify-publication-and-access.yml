@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f7c2fd41b5ffa86473ba39537d003cc90d40f482
+          ref: f2cecd60670b240728d739151de77f180ef1e976
           persist-credentials: false
       - name: Verify candidate revision
-        run: test "$(git rev-parse HEAD)" = "f7c2fd41b5ffa86473ba39537d003cc90d40f482"
+        run: test "$(git rev-parse HEAD)" = "f2cecd60670b240728d739151de77f180ef1e976"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
