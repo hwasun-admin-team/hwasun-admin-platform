@@ -34,6 +34,14 @@ export function inventoryScanReviewCaption(review: InventoryScanReview): string 
   if (review.firstRead === "queued" || review.firstRead === "reading" || review.regionRead === "reading")
     return [...stages, "3차 원본 검수 대기"].join(" · ");
 
+  if (!review.namedRows) {
+    const items = review.firstRead === "failed"
+      ? ["품목 미산정"]
+      : ["품목 후보 0행", "주문 상세 또는 거래명세서를 확인하세요"];
+    if (review.pendingSource) items.push("원문 제안 대조");
+    return [...stages, "3차 원본 검수 대기", ...items].join(" · ");
+  }
+
   const itemRows = new Set(review.issueRows.filter(row => row != null)).size;
   const commonIssues = review.issueRows.filter(row => row == null).length;
   const checked = review.confirmed && !itemRows && !commonIssues && !review.pendingSource;
@@ -43,9 +51,6 @@ export function inventoryScanReviewCaption(review: InventoryScanReview): string 
     review.pendingSource ? "원문 제안 대조" : "",
     review.hasOcrNote ? "판독 참고사항 확인" : "",
   ].filter(Boolean);
-  if (!review.namedRows)
-    return [...stages, "3차 원본 검수 대기", "품목 후보 0행", "주문 상세 또는 거래명세서를 확인하세요",
-      review.pendingSource ? "원문 제안 대조" : ""].filter(Boolean).join(" · ");
   return [...stages, checked ? "3차 원본 검수 완료" : "3차 원본 검수",
     "검수표 " + review.namedRows + "품목", !checked && checks.length ? checks.join(", ") : ""].filter(Boolean).join(" · ");
 }

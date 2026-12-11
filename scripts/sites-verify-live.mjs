@@ -1,15 +1,56 @@
-// Read-only check of the publicly served release and its page module entries.
+// Read-only check of the publicly served release, page modules, and OCR runtime.
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HANDOFF_TARGET as target } from './sites-handoff.mjs';
 import { moduleEntryScripts } from './sites-package.mjs';
+import { assetDigest, readReceiptOcrManifest, receiptOcrManifestLimit, receiptOcrManifestPath, sameAsset, validAssetDigest } from './receipt-ocr-assets.mjs';
 
 export const SITE_ORIGIN = 'https://hwasun-admin-review-20261103.parkjuha.chatgpt.site';
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && value !== '0'.repeat(40);
 const validEntries = entries => Array.isArray(entries) && entries.length > 0 && entries.length <= 8;
 const sameEntries = (first, second) => first.length === second.length && first.every((path, i) => path === second[i]);
 const privacyTitle = /<title>개인정보 처리 안내 · 화순장애인평생교육원<\/title>/;
+
+async function readSizedBody(response, size) {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const bytes = Buffer.alloc(size);
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return offset === size ? bytes : null;
+      if (offset + value.length > size) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally { reader.releaseLock(); }
+}
+
+async function checkReceiptOcrAsset(asset, fetchRevision) {
+  const path = `/${asset.path}`;
+  let response;
+  try { response = await fetchRevision(path); }
+  catch { return { reason: 'receipt_ocr_asset_unavailable', path }; }
+  if (!response.ok) { await response.body?.cancel(); return { reason: 'receipt_ocr_asset_unavailable', path }; }
+  const mime = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  const acceptedMime = path.endsWith('.json') ? ['application/json'] : path.endsWith('.js')
+    ? ['text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript']
+    : ['application/gzip', 'application/x-gzip', 'application/octet-stream'];
+  if (!acceptedMime.includes(mime)) {
+    await response.body?.cancel();
+    return { reason: 'receipt_ocr_asset_type_invalid', path };
+  }
+  let bytes;
+  try { bytes = await readSizedBody(response, asset.size); }
+  catch { return { reason: 'receipt_ocr_asset_unavailable', path }; }
+  if (!bytes || !sameAsset(assetDigest(bytes), asset)) return { reason: 'receipt_ocr_asset_differs', path };
+  return { bytes };
+}
 
 export function expectedRevision(record) {
   if (record?.project_id === target.projectId) {
@@ -44,7 +85,7 @@ export async function verifyLive(expected, fetchPage = fetch, stamp = Date.now()
     }
     const live = { githubSha: record.githubSha, sitesSha: record.sitesSha, sourceTree: record.sourceTree };
     if (Object.keys(expected).some(key => live[key] !== expected[key])) return status('not_live', 'source_differs', live);
-    const appPaths = ['/', '/?view=account', '/?view=common-staff-duties'];
+    const appPaths = ['/', '/?view=account', '/?view=common-staff-duties', '/?view=operations-inventory&inventory=receive'];
     const privacyPath = '/privacy.html';
     const paths = [...appPaths, privacyPath];
     const pages = await Promise.all(paths.map(path => fetchPage(new URL(path, SITE_ORIGIN), options)));
@@ -61,6 +102,17 @@ export async function verifyLive(expected, fetchPage = fetch, stamp = Date.now()
         (record.privacyEntryScripts && !sameEntries(privacyAssets, record.privacyEntryScripts))) {
       return { ...status('not_live', 'privacy_page_differs', live), path: privacyPath };
     }
+    if (!validAssetDigest(record.receiptOcrManifest, receiptOcrManifestLimit)) return status('unverified', 'receipt_ocr_manifest_unrecorded', live);
+    const fetchRevision = path => fetchPage(revisionUrl(path), { ...options, signal: AbortSignal.timeout(12000) });
+    const { size, sha256 } = record.receiptOcrManifest;
+    const manifest = await checkReceiptOcrAsset({ path: receiptOcrManifestPath, size, sha256 }, fetchRevision);
+    if (manifest.reason) return { ...status('unverified', manifest.reason, live), path: manifest.path };
+    let assets;
+    try { assets = readReceiptOcrManifest(manifest.bytes); }
+    catch { return status('unverified', 'receipt_ocr_manifest_invalid', live); }
+    const checked = await Promise.all(assets.filter(asset => /\.(?:js|gz)$/.test(asset.path)).map(asset => checkReceiptOcrAsset(asset, fetchRevision)));
+    const failure = checked.find(asset => asset.reason);
+    if (failure) return { ...status('unverified', failure.reason, live), path: failure.path };
     return { state: 'live_verified', url: SITE_ORIGIN, live };
   } catch {
     return status('unverified', 'public_response_unavailable_or_invalid');

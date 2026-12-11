@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSettings,staticFiles,packageSite,packageArguments,moduleEntryScripts } from '../scripts/sites-package.mjs';
+import { writeReceiptOcrFixture } from './sites-ocr-asset-fixture.mjs';
 const settings={VITE_SUPABASE_URL:'https://gbqmrsyjxdoyusfcjlna.supabase.co',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_FAKE_PUBLIC_EXAMPLE_ONLY'};
 test('only the approved project public key is accepted, without echoing supplied values',()=>{
  assert.deepEqual(buildSettings(settings),settings);
@@ -21,7 +22,14 @@ test('static hashes are stable and only regular browser files are accepted',asyn
 });
 test('a symlink or worker cannot enter the static deployment archive',async()=>{
  const root=await mkdtemp(join(tmpdir(),'sites-assets-'));
- try {await writeFile(join(root,'index.html'),'test');await symlink(join(root,'index.html'),join(root,'link'));await assert.rejects(staticFiles(root),/disallowed/);await rm(join(root,'link'));await writeFile(join(root,'_worker.js'),'test');await assert.rejects(staticFiles(root),/disallowed/);
+ try {
+  await writeFile(join(root,'index.html'),'test');
+  await mkdir(join(root, 'original'));
+  await symlink(join(root, 'original'), join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(staticFiles(root), /disallowed/);
+  await rm(join(root, 'link'));
+  await writeFile(join(root, '_worker.js'), 'test');
+  await assert.rejects(staticFiles(root), /disallowed/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 test('packaging refuses dirty sources before building and suppresses build errors',async()=>{
@@ -82,10 +90,11 @@ async function fixture() {
  await writeFile(join(root,'index.html'),'<main>tracked source</main>');
  await writeFile(join(root,'dist/index.html'),'<script type="module" crossorigin src="/assets/index-fixture.js"></script>');
  await writeFile(join(root,'dist/assets/index-fixture.js'),settings.VITE_SUPABASE_URL+' '+settings.VITE_SUPABASE_PUBLISHABLE_KEY);
+ const ocr = writeReceiptOcrFixture(join(root, 'dist'));
  git(root,['init','--quiet']); git(root,['add','.']); git(root,['commit','--quiet','-m','GitHub source fixture']);
  const githubSha=git(root,['rev-parse','HEAD']);
  git(root,['commit','--quiet','--allow-empty','-m','Native Sites mirror fixture']);
- return {root,archive,githubSha,sitesSha:git(root,['rev-parse','HEAD']),tree:git(root,['rev-parse','HEAD^{tree}']),cleanup:async()=>{await rm(root,{recursive:true,force:true});await rm(archive,{force:true});}};
+ return {root,archive,githubSha,ocr,sitesSha:git(root,['rev-parse','HEAD']),tree:git(root,['rev-parse','HEAD^{tree}']),cleanup:async()=>{await rm(root,{recursive:true,force:true});await rm(archive,{force:true});}};
 }
 
 test('a real Git/tar fixture records distinct commits only after verifying their shared tree',async()=>{
@@ -93,13 +102,44 @@ test('a real Git/tar fixture records distinct commits only after verifying their
  try {
   const result=await packageSite({root:f.root,archive:f.archive,settings:{...settings,UNRELATED_SECRET:'NEVER_INCLUDE'},githubSha:f.githubSha,build:false});
   const metadata=JSON.parse(await readFile(join(f.root,'dist/release.json'),'utf8'));
-  assert.notEqual(f.githubSha,f.sitesSha);assert.equal(result.commit_sha,f.sitesSha);assert.equal(result.file_count,3);
-  assert.deepEqual({...metadata,builtAt:'<time>'},{schemaVersion:1,kind:'build_source_record',repository:'hwasun-admin-team/hwasun-admin-platform',projectId:'appgprj_6ae94f0251048191b9645ccf5f5eca2d',githubSha:f.githubSha,sitesSha:f.sitesSha,sourceTree:f.tree,builtAt:'<time>',entryScripts:['/assets/index-fixture.js']});
+  assert.notEqual(f.githubSha,f.sitesSha);assert.equal(result.commit_sha,f.sitesSha);assert.equal(result.file_count,3+f.ocr.bodies.size);
+  assert.deepEqual({...metadata,builtAt:'<time>'},{schemaVersion:1,kind:'build_source_record',repository:'hwasun-admin-team/hwasun-admin-platform',projectId:'appgprj_6ae94f0251048191b9645ccf5f5eca2d',githubSha:f.githubSha,sitesSha:f.sitesSha,sourceTree:f.tree,builtAt:'<time>',entryScripts:['/assets/index-fixture.js'],receiptOcrManifest:f.ocr.receiptOcrManifest});
   assert.equal(new Date(metadata.builtAt).toISOString(),metadata.builtAt);
   assert.ok(!JSON.stringify(metadata).includes(settings.VITE_SUPABASE_PUBLISHABLE_KEY));assert.ok(!JSON.stringify(metadata).includes('NEVER_INCLUDE'));
   const tar=spawnSync('tar',['-xOzf',f.archive,'dist/release.json'],{encoding:'utf8'});assert.equal(tar.status,0);assert.deepEqual(JSON.parse(tar.stdout),metadata);
   assert.equal(git(f.root,['status','--porcelain=v1','--untracked-files=all']),'');
  }finally{await f.cleanup();}
+});
+
+test('packaging rejects a missing manifest and missing or changed OCR files even without a rebuild', async () => {
+ const f = await fixture();
+ try {
+  const options = { root:f.root, archive:f.archive, settings, build:false };
+  const manifest = join(f.root, 'dist/receipt-ocr/build-manifest.json');
+  const worker = join(f.root, 'dist/receipt-ocr/worker.min.js');
+  await rm(manifest);
+  await assert.rejects(packageSite(options), /OCR build manifest is missing/);
+  writeReceiptOcrFixture(join(f.root, 'dist'));
+  await rm(worker);
+  await assert.rejects(packageSite(options), /OCR asset is missing or changed: receipt-ocr\/worker\.min\.js/);
+  await writeFile(worker, 'third-party HTML fallback');
+  await assert.rejects(packageSite(options), /OCR asset is missing or changed: receipt-ocr\/worker\.min\.js/);
+  await assert.rejects(readFile(f.archive), { code: 'ENOENT' });
+ } finally { await f.cleanup(); }
+});
+
+test('packaging checks the OCR bytes inside the tar, not only the generated file list', async () => {
+ const f = await fixture();
+ try {
+  const run = (name, args, options) => {
+   const response = spawnSync(name, args, options);
+   if (name === 'tar' && args[0] === '-xOf' && args.includes('dist/receipt-ocr/worker.min.js')) {
+    response.stdout[response.stdout.length - 1] ^= 1;
+   }
+   return response;
+  };
+  await assert.rejects(packageSite({ root:f.root, archive:f.archive, settings, build:false, run }), /OCR archive asset changed/);
+ } finally { await f.cleanup(); }
 });
 
 test('records the standalone privacy page entry and requires its bundled module', async () => {
@@ -147,8 +187,9 @@ test('connected packaging clears inherited preview inputs and rejects alternate-
   process.env.VITE_COLLABORATION_PREVIEW='true'; process.env.VITE_UNEXPECTED='not-for-the-client';
   let builds=0;
   const run=(name,args,options)=>{
-   if(name==='npm'){
+   if(name==='npm' || name===process.execPath){
     builds++;
+    assert.deepEqual(args.slice(-3), ['run', 'build', '--ignore-scripts=false']);
     assert.equal(options.env.VITE_COLLABORATION_PREVIEW,'false');
     assert.equal(options.env.VITE_UNEXPECTED,undefined);
     assert.equal(options.env.VITE_DATA_MODE,'supabase');
