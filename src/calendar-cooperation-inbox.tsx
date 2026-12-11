@@ -181,9 +181,10 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
         </label>
         {list.length > 0 && <ul className="calendar-cooperation-items">{list.slice(0, limit).map(item => {
           const active = item.key === selected?.key;
+          const description = target(item) ? (item.kind === "dot" ? "캘린더에서 이 점 업무 표시" : "캘린더에서 연결 업무 표시") : "요청 상세 보기";
           return <li key={item.key} data-inbox-dot={item.kind === "dot" ? item.row.id : undefined}
             data-inbox-stage-help={item.kind === "stage" ? item.row.id : undefined}>
-            <button type="button" className="calendar-cooperation-row" aria-label={item.title} aria-pressed={active}
+            <button type="button" className="calendar-cooperation-row" aria-label={item.title} aria-description={description} aria-pressed={active}
               aria-controls={active ? detailId : undefined} data-attention={item.attention || undefined}
               data-received-request={item.kind === "stage" && direction === "received" && item.attention || undefined}
               onClick={event => select(item, event.currentTarget)}>
