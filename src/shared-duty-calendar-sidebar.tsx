@@ -26,7 +26,7 @@ export function parseCalendarSidebarLayout(text: string | null): SidebarLayout {
       const legacyHidden = hidden.filter(id => id !== "cooperation");
       return {
         order: legacyOrder.flatMap<PanelId>(id => id === "shared" ? ["cooperation", id] : [id]),
-        hidden: legacyHidden.includes("shared") ? [...legacyHidden, "cooperation"] : legacyHidden,
+        hidden: legacyHidden,
       };
     }
     return { order: [...order, ...panelIds.filter(id => !order.includes(id))], hidden };

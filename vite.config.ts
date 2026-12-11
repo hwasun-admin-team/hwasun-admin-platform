@@ -1,6 +1,7 @@
 import { createReadStream, readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 /** Version-pinned PDF runtime resources; never serve arbitrary node_modules. */
@@ -50,6 +51,14 @@ function pdfAssets(): Plugin {
 }
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        privacy: fileURLToPath(new URL("./privacy.html", import.meta.url)),
+      },
+    },
+  },
   plugins: [pdfAssets(), {
     name: "local-office-assets",
     configureServer(server) {
