@@ -927,6 +927,9 @@
   border-radius: inherit;
   background: #fff;
 }
+@media screen and (max-width: 640px) {
+  .shared-calendar-sticky-heading { position: static; }
+}
 .shared-duty-calendar-weekdays,
 .shared-duty-calendar-week-cells,
 .shared-duty-calendar-tracks {
@@ -1042,12 +1045,18 @@
     padding: 0 !important;
   }
   .shared-calendar-period-panel {
-    --calendar-date-height: 7mm !important;
-    --calendar-event-height: 6mm !important;
-    --calendar-ribbon-height: 3mm;
-    --calendar-ribbon-gap: .3mm;
+    --calendar-date-height: 6.5mm !important;
+    --calendar-event-height: 0px !important;
+    --calendar-ribbon-height: 2.75mm;
+    --calendar-ribbon-gap: .2mm;
     print-color-adjust: exact;
     break-inside: avoid;
+  }
+  .shared-duty-calendar .shared-duty-calendar-grid[data-mode="month"] .shared-duty-calendar-week {
+    min-height: 25mm;
+  }
+  .shared-duty-calendar .shared-duty-calendar-grid[data-mode="month"] .shared-duty-calendar-week[data-institution] {
+    --calendar-event-height: 4.5mm;
   }
   .shared-calendar-sticky-heading { position: static; }
   .shared-duty-calendar-toolbar { padding-block: 2mm; }
