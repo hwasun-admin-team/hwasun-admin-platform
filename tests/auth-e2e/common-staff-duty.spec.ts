@@ -578,8 +578,9 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
       await expect(template).toHaveAttribute("draggable", "true");
       const occupiedDate = workCalendar.locator(`[data-calendar-cell="${today}"]`);
       await expect(occupiedDate).toHaveAttribute("data-has-tasks", "true");
-      // The schedule layer receives pointer events at the center of this day.
-      await template.dragTo(occupiedDate, { force: true, timeout: 5000 });
+      const dropDate = day(today);
+      await dropDate.evaluate(button => button.scrollIntoView({ block: "center", behavior: "instant" }));
+      await template.dragTo(dropDate, { timeout: 5000 });
       const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
       await expect(registration).toBeVisible();
       await enterSetting(registration,"classification");
@@ -861,13 +862,17 @@ test("personal calendar opens first and uses the signed-in assignee while admini
       await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toHaveCount(0);
     }
     await expect(staffAgenda.getByText(selfTitle, { exact: true })).toBeVisible();
-    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 2건, 공유 업무 있음/);
+    await expect(day(staffCalendar, today)).toHaveAccessibleName(/업무 2건/);
     expect(await staffCalendar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     expect(await staff.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     const touchTarget = await day(staffCalendar, today).boundingBox();
     expect(touchTarget?.width).toBeGreaterThanOrEqual(40);
     expect(touchTarget?.height).toBeGreaterThanOrEqual(44);
     await expect(staffAgenda.getByText(teamTitle, { exact: true })).toBeVisible();
+    const sharedAgendaItem = staffAgenda.locator("[data-agenda-task]").filter({
+      has: staff.getByText(teamTitle, { exact: true }),
+    });
+    await expect(sharedAgendaItem.getByRole("img", { name: "팀 공유", exact: true })).toBeVisible();
     await expect(staffAgenda.getByRole("button", { name: `완료 · ${teamTitle}`, exact: true })).toHaveCount(0);
     await expect(staffPanel.getByText(managerTitle, { exact: true })).toHaveCount(0);
     const staffScope = staffPanel.getByRole("group", { name: "업무 범위", exact: true });
