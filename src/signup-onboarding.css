@@ -27,3 +27,9 @@
 .observer-sidebar p { padding: 1rem; color: #49616a; line-height: 1.7; }
 @media(max-width:700px) { .observer-area-list { grid-template-columns: minmax(0,1fr); } }
 .access-entry .auth-panel .signup-institution { display:flex; align-items:baseline; flex-wrap:wrap; gap:.7rem; margin:0; padding:.6rem .8rem; border:1px solid #d1e1d7; border-radius:7px; background:#f3f8f3; }
+
+.access-entry .auth-panel .signup-kind-choices { display: flex; flex-wrap: wrap; gap: .4rem; }
+.access-entry .auth-panel .signup-kind-choices label { min-height: 44px; flex: 1 1 auto; }
+.access-entry .auth-panel #signup-kind-help { margin: 0; }
+.signup-guidance-steps { padding-inline-start: 1.45rem; line-height: 1.6; }
+.signup-guidance-steps li + li { margin-top: .5rem; }

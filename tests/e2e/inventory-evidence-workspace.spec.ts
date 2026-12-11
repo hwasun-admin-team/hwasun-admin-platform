@@ -120,7 +120,7 @@ test("read-only inventory access can prepare and edit evidence but cannot regist
   await setup(page);
   await page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; h.snapshot.permissions.write = false; h.state.snapshot!.permissions.write = false; h.emit(); });
   await expect(page.locator("#oi-receipt-file")).toBeEnabled();
-  await expect(page.locator("#si-quick-open")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "신규상품 간단추가", exact: true, disabled: false })).toHaveCount(0);
   await page.locator("#oi-receipt-file").setInputFiles(csv("read-only.csv", "SYNTHETIC_READ_ONLY_ITEM"));
   await waitForEvidence(page);
   const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });

@@ -1,0 +1,99 @@
+.portal-public-footer {
+  padding: 16px 12px;
+  text-align: center;
+}
+.portal-public-footer > p {
+  margin: 0;
+}
+.portal-public-footer > nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 16px;
+}
+.portal-public-footer > nav a,
+.signup-privacy-information a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: #193e36;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.portal-public-footer.inventory-privacy-footer {
+  border-block-start: 1px solid #d5dfda;
+}
+.signup-privacy-information {
+  border-block-start: 1px solid #d5dfda;
+  margin-block-start: 12px;
+  padding-block-start: 8px;
+}
+.signup-privacy-information h3,
+.signup-privacy-information p {
+  margin: 0;
+}
+@media (max-width: 650px) {
+  .admin-content:has(> .admin-mobile-nav) > .portal-public-footer {
+    padding-block-end: max(70px, calc(64px + env(safe-area-inset-bottom, 0px)));
+  }
+}
+@media print {
+  .portal-public-footer { display: none; }
+}
+
+body.privacy-page {
+  margin: 0;
+  background: #f2f6f3;
+  color: #1d322d;
+  font: 1rem / 1.65 system-ui, sans-serif;
+}
+.privacy-notice {
+  box-sizing: border-box;
+  max-inline-size: 800px;
+  margin: 32px auto;
+  padding: clamp(20px, 5vw, 42px);
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.privacy-institution {
+  color: #3c6557;
+  margin: 0;
+}
+.privacy-notice h1 {
+  line-height: 1.2;
+  margin: 8px 0 12px;
+}
+.privacy-notice nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-block: 20px;
+  padding-block: 6px;
+  border-block: 1px solid #d5dfda;
+}
+.privacy-notice nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+.privacy-notice a { color: #17594c; }
+.privacy-notice section { margin-block: 26px; }
+.privacy-notice dt { font-weight: 700; }
+.privacy-notice dd { margin: 0 0 8px; }
+.privacy-publication-status {
+  border-inline-start: 3px solid #5d8074;
+  padding-inline-start: 12px;
+}
+a.privacy-skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.privacy-page :focus-visible,
+.portal-public-footer :focus-visible {
+  outline: 2px solid #245f87;
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .privacy-notice { margin: 0; }
+}

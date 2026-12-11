@@ -11,7 +11,15 @@ it("restores only recognized sidebar preferences and fills missing cards", () =>
     version: 1, order: ["shared", "recurring", "memo"], hidden: ["shared"],
   }));
   expect(oldPreferences.order).toEqual(["cooperation", "shared", "recurring", "memo"]);
-  expect(oldPreferences.hidden).toEqual(expect.arrayContaining(["shared", "cooperation"]));
+  expect(oldPreferences.hidden).toEqual(["shared"]);
+});
+
+it("only hides the cooperation panel when explicitly chosen in current settings", () => {
+  const current = parseCalendarSidebarLayout(JSON.stringify({
+    version: 2, order: ["cooperation", "shared"], hidden: ["cooperation"],
+  }));
+  expect(current.hidden).toEqual(["cooperation"]);
+  expect(current.order).toEqual(["cooperation", "shared", "memo", "recurring"]);
 });
 
 it("recognizes direct work inbox links independently of saved sidebar visibility", () => {
