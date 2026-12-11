@@ -26,8 +26,8 @@ export function CalendarSignalControls({ filters, change }: {
 }
 
 export function DotSymbol({ cooperation }: Pick<DotSignals, "cooperation">) {
-  return cooperation ? <svg aria-hidden="true" className="shared-calendar-dot-bulb" viewBox="0 0 16 18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-    <path d="M5.6 12.3c0-1.7-.4-2.1-1.4-3.3A4.9 4.9 0 1 1 12 9c-1 1.2-1.6 1.7-1.6 3.3zM6 14.5h4M7 16.5h2" />
+  return cooperation ? <svg aria-hidden="true" className="shared-calendar-dot-bulb" viewBox="0 0 16 18" fill="none" stroke="#000" strokeWidth="1.7" strokeLinecap="round">
+    <path d="M5.6 12.3c0-1.7-.4-2.1-1.4-3.3A4.9 4.9 0 1 1 12 9c-1 1.2-1.6 1.7-1.6 3.3z" fill="currentColor" /><path d="M6 14.5h4M7 16.5h2" />
   </svg> : <span className="shared-duty-calendar-dot" aria-hidden="true" />;
 }
 export function DeadlineSymbol({ deadline }: Pick<DotSignals,"deadline">) {

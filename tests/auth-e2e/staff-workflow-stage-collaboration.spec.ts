@@ -72,7 +72,10 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   const work = seedCase(false);
   work.dueOn = seoulToday();
   const next = { ...seedStep, key: "receive", title: "수령 확인" };
-  work.steps = [seedStep, next];
+  const remaining = Array.from({ length: 5 }, (_, index) => ({
+    ...seedStep, key: `after-${index}`, title: `후속 확인 ${index + 1}`,
+  }));
+  work.steps = [seedStep, next, ...remaining];
   const { cases, commands } = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
   const first = drawer.getByRole("button", { name: "1단계 순서 변경 · " + seedStep.title });
@@ -85,7 +88,7 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   await expect(destination).toBeHidden();
 
   const pointer = await first.evaluate(button => {
-    button.scrollIntoView({ block: "center" });
+    button.scrollIntoView({ block: "center", behavior: "instant" });
     const bounds = button.getBoundingClientRect();
     return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
   });
@@ -96,10 +99,14 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
     const bounds = button.getBoundingClientRect();
     button.closest(".shared-duty-calendar-drawer-body")!.scrollTop += bounds.top + bounds.height / 2 - y;
   }, pointer.y);
-  expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
+  await expect.poll(() => second.evaluate(
+    (button, point) => button.contains(document.elementFromPoint(point.x, point.y)),
+    pointer,
+  )).toBe(true);
   await page.mouse.up();
 
-  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key)).toEqual([next.key, seedStep.key]);
+  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key))
+    .toEqual([next.key, seedStep.key, ...remaining.map(step => step.key)]);
   expect(commands.filter(command => command.op === "editTimeline" && command.action === "move")).toHaveLength(1);
 });
 
