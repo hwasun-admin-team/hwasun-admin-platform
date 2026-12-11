@@ -1,4 +1,4 @@
-// Read-only check of the publicly served release and its root module entry.
+// Read-only check of the publicly served release and its page module entries.
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,9 @@ import { moduleEntryScripts } from './sites-package.mjs';
 
 export const SITE_ORIGIN = 'https://hwasun-admin-review-20261103.parkjuha.chatgpt.site';
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && value !== '0'.repeat(40);
+const validEntries = entries => Array.isArray(entries) && entries.length > 0 && entries.length <= 8;
+const sameEntries = (first, second) => first.length === second.length && first.every((path, i) => path === second[i]);
+const privacyTitle = /<title>개인정보 처리 안내 · 화순장애인평생교육원<\/title>/;
 
 export function expectedRevision(record) {
   if (record?.project_id === target.projectId) {
@@ -36,18 +39,28 @@ export async function verifyLive(expected, fetchPage = fetch, stamp = Date.now()
     const record = await metadata.json();
     if (record?.schemaVersion !== 1 || record.kind !== 'build_source_record' || record.projectId !== target.projectId ||
         record.repository !== target.repository || ![record.githubSha, record.sitesSha, record.sourceTree].every(sha) ||
-        !Array.isArray(record.entryScripts) || !record.entryScripts.length || record.entryScripts.length > 8) {
+        !validEntries(record.entryScripts) || (record.privacyEntryScripts !== undefined && !validEntries(record.privacyEntryScripts))) {
       return status('unverified', 'invalid_public_record');
     }
     const live = { githubSha: record.githubSha, sitesSha: record.sitesSha, sourceTree: record.sourceTree };
     if (Object.keys(expected).some(key => live[key] !== expected[key])) return status('not_live', 'source_differs', live);
-    const paths = ['/', '/?view=account', '/?view=common-staff-duties'];
+    const appPaths = ['/', '/?view=account', '/?view=common-staff-duties'];
+    const privacyPath = '/privacy.html';
+    const paths = [...appPaths, privacyPath];
     const pages = await Promise.all(paths.map(path => fetchPage(new URL(path, SITE_ORIGIN), options)));
-    if (pages.some(page => !page.ok)) return status('unverified', 'public_page_unavailable', live);
-    const assets = await Promise.all(pages.map(async page => moduleEntryScripts(await page.text())));
-    const mismatch = assets.findIndex(entries => entries.length !== record.entryScripts.length ||
-      entries.some((path, i) => path !== record.entryScripts[i]));
-    if (mismatch >= 0) return { ...status('not_live', 'entry_assets_differ', live), path: paths[mismatch] };
+    const unavailable = pages.findIndex(page => !page.ok);
+    if (unavailable >= 0) return { ...status('unverified', 'public_page_unavailable', live), path: paths[unavailable] };
+    const html = await Promise.all(pages.map(page => page.text()));
+    const appAssets = html.slice(0, appPaths.length).map(moduleEntryScripts);
+    const mismatch = appAssets.findIndex(entries => !sameEntries(entries, record.entryScripts));
+    if (mismatch >= 0) return { ...status('not_live', 'entry_assets_differ', live), path: appPaths[mismatch] };
+    const privacyHtml = html.at(-1);
+    const privacyAssets = moduleEntryScripts(privacyHtml);
+    // Archives prepared by #419 do not record the standalone page's own asset name.
+    if (!privacyTitle.test(privacyHtml) || !privacyAssets.length || sameEntries(privacyAssets, record.entryScripts) ||
+        (record.privacyEntryScripts && !sameEntries(privacyAssets, record.privacyEntryScripts))) {
+      return { ...status('not_live', 'privacy_page_differs', live), path: privacyPath };
+    }
     return { state: 'live_verified', url: SITE_ORIGIN, live };
   } catch {
     return status('unverified', 'public_response_unavailable_or_invalid');

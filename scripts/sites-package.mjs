@@ -109,8 +109,14 @@ export async function packageSite({ archive, settings, githubSha, root = process
   await unchanged();
   const entryScripts = moduleEntryScripts(await readFile(join(directory,'index.html'),'utf8'));
   if (entryScripts.some(path => !initialFiles.some(file => '/' + file.path === path))) stop('Module entry script is missing from the static output.');
+  const privacyEntryScripts = initialFiles.some(file => file.path === 'privacy.html')
+    ? moduleEntryScripts(await readFile(join(directory, 'privacy.html'), 'utf8'))
+    : undefined;
+  if (privacyEntryScripts && (!privacyEntryScripts.length || privacyEntryScripts.some(path => !initialFiles.some(file => '/' + file.path === path)))) {
+    stop('Privacy module entry script is missing from the static output.');
+  }
   // This is a source/build record, not a deployment receipt or a live connection test.
-  const release = { schemaVersion:1, kind:'build_source_record', repository:'hwasun-admin-team/hwasun-admin-platform', projectId:SITE_TARGET.projectId, githubSha:githubSha ?? null, sitesSha:sha, sourceTree, builtAt:new Date().toISOString(), entryScripts };
+  const release = { schemaVersion:1, kind:'build_source_record', repository:'hwasun-admin-team/hwasun-admin-platform', projectId:SITE_TARGET.projectId, githubSha:githubSha ?? null, sitesSha:sha, sourceTree, builtAt:new Date().toISOString(), entryScripts, ...(privacyEntryScripts ? { privacyEntryScripts } : {}) };
   await writeFile(join(directory,'release.json'), JSON.stringify(release,null,2)+'\n');
   const files = await staticFiles(directory);
   await mkdir(dirname(archive),{recursive:true});

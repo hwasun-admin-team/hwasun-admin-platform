@@ -102,6 +102,21 @@ test('a real Git/tar fixture records distinct commits only after verifying their
  }finally{await f.cleanup();}
 });
 
+test('records the standalone privacy page entry and requires its bundled module', async () => {
+ const f = await fixture();
+ try {
+  const privacy = join(f.root, 'dist/privacy.html');
+  await writeFile(privacy, '<script type="module" src="/assets/portal-entry-fixture.js"></script>');
+  const options = { root: f.root, archive: f.archive, settings, githubSha: f.githubSha, build: false };
+  await assert.rejects(packageSite(options), /Privacy module entry script is missing/);
+  await writeFile(join(f.root, 'dist/assets/portal-entry-fixture.js'), 'privacy entry');
+  await packageSite(options);
+  const metadata = JSON.parse(await readFile(join(f.root, 'dist/release.json'), 'utf8'));
+  assert.deepEqual(metadata.entryScripts, ['/assets/index-fixture.js']);
+  assert.deepEqual(metadata.privacyEntryScripts, ['/assets/portal-entry-fixture.js']);
+ } finally { await f.cleanup(); }
+});
+
 test('different trees, non-commit objects, missing objects, and malformed IDs never produce a release record',async()=>{
  const f=await fixture();
  try {

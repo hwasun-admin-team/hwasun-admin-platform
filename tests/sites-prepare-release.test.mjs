@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rename, rm, symlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -113,6 +114,44 @@ test('retry reuses the identical verified archive and never rebuilds or changes 
   assert.equal(f.state.builds, 1);
   assert.equal(f.state.installs, 1);
   assert.deepEqual(await readFile(f.archive), bytes);
+});
+
+test('a replacement executor reuses the transferred archive and preparation record without dist', async t => {
+  const f = await fixture(t);
+  const first = await prepareSiteRelease(f.options), bytes = await readFile(f.archive);
+  const replacement = join(f.root, 'replacement');
+  await mkdir(replacement);
+  const archive = join(replacement, 'release.tar.gz');
+  await rename(f.archive, archive);
+  await rename(first.preparation_record, archive + '.prepare.json');
+  await rm(join(f.checkout, 'dist'), { recursive: true });
+  await rm(join(f.checkout, 'node_modules'), { recursive: true });
+
+  const resumed = await prepareSiteRelease({ ...f.options, archive });
+  assert.equal(resumed.reused_archive, true);
+  assert.equal(resumed.commit_sha, first.commit_sha);
+  assert.equal(resumed.next.save_arguments.archive, archive);
+  assert.equal(f.state.builds, 1);
+  assert.equal(f.state.installs, 1);
+  assert.deepEqual(await readFile(archive), bytes);
+  await assert.rejects(readFile(join(f.checkout, 'dist/index.html')), { code: 'ENOENT' });
+});
+
+test('recovery also requires the release identity inside the transferred archive', async t => {
+  const f = await fixture(t);
+  const first = await prepareSiteRelease(f.options);
+  const metadataPath = join(f.checkout, 'dist/release.json');
+  const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+  await writeFile(metadataPath, JSON.stringify({ ...metadata, sourceTree: 'f'.repeat(40) }));
+  const tar = spawnSync('tar', ['-czf', f.archive, '--', '.openai/hosting.json', 'dist'], { cwd: f.checkout });
+  assert.equal(tar.status, 0);
+  const record = JSON.parse(await readFile(first.preparation_record, 'utf8'));
+  record.archive_sha256 = createHash('sha256').update(await readFile(f.archive)).digest('hex');
+  await writeFile(first.preparation_record, JSON.stringify(record));
+  await rm(join(f.checkout, 'dist'), { recursive: true });
+
+  await assert.rejects(prepareSiteRelease(f.options), error => error.phase === 'cached_release_source');
+  assert.equal(f.state.builds, 1);
 });
 
 test('a failed push resumes the known single import commit without creating another commit or rebuilding twice', async t => {
