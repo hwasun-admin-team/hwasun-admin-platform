@@ -50,7 +50,7 @@ for (const actor of ["operator", "staff"] as const) {
     if (actor === "staff") await expect(page.locator("#pw-new")).toBeDisabled();
     else await expect(page.locator("#pw-new")).toBeEnabled();
     await expectCommonFooter(page);
-    expect(api.commands).toEqual([]);
+    expect(api.calls.filter(call => call.command !== undefined)).toEqual([]);
   });
 }
 
