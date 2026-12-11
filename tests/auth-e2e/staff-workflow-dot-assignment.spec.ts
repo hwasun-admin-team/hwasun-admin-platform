@@ -207,7 +207,13 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await clip.click();
     await parent.getByRole("button",{name:"닫기",exact:true}).click();
     const sent = await inbox(sender,true);
-    await sent.getByRole("button", { name: dotTitle, exact: true }).click();
+    const senderCalendar = sender.getByRole("region", { name: "업무 캘린더", exact: true });
+    const senderScope = senderCalendar.getByRole("group", { name: "업무 범위", exact: true });
+    await expect(senderScope.getByRole("button", { name: "내 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const sentItem = sent.getByRole("button", { name: dotTitle, exact: true });
+    await expect(sentItem).toHaveAccessibleDescription("캘린더에서 이 점 업무 표시");
+    await sentItem.click();
+    await expect(senderScope.getByRole("button", { name: "공유 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(sender.locator('[data-inbox-highlight]')).toBeFocused();
     await expect(sender.locator('[data-shared-calendar-date="' + due + '"]')).toHaveAttribute("aria-pressed", "true");
     await sent.getByRole("button", { name: "요청 열기", exact: true }).click();

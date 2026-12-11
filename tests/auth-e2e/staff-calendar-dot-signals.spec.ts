@@ -35,8 +35,13 @@ for (const width of [360, 390, 768, 1440]) {
     const nameBox = await visibleDay.locator(".shared-duty-calendar-preview-title").boundingBox();
     expect(nameBox?.width).toBeGreaterThan(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await calendar.getByText("팀·협조·마감 필터", {exact:true}).click();
-    const filters = calendar.locator(".shared-calendar-signal-filters");
+    const scopeTools = calendar.locator(".shared-calendar-scope-toolbar");
+    await expect(scopeTools.getByRole("group", { name: "업무 범위", exact: true })).toBeVisible();
+    const filters = scopeTools.locator(".shared-calendar-signal-filters");
+    await expect(calendar.locator(".shared-calendar-signal-filters")).toHaveCount(1);
+    const search = calendar.getByRole("region", { name: "캘린더 업무 검색" });
+    expect((await filters.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
+    await filters.getByText("팀·협조·마감 필터", { exact: true }).click();
     await filters.getByLabel("주관 팀").selectOption("교육팀");
     await expect(agenda.getByRole("button", {name:"업무 상세 보기 · "+title})).toHaveCount(0);
     await filters.getByLabel("주관 팀").selectOption("행정팀");

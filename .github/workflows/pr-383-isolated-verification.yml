@@ -6,6 +6,27 @@ on:
 permissions:
   contents: read
 jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Type check
+        run: npm run typecheck
+      - name: Test exact migration and DOT plan boundary
+        run: npm test -- tests/staff-workflow-dot-plans-db.test.ts
+
   browser-auth:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -35,7 +56,12 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
-      - name: Type check
-        run: npm run typecheck
-      - name: Verify received and sent notices and dismissal settings
-        run: npm run test:auth-ui -- tests/auth-e2e/staff-stage-notification-inbox.spec.ts tests/auth-e2e/staff-workflow-help-alerts.spec.ts --reporter=list
+      - name: Verify calendar routing and DOT expenses
+        run: >-
+          npm run test:auth-ui --
+          tests/auth-e2e/staff-calendar-dot-signals.spec.ts
+          tests/auth-e2e/staff-calendar-mobile-ribbons.spec.ts
+          tests/auth-e2e/staff-workflow-dot-assignment.spec.ts
+          tests/auth-e2e/staff-duty-registration-dot-plan.spec.ts
+          tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts
+          --reporter=list

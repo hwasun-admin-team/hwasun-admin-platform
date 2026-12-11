@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
@@ -7,12 +8,14 @@ import { workflowSqlService } from "./staff-workflow-sql-route";
 import { applySetting, enterSetting } from "./staff-duty-editor-helper";
 import { seoulToday } from "../../src/directory-presentation";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
+import type { WorkflowStageSubtask } from "../../src/staff-workflow-model";
 
-test("initial calendar registration commits the private band and its collaborator's independent DOT period in one request", async ({page}) => {
+test("initial calendar registration saves DOT expenses with or without an independent period or collaborator", async ({page}) => {
   test.setTimeout(120_000);
   await page.setViewportSize({width:360,height:800});
   await setupDotPlanDatabase();
   try {
+    await db.exec(await readFile("supabase/migrations/20261211001000_staff_workflow_dot_occurrence_expense.sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);
     await db.query("insert into auth.users values($1),($2)", [ids.operator, ids.staff]);
     await db.query("insert into public.portal_memberships values($1,$2,'coordinator')", [ids.project, ids.operator]);
@@ -46,19 +49,48 @@ test("initial calendar registration commits the private band and its collaborato
     await expect(collaborators.locator('option[value="' + ids.operator + '"]')).toHaveCount(0);
     await collaborators.selectOption(ids.staff);
     await stage.getByLabel("협조 요청 내용").fill("계약 자료를 확인해 주세요.");
+    const addDot = stage.getByRole("button",{name:/1단계 .* 추가/});
+    for (const [position,title] of [[2,"품목 구입"],[3,"현장 안내"],[4,"이전 예산 적용"]] as const) {
+      await addDot.click();
+      await stage.getByRole("textbox",{name:new RegExp("1단계 " + position + "번 .*명")}).fill(title);
+    }
+    const dots = stage.locator(".sw-stage-plan-child");
+    const purchase = dots.nth(1);
+    const free = dots.nth(2);
+    const inherited = dots.nth(3);
+    await purchase.getByText("점 업무 지출",{exact:true}).click();
+    await purchase.getByLabel("지출 여부").selectOption("expense");
+    await purchase.getByLabel("예산 출처").selectOption("교육청");
+    await applySetting(editor);
+    await expect(purchase.getByLabel("결제 방식")).toBeVisible();
+    await purchase.getByLabel("결제 방식").selectOption("카드");
+    await purchase.getByLabel("지출과목 (선택)").fill("  행사 재료  ");
+    await free.getByText("점 업무 지출",{exact:true}).click();
+    await free.getByLabel("지출 여부").selectOption("none");
+    await inherited.getByText("점 업무 지출",{exact:true}).click();
+    await inherited.getByLabel("지출 여부").selectOption("none");
+    await inherited.getByLabel("지출 여부").selectOption("inherit");
     await applySetting(editor);
     const created = page.waitForResponse(response => response.url().endsWith("/"+rpc));
     await editor.getByRole("button",{name:"저장",exact:true}).click();
     const saved = await created;
     expect(saved.ok()).toBe(true);
     const {id} = await saved.json();
+    expect(saved.request().postDataJSON().p_command.dotPlans).toHaveLength(1);
     await expect(editor).not.toBeVisible();
     const result = await service.run<{rows:{caseId:string;assigneeId:string;startOn:string;dueOn:string;dotTitle:string;note:string}[]}>(
       ids.staff,"select public.portal_staff_workflow_dot_plans_v1($1,$2,'mine') result",[ids.project,ids.staff]);
     expect(result.rows).toContainEqual(expect.objectContaining({caseId:id,assigneeId:ids.staff,startOn:start,dueOn:end,
       dotTitle:"차량 계약 확인",note:"계약 자료를 확인해 주세요."}));
-    const detail = await service.run<{case:{dueOn:string;assigneeId:string}}>(ids.operator,
+    const detail = await service.run<{case:{dueOn:string;assigneeId:string;steps:{subtasks?:WorkflowStageSubtask[]}[]}}>(ids.operator,
       "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[ids.project,ids.operator,id]);
     expect(detail.case).toMatchObject({dueOn:day,assigneeId:ids.operator});
+    const savedDots = detail.case.steps.flatMap(step => step.subtasks ?? []);
+    expect(savedDots.find(dot => dot.title === "품목 구입")).toMatchObject({
+      expense:{budgetSource:"교육청",paymentMethod:"카드",subject:"행사 재료"},
+    });
+    expect(savedDots.find(dot => dot.title === "현장 안내")).toHaveProperty("expense",null);
+    expect(savedDots.find(dot => dot.title === "이전 예산 적용")).toBeDefined();
+    expect(savedDots.find(dot => dot.title === "이전 예산 적용")).not.toHaveProperty("expense");
   } finally { await db.close(); }
 });

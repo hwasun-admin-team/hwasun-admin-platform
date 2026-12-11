@@ -105,6 +105,17 @@ test("DOT expense opens after move and saves each combination independently with
   const reopened = await expandCalendarStage(reopenedDrawer, seedStep.key);
   await expect(reopened.getByText("교육청 카드", { exact: true })).toBeVisible();
   await expect(reopened.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toBeVisible();
+  const changed = reopened.locator('[data-workflow-subtask="repeat"]');
+  await changed.getByRole("button", { name: "점 업무 더보기 · 정기 점검" }).click();
+  await changed.getByRole("menuitem", { name: "지출 방법 · 정기 점검" }).click();
+  const changedMode = changed.getByLabel("지출 여부");
+  await expect(changedMode.locator('option[value="inherit"]')).toHaveCount(0);
+  await changedMode.selectOption("none");
+  await changed.getByRole("button", { name: "지출 방법 저장", exact: true }).click();
+  await expect(changed.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toHaveCount(0);
+  expect(commands.at(-1)).toMatchObject({
+    subtasks: expect.arrayContaining([expect.objectContaining({ key: "repeat", expense: null })]),
+  });
   const deleted = reopened.locator('[data-workflow-subtask="empty"]');
   await deleted.getByRole("button", { name: "점 업무 더보기 · 간단 점검" }).click();
   await deleted.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).click();

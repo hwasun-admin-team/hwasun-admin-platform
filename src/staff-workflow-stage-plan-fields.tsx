@@ -1,15 +1,35 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   workflowDotRecurrenceLabels, workflowStepEstimateLimit, workflowStageSubtaskLimit, workflowStepTitleLimit,
   type WorkflowStepDefinition, type WorkflowStepPlan,
 } from "./staff-workflow-model";
 import { WorkflowDotSettingsFields } from "./workflow-dot-settings-fields";
+import type { WorkflowDotExpense } from "./staff-workflow-dot-expense";
+import { expenseDraftFor, expenseFromDraft, WorkflowDotExpenseChoice } from "./workflow-dot-expense-fields";
 import "./staff-workflow-stage-plan-fields.css";
 
-export function WorkflowStagePlanFields({ step, index, dots = false, onChange, dotSettings }: {
+function NewDotExpense({ value, onChange }: {
+  value: WorkflowDotExpense | null | undefined;
+  onChange: (next: WorkflowDotExpense | null | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(() => expenseDraftFor(value));
+  const summary = value === null ? "지출 없음" : value && [value.budgetSource, value.paymentMethod].join(" · ");
+
+  return <details className="sw-stage-plan-dot-expense" onInvalidCapture={event => { event.currentTarget.open = true; }}>
+    <summary>점 업무 지출{summary && <small>{summary}</small>}</summary>
+    <WorkflowDotExpenseChoice value={draft} onChange={next => {
+      setDraft(next);
+      const expense = expenseFromDraft(next);
+      if (next.mode !== "expense" || expense) onChange(expense);
+    }} />
+  </details>;
+}
+
+export function WorkflowStagePlanFields({ step, index, dots = false, dotExpenses, onChange, dotSettings }: {
   step: WorkflowStepDefinition;
   index: number;
   dots?: boolean;
+  dotExpenses?: boolean;
   dotSettings?: (dotKey:string) => ReactNode;
   onChange?: (plan: WorkflowStepPlan) => void;
 }) {
@@ -27,7 +47,8 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange, d
     onChange?.({ subtasks: next });
   }
 
-  return <details className="sw-stage-plan" data-workflow-stage-plan={step.key}>
+  return <details className="sw-stage-plan" data-workflow-stage-plan={step.key}
+    onInvalidCapture={event => { event.currentTarget.open = true; }}>
     <summary><span>{dots ? "점업무·예상 소요시간" : "소요시간·하위 작업"}</span>{summary && <small>{summary}</small>}</summary>
     {onChange ? <div className="sw-stage-plan-fields">
       <label className="sw-stage-plan-time">예상 소요시간(분)
@@ -55,6 +76,13 @@ export function WorkflowStagePlanFields({ step, index, dots = false, onChange, d
             <WorkflowDotSettingsFields value={child} label={row + " " + childLabel}
               onChange={change => changeChildren(children.map(item => item.key === child.key ? { ...item, ...change } : item))} />
             {dotSettings?.(child.key)}
+            {dotExpenses && <NewDotExpense value={child.expense}
+              onChange={expense => changeChildren(children.map(item => {
+                if (item.key !== child.key) return item;
+                const next = { ...item, expense };
+                if (expense === undefined) delete next.expense;
+                return next;
+              }))} />}
             <label className="sw-stage-plan-child-evidence">준비할 자료
               <input type="text" maxLength={workflowStepTitleLimit} aria-label={row + " 준비할 자료"} value={child.evidenceHint ?? ""}
                 onChange={event => changeChildren(children.map(item => item.key === child.key
