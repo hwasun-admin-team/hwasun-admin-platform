@@ -1,4 +1,4 @@
-name: Verify #428 monthly calendar and A4 PDF
+name: Verify #428 browser fixes
 on:
   push:
     branches:
@@ -6,31 +6,29 @@ on:
 permissions:
   contents: read
 jobs:
-  calendar-print:
+  browser-regressions:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       CI: "true"
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b8646ce4d256e1445ca100154b29c2809309a797
+          ref: 068d3dc6e2a377d3714ae3413d6732ab9ab67ff1
           persist-credentials: false
-      - name: Verify exact test source
-        run: test "$(git rev-parse HEAD)" = "b8646ce4d256e1445ca100154b29c2809309a797"
+      - name: Verify exact source
+        run: test "$(git rev-parse HEAD)" = "068d3dc6e2a377d3714ae3413d6732ab9ab67ff1"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Check types and calendar units
-        run: |
-          npm run typecheck
-          npx vitest run tests/institution-calendar.test.ts tests/shared-duty-calendar-layout.test.ts
+      - name: Verify types
+        run: npm run typecheck
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Check the calendar and actual print PDF
+      - name: Verify previous release failures and adjacent behavior
         run: |
           export CHROMIUM_PATH="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")"
-          npm run test:auth-ui -- tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts tests/auth-e2e/staff-workflow-stage-collaboration.spec.ts tests/auth-e2e/institution-calendar.spec.ts tests/auth-e2e/staff-duty-calendar-dot-expense.spec.ts tests/auth-e2e/staff-workflow-dot-assignment.spec.ts tests/auth-e2e/staff-calendar-mobile-ribbons.spec.ts tests/auth-e2e/staff-calendar-dot-signals.spec.ts tests/auth-e2e/staff-calendar-agenda.spec.ts --reporter=list
+          npm run test:auth-ui -- tests/auth-e2e/common-staff-duty.spec.ts tests/auth-e2e/staff-duty-editor-original.spec.ts tests/auth-e2e/staff-workflow-help-alerts.spec.ts tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/topbar-logout.spec.ts --grep 'scheduled children stay in their parent|personal calendar opens first|the common editor saves|new stage notices|the six-week month|sign out from the calendar header' --reporter=list
