@@ -6,7 +6,7 @@ import { readFile, writeFile, lstat, readdir, realpath, mkdir, open, rm } from '
 import { resolve, dirname, parse, relative, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SITE_TARGET, runSiteGit, gitEnvironment } from './sites-source.mjs';
-import { buildSettings, packageSite, staticFiles } from './sites-package.mjs';
+import { buildSettings, packageSite, staticFiles, verifyArchivedReceiptOcr } from './sites-package.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -150,6 +150,8 @@ async function cachedArchive({ recordPath, archive, checkout, githubSha, sourceT
   if (release?.schemaVersion !== 1 || release.kind !== 'build_source_record' ||
       release.repository !== 'hwasun-admin-team/hwasun-admin-platform' || release.projectId !== SITE_TARGET.projectId ||
       release.githubSha !== githubSha || release.sitesSha !== sitesSha || release.sourceTree !== sourceTree) stop('cached_release_source');
+  try { verifyArchivedReceiptOcr(archive, release.receiptOcrManifest); }
+  catch { stop('cached_receipt_ocr_assets'); }
   return { project_id: record.project_id, commit_sha: record.commit_sha, archive, archive_sha256: record.archive_sha256, asset_hash: record.asset_hash, file_count: record.file_count };
 }
 
