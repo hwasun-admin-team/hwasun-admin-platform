@@ -1,4 +1,4 @@
-name: Verify #428 browser fixes
+name: Verify automatic release checks and peer review removal
 on:
   push:
     branches:
@@ -6,29 +6,21 @@ on:
 permissions:
   contents: read
 jobs:
-  browser-regressions:
+  release-policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CI: "true"
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 068d3dc6e2a377d3714ae3413d6732ab9ab67ff1
+          ref: 0efe691a4c6e04eaddcfd635822decc828dc81d2
           persist-credentials: false
-      - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "068d3dc6e2a377d3714ae3413d6732ab9ab67ff1"
+      - name: Verify exact candidate source
+        run: test "$(git rev-parse HEAD)" = "0efe691a4c6e04eaddcfd635822decc828dc81d2"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Verify types
-        run: npm run typecheck
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Verify previous release failures and adjacent behavior
-        run: |
-          export CHROMIUM_PATH="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")"
-          npm run test:auth-ui -- tests/auth-e2e/common-staff-duty.spec.ts tests/auth-e2e/staff-duty-editor-original.spec.ts tests/auth-e2e/staff-workflow-help-alerts.spec.ts tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/topbar-logout.spec.ts --grep 'scheduled children stay in their parent|personal calendar opens first|the common editor saves|new stage notices|the six-week month|sign out from the calendar header' --reporter=list
+      - name: Verify rules template, automated checks and publication handoff
+        run: npm run test:team
