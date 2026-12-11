@@ -17,7 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 27514914a12cbb0aa8faba4c8dc29d573edd7f2d
           persist-credentials: false
+      - name: Verify exact candidate revision
+        run: test "$(git rev-parse HEAD)" = "27514914a12cbb0aa8faba4c8dc29d573edd7f2d"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -26,5 +29,98 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Type check
         run: npm run typecheck
-      - name: Test exact migration and DOT plan boundary
-        run: npm test -- tests/staff-workflow-dot-plans-db.test.ts
+      - name: Unit and local SQL tests
+        run: npm test
+      - name: Worktree and delivery guard tests
+        run: npm run test:team
+      - name: Protected preview security tests
+        run: npm run test:cloudflare
+      - name: Build without production connection settings
+        # This job already ran typecheck on the same checkout.
+        run: node scripts/cloudflare-build.mjs --check
+
+  browser-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 27514914a12cbb0aa8faba4c8dc29d573edd7f2d
+          persist-credentials: false
+      - name: Verify exact candidate revision
+        run: test "$(git rev-parse HEAD)" = "27514914a12cbb0aa8faba4c8dc29d573edd7f2d"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Verify cooperation and calendar workflows
+        run: >-
+          npm run test:auth-ui --
+          tests/auth-e2e/staff-stage-notification-inbox.spec.ts
+          tests/auth-e2e/staff-workflow-help-alerts.spec.ts
+          tests/auth-e2e/staff-calendar-dot-signals.spec.ts
+          tests/auth-e2e/staff-workflow-dot-assignment.spec.ts
+          tests/auth-e2e/staff-calendar-stage-help-scope.spec.ts
+          tests/auth-e2e/staff-duty-registration-dot-plan.spec.ts
+          tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts
+          tests/auth-e2e/staff-duty-inbox-calendar.spec.ts
+          tests/auth-e2e/staff-workflow-stage-inbox.spec.ts
+          tests/auth-e2e/staff-workflow-stage-memo-exchange.spec.ts
+          tests/auth-e2e/common-staff-duty.spec.ts
+          tests/auth-e2e/staff-calendar-mobile-ribbons.spec.ts
+          --reporter=list
+
+  develop-drawer-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: "true"
+      VITE_DATA_MODE: demo
+      VITE_SUPABASE_URL: ""
+      VITE_SUPABASE_PUBLISHABLE_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 763e63bed1de734ce0195e17b415bcb85c1f6a52
+          persist-credentials: false
+      - name: Verify exact candidate revision
+        run: test "$(git rev-parse HEAD)" = "763e63bed1de734ce0195e17b415bcb85c1f6a52"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Select the matching Chromium executable
+        id: browser_runtime
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { chromium } from '@playwright/test';
+          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
+          NODE
+      - name: Check develop runtime types and cooperation
+        run: |
+          npm run typecheck
+          npm run test:auth-ui -- tests/auth-e2e/staff-duty-inbox-calendar.spec.ts tests/auth-e2e/staff-workflow-stage-inbox.spec.ts --reporter=list
