@@ -1,25 +1,34 @@
 import { useEffect, useState, type ReactNode } from "react";
 import "./shared-duty-calendar-sidebar.css";
 
-const panelIds = ["memo", "shared", "recurring"] as const;
+const legacyPanelIds = ["memo", "shared", "recurring"] as const;
+const panelIds = ["cooperation", ...legacyPanelIds] as const;
 type PanelId = typeof panelIds[number];
 type SidebarLayout = { order: readonly PanelId[]; hidden: readonly PanelId[] };
-const panelLabels: Record<PanelId, string> = { memo: "메모", shared: "공유 업무", recurring: "반복 업무" };
+const panelLabels: Record<PanelId, string> = { cooperation: "협조함", memo: "메모", shared: "공유 업무", recurring: "반복 업무" };
 const defaultLayout: SidebarLayout = { order: panelIds, hidden: [] };
-const settingVersion = 1;
+const settingVersion = 2;
 
 function isPanelId(value: unknown): value is PanelId {
-  return value === "memo" || value === "shared" || value === "recurring";
+  return value === "cooperation" || value === "memo" || value === "shared" || value === "recurring";
 }
 
 export function parseCalendarSidebarLayout(text: string | null): SidebarLayout {
   if (!text || text.length > 500) return defaultLayout;
   try {
     const value = JSON.parse(text) as { version?: unknown; order?: unknown; hidden?: unknown } | null;
-    if (value?.version !== settingVersion || !Array.isArray(value.order) || !Array.isArray(value.hidden))
-      return defaultLayout;
+    if (!value || (value.version !== 1 && value.version !== settingVersion) ||
+      !Array.isArray(value.order) || !Array.isArray(value.hidden)) return defaultLayout;
     const order = [...new Set(value.order.filter(isPanelId))];
     const hidden = [...new Set(value.hidden.filter(isPanelId))];
+    if (value.version === 1) {
+      const legacyOrder = [...order.filter(id => id !== "cooperation"), ...legacyPanelIds.filter(id => !order.includes(id))];
+      const legacyHidden = hidden.filter(id => id !== "cooperation");
+      return {
+        order: legacyOrder.flatMap<PanelId>(id => id === "shared" ? ["cooperation", id] : [id]),
+        hidden: legacyHidden.includes("shared") ? [...legacyHidden, "cooperation"] : legacyHidden,
+      };
+    }
     return { order: [...order, ...panelIds.filter(id => !order.includes(id))], hidden };
   } catch {
     return defaultLayout;
@@ -37,10 +46,16 @@ export function calendarSharedInboxRequested(search: string): boolean {
   return params.get("stageInbox") === "1" || !!params.get("stageHelp") || !!params.get("purchaseExecution");
 }
 
-export function CalendarSidebar({ dateStorageKey, panels, forceShared }: {
+export function calendarCooperationInboxRequested(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return params.get("stageInbox") === "1" || !!params.get("stageHelp");
+}
+
+export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCooperation = false }: {
   dateStorageKey?: string;
   panels: Partial<Record<PanelId, ReactNode>>;
   forceShared: boolean;
+  forceCooperation?: boolean;
 }) {
   const key = dateStorageKey ? dateStorageKey + ":sidebar" : undefined;
   const [record, setRecord] = useState(() => ({ key, layout: readLayout(key), failed: false }));
@@ -91,7 +106,11 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared }: {
       <button type="button" onClick={() => update(defaultLayout, true)}>사이드바 기본값 복원</button>
       {record.key === key && record.failed && <p role="status">이 브라우저에 사이드바 설정을 저장하지 못했습니다.</p>}
     </details>
-    {visibleIds.map(id => <div className="shared-calendar-sidebar-slot" key={id} data-calendar-sidebar-widget={id}
-      hidden={layout.hidden.includes(id) && !(id === "shared" && forceShared)}>{panels[id]}</div>)}
+    {visibleIds.map(id => {
+      const forced = id === "shared" && forceShared || id === "cooperation" && forceCooperation;
+      const hidden = layout.hidden.includes(id) && !forced;
+      return <div className="shared-calendar-sidebar-slot" key={id} data-calendar-sidebar-widget={id}
+        hidden={hidden}>{id === "cooperation" && hidden ? null : panels[id]}</div>;
+    })}
   </aside>;
 }

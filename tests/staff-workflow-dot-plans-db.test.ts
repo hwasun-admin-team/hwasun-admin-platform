@@ -13,7 +13,7 @@ const change = (actor:string, plan:WorkflowDotPlan, op:string, args={}) =>
   changeDotPlan(actor,{op,id:plan.id,expectedRevision:plan.revision,...args});
 beforeAll(async () => {
   await setupDotPlanDatabase();
-  await db.exec(readFileSync("supabase/migrations/20261210103400_staff_workflow_dot_expense.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261211001000_staff_workflow_dot_occurrence_expense.sql","utf8"));
 },60000);
 afterAll(() => db.close());
 
@@ -196,7 +196,59 @@ it("saves DOT expense classification through the timeline revision and projects 
     await expect(stageEdit([{...scheduled,expense},undated,duplicate],compatible.revision)).rejects.toMatchObject({code:"22023"});
   }
   expect(await timeline()).toMatchObject(subtasks);
-  await stageEdit([{...scheduled,expense:null},undated,duplicate],compatible.revision);
-  expect((await detail(colleague,planId)).expense).toBeNull();
+  const cleared=await stageEdit([{...scheduled,expense:null},undated,duplicate],compatible.revision);
+  expect(await detail(colleague,planId)).toMatchObject({expense:null,expenseSuppressed:true});
+  await stageEdit([scheduled,undated,duplicate],cleared.revision);
+  expect(await detail(colleague,planId)).toMatchObject({expense:null,expenseSuppressed:true});
+  expect(await timeline()).toMatchObject([{...scheduled,expense:null},undated,duplicate]);
   expect((await calendarDuty(owner))?.dotExpenses).toEqual([{budgetSource:"지자체",paymentMethod:"계좌이체"}]);
+});
+
+it("keeps occurrence expense overrides independent of the canonical DOT and its collaboration lifecycle", async () => {
+  const caseId=await createDotCase();
+  const baseExpense={budgetSource:"교육청",paymentMethod:"카드",subject:"기본 준비물"};
+  const occurrenceExpense={budgetSource:"지자체",paymentMethod:"계좌이체",subject:"회차 준비물"};
+  await asActor(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{
+    op:"editTimeline",action:"update",id:caseId,stepKey:sourceStep,expectedRevision:1,title:"준비",estimatedMinutes:null,
+    subtasks:[{key:"inspect",title:"점검",important:false,done:false,recurrence:"repeat",expense:baseExpense}],
+  }]);
+  const base=(await changeDotPlan(owner,saveDotPlan(caseId))).id;
+  await expect(changeDotPlan(owner,saveDotPlan(caseId,{expectedRevision:1,expenseOverride:false}))).rejects.toMatchObject({code:"22023"});
+  const first=saveDotPlan(caseId,{
+    occurrenceOn:"2026-12-10",assigneeId:colleague,note:"이번 회차만 확인",expenseOverride:occurrenceExpense,
+  });
+  const key=randomUUID(), {id}=await changeDotPlan(owner,first,key);
+  expect(await changeDotPlan(owner,first,key)).toEqual({id});
+  await expect(changeDotPlan(owner,{...first,expenseOverride:false},key)).rejects.toMatchObject({code:"40001"});
+  const none=(await changeDotPlan(owner,saveDotPlan(caseId,{occurrenceOn:"2026-12-17",expenseOverride:false}))).id;
+  const inherits=(await changeDotPlan(owner,saveDotPlan(caseId,{occurrenceOn:"2026-12-24"}))).id;
+
+  expect(await detail(owner,base)).toMatchObject({expense:baseExpense,expenseOverride:null,expenseSuppressed:false});
+  expect(await detail(colleague,id)).toMatchObject({expense:occurrenceExpense,expenseOverride:occurrenceExpense,expenseSuppressed:false});
+  expect(await detail(owner,none)).toMatchObject({expense:null,expenseOverride:false,expenseSuppressed:true});
+  expect(await detail(owner,inherits)).toMatchObject({expense:baseExpense,expenseOverride:null,expenseSuppressed:false});
+  await expect(detail(dotHelperC,id)).rejects.toMatchObject({code:"42501"});
+  await expect(changeDotPlan(colleague,{...first,expectedRevision:1,expenseOverride:false})).rejects.toMatchObject({code:"42501"});
+
+  for (const expenseOverride of [true,"none",[],{budgetSource:"일반",paymentMethod:"현금"},{...baseExpense,amount:50}]) {
+    await expect(changeDotPlan(owner,{...first,expectedRevision:1,expenseOverride})).rejects.toMatchObject({code:"22023"});
+  }
+  await change(colleague,await detail(colleague,id),"reschedule",{startOn:"2026-12-11",dueOn:"2026-12-11"});
+  const rescheduled=await detail(owner,id);
+  expect(rescheduled).toMatchObject({expenseOverride:occurrenceExpense,occurrenceOn:"2026-12-10",startOn:"2026-12-11",revision:2});
+  await expect(changeDotPlan(owner,{...first,expectedRevision:1,expenseOverride:null})).rejects.toMatchObject({code:"40001"});
+  await changeDotPlan(owner,saveDotPlan(caseId,{
+    occurrenceOn:"2026-12-10",expectedRevision:2,assigneeId:colleague,note:"일정 유지",startOn:rescheduled.startOn,dueOn:rescheduled.dueOn,
+  }));
+  expect(await detail(owner,id)).toMatchObject({expense:occurrenceExpense,expenseOverride:occurrenceExpense});
+  await change(owner,await detail(owner,id),"cancel");
+  expect(await detail(owner,id)).toMatchObject({expense:occurrenceExpense,expenseOverride:occurrenceExpense,assigneeId:null});
+  await expect(detail(colleague,id)).rejects.toMatchObject({code:"42501"});
+
+  const saved=await detail(owner,id);
+  await changeDotPlan(owner,saveDotPlan(caseId,{
+    occurrenceOn:"2026-12-10",expectedRevision:saved.revision,startOn:saved.startOn,dueOn:saved.dueOn,expenseOverride:null,
+  }));
+  expect(await detail(owner,id)).toMatchObject({expense:baseExpense,expenseOverride:null,expenseSuppressed:false});
+  expect(await detail(owner,none)).toMatchObject({expense:null,expenseOverride:false,expenseSuppressed:true});
 });

@@ -23,7 +23,10 @@
   padding: .3rem 0;
 }
 .sw-stage-plan .sw-stage-plan-child label, .sw-stage-plan .sw-stage-plan-child input { min-inline-size: 0; }
-.sw-stage-plan-child-evidence { grid-column: 1 / -1; }
+.sw-stage-plan-child-evidence, .sw-stage-plan-dot-expense { grid-column: 1 / -1; }
+.sw-stage-plan-dot-expense { min-inline-size: 0; }
+.sw-stage-plan-dot-expense > summary { padding-block: .4rem; cursor: pointer; }
+.sw-stage-plan-dot-expense > summary small { margin-inline-start: .45rem; color: #536b5f; }
 .sw-stage-plan .sw-stage-plan-child .sw-stage-plan-important {
   display: inline-flex;
   align-items: center;

@@ -53,10 +53,12 @@ function storageAccess(service: Service, actor: string, path: string) {
 }
 
 async function inbox(page: Page, sent = false) {
-  const summary = page.getByText("점 업무 협조 요청함", { exact: true });
-  const box = page.locator("details").filter({ has: summary }).last();
-  await summary.click();
-  if (sent) await box.getByLabel("요청 구분").selectOption("sent");
+  const box = page.getByRole("group", { name: "협조함", exact: true });
+  const summary = box.locator(":scope > summary");
+  await expect(summary).toBeVisible();
+  if (await box.getAttribute("open") === null) await summary.click();
+  await expect(box).toHaveAttribute("open", "");
+  if (sent) await box.getByRole("button", { name: "보낸 요청", exact: true }).click();
   return box;
 }
 
@@ -153,10 +155,12 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     const locatedDot = worker.locator('[data-inbox-highlight]');
     await expect(locatedDot).toBeFocused();
     await expect(locatedDot).toHaveCSS("animation-name", "none");
-    await workerBox.getByRole("button", { name: "내 후속일 지정" }).click();
-    await workerBox.getByLabel("내 후속일", { exact: true }).fill(personalDay);
-    await workerBox.getByRole("button", { name: "후속일 저장" }).click();
-    await workerBox.getByRole("button", { name: "내 후속일 " + personalDay }).click();
+    const workerSelection = worker.getByRole("region", { name: "협조 요청 상세", exact: true });
+    await expect(workerSelection).toContainText(note);
+    await workerSelection.getByRole("button", { name: "내 후속일 지정" }).click();
+    await workerSelection.getByLabel("내 후속일", { exact: true }).fill(personalDay);
+    await workerSelection.getByRole("button", { name: "후속일 저장" }).click();
+    await workerSelection.getByRole("button", { name: "내 후속일 " + personalDay }).click();
     const reminder = agenda.getByRole("region", { name: "내 협조 후속 일정" });
     await expect(reminder.getByRole("button", { name: dotTitle })).toBeFocused();
     await worker.reload();
@@ -207,10 +211,18 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await clip.click();
     await parent.getByRole("button",{name:"닫기",exact:true}).click();
     const sent = await inbox(sender,true);
-    await sent.getByRole("button", { name: dotTitle, exact: true }).click();
+    const senderCalendar = sender.getByRole("region", { name: "업무 캘린더", exact: true });
+    const senderScope = senderCalendar.getByRole("group", { name: "업무 범위", exact: true });
+    await expect(senderScope.getByRole("button", { name: "내 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const sentItem = sent.getByRole("button", { name: dotTitle, exact: true });
+    await expect(sentItem).toHaveAccessibleDescription("캘린더에서 이 점 업무 표시");
+    await sentItem.click();
+    await expect(senderScope.getByRole("button", { name: "공유 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(sender.locator('[data-inbox-highlight]')).toBeFocused();
     await expect(sender.locator('[data-shared-calendar-date="' + due + '"]')).toHaveAttribute("aria-pressed", "true");
-    await sent.getByRole("button", { name: "요청 열기", exact: true }).click();
+    const senderSelection = sender.getByRole("region", { name: "협조 요청 상세", exact: true });
+    await expect(senderSelection).toContainText(note);
+    await senderSelection.getByRole("button", { name: "요청 열기", exact: true }).click();
     const owner = sender.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(owner.getByText("합성 차량 예약을 확인했습니다.",{exact:true})).toBeVisible();
     const downloadEvent = sender.waitForEvent("download");
@@ -223,7 +235,8 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await worker.reload();
     const received = await inbox(worker);
     await received.getByLabel("완료 상태").selectOption("done");
-    await received.getByRole("button", { name: "요청 열기", exact: true }).click();
+    await received.getByRole("button", { name: dotTitle, exact: true }).click();
+    await workerSelection.getByRole("button", { name: "요청 열기", exact: true }).click();
     await detail.getByRole("button",{name:"점 업무 완료 취소",exact:true}).click();
     await expect(detail.getByRole("button",{name:"점 업무 완료",exact:true})).toBeVisible();
     await expect(owner.getByRole("button",{name:submitted.name + " 회수"})).toHaveCount(0);
@@ -247,7 +260,9 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     expect(await storageAccess(service,ids.staff,replacementPath)).toBe(false);
     await other.reload();
     const reassigned = await inbox(other);
-    await reassigned.getByRole("button", { name: "요청 열기", exact: true }).click();
+    await reassigned.getByRole("button", { name: dotTitle, exact: true }).click();
+    await other.getByRole("region", { name: "협조 요청 상세", exact: true })
+      .getByRole("button", { name: "요청 열기", exact: true }).click();
     const replacement = other.getByRole("dialog",{name:"점 업무 상세",exact:true});
     await expect(replacement.getByText(note,{exact:true})).toBeVisible();
     await expect(replacement.getByRole("button",{name:submitted.name + " 다운로드"})).toHaveCount(0);
