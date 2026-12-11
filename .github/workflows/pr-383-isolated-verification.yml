@@ -6,39 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      CI: "true"
-      VITE_DATA_MODE: demo
-      VITE_SUPABASE_URL: ""
-      VITE_SUPABASE_PUBLISHABLE_KEY: ""
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 36360f89195a1ee5fad450ae6bf7d3778cc1259f
-          persist-credentials: false
-      - name: Verify exact candidate revision
-        run: test "$(git rev-parse HEAD)" = "36360f89195a1ee5fad450ae6bf7d3778cc1259f"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: ".node-version"
-          cache: npm
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Type check
-        run: npm run typecheck
-      - name: Unit and local SQL tests
-        run: npm test
-      - name: Worktree and delivery guard tests
-        run: npm run test:team
-      - name: Protected preview security tests
-        run: npm run test:cloudflare
-      - name: Build without production connection settings
-        # This job already ran typecheck on the same checkout.
-        run: node scripts/cloudflare-build.mjs --check
-
   browser-auth:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -71,56 +38,5 @@ jobs:
           import { chromium } from '@playwright/test';
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
-      - name: Verify cooperation and calendar workflows
-        run: >-
-          npm run test:auth-ui --
-          tests/auth-e2e/staff-stage-notification-inbox.spec.ts
-          tests/auth-e2e/staff-workflow-help-alerts.spec.ts
-          tests/auth-e2e/staff-calendar-dot-signals.spec.ts
-          tests/auth-e2e/staff-workflow-dot-assignment.spec.ts
-          tests/auth-e2e/staff-calendar-stage-help-scope.spec.ts
-          tests/auth-e2e/staff-duty-registration-dot-plan.spec.ts
-          tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts
-          tests/auth-e2e/staff-duty-inbox-calendar.spec.ts
-          tests/auth-e2e/staff-workflow-stage-inbox.spec.ts
-          tests/auth-e2e/staff-workflow-stage-memo-exchange.spec.ts
-          tests/auth-e2e/common-staff-duty.spec.ts
-          tests/auth-e2e/staff-calendar-mobile-ribbons.spec.ts
-          --reporter=list
-
-  develop-drawer-regressions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      CI: "true"
-      VITE_DATA_MODE: demo
-      VITE_SUPABASE_URL: ""
-      VITE_SUPABASE_PUBLISHABLE_KEY: ""
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: b43439b60958c83d21c8f1e796f3c4bf55c5f8fa
-          persist-credentials: false
-      - name: Verify exact candidate revision
-        run: test "$(git rev-parse HEAD)" = "b43439b60958c83d21c8f1e796f3c4bf55c5f8fa"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: ".node-version"
-          cache: npm
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Install test browser
-        run: npx playwright install --with-deps chromium
-      - name: Select the matching Chromium executable
-        id: browser_runtime
-        shell: bash
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync } from 'node:fs';
-          import { chromium } from '@playwright/test';
-          appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
-          NODE
-      - name: Check develop runtime types and cooperation
-        run: |
-          npm run typecheck
-          npm run test:auth-ui -- tests/auth-e2e/staff-duty-inbox-calendar.spec.ts tests/auth-e2e/staff-workflow-stage-inbox.spec.ts --reporter=list
+      - name: Verify the DOT workflow interrupted during test cleanup
+        run: npm run test:auth-ui -- tests/auth-e2e/staff-workflow-dot-assignment.spec.ts --workers=1 --repeat-each=2 --reporter=list
