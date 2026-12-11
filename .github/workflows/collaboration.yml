@@ -187,6 +187,16 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
       # Do not hide later regression failures behind an earlier suite failure.
+      - name: Verify receipt OCR from the packaged static build
+        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
+        env:
+          VITE_DATA_MODE: supabase
+          VITE_SUPABASE_URL: https://gbqmrsyjxdoyusfcjlna.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test-only
+          RECEIPT_RELEASE_DIST: dist
+        run: |
+          npm run build
+          npx playwright test --config playwright.receiving-release.config.ts
       - name: Mock authentication isolation tests
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npm run test:auth-ui -- --reporter=list

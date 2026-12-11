@@ -12,9 +12,9 @@ type RegionWindow = EvidenceWindow & {
   };
 };
 
-async function mount(page: Page, failFirstPass = false) {
+async function mount(page: Page, firstPass: "success" | "fail" | "empty" = "success") {
   await openInventoryEvidence(page);
-  await page.evaluate(async fail => {
+  await page.evaluate(async outcome => {
     const receiptModule = "/src/inventory-receipt.ts";
     const { parseInventoryReceiptSheet } = await import(/* @vite-ignore */ receiptModule);
     const target = window as unknown as RegionWindow;
@@ -22,8 +22,13 @@ async function mount(page: Page, failFirstPass = false) {
     const options = target.evidenceHarness.workspace.options;
     const preview = (item: string) => parseInventoryReceiptSheet("물품명\t수량\t단가\t취득일\t거래처\n" + item + "\t2\t250\t2031-04-09\tSYNTHETIC_VENDOR");
     options.readEvidence = async () => {
-      if (fail) throw new Error("합성 증빙 자동 판독 실패");
-      return preview("첫 판독 품목");
+      if (outcome === "fail") throw new Error("합성 증빙 자동 판독 실패");
+      const result = preview("첫 판독 품목");
+      return outcome === "empty" ? {
+        ...result,
+        lines: [],
+        sourceTables: [{ sheet: "합성 카드 전표", rows: [{ row: 1, cells: ["합성 카드 매출전표"] }, { row: 2, cells: ["결제금액", "15000"] }] }],
+      } : result;
     };
     options.readEvidenceRegion = async (file, region, _progress, signal) => {
       probe.calls.push({ file: file.name, region, signal });
@@ -31,7 +36,7 @@ async function mount(page: Page, failFirstPass = false) {
       if (probe.outcome === "hold") await new Promise<void>(resolve => { probe.release = resolve; });
       return preview("영역 판독 품목");
     };
-  }, failFirstPass);
+  }, firstPass);
   await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
 }
 
@@ -137,7 +142,7 @@ test("failed and discarded crops preserve reviewed values; append changes only t
 });
 
 test("a failed automatic read of a two-page PDF can be recovered from a chosen page and keyboard-adjusted range", async ({ page }) => {
-  await mount(page, true);
+  await mount(page, "fail");
   const document = await PDFDocument.create();
   document.addPage([300, 440]).drawText("SYNTHETIC COVER");
   document.addPage([300, 440]).drawText("SYNTHETIC ITEM  2   250");
@@ -145,8 +150,10 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
     name: "two-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()),
   });
   await expect(page.locator("#si-notice")).toContainText("자동 판독 실패");
-  await page.getByRole("button", { name: "첫 수량 입력" }).click();
-  await expect(page.getByRole("spinbutton", { name: "수량", exact: true })).toBeFocused();
+  const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
+  await expect(progress).toContainText("품목 미산정");
+  await expect(progress).not.toContainText("품목 후보 0행");
+  await expect(page.getByLabel("수량 판독 보완")).toHaveCount(0);
   await openRegion(page);
   await regionEditor(page).getByLabel("문서 페이지").selectOption("2");
   await expect(page.getByRole("group", { name: "2쪽 원본과 품목 선택 범위" }).locator("canvas")).toBeVisible();
@@ -163,9 +170,21 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
   await page.locator("#si-region-replace").click();
   await expect(rows(page)).toHaveCount(1);
   await expect(itemNames(page)).toHaveValue("영역 판독 품목");
-  await expect(page.getByRole("status", { name: "문서 판독·검수 상태" }))
-    .toContainText("1차 판독 실패 · 2차 선택 영역 재판독 완료");
+  await expect(progress).toContainText("1차 판독 실패 · 2차 선택 영역 재판독 완료");
+  await expect(progress).toContainText("검수표 1품목");
   await expect(regionEditor(page)).toHaveCount(0);
+});
+
+test("a document read successfully without an item table directs staff to order details", async ({ page }) => {
+  await mount(page, "empty");
+  await chooseImage(page);
+  const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
+  await expect(progress).toContainText("1차 판독 완료");
+  await expect(progress).toContainText("품목 후보 0행 · 주문 상세");
+  await expect(progress).not.toContainText("품목 미산정");
+  await expect(page.getByLabel("수량 판독 보완")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
 });
 
 test("a late crop after an institution switch cannot show or apply the previous institution's evidence", async ({ page }) => {

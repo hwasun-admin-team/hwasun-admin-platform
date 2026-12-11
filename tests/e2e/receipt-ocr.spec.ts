@@ -90,6 +90,33 @@ test("disguised image bytes are rejected before a worker or remote request is cr
   expect(result).toContain("인식하지 못했습니다"); expect(page.workers()).toHaveLength(0);
 });
 
+test("an unavailable OCR worker reports a startup failure separately from an unreadable file", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "The desktop and mobile workspaces use the same OCR worker.");
+  await page.route("**/receipt-ocr/worker.min.js", route => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/?view=foundation-data");
+  const result = await page.evaluate(async () => {
+    const { BrowserReceiptOCR } = await import("/src/receipt-ocr.ts" as string);
+    const canvas = document.createElement("canvas");
+    canvas.width = 500;
+    canvas.height = 150;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "white";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "black";
+    context.font = "30px sans-serif";
+    context.fillText("SYNTHETIC ITEM  2  250", 18, 54);
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), "image/png"));
+    try {
+      await new BrowserReceiptOCR().recognize(new File([blob], "synthetic.png", { type: "image/png" }), () => {});
+      return "";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  });
+  expect(result).toContain("문서 인식기를 시작하지 못했습니다");
+  await expect.poll(() => page.workers().length).toBe(0);
+});
+
 test("text PDF extraction avoids unnecessary OCR and rejects extra pages without partial proposals", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile");
   await page.goto("/?view=foundation-data");

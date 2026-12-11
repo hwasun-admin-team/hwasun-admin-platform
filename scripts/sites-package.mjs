@@ -5,6 +5,7 @@ import { resolve, relative, join, dirname, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { SITE_TARGET } from './sites-source.mjs';
+import { assetDigest, readReceiptOcrManifest, receiptOcrManifestLimit, receiptOcrManifestPath, sameAsset, validAssetDigest } from './receipt-ocr-assets.mjs';
 
 const PROJECT_REF = 'gbqmrsyjxdoyusfcjlna';
 const SHA = /^[a-f0-9]{40}$/;
@@ -70,6 +71,54 @@ export function moduleEntryScripts(html) {
   return [...entries].sort();
 }
 
+function ocrAssets(bytes, manifest) {
+  if (!sameAsset(assetDigest(bytes), manifest)) stop('Receipt OCR manifest changed while packaging.');
+  try { return readReceiptOcrManifest(bytes); }
+  catch { stop('Receipt OCR build manifest is invalid.'); }
+}
+
+async function verifyReceiptOcrOutput(directory, files) {
+  const byPath = new Map(files.map(file => [file.path, file]));
+  const manifestFile = byPath.get(receiptOcrManifestPath);
+  if (!validAssetDigest(manifestFile, receiptOcrManifestLimit)) stop('Receipt OCR build manifest is missing or invalid. Run the complete production build.');
+  const { size, sha256 } = manifestFile;
+  const manifest = { size, sha256 };
+  const required = ocrAssets(await readFile(join(directory, receiptOcrManifestPath)), manifest);
+  const invalid = required.find(asset => !sameAsset(byPath.get(asset.path), asset));
+  if (invalid) stop(`Receipt OCR asset is missing or changed: ${invalid.path}.`);
+  return manifest;
+}
+
+export function verifyArchivedReceiptOcr(archive, manifest, { run = spawnSync, entries } = {}) {
+  if (!validAssetDigest(manifest, receiptOcrManifestLimit)) stop('Archive has no verified Receipt OCR manifest.');
+  const archivePath = path => `dist/${path}`;
+  const read = (flag, maxBuffer, paths = []) => {
+    const r = run('tar', [flag, archive, ...paths], {
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, maxBuffer,
+    });
+    if (r.error || r.status !== 0 || !Buffer.isBuffer(r.stdout)) stop('Receipt OCR archive verification failed.');
+    return r.stdout;
+  };
+  const manifestPath = archivePath(receiptOcrManifestPath);
+  const manifestBytes = read('-xOf', receiptOcrManifestLimit + 1, ['--', manifestPath]);
+  const assets = new Map(ocrAssets(manifestBytes, manifest).map(asset => [archivePath(asset.path), asset]));
+  const names = entries ?? read('-tf', 1024 * 1024).toString('utf8').trim().split(/\r?\n/);
+  const ordered = names.filter(name => assets.has(name));
+  if (names.filter(name => name === manifestPath).length !== 1 || ordered.length !== assets.size || new Set(ordered).size !== assets.size) {
+    stop('Archive is missing required Receipt OCR files or has duplicate entries.');
+  }
+  const total = [...assets.values()].reduce((sum, asset) => sum + asset.size, 0);
+  const bytes = read('-xOf', total + 1, ['--', ...ordered]);
+  let offset = 0;
+  for (const name of ordered) {
+    const asset = assets.get(name);
+    const end = offset + asset.size;
+    if (!sameAsset(assetDigest(bytes.subarray(offset, end)), asset)) stop(`Receipt OCR archive asset changed: ${asset.path}.`);
+    offset = end;
+  }
+  if (bytes.length !== total) stop('Receipt OCR archive size does not match its manifest.');
+}
+
 export async function packageSite({ archive, settings, githubSha, root = process.cwd(), run = spawnSync, build = true }) {
   const values = buildSettings(settings);
   if (githubSha !== undefined && (typeof githubSha !== 'string' || !SHA.test(githubSha))) stop('GitHub source must be a full commit SHA.');
@@ -101,7 +150,12 @@ export async function packageSite({ archive, settings, githubSha, root = process
     for (const name of Object.keys(env)) if (name.startsWith('VITE_')) delete env[name];
     Object.assign(env, values, { VITE_DATA_MODE:'supabase', VITE_COLLABORATION_PREVIEW:'false' });
     for (const name of ['CLOUDFLARE_API_TOKEN','GITHUB_TOKEN','GH_TOKEN','SITES_TOKEN']) delete env[name];
-    exec(process.platform==='win32'?'npm.cmd':'npm',['run','build'],'Connected production build',env);
+    // Windows cannot spawn a .cmd directly. Invoke Node's npm CLI without a
+    // command shell so the exact same npm lifecycle, including prebuild, runs.
+    const npmArgs = ['run', 'build', '--ignore-scripts=false'];
+    if (process.platform === 'win32') {
+      exec(process.execPath, [join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'), ...npmArgs], 'Connected production build', env);
+    } else exec('npm', npmArgs, 'Connected production build', env);
   }
   const directory = join(root,'dist'), initialFiles = await staticFiles(directory);
   const code = (await Promise.all(initialFiles.filter(file=>/\.(?:js|html)$/.test(file.path)).map(file=>readFile(join(directory,file.path),'utf8')))).join('\n');
@@ -109,32 +163,31 @@ export async function packageSite({ archive, settings, githubSha, root = process
   await unchanged();
   const entryScripts = moduleEntryScripts(await readFile(join(directory,'index.html'),'utf8'));
   if (entryScripts.some(path => !initialFiles.some(file => '/' + file.path === path))) stop('Module entry script is missing from the static output.');
+  const receiptOcrManifest = await verifyReceiptOcrOutput(directory, initialFiles);
   // This is a source/build record, not a deployment receipt or a live connection test.
-  const release = { schemaVersion:1, kind:'build_source_record', repository:'hwasun-admin-team/hwasun-admin-platform', projectId:SITE_TARGET.projectId, githubSha:githubSha ?? null, sitesSha:sha, sourceTree, builtAt:new Date().toISOString(), entryScripts };
+  const release = { schemaVersion:1, kind:'build_source_record', repository:'hwasun-admin-team/hwasun-admin-platform', projectId:SITE_TARGET.projectId, githubSha:githubSha ?? null, sitesSha:sha, sourceTree, builtAt:new Date().toISOString(), entryScripts, receiptOcrManifest };
   await writeFile(join(directory,'release.json'), JSON.stringify(release,null,2)+'\n');
   const files = await staticFiles(directory);
   await mkdir(dirname(archive),{recursive:true});
   exec('tar',['-czf',archive,'--','.openai/hosting.json','dist'],'Static archive');
   const entries = exec('tar',['-tzf',archive],'Archive verification').split(/\r?\n/);
   if (!entries.includes('.openai/hosting.json') || !entries.includes('dist/index.html') || entries.some(name=>name!=='.openai/hosting.json'&&!name.startsWith('dist/'))) stop('Archive contains unexpected paths.');
+  verifyArchivedReceiptOcr(archive, receiptOcrManifest, { run, entries });
   const archiveBytes = await readFile(archive);
   await unchanged();
   return { project_id:SITE_TARGET.projectId, commit_sha:sha, archive, archive_sha256:hash(archiveBytes), asset_hash:hash(JSON.stringify(files)), file_count:files.length };
 }
 
 async function hiddenSettings() {
-  let terminal;
-  if (process.stdin.isTTY) {
-    terminal=spawnSync('stty',['-g'],{stdio:['inherit','pipe','pipe'],encoding:'utf8'});
-    if(terminal.status!==0||!/^[a-f0-9:;]+$/i.test(terminal.stdout.trim()))stop('Cannot prepare hidden input.');
-    if(spawnSync('stty',['-echo'],{stdio:['inherit','ignore','ignore']}).status!==0)stop('Cannot prepare hidden input.');
-  }
+  const terminal = process.stdin.isTTY;
+  const wasRaw = process.stdin.isRaw;
+  if (terminal) process.stdin.setRawMode(true);
   try {
     process.stdout.write('Ready for Sites public build settings JSON on stdin (input is hidden).\n');
     let input='';
-    for await(const chunk of process.stdin){input+=chunk.toString();if(input.length>65536)stop('Build settings input is too large.');const index=input.indexOf('\n');if(index>=0){try{return JSON.parse(input.slice(0,index));}catch{stop('Build settings must be JSON.');}}}
+    for await(const chunk of process.stdin){input+=chunk.toString();if(input.length>65536)stop('Build settings input is too large.');if(input.includes('\u0003'))stop('Build settings input was cancelled.');const index=input.search(/[\r\n]/);if(index>=0){try{return JSON.parse(input.slice(0,index));}catch{stop('Build settings must be JSON.');}}}
     stop('Build settings input is required.');
-  } finally {if(terminal)spawnSync('stty',[terminal.stdout.trim()],{stdio:['inherit','ignore','ignore']});}
+  } finally {if(terminal)process.stdin.setRawMode(wasRaw === true);}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try {

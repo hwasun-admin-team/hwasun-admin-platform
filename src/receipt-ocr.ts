@@ -15,6 +15,12 @@ export { receiptOCRLimits, receiptImageSize, renderReceiptPreview, type ReceiptI
 
 type PageReading = ReceiptLayoutPage & { text: string };
 
+class ReceiptOCRStartupError extends Error {
+  constructor() {
+    super("문서 인식기를 시작하지 못했습니다. 문서 다시 읽기를 선택하거나 원본을 보며 검수표에 직접 입력하세요.");
+  }
+}
+
 /** Version-pinned Tesseract 7 worker protocol. Owning the Worker from its first
  * instruction allows cancellation even while WASM/language initialization fails. */
 class LocalReceiptWorker {
@@ -325,11 +331,15 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           }
           if (!worker) {
             const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
-            worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
-              const statusText = purpose === "cell" ? "선택한 글자 읽는 중" : purpose === "metadata" ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
-              report(status === "recognizing text" ? statusText : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
-            });
-            await worker.initialize(base);
+            try {
+              worker = new LocalReceiptWorker(base, lifetime, (status, progress) => {
+                const statusText = purpose === "cell" ? "선택한 글자 읽는 중" : purpose === "metadata" ? "거래일·거래처 읽는 중" : "영수증 문자·품목 행 읽는 중";
+                report(status === "recognizing text" ? statusText : "한국어·영어 인식기 준비 중", status === "recognizing text" ? progress * .9 : 0);
+              });
+              await worker.initialize(base);
+            } catch {
+              throw new ReceiptOCRStartupError();
+            }
           }
           if (purpose === "cell") {
             const singleLine = await worker.recognize(primary, "7", pageNumber);
@@ -407,6 +417,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
         });
       } catch (error) {
         check(lifetime);
+        if (error instanceof ReceiptOCRStartupError) throw error;
         if (error instanceof Error && /^(?:PDF는 5쪽|선택한 쪽|쪽 안에서)/u.test(error.message)) throw error;
         throw friendly();
       } finally {
