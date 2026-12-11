@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f3206ea4277bdccf1be58686a41970ff5956d708
+          ref: ace849efa51f55b611e00354bd2f6d52640749dd
           persist-credentials: false
       - name: Verify exact test source
-        run: test "$(git rev-parse HEAD)" = "f3206ea4277bdccf1be58686a41970ff5956d708"
+        run: test "$(git rev-parse HEAD)" = "ace849efa51f55b611e00354bd2f6d52640749dd"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -33,4 +33,4 @@ jobs:
       - name: Check the calendar and actual print PDF
         run: |
           export CHROMIUM_PATH="$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")"
-          npm run test:auth-ui -- tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts tests/auth-e2e/staff-workflow-stage-collaboration.spec.ts --reporter=list
+          npm run test:auth-ui -- tests/auth-e2e/staff-duty-monthly-print.spec.ts tests/auth-e2e/staff-workflow-dot-materials-summary.spec.ts tests/auth-e2e/staff-workflow-stage-collaboration.spec.ts tests/auth-e2e/institution-calendar.spec.ts tests/auth-e2e/staff-duty-calendar-dot-expense.spec.ts tests/auth-e2e/staff-workflow-dot-assignment.spec.ts tests/auth-e2e/staff-calendar-mobile-ribbons.spec.ts tests/auth-e2e/staff-calendar-dot-signals.spec.ts tests/auth-e2e/staff-calendar-agenda.spec.ts --reporter=list
