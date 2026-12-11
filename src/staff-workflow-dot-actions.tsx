@@ -1,7 +1,31 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { WorkflowDotMove, type DotMoveControls } from "./staff-workflow-dot-move";
-import type { WorkflowStageSubtask } from "./staff-workflow-model";
+import { workflowDotDefaultColor, type WorkflowStageSubtask } from "./staff-workflow-model";
+
+export function WorkflowDotMark({ color = workflowDotDefaultColor, important }: { color?: string; important?: boolean }) {
+  return important
+    ? <svg className="workflow-dot-priority" viewBox="0 0 24 24" role="img" aria-label="중요 점 업무" focusable="false">
+        <title>중요 점 업무</title>
+        <path d="m12 2.5 2.9 6 6.6.9-4.8 4.7 1.2 6.6-5.9-3.1-5.9 3.1 1.1-6.6L2.5 9.4l6.6-.9Z"
+          fill={color} stroke={color} strokeLinejoin="round" strokeWidth="1.8" />
+      </svg>
+    : <span className="workflow-dot-color" aria-hidden="true" style={{ backgroundColor: color }} />;
+}
+
+export function WorkflowDotCompletionButton({ title, done, disabled, onToggle, context }: {
+  title: string;
+  done: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  context?: string;
+}) {
+  const label = done ? "완료 취소" : "완료";
+  // Keep the same control focused until its saved completion state has refreshed.
+  return <WorkflowActionButton icon="check" aria-disabled={disabled || undefined} aria-pressed={done}
+    label={`점 업무 ${label} · ${title}${context ? " · " + context : ""}`} tooltip={label}
+    onClick={disabled ? undefined : onToggle} />;
+}
 
 export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspected, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
@@ -84,10 +108,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
     <div className="workflow-controls workflow-timeline-branch-actions">
       {onInspect && <WorkflowActionButton icon="checklist" disabled={disabled} aria-pressed={inspected}
         label={"점 업무 정보 · " + dot.title} tooltip="점 업무 정보" onClick={event => onInspect(dot, event.currentTarget)} />}
-      {/* Keep focus on this control while its completion state is being saved. */}
-      {onToggleDone && <WorkflowActionButton icon="check" aria-disabled={disabled || undefined} aria-pressed={done}
-        label={(done ? "점 업무 완료 취소" : "점 업무 완료") + " · " + dot.title} tooltip={done ? "완료 취소" : "완료"}
-        onClick={disabled ? undefined : () => onToggleDone(dot)} />}
+      {onToggleDone && <WorkflowDotCompletionButton title={dot.title} done={done} disabled={disabled} onToggle={() => onToggleDone(dot)} />}
       {more && <>
         <WorkflowActionButton ref={trigger} icon="more" disabled={disabled}
           label={"점 업무 더보기 · " + dot.title} tooltip="점 업무 더보기" aria-haspopup="menu"

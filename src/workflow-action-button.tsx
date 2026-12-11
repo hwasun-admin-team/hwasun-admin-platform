@@ -14,6 +14,8 @@ const paths = {
   more: "M4 12h1M11.5 12h1M19 12h1",
   move: "M8 12V6a1.4 1.4 0 0 1 2.8 0v5-7a1.4 1.4 0 0 1 2.8 0v7-5a1.4 1.4 0 0 1 2.8 0v6-3a1.4 1.4 0 0 1 2.8 0v5c0 4.8-2.3 7.5-6.5 7.5-2.4 0-4-1.1-5.4-3L3.9 13a1.5 1.5 0 0 1 2.2-2Z",
   payment: "M3 6h18v12H3ZM3 10h18M6 15h4",
+  palette: "M12 3a9 9 0 1 0 0 18h1.25a1.75 1.75 0 0 0 1.37-2.85 1.75 1.75 0 0 1 1.38-2.85h1.6A3.4 3.4 0 0 0 21 12a9 9 0 0 0-9-9ZM7 12h.01M8.5 8.5h.01M12 7h.01M15.5 8.5h.01",
+  share: "M8.7 10.4l6.6-3.8m-6.6 7 6.6 3.8M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM9 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
   remove: "m6 6 12 12M18 6 6 18",
   close: "m6 6 12 12M18 6 6 18",
   memo: "M5 3h14v13l-5 5H5ZM14 21v-6h5M8 8h8M8 11h6",
@@ -39,13 +41,15 @@ export function WorkflowActionIcon({ icon }: { icon: keyof typeof paths }) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[icon]} /></svg>;
 }
 
-export function WorkflowActionButton({ icon, label, tooltip = label, className = "", ...props }: {
+export function WorkflowActionButton({ icon, label, caption, tooltip = label, className = "", ...props }: {
   icon: keyof typeof paths;
   label: string;
+  caption?: string;
   tooltip?: string;
 } & Omit<ComponentPropsWithRef<"button">, "children" | "aria-label" | "title">) {
-  return <button type="button" {...props} className={"workflow-action-icon " + className}
+  return <button type="button" {...props} className={"workflow-action-icon " + (caption ? "workflow-action-labelled " : "") + className}
     aria-label={label} title={tooltip} data-icon={icon} data-tooltip={tooltip}>
     <WorkflowActionIcon icon={icon} />
+    {caption && <span className="workflow-action-caption" aria-hidden="true">{caption}</span>}
   </button>;
 }

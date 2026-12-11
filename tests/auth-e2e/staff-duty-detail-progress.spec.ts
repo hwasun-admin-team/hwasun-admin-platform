@@ -54,7 +54,7 @@ for (const width of [360, 1109])
       { ...seedStep, key: "exception", status: "skipped" },
     ];
     const files = [original(1), original(2, "contract"), original(3, "contract")];
-    await scenario(page, "staff", [task], {
+    const { commands } = await scenario(page, "staff", [task], {
       files,
       calendarOverrides: new Map([
         [
@@ -103,7 +103,16 @@ for (const width of [360, 1109])
     expect(ringBounds.x + ringBounds.width).toBeLessThan(factsBounds.x);
     expect(ringBounds.y).toBeLessThan(factsBounds.y + factsBounds.height);
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const taskTools = drawer.getByRole("group", { name: "업무 도구", exact: true });
+    const colorCaption = taskTools.getByRole("button", { name: "색상 변경", exact: true }).locator(".workflow-action-caption");
+    await expect(colorCaption).toHaveText("색상");
+    expect(await colorCaption.evaluate(node => Number.parseFloat(getComputedStyle(node).fontSize))).toBeCloseTo(28 / 3, 2);
+    await expect(taskTools.getByRole("button", { name: "지출·예산 변경", exact: true }).locator(".workflow-action-caption")).toHaveText("지출·예산");
+    expect(await taskTools.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');
+    const stageTools = stage.getByRole("group", { name: "진행 단계 도구", exact: true });
+    await expect(stageTools.getByRole("button", { name: "단계 메모", exact: true }).locator(".workflow-action-caption")).toHaveText("메모");
+    await expect(stageTools.getByRole("button", { name: "진행 단계 완료", exact: true }).locator(".workflow-action-caption")).toHaveText("완료");
     const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
     const companion = drawer.getByRole("complementary", { name: "진행 요약도" });
     await expect(summary).toBeVisible();
@@ -187,8 +196,27 @@ for (const width of [360, 1109])
     await expect(drawer.getByRole("button", { name: "업무 상태 · 진행 중" })).toBeVisible();
     await stage.getByRole("button", { name: "진행 단계 완료 취소", exact: true }).click();
     await expect(ring).toHaveAttribute("aria-valuenow", "50");
-    await stage.getByRole("button", { name: "점 업무 완료 · 장비 점검", exact: true }).click();
+    const summaryComplete = summary.getByRole("button", { name: "점 업무 완료 · 장비 점검 · 진행 요약도", exact: true });
+    const summaryUndo = summary.getByRole("button", { name: "점 업무 완료 취소 · 장비 점검 · 진행 요약도", exact: true });
+    const timelineUndo = stage.getByRole("button", { name: "점 업무 완료 취소 · 장비 점검", exact: true });
+    const dotWrites = () => commands.filter(command => command.op === "editTimeline" && command.action === "update" && command.stepKey === "run");
+    const writesBefore = dotWrites().length;
+    await expect(summaryComplete).toHaveAttribute("aria-pressed", "false");
+    await summaryComplete.press("Space");
+    await expect(summaryUndo).toHaveAttribute("aria-pressed", "true");
+    await expect(timelineUndo).toHaveAttribute("aria-pressed", "true");
     await expect(ring).toHaveAttribute("aria-valuenow", "75");
+    expect(dotWrites()).toHaveLength(writesBefore + 1);
+
+    await timelineUndo.click();
+    await expect(summaryComplete).toHaveAttribute("aria-pressed", "false");
+    await expect(ring).toHaveAttribute("aria-valuenow", "50");
+    expect(dotWrites()).toHaveLength(writesBefore + 2);
+
+    await summaryComplete.click();
+    await expect(timelineUndo).toHaveAttribute("aria-pressed", "true");
+    await expect(ring).toHaveAttribute("aria-valuenow", "75");
+    expect(dotWrites()).toHaveLength(writesBefore + 3);
     await page.reload();
     await openCalendarRecord(page, activeTitle);
     await expect(ring).toHaveAttribute("aria-valuenow", "75");

@@ -58,6 +58,8 @@ test("a manager shares just a selected stage and can reassign one DOT in another
   const shareButton = drawer.getByRole("region", { name: "업무 기본 정보", exact: true })
     .getByRole("button", { name: "업무 공유", exact: true });
   const share = page.getByRole("dialog", { name: "업무 공유", exact: true });
+  await expect(shareButton.locator(".workflow-action-caption")).toHaveText("공유");
+  await expect(shareButton.locator("svg")).toBeVisible();
   await shareButton.click();
   await expect(share).toBeVisible();
   const employees = share.getByRole("combobox", { name: "받는 직원", exact: true });
