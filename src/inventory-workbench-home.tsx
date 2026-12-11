@@ -20,6 +20,7 @@ type Props = {
   onVoucher: (key: string) => void;
   onStockItem: (itemId: string) => void;
   busy?: boolean;
+  showReceiving?: boolean;
 };
 
 const previewCount = 5;
@@ -45,7 +46,7 @@ function RecentVouchers({ direction, entries, onVoucher, busy }: { direction: "�
   </section>;
 }
 
-export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStockItem, busy = false }: Props) {
+export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStockItem, busy = false, showReceiving = true }: Props) {
   const recent = useMemo(() => {
     const journal = inventoryJournal(snapshot, false).filter(entry => !entry.transaction.voided);
     return {
@@ -68,7 +69,7 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStoc
   const expiryReminders = useMemo(() => inventoryExpiryReminders(snapshot, stockRows, today), [snapshot, stockRows, today]);
   return <div className="si-workbench">
     <section aria-label="작업 바로가기">
-      <div className="si-workbench-shortcuts">{shortcuts.map(({ tab, description, icon }) =>
+      <div className="si-workbench-shortcuts">{shortcuts.filter(({ tab }) => showReceiving || tab !== "receive").map(({ tab, description, icon }) =>
         <button type="button" className="si-workbench-shortcut" key={tab} onClick={() => onNavigate(tab)}>
           <span className="si-workbench-shortcut-icon" aria-hidden="true">{icon}</span>
           <span><strong>{inventoryTabNames[tab]}</strong><small>{description}</small></span>

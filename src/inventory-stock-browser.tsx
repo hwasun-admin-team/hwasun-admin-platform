@@ -39,7 +39,7 @@ function StockDisclosure({ className, initialOpen = false, summary, children, on
 
 type StockActions = {
   onEdit: (item: OpsRecord<"item">) => void;
-  onRestock: (id: string) => void;
+  onRestock?: (id: string) => void;
   onHistory?: (id: string) => void;
   onLabels?: (id?: string) => void;
   canEdit: boolean;
@@ -86,7 +86,7 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
         {(onHistory || onLabels || canEdit) && <div className="si-actions">
           {onLabels && <button type="button" onClick={() => onLabels(row.item.id)}>라벨 출력 목록에 추가</button>}
           {onHistory && <button type="button" onClick={() => onHistory(row.item.id)}>이 물품 입출고 이력</button>}
-          {canEdit && data.active && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
+          {canEdit && data.active && onRestock && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
           {canEdit && <button type="button" onClick={() => onEdit(row.item)}>물품 정보 수정</button>}
           {onFormalize && <button type="button" aria-haspopup="dialog" onClick={onFormalize}>정식 등록</button>}
         </div>}
@@ -109,7 +109,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
-  initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
+  initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive?: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
   onViewHistory: (from: string, to: string) => void;
   canExport: () => boolean;
@@ -482,7 +482,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
       <strong>{rows.length ? "조건에 맞는 물품이 없습니다." : "등록된 물품이 없습니다."}</strong>
       {rows.length > 0
         ? <button type="button" onClick={() => { setSearch(""); setScope("all"); setLocationFilter(null); setIncludeInactive(true); setQuickOnly(false); }}>전체 물품 보기</button>
-        : editing && canEdit && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
+        : editing && canEdit && onReceive && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
     </div>}
     </div>
   </section>;

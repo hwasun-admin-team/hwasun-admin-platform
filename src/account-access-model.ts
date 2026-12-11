@@ -35,12 +35,12 @@ export function parseAccessPermissions(value: unknown, mode: "operator" | Accoun
     const hasReceive = category === "inventory" && object(entry) && Object.hasOwn(entry, "receive");
     const actions = exact(entry, hasReceive ? ["read", "write", "delete", "receive"] : ["read", "write", "delete"]);
     if ([actions.read, actions.write, actions.delete].some(v => typeof v !== "boolean")) fail();
-    if (hasReceive && (typeof actions.receive !== "boolean" || mode === "instructor" && actions.receive)) fail();
+    if (hasReceive && (typeof actions.receive !== "boolean" || mode === "instructor")) fail();
     if ((actions.write || actions.delete) && !actions.read) fail("수정·삭제 권한에는 같은 분류의 열람 권한이 필요합니다.");
     if (mode !== "operator" && (category === "documents" && (actions.write || actions.delete) || !["learners", "instructors"].includes(category) && actions.delete)) fail("현재 지원하는 업무 범위의 권한만 설정할 수 있습니다.");
     if (mode === "instructor" && (actions.write || actions.delete || !["programs", "enrollments", "documents"].includes(category) && actions.read)) fail("외부강사는 연결된 담당 프로그램의 교육 범위만 열람할 수 있습니다.");
     result[category] = { read: actions.read as boolean, write: actions.write as boolean, delete: actions.delete as boolean };
-    if (hasReceive && actions.receive === true) result.inventory.receive = true;
+    if (hasReceive) result.inventory.receive = actions.receive as boolean;
   }
   if (mode === "staff" && (result.enrollments.read || result.enrollments.write) && (!result.programs.read || !result.learners.read)) fail("수강배정에는 교육과정과 교육생 열람 권한이 필요합니다.");
   return result;
@@ -52,7 +52,7 @@ function parseProject(input: unknown): AccessProject {
   const permissions = parseAccessPermissions(v.permissions, v.mode);
   const project: AccessProject = { id: uuid(v.id), label: v.label, code: v.code, canManage: v.canManage, mode: v.mode, permissions, accountRevision: v.accountRevision, instructorId: v.instructorId === null ? null : uuid(v.instructorId) };
   if (hasWorkScope) {
-    if (v.workScope !== "library-inventory" || v.mode !== "staff" || !permissions.inventory.write || permissions.inventory.receive ||
+    if (v.workScope !== "library-inventory" || v.mode !== "staff" || !permissions.inventory.write || permissions.inventory.receive !== undefined ||
         accessCategories.some(category => category !== "inventory" && permissions[category].read)) fail();
     project.workScope = v.workScope;
   }
@@ -82,11 +82,17 @@ export function parseAccessEntry(input: unknown, expectedActor: string, withSign
   return { contractVersion: "account-access-1", actorId: uuid(v.actorId), institutions, projects, requests, ...(withSignups ? { supportsVerifiedSignups: true } : {}) };
 }
 function parseAccount(input: unknown): AccessAccount {
-  const hasEligibility = object(input) && Object.hasOwn(input, "inventoryReceiveEligible");
-  const v = exact(input, ["userId", "email", "name", "kind", "status", "instructorId", "revision", "permissions", ...(hasEligibility ? ["inventoryReceiveEligible"] : [])]);
+  const receiveKeys = ["inventoryReceiveEligible", "inventoryReceiveDefault", "inventoryReceiveEffective"] as const;
+  const present = receiveKeys.filter(key => object(input) && Object.hasOwn(input, key));
+  const v = exact(input, ["userId", "email", "name", "kind", "status", "instructorId", "revision", "permissions", ...present]);
   if (!text(v.email, 254) || !text(v.name, 120, true) || !kind(v.kind) || !["active", "suspended", "revoked"].includes(String(v.status)) || !(v.instructorId === null || accessUUID(v.instructorId)) || v.kind === "staff" && v.instructorId !== null || v.kind === "instructor" && v.instructorId === null && v.status !== "revoked") fail();
-  if (hasEligibility && (typeof v.inventoryReceiveEligible !== "boolean" || v.inventoryReceiveEligible && (v.kind !== "staff" || v.status !== "active"))) fail();
-  return { userId: uuid(v.userId), email: v.email, name: v.name, kind: v.kind, status: v.status as AccessAccount["status"], instructorId: v.instructorId === null ? null : uuid(v.instructorId), revision: revision(v.revision), permissions: parseAccessPermissions(v.permissions, v.kind), ...(hasEligibility ? { inventoryReceiveEligible: v.inventoryReceiveEligible as boolean } : {}) };
+  const account: AccessAccount = { userId: uuid(v.userId), email: v.email, name: v.name, kind: v.kind, status: v.status as AccessAccount["status"], instructorId: v.instructorId === null ? null : uuid(v.instructorId), revision: revision(v.revision), permissions: parseAccessPermissions(v.permissions, v.kind) };
+  for (const key of present) {
+    const granted = v[key];
+    if (typeof granted !== "boolean" || granted && (v.kind !== "staff" || v.status !== "active")) fail();
+    account[key] = granted;
+  }
+  return account;
 }
 export function parseAccessAdmin(input: unknown, expectedProject: string, withSignups = false): AccessAdmin {
   const hasReceiveDefaults = object(input) && Object.hasOwn(input, "inventoryReceiveDefaults");
@@ -139,7 +145,14 @@ export function parseAccessCommand(input: unknown): AccessCommand {
     case "cancelRequest": { const v = exact(input, ["type", "id", "expectedRevision"]); return { type: "cancelRequest", id: uuid(v.id), expectedRevision: revision(v.expectedRevision, true) }; }
     case "approveLink": { const v = exact(input, ["type", "requestId", "expectedRevision", "instructorId", "expectedInstructorRevision", "expectedAccountRevision"]); return { type: "approveLink", requestId: uuid(v.requestId), expectedRevision: revision(v.expectedRevision, true), instructorId: uuid(v.instructorId), expectedInstructorRevision: revision(v.expectedInstructorRevision), expectedAccountRevision: revision(v.expectedAccountRevision, true) }; }
     case "rejectSignup": case "rejectLink": { const v = exact(input, ["type", "requestId", "expectedRevision", "reason"]); if (!text(v.reason, 1000, true)) fail(); return { type: input.type, requestId: uuid(v.requestId), expectedRevision: input.type === "rejectLink" ? revision(v.expectedRevision, true) : expectedSignupRevision(v.expectedRevision), reason: v.reason }; }
-    case "saveAccount": { const v = exact(input, ["type", "userId", "expectedRevision", "name", "kind", "status", "instructorId", "permissions"]); if (!text(v.name, 120, true) || !kind(v.kind) || !["active", "suspended"].includes(String(v.status)) || !(v.instructorId === null || accessUUID(v.instructorId)) || v.kind === "staff" && v.instructorId !== null || v.kind === "instructor" && v.instructorId === null) fail(); return { type: "saveAccount", userId: uuid(v.userId), expectedRevision: revision(v.expectedRevision, true), name: v.name, kind: v.kind, status: v.status as "active" | "suspended", instructorId: v.instructorId === null ? null : uuid(v.instructorId), permissions: parseAccessPermissions(v.permissions, v.kind) }; }
+    case "saveAccount": {
+      const inherits = Object.hasOwn(input, "inheritInventoryReceiving");
+      const v = exact(input, ["type", "userId", "expectedRevision", "name", "kind", "status", "instructorId", "permissions", ...(inherits ? ["inheritInventoryReceiving"] : [])]);
+      if (!text(v.name, 120, true) || !kind(v.kind) || !["active", "suspended"].includes(String(v.status)) || !(v.instructorId === null || accessUUID(v.instructorId)) || v.kind === "staff" && v.instructorId !== null || v.kind === "instructor" && v.instructorId === null) fail();
+      const permissions = parseAccessPermissions(v.permissions, v.kind);
+      if (inherits && (v.inheritInventoryReceiving !== true || v.kind !== "staff" || permissions.inventory.receive !== undefined)) fail();
+      return { type: "saveAccount", userId: uuid(v.userId), expectedRevision: revision(v.expectedRevision, true), name: v.name, kind: v.kind, status: v.status as "active" | "suspended", instructorId: v.instructorId === null ? null : uuid(v.instructorId), permissions, ...(inherits ? { inheritInventoryReceiving: true } : {}) };
+    }
     case "unlinkAccount": { const v = exact(input, ["type", "userId", "expectedRevision"]); return { type: "unlinkAccount", userId: uuid(v.userId), expectedRevision: revision(v.expectedRevision, true) }; }
     case "configureInstitution": { const v = exact(input, ["type", "expectedRevision", "code", "label", "enabled"]); if (!code(v.code) || !text(v.label, 160, true) || typeof v.enabled !== "boolean") fail(); return { type: "configureInstitution", expectedRevision: revision(v.expectedRevision, true), code: v.code, label: v.label, enabled: v.enabled }; }
     default: return fail("지원하는 계정 연결·권한 요청인지 확인해 주세요.");

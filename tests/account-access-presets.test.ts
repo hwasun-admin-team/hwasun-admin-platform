@@ -10,8 +10,18 @@ describe("minimum role permission drafts", () => {
     const unconfirmed = buildAccessPresetPermissions(id, "staff", "none");
     expect(unconfirmed.inventory).toEqual(emptyAccessPermissions().inventory);
     expect(diffAccessPermissions(unconfirmed, draft, "staff")).toEqual([
-      { category: "inventory", action: "receive", before: false, after: true },
+      { category: "inventory", action: "receive", before: undefined, after: true },
     ]);
+  });
+  it("records the explicit team default and revocation as different states without adding a personal grant", () => {
+    for (const team of ["education", "admin"] as const) {
+      const draft = buildAccessPresetPermissions(team, "staff", "team-default");
+      expect(draft.inventory).toEqual({ read: false, write: false, delete: false });
+      expect(matchingAccessPreset(draft, "staff", "team-default")?.id).toBe(team);
+      const denied = structuredClone(draft);
+      denied.inventory.receive = false;
+      expect(diffAccessPermissions(draft, denied, "staff")).toEqual([{ category: "inventory", action: "receive", before: undefined, after: false }]);
+    }
   });
   it("allows education work with the enrollment prerequisites while leaving destructive and stock actions off", () => {
     const education = buildAccessPresetPermissions("education", "staff");

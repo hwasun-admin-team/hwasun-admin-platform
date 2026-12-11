@@ -10,7 +10,7 @@ export type AccessInstitution = { projectId: string; label: string; code: string
 export type SignupApprovalPreset = "education" | "admin" | "instructor" | "volunteer";
 export type AccessRequest = { signupKind?: SignupKind; source?: "manual" | "verified_signup"; id: string; projectId: string; name: string; phone: string; status: "pending" | "approved" | "rejected" | "cancelled"; revision: number; createdAt: string };
 export type AccessEntry = { supportsVerifiedSignups?: true; contractVersion: "account-access-1"; actorId: string; institutions: AccessInstitution[]; projects: AccessProject[]; requests: AccessRequest[] };
-export type AccessAccount = { userId: string; email: string; name: string; kind: AccountKind; status: "active" | "suspended" | "revoked"; instructorId: string | null; revision: number; permissions: AccessPermissions; inventoryReceiveEligible?: boolean };
+export type AccessAccount = { userId: string; email: string; name: string; kind: AccountKind; status: "active" | "suspended" | "revoked"; instructorId: string | null; revision: number; permissions: AccessPermissions; inventoryReceiveEligible?: boolean; inventoryReceiveDefault?: boolean; inventoryReceiveEffective?: boolean };
 export type AccessAdmin = { supportsVerifiedSignups?: true; inventoryReceiveDefaults?: boolean; contractVersion: "account-access-1"; projectId: string; institution: { code: string; label: string; enabled: boolean; revision: number } | null; requests: (AccessRequest & { userId: string; email: string; candidateIds: string[] })[]; accounts: AccessAccount[]; instructors: { id: string; name: string; phone: string; revision: number }[] };
 export type TeacherPrograms = { contractVersion: "teacher-programs-1"; projectId: string; instructorId: string; instructorName: string; programs: { id: string; revision: number; data: OpsProgram; learners: { id: string; institutionNumber: string; name: string; status: "active" | "inactive"; enrollmentStatus: "active" | "waitlisted" | "withdrawn" }[] }[] };
 export type AccessCommand =
@@ -21,7 +21,7 @@ export type AccessCommand =
  | { type: "cancelRequest"; id: string; expectedRevision: number }
  | { type: "approveLink"; requestId: string; expectedRevision: number; instructorId: string; expectedInstructorRevision: number; expectedAccountRevision: number }
  | { type: "rejectLink"; requestId: string; expectedRevision: number; reason: string }
- | { type: "saveAccount"; userId: string; expectedRevision: number; name: string; kind: AccountKind; status: "active" | "suspended"; instructorId: string | null; permissions: AccessPermissions }
+ | { type: "saveAccount"; userId: string; expectedRevision: number; name: string; kind: AccountKind; status: "active" | "suspended"; instructorId: string | null; permissions: AccessPermissions; inheritInventoryReceiving?: true }
  | { type: "unlinkAccount"; userId: string; expectedRevision: number }
  | { type: "configureInstitution"; expectedRevision: number; code: string; label: string; enabled: boolean };
 export type AccessReceipt = { contractVersion: "account-access-1"; requestId: string; id: string | null; revision: number | null };

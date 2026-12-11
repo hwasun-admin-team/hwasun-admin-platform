@@ -317,7 +317,7 @@ function initialOperations(directory: PeopleSnapshot): OpsSnapshot {
  * separately verify the real transaction and authorization implementation. */
 export async function mockAccountAccessRoutes(
   page: Pick<Page, "route" | "routeWebSocket">,
-  options: { seedRequest?: boolean } = {},
+  options: { seedRequest?: boolean; effectivePermissions?: (account: AccessAccount) => AccessPermissions } = {},
 ) {
   await blockInventoryFixtureRealtime(page);
   const ids = accessFixtureIds;
@@ -457,7 +457,7 @@ export async function mockAccountAccessRoutes(
               permissions:
                 active === "operator"
                   ? accessFixturePermissions(true, true, true)
-                  : structuredClone(account()!.permissions),
+                  : structuredClone(options.effectivePermissions?.(account()!) ?? account()!.permissions),
               accountRevision: active === "operator" ? 0 : account()!.revision,
               instructorId:
                 active === "operator" ? null : account()!.instructorId,
@@ -764,7 +764,7 @@ export async function mockAccountAccessRoutes(
     }
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
+      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
       calls.push({ kind: "inventoryRead", actor: ids[active], projectId });
       return projectId === ids.project && allows("inventory", "read")
         ? ok((path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))

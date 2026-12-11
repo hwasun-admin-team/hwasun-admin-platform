@@ -1,6 +1,6 @@
 import { receiptStoragePrefix, firstPendingReceipt, forgetPendingReceipt, rememberPendingReceipt } from "./pending-receipt-storage";
 import { opsUUID } from "./operations-model";
-import { InventoryValidationError, isPurposeCommand, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
+import { InventoryValidationError, isInventoryRegistration, isPurposeCommand, parseInventoryCommand, stableInventoryJSON, usesStockExpiries } from "./smart-inventory-model";
 import { parseInventoryCode, parseInventoryScan } from "./inventory-field-model";
 import type { InventoryCodeResolve } from "./inventory-field-types";
 import { InventoryCloudError } from "./smart-inventory-repository";
@@ -244,6 +244,10 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.emit(); return false;
     }
     const permissions = this.value.snapshot?.permissions;
+    if (!this.pending && permissions?.receive === false && isInventoryRegistration(command)) {
+      this.value.message = "현재 계정의 재고 등록·입고 확정 권한을 확인해 주세요.";
+      this.emit(); return false;
+    }
     const receiving = permissions?.receive && (command.type === "receive" || command.type === "saveItem" && command.expectedRevision === 0);
     const needsRecipients = command.type === "dispatch" || command.type === "issueRecipientQr" || command.type === "revokeRecipientQr";
     if (!this.pending && (this.value.phase !== "ready" || !(permissions?.write || receiving) || needsRecipients && !permissions?.recipients)) {

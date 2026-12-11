@@ -79,6 +79,11 @@ async function setup(page: Page, mode: Mode, withPagePolicy = false) {
           }
           if (command.type === "saveAccount") {
             const old = admin.accounts.find(row => row.userId === command.userId), record: AccessAccount = { userId: command.userId, email: old?.email || "synthetic-new@example.invalid", name: command.name, kind: command.kind, status: command.status, instructorId: command.instructorId, revision: command.expectedRevision + 1, permissions: structuredClone(command.permissions), inventoryReceiveEligible: old?.inventoryReceiveEligible && command.status === "active" };
+            if (old?.inventoryReceiveDefault !== undefined) {
+              if (!command.inheritInventoryReceiving && old.permissions.inventory.receive === false && record.permissions.inventory.receive === undefined) record.permissions.inventory.receive = false;
+              record.inventoryReceiveDefault = old.inventoryReceiveDefault && record.status === "active";
+              record.inventoryReceiveEffective = record.inventoryReceiveDefault && record.permissions.inventory.receive !== false;
+            }
             admin.accounts = [record, ...admin.accounts.filter(row => row.userId !== record.userId)];
           }
           if (command.type === "unlinkAccount") { const row = admin.accounts.find(row => row.userId === command.userId); if (row) { row.status = "revoked"; row.revision++; } }
@@ -195,6 +200,85 @@ test("a verified staff account can save and revoke only the receiving capability
     { type: "saveAccount", userId: staff, expectedRevision: 3, permissions: { inventory: { read: false, write: false, delete: false } } },
   ]);
   expect(commands[1]).not.toHaveProperty("permissions.inventory.receive");
+});
+
+test("team receiving stays inherited on account edits and a personal revocation can be restored", async ({ page }) => {
+  await setup(page, "admin", true);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    for (const admin of [fixture.admin, fixture.state.admin!]) {
+      admin.inventoryReceiveDefaults = true;
+      const account = admin.accounts[0];
+      account.inventoryReceiveDefault = account.inventoryReceiveEligible = account.inventoryReceiveEffective = true;
+      account.permissions.inventory.read = account.permissions.inventory.write = true;
+    }
+    fixture.emit();
+  });
+  const row = page.locator(`[data-aa-account="${staff}"]`);
+  const status = row.locator("[data-aa-inventory-status]");
+  const edit = row.getByRole("button", { name: "업무 권한 수정", exact: true });
+  const receive = page.getByRole("combobox", { name: "재고 등록·입고 확정", exact: true });
+  const save = page.locator("#aa-account-save");
+  await expect(status).toHaveText("재고 등록·입고 확정 · 팀 기본값");
+  await edit.click();
+  await openAdvancedPermissions(page);
+  await expect(receive).toHaveValue("default");
+  await page.locator("#aa-account-name").fill("합성 직원 업무 이름 변경");
+  await save.click();
+  await expect(status).toHaveText("재고 등록·입고 확정 · 팀 기본값");
+  await edit.click();
+  await openAdvancedPermissions(page);
+  await receive.selectOption("deny");
+  await expect(page.locator("#aa-permission-summary .aa-removed")).toHaveText("재고 등록·입고 확정 · 팀 기본값 → 개별 회수");
+  await expect(page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true })).toBeChecked();
+  await save.click();
+  await expect(status).toHaveText("재고 등록·입고 확정 · 개별 회수");
+  await edit.click();
+  await openAdvancedPermissions(page);
+  await expect(receive).toHaveValue("deny");
+  await receive.selectOption("default");
+  await expect(page.locator("#aa-permission-summary .aa-added")).toHaveText("재고 등록·입고 확정 · 개별 회수 → 팀 기본값");
+  await save.click();
+  await expect(status).toHaveText("재고 등록·입고 확정 · 팀 기본값");
+  const commands = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls.map(call => call.command));
+  expect(commands).toHaveLength(3);
+  expect(commands[0]).not.toHaveProperty("permissions.inventory.receive");
+  expect(commands[0]).not.toHaveProperty("inheritInventoryReceiving");
+  expect(commands[1]).toHaveProperty("permissions.inventory.receive", false);
+  expect(commands[1]).toHaveProperty("permissions.inventory.write", true);
+  expect(commands[2]).not.toHaveProperty("permissions.inventory.receive");
+  expect(commands[2]).toHaveProperty("inheritInventoryReceiving", true);
+});
+
+test("rebasing an unrelated account edit preserves another administrator's receiving revocation", async ({ page }) => {
+  await setup(page, "admin");
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    for (const admin of [fixture.admin, fixture.state.admin!]) {
+      admin.inventoryReceiveDefaults = true;
+      const account = admin.accounts[0];
+      account.inventoryReceiveDefault = account.inventoryReceiveEligible = account.inventoryReceiveEffective = true;
+    }
+    fixture.emit();
+  });
+  await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await page.locator("#aa-account-name").fill("합성 직원 업무 이름 변경");
+  await page.evaluate(() => {
+    const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
+    fixture.flags.conflict = true;
+    fixture.admin.accounts[0].permissions.inventory.receive = false;
+    fixture.admin.accounts[0].inventoryReceiveEffective = false;
+  });
+  await page.locator("#aa-account-save").click();
+  await page.locator("#aa-account-compare").click();
+  await page.locator("#aa-account-rebase").click();
+  await openAdvancedPermissions(page);
+  await expect(page.getByRole("combobox", { name: "재고 등록·입고 확정", exact: true })).toHaveValue("deny");
+  await page.locator("#aa-account-save").click();
+  const commands = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls.map(call => call.command));
+  expect(commands).toHaveLength(2);
+  expect(commands[1]).toHaveProperty("permissions.inventory.receive", false);
+  expect(commands[1]).not.toHaveProperty("inheritInventoryReceiving");
 });
 
 test("an unconnected account submits only its own identity and preserves the exact unknown request", async ({ page }) => {

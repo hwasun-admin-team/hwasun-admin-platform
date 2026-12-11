@@ -41,7 +41,21 @@ it("keeps inventory receiving independent from the legacy ledger and library act
   const bad = { ...value, inventory: { ...value.inventory, receive: "true" } };
   expect(() => parseAccessPermissions(bad, "staff")).toThrow(AccessValidationError);
   value.inventory.receive = false;
-  expect(parseAccessPermissions(value, "staff")).toEqual(emptyAccessPermissions());
+  expect(parseAccessPermissions(value, "staff").inventory.receive).toBe(false);
+  expect(() => parseAccessPermissions(value, "instructor")).toThrow(AccessValidationError);
+});
+it("reads a team default separately from its stored override and can explicitly restore inheritance", () => {
+  const data = admin();
+  const rights = emptyAccessPermissions();
+  rights.inventory.receive = false;
+  data.accounts[0] = { ...data.accounts[0], permissions: rights, inventoryReceiveDefault: true, inventoryReceiveEligible: true, inventoryReceiveEffective: false };
+  expect(parseAccessAdmin(data, project).accounts[0]).toEqual(data.accounts[0]);
+  const save = { type: "saveAccount", userId: actor, expectedRevision: 1, name: "합성 직원", kind: "staff", status: "active", instructorId: null, permissions: rights };
+  expect(parseAccessCommand(save)).toMatchObject({ permissions: { inventory: { receive: false } } });
+  expect(() => parseAccessCommand({ ...save, inheritInventoryReceiving: true })).toThrow(AccessValidationError);
+  const inherit = { ...save, permissions: emptyAccessPermissions(), inheritInventoryReceiving: true };
+  expect(parseAccessCommand(inherit)).toEqual(inherit);
+  expect(() => parseAccessCommand({ ...inherit, inheritInventoryReceiving: false })).toThrow(AccessValidationError);
 });
 it("requires a full unmasked phone and exact command fields without reading injected accessors", () => {
   expect(parseAccessCommand({ type: "requestLink", institutionCode: "synthetic-institution", name: "합성 강사", phone: "+82 10-0000-0000" })).toMatchObject({ type: "requestLink" });

@@ -17,7 +17,7 @@ function fixture() {
 
 it("verifies actor before and after scoped RPCs and accepts only their complete contracts", async () => {
   const f = fixture(); expect(await f.repository.read(scope)).toEqual({ ...snapshot(), labels: [], inspections: [] }); expect(f.getUser).toHaveBeenCalledTimes(2);
-  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true });
+  expect(f.rpc).toHaveBeenCalledWith("portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true });
   expect(await f.repository.command(scope, requestId, command())).toEqual(receipt());
   expect(await f.repository.resolve(scope, "item", itemId)).toEqual(itemResolution());
   expect(f.rpc).toHaveBeenLastCalledWith("portal_inventory_resolve_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_kind: "item", p_value: itemId });
@@ -68,21 +68,16 @@ it("reads by request without opening a realtime channel and still fences dispose
 
 it("uses the old read only when the catalog overload is missing and binds catalog writes to field receipts", async () => {
   const f = fixture();
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-  f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  for (let version = 0; version < 9; version++) f.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   expect(await f.repository.read(scope)).not.toHaveProperty("groups");
-  expect(f.rpc.mock.calls[0][1]).toHaveProperty("p_include_receiving", true);
-  expect(f.rpc.mock.calls[1][1]).not.toHaveProperty("p_include_receiving");
-  expect(f.rpc).toHaveBeenNthCalledWith(6, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(7, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(8, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
-  expect(f.rpc).toHaveBeenNthCalledWith(9, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
+  expect(f.rpc.mock.calls[0][1]).toHaveProperty("p_include_receiving_revocations", true);
+  expect(f.rpc.mock.calls[1][1]).not.toHaveProperty("p_include_receiving_revocations");
+  expect(f.rpc.mock.calls[1][1]).toHaveProperty("p_include_receiving", true);
+  expect(f.rpc.mock.calls[2][1]).not.toHaveProperty("p_include_receiving");
+  expect(f.rpc).toHaveBeenNthCalledWith(7, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(8, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true, p_include_closed_orders: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(9, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor, p_include_catalog: true });
+  expect(f.rpc).toHaveBeenNthCalledWith(10, "portal_inventory_field_read_v1", { p_project_id: projectId, p_expected_actor_id: actor });
   f.rpc.mockClear();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   await expect(f.repository.read(scope)).rejects.toMatchObject({ code: "access" });

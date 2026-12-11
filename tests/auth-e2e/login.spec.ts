@@ -1267,7 +1267,7 @@ test('verified coordinator loads checked account management for its current proj
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(entry) });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true });
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true });
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });

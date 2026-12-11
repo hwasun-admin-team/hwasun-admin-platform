@@ -24,7 +24,13 @@ type SignupReadRPC = "portal_account_entry" | "portal_account_admin";
 /** Only a missing opt-in overload can fall back to an older read projection. */
 export async function fetchSignupAwareAccess(client: SupabaseClient, name: SignupReadRPC, parameters: Record<string, unknown>, checkCurrent: () => void) {
   const signupParameters = { ...parameters, p_include_signups: true };
-  const receiving = await client.rpc(name, { ...signupParameters, p_include_receiving: true });
+  const receivingParameters = { ...signupParameters, p_include_receiving: true };
+  if (name === "portal_account_admin") {
+    const receivingDefaults = await client.rpc(name, { ...receivingParameters, p_include_receiving_defaults: true });
+    checkCurrent();
+    if (receivingDefaults.error?.code !== "PGRST202") return { response: receivingDefaults, withSignups: true };
+  }
+  const receiving = await client.rpc(name, receivingParameters);
   checkCurrent();
   if (receiving.error?.code !== "PGRST202") return { response: receiving, withSignups: true };
   const response = await client.rpc(name, signupParameters);

@@ -2,7 +2,7 @@ import { AccessValidationError, emptyAccessPermissions, parseAccessPermissions }
 import { accessCategories, type AccessActions, type AccessCategory, type AccessPermissions, type AccountKind } from "./account-access-types";
 
 export type AccessPresetId = "education" | "admin" | "instructor";
-export type AccessPresetInventory = "legacy" | "receive" | "none";
+export type AccessPresetInventory = "legacy" | "receive" | "team-default" | "none";
 export type AccessPermissionPreset = Readonly<{
   id: AccessPresetId;
   label: string;
@@ -13,10 +13,10 @@ export type AccessPermissionPreset = Readonly<{
 }>;
 export type AccessPermissionChange = {
   category: AccessCategory;
-  action: keyof AccessActions | "receive";
+  action: keyof AccessActions;
   before: boolean;
   after: boolean;
-};
+} | { category: "inventory"; action: "receive"; before: boolean | undefined; after: boolean | undefined };
 
 /** Templates describe a draft, never an account, a department assignment or a grant. */
 export const accessPermissionPresets: readonly AccessPermissionPreset[] = Object.freeze([
@@ -84,7 +84,7 @@ export function diffAccessPermissions(before: AccessPermissions, after: AccessPe
       if (previous[category][action] !== next[category][action]) changes.push({ category, action, before: previous[category][action], after: next[category][action] });
     }
     if (category === "inventory" && previous.inventory.receive !== next.inventory.receive) {
-      changes.push({ category, action: "receive", before: previous.inventory.receive === true, after: next.inventory.receive === true });
+      changes.push({ category, action: "receive", before: previous.inventory.receive, after: next.inventory.receive });
     }
   }
   return changes;
