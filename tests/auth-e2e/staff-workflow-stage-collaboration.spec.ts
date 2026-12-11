@@ -72,7 +72,12 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   const work = seedCase(false);
   work.dueOn = seoulToday();
   const next = { ...seedStep, key: "receive", title: "수령 확인" };
-  work.steps = [seedStep, next];
+  // Keep enough content after the target stage for it to scroll to the fixed pointer.
+  const laterSteps = [
+    { ...seedStep, key: "record", title: "기록 확인" },
+    { ...seedStep, key: "archive", title: "자료 보관" },
+  ];
+  work.steps = [seedStep, next, ...laterSteps];
   const { cases, commands } = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
   const first = drawer.getByRole("button", { name: "1단계 순서 변경 · " + seedStep.title });
@@ -92,14 +97,18 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   await page.mouse.move(pointer.x, pointer.y);
   await page.mouse.down();
   // Scroll without moving the pointer or starting a native HTML drag.
-  await second.evaluate((button, y) => {
+  const scrolled = await second.evaluate((button, y) => {
+    const scroller = button.closest(".shared-duty-calendar-drawer-body")!;
+    const before = scroller.scrollTop;
     const bounds = button.getBoundingClientRect();
-    button.closest(".shared-duty-calendar-drawer-body")!.scrollTop += bounds.top + bounds.height / 2 - y;
+    scroller.scrollTop += bounds.top + bounds.height / 2 - y;
+    return scroller.scrollTop - before;
   }, pointer.y);
+  expect(scrolled).toBeGreaterThan(0);
   expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
   await page.mouse.up();
 
-  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key)).toEqual([next.key, seedStep.key]);
+  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key)).toEqual([next.key, seedStep.key, ...laterSteps.map(step => step.key)]);
   expect(commands.filter(command => command.op === "editTimeline" && command.action === "move")).toHaveLength(1);
 });
 
