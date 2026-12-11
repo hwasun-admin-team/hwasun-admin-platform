@@ -950,7 +950,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       data-calendar-header-dot={key}
       data-work-type={entry.workType ?? undefined} data-color={interval.color ?? undefined}
       style={interval.color ? { "--calendar-entry-color": interval.color } as CSSProperties : undefined}
-      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, "header-dot", { swatch: true })}
+      tabIndex={value === date ? 0 : -1} {...taskTrigger(entry, value, "header-dot")}
       data-calendar-symbol="" title={entry.title + " · " + entrySummary(entry, today, actorId)}
       aria-description={entrySummary(entry, today, actorId)}><DotSymbol cooperation={state.cooperation} /></button>;
   }
