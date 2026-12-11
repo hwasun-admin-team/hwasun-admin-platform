@@ -15,6 +15,18 @@ function dot(entry: string, date = wednesday) {
 }
 
 describe("calendar ribbons and date header dots", () => {
+  it("places overlapping ribbons in scope order ahead of shared or high-priority work", () => {
+    const order = ["institution", "administration", "education", "personal"];
+    const personal = ribbon("personal");
+    personal.interval.shared = true;
+    personal.interval.importance = "high";
+    const result = layoutCalendarWeek(
+      [personal, ribbon("education"), ribbon("administration"), ribbon("institution")],
+      week, 7, undefined, true, entry => order.indexOf(entry),
+    );
+    expect(result.segments.map(({ entry, lane }) => [entry, lane]))
+      .toEqual(order.map((entry, lane) => [entry, lane]));
+  });
   it("shows only explicitly scheduled daily and weekly repetitions and keeps the completed date", () => {
     const from = "2026-12-07", through = "2026-12-19";
     const original = { dueOn: wednesday, calendar: { startOn: from, importance: "normal", recurring: true, color: null } } as const;

@@ -8,8 +8,6 @@
 .institution-calendar-day-events button {font:inherit;text-align:left;font-size:.72rem;line-height:1.25;border:1px solid #8fb0bd;border-radius:3px;background:#e4f2f8;color:#173d55;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;padding:2px 3px;cursor:pointer;}
 .institution-calendar-day-events button[data-source=service] {background:#f2eafa;border-color:#bda0ce;}
 .institution-calendar-day-events button[data-source=draft] {background:#fff6df;border-style:dashed;border-color:#bb9b49;}
-.shared-duty-calendar .shared-duty-calendar-week[data-institution] .shared-duty-calendar-cell {grid-template-rows:24px 56px 1fr;gap:3px;}
-.shared-duty-calendar .shared-duty-calendar-week[data-institution] .shared-duty-calendar-tracks {padding-block-start:94px;}
 .shared-duty-calendar .shared-duty-calendar-week[data-institution] .shared-duty-calendar-date-head {display:flex;flex-wrap:nowrap;min-height:24px;align-items:center;}
 .shared-duty-calendar .shared-duty-calendar-week[data-institution] .shared-duty-calendar-day {flex:0 0 1.5rem;inline-size:1.5rem;min-width:1.5rem;}
 .shared-duty-calendar .institution-calendar-day-events {grid-row:2;align-content:start;box-sizing:border-box;max-height:56px;overflow:auto;padding:0;}

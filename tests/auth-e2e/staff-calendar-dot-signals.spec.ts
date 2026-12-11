@@ -27,13 +27,14 @@ for (const width of [360, 390, 768, 1440]) {
     await expect(agenda).not.toContainText(/마감 D-|오늘 마감|기한초과/);
     await expect(agenda).toContainText("행정팀");
     await expect(agenda).toContainText("지자체");
-    const visibleDay = calendar.locator('[data-calendar-dot-row="'+today+'"]');
-    await expect(visibleDay.locator(".shared-calendar-dot-bulb").first()).toBeVisible();
-    await expect(visibleDay.locator("[data-deadline-state]")).toHaveCount(0);
-    await expect(calendar.locator('.shared-duty-calendar-segment')).toHaveCount(0);
-    await expect(calendar.locator('[data-calendar-dot-row="'+dutyDateAdd(today,1)+'"]')).toHaveCount(0);
-    const nameBox = await visibleDay.locator(".shared-duty-calendar-preview-title").boundingBox();
-    expect(nameBox?.width).toBeGreaterThan(8);
+    const todayDot = calendar.locator(`[data-calendar-cell="${today}"] .shared-duty-calendar-date-head`)
+      .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true });
+    await expect(todayDot.locator(".shared-calendar-dot-bulb")).toBeVisible();
+    await expect(todayDot.locator("[data-deadline-state]")).toHaveCount(0);
+    await expect(calendar.locator(".shared-duty-calendar-segment")).toHaveCount(0);
+    await expect(calendar.locator(`[data-calendar-cell="${dutyDateAdd(today,1)}"]`)
+      .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true })).toHaveCount(0);
+    expect((await todayDot.boundingBox())?.width).toBeGreaterThan(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const scopeTools = calendar.locator(".shared-calendar-scope-toolbar");
     await expect(scopeTools.getByRole("group", { name: "업무 범위", exact: true })).toBeVisible();
