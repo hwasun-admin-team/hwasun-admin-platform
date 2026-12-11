@@ -15,11 +15,11 @@ function publicSite(metadata, html = index) {
   const requests = [];
   return { requests, async fetch(url, options) {
     assert.equal(url.origin, SITE_ORIGIN);
-    assert.equal(url.search, '?release_check=123');
+    if (url.pathname === '/release.json') assert.equal(url.search, '?release_check=123');
     assert.equal(options.cache, 'no-store');
     assert.equal(options.redirect, 'error');
-    requests.push(url.pathname);
-    return url.pathname === '/release.json' ? Response.json(metadata) : new Response(html);
+    requests.push(url.pathname + url.search);
+    return url.pathname === '/release.json' ? Response.json(metadata) : new Response(typeof html === 'function' ? html(url) : html);
   } };
 }
 
@@ -39,15 +39,17 @@ test('requires the matching build record and page assets for a live result', asy
   assert.deepEqual(await verifyLive(expected, published.fetch, 123), {
     state: 'live_verified', url: SITE_ORIGIN, live: expected,
   });
-  assert.deepEqual(published.requests, ['/release.json', '/']);
+  assert.deepEqual(published.requests, ['/release.json?release_check=123', '/', '/?view=account', '/?view=common-staff-duties']);
 });
 
 test('does not confuse a saved build with an older live release or page', async () => {
   const older = publicSite({ ...record, sitesSha: 'd'.repeat(40) });
   assert.equal((await verifyLive(expected, older.fetch, 123)).state, 'not_live');
-  assert.deepEqual(older.requests, ['/release.json']);
-  const mixed = publicSite(record, index.replace('current', 'old'));
-  assert.equal((await verifyLive(expected, mixed.fetch, 123)).reason, 'entry_assets_differ');
+  assert.deepEqual(older.requests, ['/release.json?release_check=123']);
+  const mixed = publicSite(record, url => url.search === '?view=account' ? index.replace('current', 'old') : index);
+  const mismatch = await verifyLive(expected, mixed.fetch, 123);
+  assert.equal(mismatch.reason, 'entry_assets_differ');
+  assert.equal(mismatch.path, '/?view=account');
 });
 
 test('unavailable and malformed public metadata are reported without a success claim', async () => {

@@ -41,12 +41,13 @@ export async function verifyLive(expected, fetchPage = fetch, stamp = Date.now()
     }
     const live = { githubSha: record.githubSha, sitesSha: record.sitesSha, sourceTree: record.sourceTree };
     if (Object.keys(expected).some(key => live[key] !== expected[key])) return status('not_live', 'source_differs', live);
-    const index = await fetchPage(revisionUrl('/'), options);
-    if (!index.ok) return status('unverified', 'public_page_unavailable', live);
-    const entries = moduleEntryScripts(await index.text());
-    if (entries.length !== record.entryScripts.length || entries.some((path, i) => path !== record.entryScripts[i])) {
-      return status('not_live', 'entry_assets_differ', live);
-    }
+    const paths = ['/', '/?view=account', '/?view=common-staff-duties'];
+    const pages = await Promise.all(paths.map(path => fetchPage(new URL(path, SITE_ORIGIN), options)));
+    if (pages.some(page => !page.ok)) return status('unverified', 'public_page_unavailable', live);
+    const assets = await Promise.all(pages.map(async page => moduleEntryScripts(await page.text())));
+    const mismatch = assets.findIndex(entries => entries.length !== record.entryScripts.length ||
+      entries.some((path, i) => path !== record.entryScripts[i]));
+    if (mismatch >= 0) return { ...status('not_live', 'entry_assets_differ', live), path: paths[mismatch] };
     return { state: 'live_verified', url: SITE_ORIGIN, live };
   } catch {
     return status('unverified', 'public_response_unavailable_or_invalid');

@@ -580,6 +580,9 @@ for (const mobile of [false, true]) {
     await page
       .getByRole("button", { name: "계정 만들기", exact: true })
       .click();
+    await expect(page.getByRole("heading", { name: "행정망 계정 신청", exact: true })).toBeVisible();
+    await expect(page.locator(".access-entry-signup .access-entry-guide li")).toHaveCount(3);
+    await expect(page.getByRole("link", { name: "개인정보 처리 안내 (새 창)" })).toHaveAttribute("href", "/privacy.html");
     const fill = async (confirm = "test-password-123") => {
       await page.locator("#signup-form [name=signupName]").fill("합성 가입자");
       await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");
@@ -619,9 +622,11 @@ for (const mobile of [false, true]) {
       await expect(page.locator("body")).not.toContainText(
         "internal-detail-do-not-render",
       );
-      await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue(
-        "",
-      );
+      await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue("");
+      await expect(page.getByLabel("비밀번호 확인", { exact: true })).toHaveValue("");
+      await expect(page.locator("#signup-name")).toHaveValue("합성 가입자");
+      await expect(page.locator("#signup-phone")).toHaveValue("010-0000-0000");
+      await expect(page.locator('#signup-form [name="signupKind"][value="instructor"]')).toBeChecked();
     }
     outcome = "success";
     await fill();
@@ -638,6 +643,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#login-form")).toBeVisible();
     if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
+    await expect(page.locator("#auth-guidance-steps")).toContainText("Verify · 이메일 확인");
     await page.locator("#auth-guidance-close").click();
     await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
     await expect(page.locator("#login-form [name=email]")).toBeFocused();
@@ -1202,6 +1208,13 @@ for (const mobile of [false, true]) {
     await mock(page);
     await page.goto('/');
     await expect(page.locator('#login-form')).toHaveCount(1);
+    await expect(page.getByRole("heading", { name: "교육원 행정망", exact: true })).toBeVisible();
+    await page.locator('#show-signup').click();
+    await expect(page).toHaveURL(/view=signup/);
+    await expect(page.locator('#signup-form')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#login-form')).toBeVisible();
+    await expect(page.locator('#signup-form')).toHaveCount(0);
     await page.locator('.account-nav [data-go="내 계정"]').click();
     await expect(page).toHaveURL(/view=account/);
     await expect(page.locator('#login-form')).toBeVisible();
@@ -1427,7 +1440,9 @@ for (const mobile of [false, true]) {
     await expect(page.locator('#login-form')).toBeVisible();
     await expect(page.locator('.admin-institution-logo')).toBeVisible();
     await expect.poll(() => page.locator('.admin-institution-logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1134);
-    await expect(page.locator('.access-entry-areas [data-go]')).toHaveCount(0);
+    await page.getByText("가입과 승인 절차 보기", { exact: true }).click();
+    await expect(page.locator(".access-entry-guide")).toContainText("기관 승인");
+    await expect(page.locator(".access-entry-guide [data-go]")).toHaveCount(0);
     if (mobile) {
       const submit = await page.getByRole('button', { name: '로그인', exact: true }).boundingBox();
       expect(submit).not.toBeNull();

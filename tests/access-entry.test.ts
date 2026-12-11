@@ -12,7 +12,7 @@ describe("access entry presentation", () => {
     expect(html.match(/<form\b/g)).toHaveLength(1);
     expect(html).toContain(`src="${institutionLogoUrl}"`);
     expect(html).toContain('alt="화순장애인평생교육원"');
-    expect(html).toContain("함께배움 앱 계정과 자동으로 연결되지 않습니다");
+    expect(html).toContain("행정망 계정은 함께배움 앱, ChatGPT 계정과 각각 관리됩니다");
   });
 
   it("offers the canonical director preview only before launch", () => {
@@ -22,17 +22,19 @@ describe("access entry presentation", () => {
     const launched = accessEntryView({ authenticated: false, signup: false, prelaunch: false, authPanelHtml: loginPanel });
     expect(launched).not.toContain("출시 전 둘러보기");
     expect(launched).not.toContain('data-go="원장 대시보드"');
-    expect(launched).toContain("정식 운영에서는 로그인 후");
+    expect(launched).toContain("access-entry-live");
     expect(launched).toContain(loginPanel);
   });
 
-  it("describes roles without adding selectable authority or an additional form", () => {
+  it("explains application, email confirmation and institution approval in that order", () => {
     const html = accessEntryView({ authenticated: false, signup: false, prelaunch: true, authPanelHtml: loginPanel });
-    expect(html).toContain("교육·행정 직원");
-    expect(html).toContain("외부강사");
-    expect(html).toContain("배정한 역할과 프로젝트에 따라");
+    expect(html).toContain("<summary>가입과 승인 절차 보기</summary>");
+    expect(html.match(/<li><strong>[^<]+/g)).toEqual([
+      "<li><strong>계정 신청",
+      "<li><strong>이메일 인증",
+      "<li><strong>기관 승인",
+    ]);
     expect(html).not.toMatch(/data-(?:role|staff-focus)|name="role"|<select\b/);
-    expect(html.match(/<article>/g)).toHaveLength(3);
   });
 
   it("escapes the account label and preserves project controls for a signed-in user", () => {
@@ -49,7 +51,8 @@ describe("access entry presentation", () => {
   it("keeps account creation distinct without inventing a login form", () => {
     const signupPanel = '<aside class="auth-panel"><form id="signup-form"></form></aside>';
     const html = accessEntryView({ authenticated: false, signup: true, prelaunch: true, authPanelHtml: signupPanel });
-    expect(html).toContain("행정망 참여를 시작하세요");
+    expect(html).toContain("행정망 계정 신청");
+    expect(html).toContain('<h2 id="access-entry-guide-title">가입 절차</h2>');
     expect(html).toContain(signupPanel);
     expect(html).not.toContain('id="login-form"');
   });
