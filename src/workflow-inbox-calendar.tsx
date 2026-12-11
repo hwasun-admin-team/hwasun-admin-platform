@@ -47,6 +47,7 @@ export type InboxCalendar = {
   target: (kind: "dot" | "duty", id: string) => { date: string; reveal: (fallback?: () => void) => void } | undefined;
   followUpTarget: (id: string, date: string) => (() => void) | undefined;
   followUps: ReturnType<typeof useInboxFollowUps>;
+  detailHost?: HTMLDivElement | null;
 };
 export const InboxCalendarContext = createContext<InboxCalendar | null>(null);
 

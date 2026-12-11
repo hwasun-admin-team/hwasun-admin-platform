@@ -94,6 +94,7 @@ export type SharedDuty = DutyAssignment & {
   metadata?: DutyMetadata;
   boardSource?: SharedDutyBoardSource;
   purchaseLinked?: boolean;
+  sharedByStageHelp?: boolean;
   registrationSource?: WorkflowRegistrationSource;
   boardAssociationRevision?: number;
   datePresence?: SharedDutyDatePresence[];
@@ -320,6 +321,7 @@ function parseTask(input: unknown): SharedDuty {
     ...(task.dotExpenses === undefined ? {} : { dotExpenses: parseDotExpenses(task.dotExpenses) }),
     ...(task.linkedDotColors === undefined ? {} : { linkedDotColors: parseLinkedDotColors(task.linkedDotColors) }),
     ...(task.purchaseLinked === undefined ? {} : { purchaseLinked: typeof task.purchaseLinked === "boolean" ? task.purchaseLinked : malformed() }),
+    ...(task.sharedByStageHelp === undefined ? {} : { sharedByStageHelp: typeof task.sharedByStageHelp === "boolean" ? task.sharedByStageHelp : malformed() }),
     ...(completedSubtasks ? { completedSubtasks } : {}),
     ...(task.revision === undefined ? {} : { revision: revision(task.revision) }),
   };

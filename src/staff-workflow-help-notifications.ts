@@ -26,7 +26,11 @@ export function staffHelpNotifications() {
     const scope = popupScope;
     button.hidden = !scope || !current();
     if (!scope || !current()) { button.onclick = null; return; }
-    button.textContent = helpPopupPreferenceLabel(helpPopupsMuted(scope));
+    const muted = helpPopupsMuted(scope);
+    button.textContent = "팝업 알림";
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-checked", String(!muted));
+    button.title = helpPopupPreferenceLabel(muted);
     button.onclick = () => {
       if (current()) setHelpPopupsMuted(scope, !helpPopupsMuted(scope));
     };

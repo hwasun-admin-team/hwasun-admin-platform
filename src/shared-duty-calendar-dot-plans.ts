@@ -32,5 +32,5 @@ export function useCalendarDotPlans(load: Loader | undefined, revision: number) 
       window.removeEventListener(dotAssignmentChanged, refresh);
     };
   }, [load, revision]);
-  return result?.load === load && result ? result : { plans: emptyPlans, error: false };
+  return result?.load === load && result ? { ...result, loading: false } : { plans: emptyPlans, error: false, loading: !!load };
 }
