@@ -36,6 +36,12 @@ jobs:
       - name: Explain the pending publication
         run: |
           printf '%s\n' '## Source checked; website publication pending' '' 'No website was published. The handoff pins the source and CI run. Review and native Sites access remain unverified. An authorized publisher must verify the exact release and use the existing Sites publication flow.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Report the current public Site revision
+        run: |
+          printf '%s\n' '' '## Public Sites revision' '' >> "$GITHUB_STEP_SUMMARY"
+          if ! node scripts/sites-verify-live.mjs --record .release/sites-readiness.json --snapshot >> "$GITHUB_STEP_SUMMARY"; then
+            printf '%s\n' 'Could not check the public revision.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: sites-readiness-${{ github.sha }}
