@@ -91,9 +91,17 @@ for (const width of [598, 360]) {
     await expect(preference).not.toBeChecked();
     await expect(page.locator("[data-stage-notification-list]")).toContainText(quiet.caseTitle);
     await page.reload();
+    await expect(page.locator("[data-stage-notification-list]")).toContainText(quiet.caseTitle);
     await expect(preference).toBeVisible();
     await expect(preference).not.toBeChecked();
-    await preference.press("Space");
+    await preference.focus();
+    await page.keyboard.down("Space");
+    try {
+      await refresh();
+      await expect(preference).toBeFocused();
+    } finally {
+      await page.keyboard.up("Space");
+    }
     await expect(preference).toBeChecked();
     await expect(toasts.getByText(quiet.caseTitle, { exact: true })).toHaveCount(0);
 

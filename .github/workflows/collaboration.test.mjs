@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,24 @@ test("early development keeps full validation explicit and release checks availa
   assert.match(baseChangeWorkflow, /^  workflow_dispatch:/m);
   assert.match(baseChangeWorkflow, /force_full: true/);
   assert.doesNotMatch(baseChangeWorkflow, /concurrency:/);
-  assert.match(workflow, /needs: \[plan, core, browser-demo, browser-auth, education-postgres-check, presentation\]/);
+  assert.doesNotMatch(workflow, /^  collaboration-check:/m);
+  const evidence = workflow.split("\n  record-validation:\n")[1];
+  assert.ok(evidence, "automated validation evidence job is missing");
+  assert.match(evidence, /needs: \[plan, core, browser-demo, browser-auth, education-postgres-check, presentation\]/);
+  assert.match(evidence, /run: node scripts\/delivery-evidence\.mjs record/);
+});
+
+test("the restoration rules keep PRs without requesting or requiring co-owner review", () => {
+  assert.equal(existsSync(join(root, ".github", "CODEOWNERS")), false);
+  const config = JSON.parse(readFileSync(join(root, "config", "github-team-ruleset.json"), "utf8"));
+  const pullRequest = config.rules.find(rule => rule.type === "pull_request");
+  assert.ok(pullRequest, "pull request rule must remain in the restoration template");
+  const review = pullRequest.parameters ?? {};
+  assert.equal(review.required_approving_review_count ?? 0, 0);
+  assert.equal(review.require_code_owner_review ?? false, false);
+  assert.equal(review.require_last_push_approval ?? false, false);
+  assert.equal(review.required_review_thread_resolution ?? false, false);
+  assert.ok(!JSON.stringify(config).includes("collaboration-check"));
 });
 
 test("core type-checks once and runs the same protected build as a standalone check", () => {
