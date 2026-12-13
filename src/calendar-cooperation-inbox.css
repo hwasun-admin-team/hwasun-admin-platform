@@ -71,8 +71,8 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.calendar-cooperation-count[data-attention],
-.calendar-cooperation-direction-count[data-attention] {
+.calendar-cooperation-count[data-has-pending],
+.calendar-cooperation-direction-count[data-has-pending] {
   color: #16477a;
   background: #dcecfb;
 }

@@ -671,31 +671,29 @@
   .admin-app .admin-topbar { gap: .35rem; padding-inline: .625rem; }
   .admin-topbar-brand { gap: .25rem; }
   .admin-app .admin-topbar-actions { gap: .3rem; }
-  .admin-app .admin-topbar:has(.account-logout) .admin-topbar-actions { flex: none; }
+  .admin-app .admin-topbar:has(.account-logout) { padding-inline: .25rem; gap: .15rem; }
+  .admin-app .admin-topbar:has(.account-logout) .admin-topbar-brand { flex: 1; gap: .125rem; }
+  .admin-app .admin-topbar:has(.account-logout) .admin-brand { width: 8rem; min-width: 3.25rem; }
+  .admin-app .admin-topbar:has(.account-logout) .admin-topbar-actions { flex: none; gap: .2rem; }
   .admin-app .admin-topbar:has(.account-logout) .account-nav a:first-of-type {
-    width: 4.25rem;
+    width: 4rem;
     padding-inline: .125rem;
     justify-content: center;
     word-break: keep-all;
     line-height: 1.35;
   }
-  .admin-app .admin-topbar:has(.account-logout) .admin-brand {
-    height: 28px;
-    min-width: 28px;
-    overflow: hidden;
-  }
-  .admin-app .admin-topbar:has(.account-logout) .admin-institution-logo {
-    min-width: 136px;
-    margin-inline-start: -6px;
-    flex: none;
-  }
-  .admin-app .admin-topbar:has(.account-logout) .admin-brand:has(.admin-institution-logo) {
-    width: 28px;
-    margin-right: auto;
-  }
-  .admin-app .admin-topbar:has(.account-logout) { padding-inline: .25rem; gap: .15rem; }
-  .admin-app .admin-topbar:has(.account-logout) .admin-topbar-brand { gap: .125rem; }
   .admin-app .admin-topbar:has(.account-logout) .account-logout { padding-inline: .25rem; }
+  .admin-app .admin-topbar .workflow-scope-notification {
+    max-width: 2.75rem;
+    min-height: 44px;
+    padding: .125rem;
+    font-size: .75rem;
+    line-height: 1.35;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    word-break: keep-all;
+  }
 }
 @media screen and (max-width: 23rem) {
   .admin-app:has(#operations-inventory) .admin-topbar {

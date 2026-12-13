@@ -2148,7 +2148,9 @@ export class SmartInventoryWorkspace {
     requestAnimationFrame(() => {
       const active = this.host?.ownerDocument.activeElement;
       if (onlyIfNeutral && active && active !== this.host?.ownerDocument.body && !active.matches("#si-quick-code, #si-quick-code-confirm")) return;
-      if (active?.closest(".si-quick-line, .si-receive-meta") && active.matches("input, select, textarea")) return;
+      // The scan can finish a frame after the user has already selected a
+      // quantity or another control. Do not intercept their next key press.
+      if (active?.closest(".si-quick-line, .si-receive-meta")) return;
       this.host?.querySelector<HTMLInputElement>("#si-quick-code")?.focus();
     });
   }
