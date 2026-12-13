@@ -69,6 +69,7 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
   })));
   const won = (amount: number) => amount.toLocaleString("ko-KR") + "원";
   const { total, unpriced } = receiptReviewTotal(lines);
+  const columns = inventorySheetColumns(false);
   return <section className="si-posting-summary" aria-label="입고 확정 요약">
     <div className="si-row-heading"><h3>입고할 물품 {lines.length}행</h3><button type="button" onClick={onReview}>검수표 수정</button></div>
     <p>{date || "입고일 미입력"} · {vendor || "거래처 미입력"}</p>
@@ -93,17 +94,17 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
       })}
     </fieldset>}
     <div className="si-table-wrap" tabIndex={0} role="region" aria-label="실수령 물품 요약표"><table>
-      <thead><tr>{inventorySheetColumns(false).map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</tr></thead>
+      <thead><tr>{columns.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</tr></thead>
       <tbody>{lines.map(line => {
         const amount = receiptLineAmount(line);
         const serial = serialFor(line.itemId || line.newId);
         const price = Number(line.unitPrice);
-        return <tr key={line.key}><td>{serial ?? (line.itemId ? "원장 확인 필요" : "등록 시 부여")}</td>
+        return <tr key={line.key}><td data-label={columns[0].label}>{serial ?? (line.itemId ? "원장 확인 필요" : "등록 시 부여")}</td>
           <th scope="row">{line.name || "물품명 미입력"}
             {line.evidence?.source.printedNumber && <small>원문 연번 {line.evidence.source.printedNumber}</small>}
-            {line.expiresOn && <small>소비기한 {line.expiresOn}</small>}</th><td>{line.spec || "미기재"}</td>
-          <td>{line.quantity || "미입력"} {line.unit || "단위 미입력"}{line.unitSuggested && <small>제안 단위</small>}</td><td>{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
-          <td>{amount === null ? "미확인" : won(amount)}</td></tr>;
+            {line.expiresOn && <small>소비기한 {line.expiresOn}</small>}</th><td data-label={columns[2].label}>{line.spec || "미기재"}</td>
+          <td data-label={columns[3].label}>{line.quantity || "미입력"} {line.unit || "단위 미입력"}{line.unitSuggested && <small>제안 단위</small>}</td><td data-label={columns[4].label}>{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
+          <td data-label={columns[5].label}>{amount === null ? "미확인" : won(amount)}</td></tr>;
       })}</tbody>
     </table></div>
     <p><strong>{unpriced === lines.length ? "입고 금액 미확인" : `확인된 입고 금액 ${won(total)}`}</strong>{unpriced > 0 && <small>금액 미확인 {unpriced}행 제외</small>}</p>
