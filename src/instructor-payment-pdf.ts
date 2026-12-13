@@ -3,7 +3,7 @@ import {
   withholdingNote,
 } from "./instructor-payment-model";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
+import { createPrintDocument } from "./print-pdf-document";
 import fontURL from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import {
   paymentTotals,
@@ -34,9 +34,7 @@ export async function createPaymentPDF(
       "한 과목 A4 한 페이지에 10회차까지 출력할 수 있습니다. 지급 기간을 나누어 주세요.",
     );
   if (!sheets.length) throw Error("지급 대상이 없습니다.");
-  const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
-  const response = await fetch(fontURL);
+  const [doc, response] = await Promise.all([createPrintDocument(), fetch(fontURL)]);
   if (!response.ok) throw Error("출력 글꼴을 불러올 수 없습니다.");
   const font = await doc.embedFont(await response.arrayBuffer(), {
     subset: false,
