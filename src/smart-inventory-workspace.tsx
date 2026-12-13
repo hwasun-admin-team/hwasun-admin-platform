@@ -2921,8 +2921,10 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     if (field === "unit" && !line.itemId && !line.unit.trim()) return false;
     return true;
   });
-  const firstIssue = !w.activeDocumentSaved() && (receiveHasInput(r) || activeDocument)
+  const blockingIssue = !w.activeDocumentSaved() && (receiveHasInput(r) || activeDocument)
     ? reviewIssues.find(issue => issue.field === "name") ?? reviewIssues[0] : undefined;
+  // Keep a shortcut to the next empty stock cell even when entry can wait until confirmation.
+  const firstIssue = blockingIssue ?? (stage === "review" && !w.activeDocumentSaved() ? issues[0] : undefined);
   const issueTarget = firstIssue?.row != null
     ? "si-line-" + r.lines[firstIssue.row].key + "-" + (firstIssue.field === "date" ? "acquisitionDate" : firstIssue.field)
     : "oi-purchase-" + firstIssue?.field;
@@ -3043,7 +3045,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       pendingSource ? "원문 표의 변경을 검수표에 적용하거나 제외하세요." :
       activeDocument?.regionResult ? "영역 판독 결과를 검수표에 반영하거나 닫아 주세요." :
       activeDocument?.pendingCells?.length ? "미반영 판독값을 검수표에 반영하거나 제외하세요." :
-      firstIssue ? `${firstIssue.row == null ? "" : `${firstIssue.row + 1}행 · `}${firstIssue.message}` : "");
+      blockingIssue ? `${blockingIssue.row == null ? "" : `${blockingIssue.row + 1}행 · `}${blockingIssue.message}` : "");
   const blockStage = (target: IntakeStage) => target === stage ? "" :
     target === "upload" ? w.evidenceBlockReason(true) :
     target === "review" ? reviewBlocked :
@@ -3060,8 +3062,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   const reviewSheet = <>
     <fieldset disabled={locked}>
     <div hidden={scanning}>
-    {firstIssue && <div className="si-review-next">
-      <span>{firstIssue.row == null ? "" : (firstIssue.row + 1) + "행 · "}{firstIssue.message}</span>
+    {firstIssue && !(firstIssue.field === "name" && r.lines.some(line => !line.itemId && !line.name.trim())) && <div className="si-review-next">
+      <span>{firstIssue.row == null ? "" : (firstIssue.row + 1) + "행 · "}{blockingIssue ? firstIssue.message : "입고 확정 단계에서 실수령 " + (firstIssue.field === "quantity" ? "수량을" : "단위를") + " 입력해도 됩니다."}</span>
       <button type="button" onClick={issueFocus}>확인할 칸으로</button>
     </div>}
     </div>

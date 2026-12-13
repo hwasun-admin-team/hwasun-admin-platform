@@ -169,6 +169,7 @@ test("a gap in printed serials prompts comparison without inventing a product or
     buffer: Buffer.from("연번,제품명\n01,접는 자\n03,스티커"),
   });
   await expect(page.locator(".si-ordinal-review")).toContainText("01 → 03");
+  await expect(page.locator(".si-receipt-line .si-receipt-unread")).toHaveCount(0);
   const names = page.getByRole("textbox", { name: "물품명", exact: true });
   await expect(names).toHaveCount(2);
   await expect(names.first()).toHaveValue("접는 자");

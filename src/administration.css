@@ -686,6 +686,7 @@
   }
   .admin-app .admin-topbar:has(.account-logout) .admin-institution-logo {
     min-width: 136px;
+    margin-inline-start: -6px;
     flex: none;
   }
   .admin-app .admin-topbar:has(.account-logout) .admin-brand:has(.admin-institution-logo) {

@@ -61,7 +61,7 @@ function RowAmount({ line }: { line: ReceiptRow }) {
     {original !== null ? <small>원문 {won(original)}</small>
       : line.evidence && (receiptValueUnread(line.evidence, "lineAmount", original)
         ? <small className="si-receipt-unread">원문 금액을 읽지 못함</small>
-        : <small className="si-sheet-difference">원문 금액 확인 필요</small>)}
+        : <small>원문 금액 미기재</small>)}
     {differs && <small className={matchesSupply ? undefined : "si-sheet-difference"}>
       {matchesSupply ? "공급가액 일치" : "차이 " + won(Math.abs(total - original))}
     </small>}
