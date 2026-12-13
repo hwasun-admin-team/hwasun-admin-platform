@@ -84,7 +84,7 @@ for (const mobile of [false, true]) {
     await expect(stage).toHaveAttribute("data-intake-stage", "upload");
     await fileInput.setInputFiles({ name: "matched-synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(trusted) });
     await expect(stage).toHaveAttribute("data-intake-stage", "review");
-    await expect(itemName).toHaveValue("합성 노트");
+    await expect(intake.locator('.si-receipt-line [data-field="name"] .si-sheet-linked-name')).toHaveText("합성 노트");
     await expect(intake.locator("#oi-purchase-confirm")).toHaveCount(0);
     expect(writes).toEqual([]);
     await goToReceiptConfirmation(page);

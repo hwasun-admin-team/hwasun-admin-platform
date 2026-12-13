@@ -66,6 +66,17 @@ describe("bounded reviewable evidence normalization", () => {
     expect(result.rawText).not.toContain("WEBSERVICE");
   });
 
+  it("keeps omitted optional columns distinct from unreadable printed numbers", () => {
+    const names = parseInventoryEvidenceText("연번,제품명\n01,접는 자\n03,스티커");
+    expect(names.lines.map(line => line.evidence?.source.printedNumber)).toEqual(["01", "03"]);
+    expect(names.lines.every(line => !line.evidence?.unconfirmedFields?.length)).toBe(true);
+    const faded = parseInventoryEvidenceTables([table([
+      row(1, ["연번", "제품명", "수량", "단가", "금액"]),
+      row(2, ["01", "접는 자", "3", "100", "300"], { uncertainCells: [3] }),
+    ])]);
+    expect(faded.lines[0]).toMatchObject({ unitPrice: null, evidence: { unconfirmedFields: ["unitPrice"] } });
+  });
+
   it("does not round line amounts into guessed unit prices or turn package contents into quantities", () => {
     const result = parseInventoryEvidenceTables([table([row(1, ["상품명", "수량", "거래액"]), row(2, ["합성 물품 20개입", "3", "10,000"])])], { format: "coupang" });
     expect(result.lines[0]).toMatchObject({ name: "합성 물품 20개입", quantity: 3, unitPrice: null, evidence: { lineAmount: 10000, unitPriceSource: "missing" } });

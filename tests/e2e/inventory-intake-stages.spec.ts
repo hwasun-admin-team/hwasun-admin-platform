@@ -36,6 +36,8 @@ test("inline receipt stages retain the selected evidence and edited package quan
   await expect(summary).toContainText("등록 시 부여");
   await expect(summary).toContainText("합성 커피 280개입");
   await expect(summary).toContainText("1 팩");
+  const totals = summary.getByRole("region", { name: "실수령 물품 요약표" });
+  expect(await totals.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(summary).toContainText("확인된 입고 금액 52,600원");
   await expect(confirm.getByRole("button", { name: "등록 · QR 라벨 받기" })).toBeDisabled();
   await reviewStep.click();

@@ -284,7 +284,12 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       }
       if (product !== null && amount !== null && product !== amount && product !== supply) { arithmeticMismatch = true; lineWarnings.push("원문 단가×수량과 거래액이 다릅니다. 할인·세금과 금액을 확인하세요."); }
       if (q === null && columns.includes("quantity")) { unconfirmedFields.push("quantity"); lineWarnings.push("수량이 미확인입니다. 묶음 규격을 주문 수량으로 추정하지 않습니다."); }
-      if (price === null && columns.includes("unitPrice")) { unconfirmedFields.push("unitPrice"); lineWarnings.push("단가가 미확인입니다. 나누어떨어지지 않는 금액을 반올림하지 않습니다."); }
+      if (price === null && columns.includes("unitPrice")) unconfirmedFields.push("unitPrice");
+      if (price === null && q !== null && amount !== null && amount % q !== 0) {
+        lineWarnings.push("단가가 미확인입니다. 나누어떨어지지 않는 금액을 반올림하지 않습니다.");
+      } else if (price === null && columns.includes("unitPrice")) {
+        lineWarnings.push("단가가 미확인입니다. 확인한 단가만 입력하세요.");
+      }
       if (amount === null && (columns.includes("amount") || columns.includes("supply") || suspectAmountIndex >= 0)) { unconfirmedFields.push("lineAmount"); lineWarnings.push("금액이 미확인입니다. 원본의 금액을 확인하세요."); }
       const lineDate = date(get("date")); if (lineDate) dates.add(lineDate);
       const category = get("category").trim(), suggestion = category ? { value: category, source: "explicit" as const, reason: "원문의 분류 열" } : inventoryCategorySuggestion(name);
