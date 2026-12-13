@@ -116,3 +116,12 @@ test('unavailable and malformed public metadata are reported without a success c
   const missing = async () => new Response('', { status: 404 });
   assert.equal((await verifyLive(expected, missing, 123)).reason, 'public_record_unavailable');
 });
+
+test('an otherwise valid OCR record cannot verify another site, commit or tree', async () => {
+  for (const field of ['githubSha', 'sitesSha', 'sourceTree', 'projectId']) {
+    const site = publicSite({ ...record, [field]: 'd'.repeat(40) });
+    const result = await verifyLive(expected, site.fetch, 123);
+    assert.equal(result.reason, field === 'projectId' ? 'invalid_public_record' : 'source_differs');
+    assert.deepEqual(site.requests, ['/release.json?release_check=123']);
+  }
+});
