@@ -46,35 +46,41 @@ export function showSignupValidation(message: string, field: HTMLElement): void 
   dialog.showModal();
 }
 
-export type AuthGuidanceStage = "signup-sent" | "verify-required" | "verification-link" | "approval-pending" | "request-needed";
+export type AuthGuidanceStage = "signup-sent" | "verify-required" | "verification-link" | "expired-link" | "approval-pending" | "request-needed";
 
 const emailConfirmationSteps = [
   "가입할 때 입력한 주소의 받은편지함과 스팸메일함을 확인하세요.",
-  "가입을 진행한 브라우저에서 가장 최근 메일을 열고 Verify · 이메일 확인을 누르세요.",
-  "행정망에서 가입한 이메일과 비밀번호로 로그인하세요.",
+  "가입한 브라우저에서 가장 최근 메일의 ‘이메일 확인하기’ 버튼이나 가입 확인 링크를 누르세요.",
+  "메일이 없다면 로그인 화면에서 가입 이메일을 입력하고 ‘확인 메일 다시 받기’를 누르세요.",
+  "이메일을 확인했다면 로그인하고 내 계정에서 기관의 승인 상태를 확인하세요.",
 ];
 
 const guidance: Record<AuthGuidanceStage, { title: string; message: string; steps?: readonly string[]; button: string }> = {
   "signup-sent": {
-    title: "확인 메일을 확인해 주세요",
-    message: "이메일 확인을 마치면 로그인할 수 있습니다. 행정망 업무는 기관 승인 후 시작합니다.",
+    title: "가입 메일을 확인해 주세요",
+    message: "이미 이메일을 확인했다면 바로 로그인하세요. 업무를 시작하려면 별도로 기관 승인이 필요합니다.",
     steps: emailConfirmationSteps,
     button: "로그인 화면으로",
   },
   "verify-required": {
     title: "이메일 확인 후 로그인해 주세요",
-    message: "이 계정은 이메일 확인을 마쳐야 합니다.",
+    message: "이메일 확인을 마친 뒤 다시 로그인하세요. 메일이 오지 않으면 새로 요청할 수 있습니다.",
     steps: emailConfirmationSteps,
     button: "확인",
   },
   "verification-link": {
     title: "로그인으로 확인을 이어가세요",
-    message: "이 브라우저에서는 링크로 로그인할 수 없었습니다. 가입한 이메일과 비밀번호로 로그인해 주세요. 이메일 확인 안내가 다시 나오면 가입한 브라우저에서 가장 최근 확인 메일의 링크를 열어 주세요.",
+    message: "이 브라우저에서는 링크로 로그인할 수 없었습니다. 가입한 이메일과 비밀번호로 로그인해 주세요. 이메일 확인이 필요하면 가입한 브라우저에서 가장 최근 메일을 여세요. 메일이 없다면 ‘확인 메일 다시 받기’를 누르세요.",
+    button: "로그인 화면으로",
+  },
+  "expired-link": {
+    title: "이 링크는 더 이상 사용할 수 없습니다",
+    message: "링크가 만료됐거나 이미 사용됐습니다. 가입을 신청하셨다면 먼저 로그인을 시도하세요. 이메일 확인이 필요하면 ‘확인 메일 다시 받기’를 누르고 가장 최근 메일을 여세요.",
     button: "로그인 화면으로",
   },
   "approval-pending": {
     title: "관리자 승인을 기다리고 있습니다",
-    message: "이메일 확인을 마쳤고 기관에 신청이 접수됐습니다. 내 계정에서 신청 상태를 확인하고 승인 후 배정된 업무를 시작하세요.",
+    message: "이메일 확인을 마쳤고 기관에 신청이 접수됐습니다. 내 계정에서 신청 상태를 확인하세요. 관리자가 승인하면 배정된 업무를 시작할 수 있습니다.",
     button: "확인",
   },
   "request-needed": {
@@ -112,9 +118,21 @@ export function showAuthGuidance(stage: AuthGuidanceStage, focusSelector = "#mai
   const button = dialog.querySelector("button")!;
   button.textContent = info.button;
   button.onclick = () => dialog.close();
+  if (document.getElementById("resend-confirmation") &&
+      ["signup-sent", "verify-required", "expired-link", "verification-link"].includes(stage)) {
+    const help = document.createElement("button");
+    help.type = "button";
+    help.id = "auth-guidance-help";
+    help.textContent = "재발송 방법 보기";
+    help.onclick = () => {
+      focusSelector = "#confirmation-help";
+      dialog.close();
+    };
+    dialog.append(help);
+  }
   dialog.addEventListener("close", () => {
     dialog.remove();
-    document.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: focusSelector === "#main" });
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();

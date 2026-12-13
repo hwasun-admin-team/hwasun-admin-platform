@@ -21,6 +21,11 @@ export class AccountAccessController implements AccessPort {
   get selectedActor() { return this.actor; }
   get selectedProject() { return this.project; }
   get hasPendingWork() { return this.value.busy || this.pending !== null; }
+  /** Only the viewer's entry is being fetched. Pending writes, including
+   * uncertain retries across a refresh, must continue to warn on exit. */
+  get refreshingEntryOnly() {
+    return this.value.busy && !!this.refreshPromise && !this.pending && !this.value.pendingRequestId && !this.view && !this.project;
+  }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   private emit() { for (const listener of this.listeners) listener(); }
   private current(actor: string, token: number) { return actor === this.actor && token === this.generation; }
