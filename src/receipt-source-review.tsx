@@ -7,7 +7,7 @@ import {
   type ReceiptLayoutField, type ReceiptLayoutMapping, type ReceiptLayoutScope,
 } from "./receipt-layout-memory";
 import {
-  mappedReceiptLines, receiptSourceHeader, receiptSourceMapping, receiptSourceWidth, receiptSupportingHeaders,
+  canMapReceiptRows, mappedReceiptLines, receiptSourceHeader, receiptSourceMapping, receiptSourceWidth, receiptSupportingHeaders,
   sourceFieldNames, sourceRowIsProtected, suggestedReceiptRows,
 } from "./receipt-source-selection";
 import "./receipt-source-grid.css";
@@ -73,11 +73,11 @@ function SourceSheet({ tables, filename, date, scope, vendor, disabled, onApply,
     : source, [source, sheet.changes]);
   const selected = useMemo(() => sheet.selected ?? suggestedReceiptRows(table, mapping, header),
     [sheet.selected, table, mapping, header]);
-  const canMap = mapping.includes("name") && mapping.includes("quantity");
+  const canMap = canMapReceiptRows(header, mapping);
   const destination = regionPage ? "임시 품목표" : "검수표";
   const page = Math.min(sheet.page ?? 0, Math.max(0, Math.ceil(table.rows.length / pageSize) - 1));
   const start = page * pageSize, end = Math.min(start + pageSize, table.rows.length);
-  const rememberable = !!key && width === originalWidth && canMap && (mapping.includes("amount") || mapping.includes("unitPrice"));
+  const rememberable = !!key && width === originalWidth && canMap && mapping.includes("quantity") && (mapping.includes("amount") || mapping.includes("unitPrice"));
   function update(next: ReceiptSourceGridDraft) {
     setDraft(next); onDraft?.(next); setNotice("");
   }
@@ -113,7 +113,7 @@ function SourceSheet({ tables, filename, date, scope, vendor, disabled, onApply,
     } catch (error) { setNotice(error instanceof Error ? error.message : "선택한 행과 열을 확인하세요."); }
   }
   return <div className="si-source-body">
-    <p>품명·수량 등 각 열의 용도를 확인하고, {destination}에 넣을 품목 행을 선택하세요.</p>
+    <p>물품명 열을 확인하고 {destination}에 넣을 행을 선택하세요. 원문 연번이 있으면 수량은 검수할 때 입력할 수 있습니다.</p>
     <div className="si-source-controls">
       {tables.length > 1 && <label>원문 표<select aria-label="원문 표 선택" value={tableIndex} onChange={e => update({ ...draft, tableIndex: Number(e.target.value) })}>
         {tables.map((t, i) => <option key={i} value={i}>{selectName(t, i)} · {t.rows[0]?.row}–{t.rows.at(-1)?.row}행</option>)}</select></label>}
@@ -168,7 +168,7 @@ function SourceSheet({ tables, filename, date, scope, vendor, disabled, onApply,
       <button type="button" className="si-primary" disabled={disabled || !canMap || !selected.length || selected.length > 100}
         onClick={apply}>선택한 {selected.length}행 {destination}에 적용</button>
     </div>
-    {!canMap && <p>품명과 수량 열을 지정하세요. 한 칸에 붙은 값은 ‘셀 수정’에서 빈 열을 추가해 나눌 수 있습니다.</p>}
+    {!canMap && <p>품명 열을 지정하고 원문 연번을 유지하거나 수량 열을 지정하세요. 한 칸에 붙은 값은 ‘셀 수정’에서 빈 열을 추가해 나눌 수 있습니다.</p>}
     {selected.length > 100 && <p>한 번에 100행까지 적용할 수 있습니다.</p>}
     {notice && <p role="status">{notice}</p>}
   </div>;

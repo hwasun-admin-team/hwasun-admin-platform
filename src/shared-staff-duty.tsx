@@ -369,6 +369,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [recentColorState, setRecentColorState] = useState(() => ({ key: colorHistoryKey, colors: loadRecentColors(colorHistoryKey) }));
   const recentColors = recentColorState.key === colorHistoryKey ? recentColorState.colors : noColors;
   const [requestedCase, setRequestedCase] = useState(linkedWorkflowCase);
+  const [archiveEntry, setArchiveEntry] = useState<{
+    opener: HTMLElement | null; query?: string; originalId?: string;
+  }>();
   const [mapFocus, setMapFocus] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("dutyMapFocus");
@@ -1076,6 +1079,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     if (archiveWriting.current || writing.current && next !== "list") return;
     if (next === "calendar") setCalendarVisited(true);
     if (next !== display) {
+      setArchiveEntry(undefined);
       setRequestedCase(null);
       setDutyAddress(next, next === "map" ? mapFocus : null);
     }
@@ -1164,7 +1168,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     tabs[next].focus();
     tabs[next].click();
   }
-  function openWorkflow(id: string, stepKey?: string) {
+  function openWorkflow(id: string, stepKey?: string, originalId?: string) {
+    setArchiveEntry(originalId ? { opener: calendarOpener.current, originalId } : undefined);
     setDutyAddress("archive", id, stepKey);
     setRequestedCase(id);
     setDisplay("archive");
@@ -1751,6 +1756,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     <div id={groupsId} className="shared-duty-content" aria-busy={loading}>
       {snapshot && calendarVisited && <div hidden={display !== "calendar"}>
         <SharedDutyCalendar institutionEvents={allCalendar?institutionCalendar.events:undefined} onInstitutionEvent={setInstitutionEvent} onPeriodChange={institutionCalendar.onPeriodChange}
+          onFindMaterials={(query, opener) => {
+            if (writing.current || archiveWriting.current || !active()) return;
+            changeDisplay("archive");
+            setArchiveEntry({ query, opener });
+          }}
           scopeControls={scopeControls} sharedStageHelpTasks={stageHelpCalendarTasks} onShowShared={() => {
             if (manager) setSelectedAssignee("");
             chooseRange(manager ? "institution" : "team");
@@ -1829,6 +1839,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       {display === "archive" && <>
         <StaffWorkflowArchive tasks={calendarTasks} cases={workflowCases} loading={workflowLoading} loadError={workflowError} client={client} scope={scope}
           active={active} canManage={manager} onChanged={workflowChanged} requestedCaseId={requestedCase}
+          dutyAttachmentApi={dutyAttachmentApi} initialMaterialQuery={archiveEntry?.query} initialOriginalId={archiveEntry?.originalId}
+          onReturnCalendar={archiveEntry && (() => {
+            changeDisplay("calendar");
+            const opener = archiveEntry.opener;
+            requestAnimationFrame(() => (opener?.isConnected ? opener : openButton.current)?.focus());
+          })}
           reloadToken={revision} onPendingChange={archivePending} onCloseCase={() => updateCaseAddress(null, true)}
           onCaseAddressChange={id => setDutyAddress("archive", id)} onOpenMap={openMap}
           onCompleteWork={completeArchivedWork} recurringDutyIds={recurringDutyIds} materialSections={calendarSections.map(section => section.title)} />
@@ -1952,6 +1968,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       workflow={drawerCaseId ? {
         id: drawerCaseId, tasks: calendarTasks, cases: workflowCases, relatedCases: drawerRelatedCases,
         onOpenMap: (id, node) => drawerNavigation.current?.(() => openMap(id, node)),
+        onOpenSavedMaterial: fileId => drawerNavigation.current?.(() => {
+          openWorkflow(drawerCaseId, undefined, fileId);
+          closeCalendarTask();
+        }),
         initialStepTitle: drawerChild === undefined ? undefined : drawerTask.structure?.checklist[drawerChild]?.title,
         initialStepKey: calendarDrawer.initialStepKey,
         dotOccurrenceOn: dutyDatePlan(drawerTask, drawerChild).recurring ? calendarDrawer.occurrenceOn ?? null : null,
@@ -1970,7 +1990,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       }} />}
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
-        tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
+        dutyAttachmentApi={dutyAttachmentApi} tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
         reloadToken={revision} onChanged={workflowChanged} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
         onClose={closeInlineWorkflow} onOpenMap={openMap} />
       : <StaffWorkflowSetupDialog task={inlineTask} section={dutySection(inlineTask)} mode={inlineWorkflow.mode} childTitle={inlineWorkflow.childTitle}

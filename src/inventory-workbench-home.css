@@ -36,8 +36,30 @@
 }
 .si-workbench-shortcut-icon {
   flex: none;
-  font-size: 1.55rem;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  border-radius: .55rem;
+  background: var(--desk-tint);
+  color: var(--si-green);
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.si-workbench-pending { margin-top: .75rem; }
+.si-workbench-pending ul {
+  padding: .25rem .875rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  column-gap: 1rem;
+  max-height: 13rem;
+  overflow: auto;
+}
+.si-workbench-pending li { min-width: 0; }
+.si-workbench-resume {
+  color: var(--si-green);
+  font-weight: 650;
+  font-size: .8125rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
 }
 .si-workbench-shortcut strong, .si-workbench-product strong { display: block; line-height: 1.4; }
 .si-workbench .si-workbench-shortcut small, .si-workbench .si-workbench-product small {
@@ -190,12 +212,12 @@
 }
 @container (max-width: 28rem) {
   .smart-inventory .si-workbench-shortcut { gap: .375rem; padding: .55rem .5rem; }
-  .si-workbench-shortcut-icon { font-size: 1.25rem; }
+  .si-workbench-shortcut-icon { width: 1.65rem; height: 1.65rem; }
   .si-workbench-activity { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 20rem) {
   .smart-inventory .si-workbench-shortcut { gap: .25rem; padding-inline: .25rem; font-size: .875rem; }
-  .si-workbench-shortcut-icon { font-size: 1.125rem; }
+  .si-workbench-shortcut-icon { width: 1.4rem; height: 1.4rem; }
 }
 
 .smart-inventory .si-workbench-vouchers button.si-voucher-open {

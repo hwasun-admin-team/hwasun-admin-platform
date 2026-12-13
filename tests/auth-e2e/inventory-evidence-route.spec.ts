@@ -83,6 +83,11 @@ for (const mobile of [false, true]) {
     await intake.getByRole("button", { name: "copied.csv 파일 목록에서 제거" }).click();
     await expect(stage).toHaveAttribute("data-intake-stage", "upload");
     await fileInput.setInputFiles({ name: "matched-synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(trusted) });
+    await expect(stage).toHaveAttribute("data-intake-stage", "review");
+    await expect(intake.locator('.si-receipt-line [data-field="name"] .si-sheet-linked-name')).toHaveText("합성 노트");
+    await expect(intake.locator("#oi-purchase-confirm")).toHaveCount(0);
+    expect(writes).toEqual([]);
+    await goToReceiptConfirmation(page);
     await expect(stage).toHaveAttribute("data-intake-stage", "confirm");
     const proposed = intake.getByRole("region", { name: "입고 확정 요약" });
     await expect(proposed.getByRole("row", { name: /합성 노트/ })).toContainText("3 권");

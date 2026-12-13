@@ -61,6 +61,15 @@ for (const width of [390, 1109]) {
       },
     });
 
+    const pending = page.getByRole("button", { name: /미완료 \d+건$/ });
+    await expect(pending).toBeEnabled();
+    await pending.press("Enter");
+    const agenda = page.locator(".shared-duty-calendar-agenda");
+    await expect(agenda.getByRole("heading").first()).toBeFocused();
+    const filter = agenda.getByRole("button", { name: "미완료만 보기", exact: true });
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await filter.click();
+    await expect(agenda.getByRole("button", { name: "미완료만 보기" })).not.toHaveAttribute("aria-pressed", "true");
     const mailbox = page.getByRole("group", { name: "협조함", exact: true });
     const requestDetail = page.getByRole("region", { name: "협조 요청 상세", exact: true });
     const openMailbox = async () => {

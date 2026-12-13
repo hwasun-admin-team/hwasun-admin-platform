@@ -17,6 +17,7 @@ for (const { actor, width } of [
     const bounds = (await logout.boundingBox())!;
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect((await page.locator(".admin-topbar").boundingBox())!.height).toBeLessThanOrEqual(84);
 
     const [request] = await Promise.all([
       page.waitForRequest(request => new URL(request.url()).pathname === "/auth/v1/logout"),

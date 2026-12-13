@@ -251,6 +251,24 @@ test("product sheets are optional and a new institution starts with rack-only pr
   expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
 });
 
+test("the workbench resumes the selected unsaved receipt without posting or reading it again", async ({ page }) => {
+  await setup(page);
+  await page.locator("#si-tab-receive").click();
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "합성-입고.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]),
+  });
+  const name = page.getByLabel("물품명", { exact: true });
+  await expect(name).toHaveValue("SYNTHETIC_OCR물품");
+  await name.fill("합성 검수 수정품");
+  await page.locator("#si-tab-home").click();
+  const resume = page.getByRole("region", { name: "입고 이어서 하기" });
+  await expect(resume).toContainText("미확정 1건");
+  await resume.getByRole("button", { name: /합성-입고.png/ }).press("Enter");
+  await expect(name).toHaveValue("합성 검수 수정품");
+  await expect(page.locator("#si-intake-step-review")).toHaveAttribute("aria-current", "step");
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.calls)).toEqual([]);
+});
+
 test("private OCR draft hides during same-scope recheck, restores, then purges on a real project change", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-receive").click();

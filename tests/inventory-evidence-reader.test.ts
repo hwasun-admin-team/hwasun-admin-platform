@@ -31,6 +31,25 @@ test("spatial pages preserve wrapped names, purchase quantity and source pages w
   expect(preview.rawText).not.toMatch(/PRIVATE_PERSON|PRIVATE_ADDRESS|WRONG_RECEIVER/);
 });
 
+test("a positioned PDF statement keeps physical rows and a missing quantity with separate names and printed sequence", () => {
+  const source = page(1, "SYNTHETIC_FIRST", "2", "2,400");
+  const label = source.tokens.find(t => t.text === "상품명")!;
+  label.text = "제품명";
+  source.tokens.push(token("연번", 26, 100, 14), token("01", 26, 140, 12),
+    token("02", 26, 174, 12), token("SYNTHETIC_NEXT", 96, 168, 120), token("합성 추가 규격", 96, 180, 85),
+    token("900", 426, 174, 27));
+  const tables = inventoryPdfTables([source])!;
+  const preview = parseInventoryEvidenceTables(tables, { format: "coupang" });
+  expect(tables[0].sheet).toBe("1쪽");
+  expect(preview.lines).toHaveLength(2);
+  expect(preview.lines.map(line => [line.evidence?.source.printedNumber, line.quantity, line.evidence?.lineAmount])).toEqual([
+    ["01", 2, 2400], ["02", null, 900],
+  ]);
+  expect(preview.lines[1].name).toBe("SYNTHETIC_NEXT 합성 추가 규격");
+  expect(preview.lines[1].evidence?.unconfirmedFields).toContain("quantity");
+  expect(preview.lines[1].evidence?.source.continuationRows).toHaveLength(2);
+});
+
 test("an unread page or ambiguous line amount is not silently omitted from a recognized statement", () => {
   expect(inventoryPdfTables([page(1, "SYNTHETIC_FIRST", "2", "2,400"), { page: 2, width: 595, height: 842, tokens: [token("UNRECOGNIZED", 50, 80)] }])).toBeNull();
   expect(inventoryPdfTables([page(1, "SYNTHETIC_FIRST", "2", "UNREADABLE")])).toBeNull();
@@ -40,7 +59,7 @@ test("a familiar PDF layout never creates a VAT claim absent from the original h
   const pages = [page(1, "SYNTHETIC_FIRST", "2", "2,400"), page(2, "SYNTHETIC_SECOND", "1", "900")];
   for (const value of pages) value.tokens = value.tokens.filter(token => !token.text.includes("VAT"));
   const tables = inventoryPdfTables(pages)!;
-  expect(tables[0].rows.find(row => row.row === 2)?.cells[3]).toBe("거래액");
+  expect(tables[0].rows.find(row => row.row === tables[0].headerRow)?.cells[3]).toBe("거래액");
   const preview = parseInventoryEvidenceTables(tables, { format: "coupang" });
   expect(preview.lines.every(line => line.evidence?.amountBasis === "unspecified")).toBe(true);
   expect(preview.evidence?.reconciliation).toBe("matched");
@@ -74,6 +93,19 @@ async function readPositionedReceipt(rows: string[][], uncertainNameRow = -1, ra
   }));
   return createInventoryEvidenceReader({ recognize })(new File(["photo"], "synthetic.jpg"), () => {});
 }
+
+test("a printed PDF serial keeps a wrapped product when neither quantity nor amount was printed", () => {
+  const source = page(1, "합성 첫 물품", "2", "2,400");
+  source.tokens.push(token("연번", 26, 100, 14), token("01", 26, 140, 12),
+    token("02", 26, 174, 12), token("합성 둘째", 96, 168, 90), token("필통 12색", 96, 180, 78));
+  const tables = inventoryPdfTables([source])!;
+  const preview = parseInventoryEvidenceTables(tables, { format: "coupang" });
+  expect(preview.lines).toHaveLength(2);
+  expect(preview.lines[1]).toMatchObject({
+    name: "합성 둘째 필통 12색", quantity: null, unitPrice: null,
+    evidence: { source: { printedNumber: "02" }, lineAmount: null },
+  });
+});
 
 test("a synthetic statement with 13 complete item rows preserves every item", async () => {
   const products = Array.from({ length: 13 }, (_, index) => [
@@ -111,7 +143,10 @@ test("reviewing both regions of a synthetic two-column scan keeps 23 items and f
   const [left, right] = await Promise.all([0, .52].map(x =>
     reader(file, { page: 1, x, y: 0, width: .48, height: 1 }, () => {})));
   expect([...left.lines, ...right.lines].map(line => line.name))
-    .toEqual(Array.from({ length: 23 }, (_, index) => "합성 물품 " + (index + 1)));
+    .toEqual(Array.from({ length: 23 }, (_, index) => index === 12 ? "" : "합성 물품 " + (index + 1)));
+  expect(right.lines[0].evidence?.unconfirmedFields).toContain("name");
+  expect(right.lines[0].evidence?.source.row).toBe(2);
+  expect(right.rawText).not.toContain("합성 물품 13");
   expect(right.sourceTables?.[0].rows[1].uncertainCells).toContain(0);
   expect(right.ocrReview?.join(" ")).toContain("이름을 원본에서");
 });
@@ -146,10 +181,46 @@ test("a restaurant's horizontal fiscal block and uncertain grid spelling survive
   ], 1);
   expect(result.sourceTables?.[0].headerRow).toBe(1);
   expect(result.sourceTables?.[0].rows[1].uncertainCells).toContain(0);
-  expect(result.lines.map(line => line.name)).toEqual(["합성 정식", "합성 차"]);
+  expect(result.lines.map(line => line.name)).toEqual(["", "합성 차"]);
+  expect(result.lines[0].evidence?.unconfirmedFields).toContain("name");
   expect(result.ocrReview?.join(" ")).toContain("이름을 원본에서");
   expect(result.evidence).toMatchObject({ itemAmount: 12500, documentAmount: 12320, discountAmount: 180, orderAmount: 12320, supplyAmount: 11200, taxAmount: 1120, reconciliation: "matched" });
   expect(result.rawText).not.toContain("PRIVATE_CODE");
+});
+
+test("a numbered POS item's weak figures stay blank without moving a different item's values", async () => {
+  const text = "번호 코드 품명 및 규격 수량 단가 금액\n01 합성 연필\nSKU-001 2 100 200\n02 합성 종이\nSKU-002 3 300 900";
+  const tokens = text.split("\n").flatMap((line, row) => line.split(" ").map((value, column) => ({
+    ...token(value, 12 + column * 62, 20 + row * 24, 40),
+    confidence: row === 2 && column === 2 ? 60 : 97,
+  })));
+  const reader = createInventoryEvidenceReader({ recognize: async () => ({
+    date: "", vendor: "", reference: "", rawText: text, warnings: [], lines: [],
+    layoutPages: [{ page: 1, width: 600, height: 145, text, tokens }],
+  }) });
+  const result = await reader(new File(["pixels"], "mock-pos.png"), () => {});
+  expect(result.lines.map(line => [line.evidence?.source.printedNumber, line.quantity, line.unitPrice, line.evidence?.lineAmount])).toEqual([
+    ["01", 2, null, 200], ["02", 3, 300, 900],
+  ]);
+  expect(result.lines[0].evidence?.unconfirmedFields).toContain("unitPrice");
+});
+
+test("a mixed POS name-shaped code is preserved when legible but remains blank when its original letters are weak", async () => {
+  const rows = [
+    ["품명", "수량", "단가", "금액"],
+    ["합성 필통"], ["ARRAY", "2", "1000", "2000"],
+    ["A4", "3", "4500", "13500"], ["PEN", "1", "300", "300"],
+  ];
+  const clear = await readPositionedReceipt(rows);
+  expect(clear.lines.slice(1).map(line => [line.name, line.quantity, line.unitPrice, line.evidence?.productCode])).toEqual([
+    ["A4", 3, 4500, undefined], ["PEN", 1, 300, undefined],
+  ]);
+  expect(clear.lines[1].evidence?.warnings).toContainEqual(expect.stringContaining("품명 글자"));
+  const low = await readPositionedReceipt(rows, 3);
+  expect(low.lines[1]).toMatchObject({ name: "", quantity: 3, unitPrice: 4500, evidence: {
+    lineAmount: 13500, unconfirmedFields: ["name"],
+  } });
+  expect(low.lines[2].name).toBe("PEN");
 });
 
 test("an unresolved adjacent slip retains both original readings without assigning its total to the item rows", async () => {
@@ -202,7 +273,11 @@ test("manual mapping of an unheaded POS crop links the item to its real printed 
     layoutPages: [{ page: 2, width: 210, height: 60, text, tokens }],
   }) })(new File(["pixels"], "scan.pdf"), { page: 2, x: .1, y: .4, width: .5, height: .1 }, () => {});
   const item = preview.lines[0];
-  expect(item.evidence?.source).toMatchObject({ page: 2, row: 3 });
+  expect(item).toMatchObject({ name: "합성 펜", quantity: null, unitPrice: null, evidence: {
+    source: { page: 2, row: 3, printedNumber: "01" }, lineAmount: 300, unconfirmedFields: ["quantity", "unitPrice"],
+  } });
+  expect(item.raw).not.toMatch(/\b(?:3|100)\b/u);
+  expect(preview.sourceTables?.[0].rows.find(row => row.row === 4)?.cells).toContain("100");
   expect(preview.sourceTables?.[0].rows.find(row => row.row === item.evidence!.source.row)?.cells.join(" ")).toBe("01 합성 펜");
 });
 

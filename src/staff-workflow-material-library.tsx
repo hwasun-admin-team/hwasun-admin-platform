@@ -11,6 +11,7 @@ type FileApi = Pick<ReturnType<typeof createStaffWorkflowFilesApi>, "searchMater
 type Props = {
   fileApi: FileApi;
   sections?: readonly string[];
+  initialQuery?: string;
   dotTitle?: string;
   dotKey?: string;
   linkedFileKeys?: ReadonlySet<string>;
@@ -22,9 +23,9 @@ type Props = {
 type SearchResult = { api: FileApi; key: string; items: WorkflowMaterialItem[]; hasMore: boolean; sections: string[] };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 
-export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
+export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
   disabled = false, reloadToken = 0 }: Props) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery ?? "");
   const [section, setSection] = useState("");
   const [sameDotOnly, setSameDotOnly] = useState(true);
   const [cursor, setCursor] = useState<{ key: string; offset: number }>();
@@ -127,7 +128,7 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], dotTitle, dotK
         <option value="">모든 분류</option>
         {visibleSections.map(label => <option key={label} value={label}>{label}</option>)}
       </select></label>
-      <label>자료 검색<input ref={searchInput} type="search" value={query} placeholder="파일명·띠업무·단계·DOT" maxLength={200}
+      <label>자료 검색<input ref={searchInput} autoFocus={initialQuery !== undefined} type="search" value={query} placeholder="파일명·업무명·단계·점 업무" maxLength={200}
         onChange={event => { setQuery(event.currentTarget.value); setCursor(undefined); }} /></label>
     </div>
     <div className="workflow-material-results">
