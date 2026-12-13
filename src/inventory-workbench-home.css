@@ -45,7 +45,7 @@
   height: 1.9rem;
 }
 .si-workbench-pending { margin-top: .75rem; }
-.si-workbench-pending ul {
+.si-workbench .si-workbench-pending ul {
   padding: .25rem .875rem;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
