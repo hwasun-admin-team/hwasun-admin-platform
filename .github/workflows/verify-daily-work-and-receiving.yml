@@ -1,4 +1,4 @@
-name: Verify mobile serial accessibility and linked stock review
+name: Retest mobile navigation, keyboard quantity editing and inbox states
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4982b8af12ef8d9b480014e4baf77679a500a24c
+          ref: eb3355a33f97abe06085f2a68feeaedf8919679e
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "4982b8af12ef8d9b480014e4baf77679a500a24c"
+        run: test "$(git rev-parse HEAD)" = "eb3355a33f97abe06085f2a68feeaedf8919679e"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -30,38 +30,42 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Set up browser
         run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
-      - name: Verify all receipt stages, linked orders and retries without narrowing existing assertions
-        run: npm run test:e2e -- inventory-intake-stages.spec.ts receipt-review-controls.spec.ts smart-inventory-workspace.spec.ts inventory-evidence-workspace.spec.ts --reporter=list
-      - name: Check protected receipt and evidence workflows
+      - name: Verify top bar, notifications and all field controls
+        run: npm run test:auth-ui -- administration-topbar-pin.spec.ts topbar-logout.spec.ts staff-stage-notification-inbox.spec.ts inventory-field-route.spec.ts staff-cooperation-sidebar-default.spec.ts --reporter=list
+      - name: Repeat quick entry at touch widths
         if: success() || failure()
-        run: npm run test:auth-ui -- inventory-evidence-route.spec.ts inventory-receive-permission.spec.ts --reporter=list
-      - name: Inspect synthetic mobile and desktop intake layouts
+        run: npm run test:auth-ui -- inventory-field-route.spec.ts --grep 'quick intake controls support' --repeat-each=4 --reporter=list
+      - name: Check synthetic desktop and mobile layouts
         if: success() || failure()
         run: |
-          cat > tests/e2e/receive-layout.spec.ts <<'SPEC'
+          cat > tests/auth-e2e/daily-layout.spec.ts <<'SPEC'
           import { test, expect } from "@playwright/test";
-          import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
-          test("inspect intake", async ({ page })=>{
-            await openInventoryEvidence(page);
-            for(const state of ["upload","review","confirm","home"]) {
-              if (state==="review") {
-                await page.locator("#oi-receipt-file").setInputFiles({name:"합성-포장.csv",mimeType:"text/csv",buffer:Buffer.from("연번,분류,물품명,규격,단위,수량,단가,취득일,거래처\n12,사무용품,교사용 종이컵 280개입,280개,팩,3,52600,2031-04-09,합성 공급처\n14,사무용품,컬러 필기구 세트,12색,세트,2,7500,2031-04-09,합성 공급처")});
-                await expect(page.locator(".si-receipt-line")).toHaveCount(2);
-              }
-              if(state==="confirm")await page.locator("#si-intake-step-confirm").click({timeout:3500});
-              if(state==="home")await page.locator("#si-tab-home").click();
-              for(const width of [1149,360,320]){
-                await page.setViewportSize({width,height:920});
-                await page.evaluate(()=>document.fonts.ready);
-                const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.clientWidth]);
-                console.log("screen",state,width,dims);
-                expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
-                if (width===320 || state==="home" && width===360)continue;
-                await page.evaluate(()=>window.scrollTo(0,0));
-                const pic=await page.screenshot({type:"jpeg",quality:68});
-                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+state+width+"-"+part);
+          import { seoulToday } from "../../src/directory-presentation";
+          import { scenario, seedCase, seedStep, activeId, managerName, staffName, recordedAt } from "./staff-workflow-fixture";
+          import { accessFixtureIds as ids } from "../account-access-route-fixture";
+          test("inspect synthetic daily layout", async ({ page }) => {
+            const rows = Array.from({length:6},(_,i)=>({
+              id:"501e1260-093a-4978-b97a-0128c699906"+i,caseId:activeId,caseTitle:["교육 물품 구입","월말 증빙 제출","교육과정 개편","현장학습 점검","원본 확인","수업일지"][i],
+              stepKey:seedStep.key,stepTitle:"준비",dotKey:null,dotTitle:null,senderId:ids.operator,senderName:managerName,recipientId:ids.staff,recipientName:staffName,state:"requested",
+              note:"합성 검토 요청",response:"",requestedAt:recordedAt,answeredAt:null,resolvedAt:null,resolverName:null,files:[],canAnswer:true,canResolve:false,canOpenCase:true
+            }));
+            await page.setViewportSize({width:1149,height:909});
+            await scenario(page,"staff",[{...seedCase(false),dueOn:seoulToday()}],{helpRpc:(route,rpc)=>route.fulfill({json:rpc.endsWith("_count_v1")?6:rpc.endsWith("_messages_v1")?[]:rows})});
+            await expect(page.locator(".calendar-cooperation-row").first()).toBeVisible();
+            for(const width of [1149,1109,360,320]){
+              await page.setViewportSize({width,height:909});
+              await page.evaluate(()=>document.fonts.ready);
+              const sidebar = page.locator(".shared-calendar-sidebar");
+              const dims = await sidebar.evaluate(el=>[document.documentElement.scrollWidth,el.clientWidth,el.scrollWidth]);
+              console.log("screen",width,dims);
+              if (width < 400) await sidebar.evaluate(el=>el.scrollIntoView({block:'start'}));
+              expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
+              expect.soft(dims[2]).toBeLessThanOrEqual(dims[1]+1);
+              if(width===1149||width===360||width===320){
+                const pic = true?await page.screenshot({type:"jpeg",quality:74}):await sidebar.screenshot({type:"jpeg",quality:75});
+                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+width+"-"+part);
               }
             }
           });
           SPEC
-          npm run test:e2e -- receive-layout.spec.ts --project=desktop --reporter=list
+          npm run test:auth-ui -- daily-layout.spec.ts --reporter=list
