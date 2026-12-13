@@ -1,4 +1,4 @@
-name: Recheck keyboard filters and narrow mobile navigation
+name: Check inventory review, OCR and posting in desktop and mobile browsers
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 90a784336ce232bf024fc683cfcb85e725d21c4d
+          ref: 6b289efd8079567ae3dad9bad082dea4a24cb461
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "90a784336ce232bf024fc683cfcb85e725d21c4d"
+        run: test "$(git rev-parse HEAD)" = "6b289efd8079567ae3dad9bad082dea4a24cb461"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -30,42 +30,52 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Set up browser
         run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
-      - name: Test daily workspace and material search
-        run: npx vitest run tests/shared-duty-calendar-sidebar.test.ts tests/shared-duty-calendar-signals.test.ts tests/staff-workflow-material-library-api.test.ts tests/staff-workflow-material-library-db.test.ts tests/staff-workflow-files-api.test.ts
-      - name: Test focused calendar and archive workflows
+      - name: Test receipt parsing, serials and cropped table regions
         if: success() || failure()
-        run: npm run test:auth-ui -- staff-duty-inbox-calendar.spec.ts staff-cooperation-sidebar-default.spec.ts topbar-logout.spec.ts --reporter=list
-      - name: Check synthetic desktop and mobile layouts
+        run: npx vitest run tests/inventory-evidence-parser.test.ts tests/inventory-evidence-reader.test.ts tests/inventory-evidence-workbook.test.ts tests/inventory-intake-proposals.test.ts tests/inventory-intake-readiness.test.ts tests/inventory-numbered-pos.test.ts tests/inventory-receipt.test.ts tests/receipt-layout-memory.test.ts tests/receipt-layout-table.test.ts tests/receipt-metadata.test.ts tests/receipt-parser.test.ts tests/receipt-region-geometry.test.ts tests/receipt-review-quality.test.ts tests/receipt-source-frame.test.ts tests/receipt-source-selection.test.ts tests/receipt-vendor-item-memory.test.ts
+      - name: Check receipts from upload through confirmation
+        if: success() || failure()
+        run: npm run test:e2e -- inventory-intake-stages.spec.ts inventory-pos-photo-intake.spec.ts inventory-receipt-exceptions.spec.ts inventory-evidence-workspace.spec.ts inventory-intake-handoff.spec.ts inventory-receipt-cell-scan.spec.ts inventory-receipt-region-workspace.spec.ts inventory-evidence-clipboard.spec.ts receipt-review-controls.spec.ts receipt-ocr.spec.ts smart-inventory-workspace.spec.ts --reporter=list
+      - name: Test scope changes and re-entry
+        if: success() || failure()
+        run: npm run test:auth-ui -- inventory-evidence-route.spec.ts inventory-receive-permission.spec.ts --reporter=list
+      - name: Check packaged Korean OCR
+        if: success() || failure()
+        env:
+          VITE_DATA_MODE: supabase
+          VITE_SUPABASE_URL: https://gbqmrsyjxdoyusfcjlna.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test-only
+          RECEIPT_RELEASE_DIST: dist
+        run: |
+          npm run build
+          npx playwright test --config playwright.receiving-release.config.ts
+      - name: Inspect synthetic mobile and desktop intake layouts
         if: success() || failure()
         run: |
-          cat > tests/auth-e2e/daily-layout.spec.ts <<'SPEC'
+          cat > tests/e2e/receive-layout.spec.ts <<'SPEC'
           import { test, expect } from "@playwright/test";
-          import { seoulToday } from "../../src/directory-presentation";
-          import { scenario, seedCase, seedStep, activeId, managerName, staffName, recordedAt } from "./staff-workflow-fixture";
-          import { accessFixtureIds as ids } from "../account-access-route-fixture";
-          test("inspect synthetic daily layout", async ({ page }) => {
-            const rows = Array.from({length:6},(_,i)=>({
-              id:"501e1260-093a-4978-b97a-0128c699906"+i,caseId:activeId,caseTitle:["교육 물품 구입","월말 증빙 제출","교육과정 개편","현장학습 점검","원본 확인","수업일지"][i],
-              stepKey:seedStep.key,stepTitle:"준비",dotKey:null,dotTitle:null,senderId:ids.operator,senderName:managerName,recipientId:ids.staff,recipientName:staffName,state:"requested",
-              note:"합성 검토 요청",response:"",requestedAt:recordedAt,answeredAt:null,resolvedAt:null,resolverName:null,files:[],canAnswer:true,canResolve:false,canOpenCase:true
-            }));
-            await page.setViewportSize({width:1149,height:909});
-            await scenario(page,"staff",[{...seedCase(false),dueOn:seoulToday()}],{helpRpc:(route,rpc)=>route.fulfill({json:rpc.endsWith("_count_v1")?6:rpc.endsWith("_messages_v1")?[]:rows})});
-            await expect(page.locator(".calendar-cooperation-row").first()).toBeVisible();
-            for(const width of [1149,1109,360,320]){
-              await page.setViewportSize({width,height:909});
-              await page.evaluate(()=>document.fonts.ready);
-              const sidebar = page.locator(".shared-calendar-sidebar");
-              const dims = await sidebar.evaluate(el=>[document.documentElement.scrollWidth,el.clientWidth,el.scrollWidth]);
-              console.log("screen",width,dims);
-              if (width < 400) await sidebar.evaluate(el=>el.scrollIntoView({block:'start'}));
-              expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
-              expect.soft(dims[2]).toBeLessThanOrEqual(dims[1]+1);
-              if(width===1149||width===360||width===320){
-                const pic = true?await page.screenshot({type:"jpeg",quality:74}):await sidebar.screenshot({type:"jpeg",quality:75});
-                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+width+"-"+part);
+          import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+          test("inspect intake", async ({ page })=>{
+            await openInventoryEvidence(page);
+            for(const state of ["upload","review","confirm","home"]) {
+              if (state==="review") {
+                await page.locator("#oi-receipt-file").setInputFiles({name:"합성-포장.csv",mimeType:"text/csv",buffer:Buffer.from("연번,분류,물품명,규격,단위,수량,단가,취득일,거래처\n12,사무용품,교사용 종이컵 200개입,280개,팩,3,52600,2031-04-09,합성 공급처\n14,사무용품,컬러 필기구 세트,12색,세트,2,7500,2031-04-09,합성 공급처")});
+                await expect(page.locator(".si-receipt-line")).toHaveCount(2);
+              }
+              if(state==="confirm")await page.locator("#si-intake-step-confirm").click({timeout:3500});
+              if(state==="home")await page.locator("#si-tab-home").click();
+              for(const width of [1149,360,320]){
+                await page.setViewportSize({width,height:920});
+                await page.evaluate(()=>document.fonts.ready);
+                const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.clientWidth]);
+                console.log("screen",state,width,dims);
+                expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
+                if (width===320 || state==="home" && width===360)continue;
+                await page.evaluate(()=>window.scrollTo(0,0));
+                const pic=await page.screenshot({type:"jpeg",quality:68});
+                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+state+width+"-"+part);
               }
             }
           });
           SPEC
-          npm run test:auth-ui -- daily-layout.spec.ts --reporter=list
+          npm run test:e2e -- receive-layout.spec.ts --project=desktop --reporter=list
