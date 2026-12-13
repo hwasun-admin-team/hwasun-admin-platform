@@ -1,0 +1,145 @@
+.work-map-meeting {
+  min-width: 0;
+  border: 1px solid var(--map-border);
+  border-radius: 9px;
+  background: white;
+  color: var(--map-ink);
+  overflow-wrap: anywhere;
+}
+.work-map-meeting[open] { grid-column: 1 / -1; }
+.work-map-meeting summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+.work-map-meeting summary span { color: var(--map-accent); margin-inline-start: 6px; }
+.work-map-meeting > div { padding: 0 12px 12px; }
+.work-map-meeting p { margin: 4px 0; font-size: .88rem; color: var(--map-muted); }
+.work-map-meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-block-start: 4px;
+}
+.work-map-meeting button { min-height: 44px; }
+.work-map-meeting-rows {
+  max-height: min(58dvh, 42rem);
+  overflow: auto;
+  margin-top: 10px;
+  scroll-padding-block-start: 3rem;
+}
+.work-map-meeting :is(button,summary,[tabindex]):focus-visible {
+  outline: 3px solid var(--map-accent);
+  outline-offset: -3px;
+}
+.work-map-meeting-rows button {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--map-accent);
+  background: none;
+  border: 0;
+  max-width: 100%;
+  padding: 4px;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+:is(.work-map-meeting-rows,.work-map-meeting-print) table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th) {
+  text-align: left;
+  white-space: normal;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th):nth-child(1) { width: 6%; }
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th):nth-child(2) { width: 26%; }
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th):nth-child(3) { width: 12%; }
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th):nth-child(4) { width: 20%; }
+:is(.work-map-meeting-rows,.work-map-meeting-print) :is(td,th):nth-child(5) { width: 14%; }
+:is(.work-map-meeting-rows,.work-map-meeting-print) ul { margin: 0; padding: 0; list-style: none; }
+.work-map-meeting-rows :is(td,th) { background: white; padding: 6px; border-bottom: 1px solid var(--map-border); }
+.work-map-meeting-rows thead th { background: var(--map-ground); position: sticky; top: 0; z-index: 1; }
+@media screen and (max-width: 900px) {
+  .work-map-meeting-rows { scroll-padding-block-start: 0; }
+  .work-map-meeting-rows thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .work-map-meeting-rows :is(table,tbody) { display: block; }
+  .work-map-meeting-rows tbody tr {
+    display: grid;
+    grid-template-columns: 2rem minmax(0,1fr);
+    align-items: center;
+    padding-block: 6px;
+    border-top: 1px solid var(--map-border);
+  }
+  .work-map-meeting-rows tbody tr :is(th,td):nth-child(n) {
+    display: block;
+    width: auto;
+    border: 0;
+    padding: 4px;
+  }
+  .work-map-meeting-rows td[data-field] { grid-column: 1 / -1; }
+  .work-map-meeting-rows td[data-field]::before {
+    content: attr(data-field);
+    display: inline-block;
+    color: var(--map-muted);
+    min-width: 3.2em;
+  }
+  .work-map-meeting-rows tbody tr td[data-field]:has(ul) {
+    display: grid;
+    grid-template-columns: 3.2em minmax(0,1fr);
+    align-items: baseline;
+  }
+  .work-map-meeting-rows ul button { padding-inline-start: 0; }
+}
+.work-map-meeting-print { display: none; }
+@media print {
+  @page duty-meeting { size: A4 landscape !important; margin: 12mm 13mm !important; }
+  html:has(body > .work-map-meeting-print),
+  body:has(> .work-map-meeting-print) { background: white !important; }
+  body:has(> .work-map-meeting-print) {
+    page: duty-meeting !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  /* A visited calendar remains mounted. Its own monthly print rule must
+     not unhide the application or introduce out-of-filter work here. */
+  body:has(> .work-map-meeting-print) > #app,
+  body:has(> .work-map-meeting-print) > :not(.work-map-meeting-print) { display: none !important; }
+  body > .work-map-meeting-print {
+    display: block !important;
+    page: duty-meeting;
+    background: white;
+    color: #111;
+    font: 10pt/1.45 "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .work-map-meeting-letterhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2mm;
+  }
+  .work-map-meeting-letterhead img { width: 40mm; height: auto; }
+  .work-map-meeting-print h1 { margin: 0; font-size: 16pt; }
+  .work-map-meeting-print p { margin: 1mm 0; }
+  .work-map-meeting-print table { margin-top: 3mm; font-size: 10pt; }
+  .work-map-meeting-print thead { display: table-header-group; }
+  .work-map-meeting-print tr { break-inside: avoid; }
+  .work-map-meeting-print :is(th,td) { border: 1px solid #777; padding: 2mm; }
+  .work-map-meeting-print li + li { margin-top: 1mm; }
+}
