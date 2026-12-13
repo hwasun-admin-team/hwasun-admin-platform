@@ -70,6 +70,39 @@ for (const [width, actor, lead] of [
       await expect(mine).toHaveAttribute("aria-pressed", "true");
       await expect(cal.locator(".calendar-cooperation-count")).toHaveText("처리 필요 1");
       await expect(box.locator(".calendar-shared-count")).toHaveText(manager ? "2건" : "1건");
+      const enter = cal.getByRole("button", { name: "캘린더 전체보기", exact: true });
+      if (phone) {
+        // Tap the original viewport. Locator.tap() would scroll a covered button into view.
+        await expect(enter).toBeEnabled();
+        const toolbar = cal.locator(".shared-duty-calendar-toolbar");
+        const exposed = (button: Locator) => button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return [r.top + 2, r.top + r.height / 2, r.bottom - 2]
+            .every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+        });
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        const target = await enter.boundingBox();
+        expect(target!.height).toBeGreaterThanOrEqual(44);
+        expect(target!.width).toBeGreaterThanOrEqual(44);
+        await expect.poll(() => exposed(enter)).toBe(true);
+        expect(await page.evaluate(() => scrollY)).toBe(0);
+        await page.touchscreen.tap(target!.x + target!.width / 2, target!.y + target!.height / 2);
+        const leave = cal.getByRole("button", { name: "캘린더 전체보기 종료", exact: true });
+        await expect(leave).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(enter).toBeFocused();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+        for (const name of ["이전 달", "다음 달", "오늘", "월간", "주간", "인쇄", "캘린더 새 창"]) {
+          const next = toolbar.getByRole(name === "캘린더 새 창" ? "link" : "button", { name, exact: true });
+          await page.keyboard.press("Tab");
+          await expect(next).toBeFocused();
+          await expect.poll(() => exposed(next)).toBe(true);
+        }
+      } else if (width >= 1280) {
+        await cal.getByRole("button", { name: "주간", exact: true }).focus();
+        await page.keyboard.press("Tab");
+        await expect(enter).toBeFocused();
+      }
       if (width <= 720) {
         await expect(toggle).toHaveAttribute("aria-expanded", "false");
         expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
