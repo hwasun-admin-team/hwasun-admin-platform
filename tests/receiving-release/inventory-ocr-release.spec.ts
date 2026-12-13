@@ -342,6 +342,22 @@ test.describe("receiving from the purchasing menu", () => {
       const title = multipageTitles[index];
       const option = pair.getByRole("button").filter({ has: page.getByText(title, { exact: true }) });
       await expect(option, "original words for row " + (index + 1)).toBeEnabled({ timeout: 25000 });
+      if (i === 0) {
+        for (const width of [320, 390, 360]) {
+          await page.setViewportSize({ width, height: 780 });
+          await expect(option).toBeVisible();
+          const layout = await option.evaluate(button => {
+            const name = button.querySelector("strong")!, method = button.querySelector("small")!;
+            const tap = button.getBoundingClientRect();
+            return {
+              oneLine: name.getClientRects().length === 1,
+              separate: name.getBoundingClientRect().bottom <= method.getBoundingClientRect().top,
+              fits: button.scrollWidth <= button.clientWidth + 1 && tap.width >= 44 && tap.height >= 44,
+            };
+          });
+          expect(layout).toEqual({ oneLine: true, separate: true, fits: true });
+        }
+      }
       if ((await option.innerText()).includes("개별 확인")) {
         expect(before[index]).not.toBe(title);
         await expect(guide.locator(".si-ocr-batch li").filter({ hasText: (index + 1) + "행 물품명" })).toHaveCount(0);
