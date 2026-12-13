@@ -3,7 +3,7 @@ import { createDutySearch } from "./shared-duty-search";
 import { InboxCalendarContext, useInboxFollowUps, type InboxCalendar } from "./workflow-inbox-calendar";
 import type { CalendarWindowFilters } from "./shared-duty-calendar-filter-transfer";
 import { CalendarWindowLink, readCalendarView, type WindowCalendarRange } from "./shared-duty-calendar-window";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { defaultSharedDutyCalendar, type DutyBandScope, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyList, type SharedDutyStructure } from "./shared-staff-duty-api";
 import {
   CalendarTaskContext, CalendarTaskDialog, CalendarTaskMenu,
@@ -387,6 +387,15 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
+function keepToolbarFocusVisible(target: HTMLElement) {
+  if (!target.matches(":focus-visible") || target.closest("[data-calendar-focus]")) return;
+  // The fixed navigation sits inside the browser viewport. Native tab scrolling misses it.
+  const bottom = target.closest(".admin-app")?.querySelector(".admin-mobile-nav")?.getBoundingClientRect();
+  if (!bottom?.height) return;
+  const overlap = target.getBoundingClientRect().bottom - bottom.top;
+  if (overlap > -4) window.scrollBy({ top: Math.ceil(overlap + 4), behavior: "instant" });
+}
+
 export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
@@ -681,6 +690,8 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const endFormat = start.slice(0, 4) === end.slice(0, 4) ? shortDate : datedYear;
   const period = mode === "month" ? monthFormat.format(new Date(date))
     : datedYear.format(new Date(start)) + " ~ " + endFormat.format(new Date(end));
+  // Keep one button and its focus when the board crosses the compact breakpoint.
+  const viewToggle = focusToggle && <Fragment key="calendar-view">{focusToggle}</Fragment>;
   const liveMenuEntry = menu && fromTrigger(menu, tasks);
   const menuEntry = liveMenuEntry?.task.revision === menu?.entry.task.revision ? liveMenuEntry : undefined;
   const liveHintEntry = hint && fromTrigger(hint, tasks);
@@ -1132,8 +1143,10 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     <div ref={board} className="shared-duty-calendar-board">
     <div className="shared-calendar-period-panel">
     <div className="shared-calendar-sticky-heading">
-    <header className="shared-duty-calendar-toolbar">
+    <header className="shared-duty-calendar-toolbar"
+      onFocus={compactBoard ? event => keepToolbarFocusVisible(event.target) : undefined}>
       <h3 aria-live="polite">{period}</h3>
+      {compactBoard && viewToggle}
       <div className="shared-duty-calendar-navigation" role="group" aria-label="캘린더 기간 이동">
         <button type="button" aria-label={mode === "month" ? "이전 달" : "이전 주"} onClick={() => changePeriod(-1)}><span className="shared-calendar-prev"><WorkflowActionIcon icon="expand" /></span></button>
         <button type="button" aria-label={mode === "month" ? "다음 달" : "다음 주"} onClick={() => changePeriod(1)}><WorkflowActionIcon icon="expand" /></button>
@@ -1143,7 +1156,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         <button type="button" aria-pressed={mode === "month"} onClick={() => changeMode("month")}>월간</button>
         <button type="button" aria-pressed={mode === "week"} onClick={() => changeMode("week")}>주간</button>
       </div>
-      {focusToggle}
+      {!compactBoard && viewToggle}
       {mode === "month" && <button type="button" onClick={() => window.print()}>인쇄</button>}
       {windowRange && windowFilters && <CalendarWindowLink filters={{ ...windowFilters, signals: signalFilters }} date={date} mode={mode} range={windowRange} personal={personalFilterActive} />}
     </header>
