@@ -1,4 +1,4 @@
-name: Verify missing names and serial gaps in the receipt flow
+name: Check receipt workflow and visible quantity shortcuts before release
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 493704275a79e8d5efda4249c4e8f857776f4476
+          ref: 50d8af1a1375ad1b2f0f7ca291cc47b4e5db5481
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "493704275a79e8d5efda4249c4e8f857776f4476"
+        run: test "$(git rev-parse HEAD)" = "50d8af1a1375ad1b2f0f7ca291cc47b4e5db5481"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -30,9 +30,15 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Set up browser
         run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
-      - name: Check names, missing fields and re-entry
+      - name: Test receipt parsing, serials and cropped table regions
         if: success() || failure()
-        run: npm run test:e2e -- inventory-intake-stages.spec.ts receipt-review-controls.spec.ts smart-inventory-workspace.spec.ts --grep 'printed|workbench|inline receipt|visible evidence|atomic acknowledgement' --reporter=list
+        run: npx vitest run tests/inventory-evidence-parser.test.ts tests/inventory-evidence-reader.test.ts tests/inventory-evidence-workbook.test.ts tests/inventory-intake-proposals.test.ts tests/inventory-intake-readiness.test.ts tests/inventory-numbered-pos.test.ts tests/inventory-receipt.test.ts tests/receipt-layout-memory.test.ts tests/receipt-layout-table.test.ts tests/receipt-metadata.test.ts tests/receipt-parser.test.ts tests/receipt-region-geometry.test.ts tests/receipt-review-quality.test.ts tests/receipt-source-frame.test.ts tests/receipt-source-selection.test.ts tests/receipt-vendor-item-memory.test.ts
+      - name: Review stock fields and check preserved permissions
+        if: success() || failure()
+        run: npm run test:e2e -- inventory-intake-stages.spec.ts receipt-review-controls.spec.ts smart-inventory-workspace.spec.ts inventory-evidence-workspace.spec.ts --grep 'printed|workbench|inline receipt|visible evidence|atomic acknowledgement|missing category|restocking a saved' --reporter=list
+      - name: Check account and evidence routes
+        if: success() || failure()
+        run: npm run test:auth-ui -- inventory-evidence-route.spec.ts inventory-receive-permission.spec.ts --reporter=list
       - name: Inspect synthetic mobile and desktop intake layouts
         if: success() || failure()
         run: |
@@ -43,7 +49,7 @@ jobs:
             await openInventoryEvidence(page);
             for(const state of ["upload","review","confirm","home"]) {
               if (state==="review") {
-                await page.locator("#oi-receipt-file").setInputFiles({name:"합성-포장.csv",mimeType:"text/csv",buffer:Buffer.from("연번,분류,물품명,규격,단위,수량,단가,취득일,거래처\n12,사무용품,교사용 종이컵 200개입,280개,팩,3,52600,2031-04-09,합성 공급처\n14,사무용품,컬러 필기구 세트,12색,세트,2,7500,2031-04-09,합성 공급처")});
+                await page.locator("#oi-receipt-file").setInputFiles({name:"합성-포장.csv",mimeType:"text/csv",buffer:Buffer.from("연번,분류,물품명,규격,단위,수량,단가,취득일,거래처\n12,사무용품,교사용 종이컵 280개입,280개,팩,3,52600,2031-04-09,합성 공급처\n14,사무용품,컬러 필기구 세트,12색,세트,2,7500,2031-04-09,합성 공급처")});
                 await expect(page.locator(".si-receipt-line")).toHaveCount(2);
               }
               if(state==="confirm")await page.locator("#si-intake-step-confirm").click({timeout:3500});
@@ -63,6 +69,3 @@ jobs:
           });
           SPEC
           npm run test:e2e -- receive-layout.spec.ts --project=desktop --reporter=list
-      - name: Inspect related source and print workflows
-        if: success() || failure()
-        run: npm run test:e2e -- receipt-cell-photo-fidelity.spec.ts receipt-image-perspective.spec.ts receipt-metadata-review.spec.ts receipt-review-print.spec.ts receipt-scan-pdf.spec.ts receipt-source-review.spec.ts --reporter=list
