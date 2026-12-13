@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InventoryEvidenceTable } from "../src/inventory-evidence-parser";
 import {
-  mappedReceiptLines, receiptSourceHeader, receiptSourceMapping, receiptSourceWidth, sourceRowIsProtected, splitReceiptSourceTables, suggestedReceiptRows,
+  canMapReceiptRows, mappedReceiptLines, receiptSourceHeader, receiptSourceMapping, receiptSourceWidth, sourceRowIsProtected, splitReceiptSourceTables, suggestedReceiptRows,
 } from "../src/receipt-source-selection";
 
 const table: InventoryEvidenceTable = {
@@ -20,6 +20,35 @@ const header = receiptSourceHeader(table);
 const mapping = receiptSourceMapping(header, receiptSourceWidth(table));
 
 describe("영수증 원문 표에서 선택 적용", () => {
+  it("keeps a unique printed sequence in manual review without assigning a purchase quantity", () => {
+    const source: InventoryEvidenceTable = { sheet: "원문", rows: [
+      { row: 1, cells: ["No.", "제품명"] },
+      { row: 2, cells: ["03", "수첩"] },
+      { row: 3, cells: ["04", "판독불가"], uncertainCells: [1] },
+      { row: 4, cells: ["05", "색연필 12색"], uncertainCells: [0] },
+      { row: 5, cells: ["주소", "임의 주소"] },
+    ] };
+    const header = receiptSourceHeader(source);
+    const roles = receiptSourceMapping(header, 2);
+    expect(canMapReceiptRows(header, roles)).toBe(true);
+    expect(canMapReceiptRows(header, ["code", "name"])).toBe(false);
+    expect(canMapReceiptRows({ row: 1, cells: ["상품코드", "품명"] }, roles)).toBe(false);
+    expect(canMapReceiptRows({ row: 1, cells: ["순번", "품명", "연번"] }, [undefined, "name", undefined])).toBe(false);
+    const selected = suggestedReceiptRows(source, roles);
+    expect(selected).toEqual([1, 2]);
+    const output = mappedReceiptLines(source, roles, selected, "자료.pdf", "");
+    expect(output.map(line => [line.evidence?.source.printedNumber, line.name, line.quantity, line.unitPrice]))
+      .toEqual([["03", "수첩", null, null], ["04", "", null, null]]);
+    expect(output[1].evidence?.unconfirmedFields).toContain("name");
+    expect(output[1].raw).not.toContain("판독불가");
+    expect(() => mappedReceiptLines(source, roles, [3], "", "")).toThrow(/연번/u);
+    const fixed = structuredClone(source);
+    fixed.rows[3].cells[0] = "06";
+    expect(mappedReceiptLines(fixed, roles, [3], "", "", source)[0]).toMatchObject({
+      name: "색연필 12색", quantity: null, evidence: { source: { printedNumber: "06" } },
+    });
+  });
+
   it("chooses plausible body rows and prevents merchant, title, header and footer rows from becoming products", () => {
     expect(mapping).toEqual(["code", "name", "spec", "quantity", "unitPrice", "amount"]);
     expect(suggestedReceiptRows(table, mapping)).toEqual([3]);

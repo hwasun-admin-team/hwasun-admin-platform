@@ -99,7 +99,11 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await completedDot.locator("input[type=file]").setInputFiles(proof);
     await completedDot.getByRole("button", { name: "점 업무 자료 저장", exact: true }).click();
     await expect(completedDot.getByRole("button", { name: proof.name + " 다운로드" })).toBeVisible();
-    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+    await drawer.getByRole("button", { name: "보관함에서 확인", exact: true }).click();
+    const openedFile = page.getByRole("region", { name: "보관함 업무 상세" })
+      .getByRole("button", { name: proof.name + " 다운로드", exact: true });
+    await expect(openedFile).toBeFocused();
+    await page.getByRole("button", { name: "캘린더로 돌아가기", exact: true }).click();
 
     drawer = await openCalendarRecord(page, target.title);
     await expandCalendarStage(drawer, target.steps[0].key);
@@ -126,7 +130,18 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     expect(Buffer.from(zip[names[0]])).toEqual(proof.buffer);
     await drawer.getByRole("button", { name: "닫기", exact: true }).click();
 
-    const library = await openLibrary(page);
+    const calendarSearch = page.getByRole("searchbox", { name: "업무 검색", exact: true });
+    await calendarSearch.fill("집행 증빙");
+    const findMaterials = page.getByRole("button", { name: "제출 자료 찾기", exact: true });
+    await findMaterials.press("Enter");
+    const library = page.getByRole("region", { name: "분류별 제출 자료", exact: true });
+    await expect(library.getByLabel("자료 검색")).toHaveValue("집행 증빙");
+    await expect(library).toContainText(proof.name);
+    await page.getByRole("button", { name: "캘린더로 돌아가기", exact: true }).click();
+    await expect(findMaterials).toBeFocused();
+    await expect(calendarSearch).toHaveValue("집행 증빙");
+    await calendarSearch.clear();
+    await openLibrary(page);
     await library.getByLabel("업무 분류").selectOption({ label: section });
     await library.getByLabel("자료 검색").fill(dotTitle);
     await expect(library).toContainText(proof.name);

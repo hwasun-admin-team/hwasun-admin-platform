@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { WorkflowActionIcon } from "./workflow-action-button";
 import "./shared-duty-calendar-sidebar.css";
 
 const legacyPanelIds = ["memo", "shared", "recurring"] as const;
@@ -91,7 +92,7 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
 
   return <aside className="shared-duty-calendar-right shared-calendar-sidebar" aria-label="캘린더 사이드바">
     <details className="shared-calendar-sidebar-settings">
-      <summary>사이드바 설정</summary>
+      <summary><WorkflowActionIcon icon="settings" />사이드바 설정</summary>
       <fieldset>
         <legend>카드 표시와 순서</legend>
         {visibleIds.map((id, index) => <div className="shared-calendar-sidebar-setting" key={id}>

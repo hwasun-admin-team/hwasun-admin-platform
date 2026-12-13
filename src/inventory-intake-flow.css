@@ -6,18 +6,42 @@
   margin: .7rem 0 1rem;
   padding: 0;
 }
-.smart-inventory .si-intake-stages li {
-  display: flex;
-  align-items: center;
+.smart-inventory .si-intake-stages button {
+  width: 100%;
+  justify-content: flex-start;
   gap: .55rem;
   padding: .65rem .35rem;
   color: #52675f;
+  background: transparent;
+  border: 0;
   border-bottom: 2px solid var(--si-line);
+  border-radius: .35rem .35rem 0 0;
+  text-align: left;
+  word-break: keep-all;
 }
-.smart-inventory .si-intake-stages li[aria-current=step] {
+.smart-inventory .si-intake-stages button[aria-current=step] {
   color: var(--si-green);
+  background: #e4f2ec;
   border-color: currentColor;
 }
+.smart-inventory .si-intake-stages button[aria-disabled=true] { cursor: not-allowed; }
+.smart-inventory .si-intake-stages button[aria-disabled=true]:hover {
+  background: transparent;
+  border-color: var(--si-line);
+}
+.smart-inventory .si-intake-stages button:focus-visible { outline: 2px solid var(--si-green); outline-offset: -2px; }
+.smart-inventory .si-intake-hint { margin: -.35rem 0 .85rem; color: var(--si-muted); font-size: .84rem; }
+.smart-inventory .si-receive .si-intake-subtitle {
+  margin: 1rem 0 .55rem;
+  padding: 0;
+  color: var(--si-ink);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.smart-inventory .si-receive .si-row-heading { flex-wrap: wrap; gap: .55rem; }
+.smart-inventory .si-receive .si-row-heading > div { flex: 1 1 18rem; }
+.smart-inventory .si-receive .si-row-heading h3 { margin: 0; }
+.smart-inventory .si-review-guide { margin: .25rem 0 0; font-size: .85rem; color: var(--si-muted); word-break: keep-all; }
 .smart-inventory .si-intake-stage-number {
   display: inline-grid;
   place-items: center;
@@ -80,14 +104,45 @@
   background: white;
   border-radius: .5rem;
 }
-.smart-inventory .si-evidence-manager .si-evidence-queue { border: 0; padding-inline: 0; }
+.smart-inventory .si-receive > .si-evidence-queue, .smart-inventory .si-intake-start > .si-evidence-queue { padding: .1rem .65rem; }
+.smart-inventory .si-receive .si-evidence-queue li:last-child { border-bottom: 0; }
+.smart-inventory .si-receive button.si-evidence-remove {
+  width: 44px;
+  padding: 0;
+  color: var(--si-red);
+  border-color: #ddb8b5;
+  font-size: 1.3rem;
+}
+.smart-inventory .si-receive button.si-evidence-remove:hover:not(:disabled) { background: #fbefee; border-color: var(--si-red); }
 .smart-inventory .si-receipt-line-source td { white-space: normal; padding: .35rem .75rem .75rem; }
+.smart-inventory fieldset.si-stock-completion {
+  padding: .7rem 1rem;
+  border: 1px solid var(--si-line);
+  background: white;
+  border-radius: .6rem;
+}
+.smart-inventory .si-stock-completion legend { padding-inline: .4rem; color: var(--si-green); font-weight: 700; }
+.smart-inventory .si-stock-completion p { margin: 0 0 .5rem; font-size: .87rem; color: var(--si-muted); }
+.smart-inventory .si-stock-completion > div {
+  display: flex;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding-block: .6rem;
+  border-block-start: 1px solid var(--si-line);
+}
+.smart-inventory .si-stock-completion strong { flex: 1 1 auto; overflow-wrap: anywhere; }
+.smart-inventory .si-stock-completion .si-field { flex: 0 0 9rem; min-width: 0; }
+.smart-inventory .si-stock-completion input { min-width: 0; width: 100%; }
 .smart-inventory .si-posting-summary small { display: block; margin-top: .15rem; font-weight: normal; }
 .smart-inventory .si-posting-summary .si-table-wrap { margin: .75rem 0; }
 .smart-inventory .si-posting-summary table { width: 100%; min-width: 35rem; }
 .smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
 @media (max-width: 560px) {
-  .smart-inventory .si-intake-stages li { gap: .3rem; padding: .45rem 0; font-size: .85rem; }
+  .smart-inventory .si-stock-completion > div { flex-wrap: wrap; }
+  .smart-inventory .si-stock-completion strong { flex-basis: 100%; }
+  .smart-inventory .si-stock-completion .si-field { flex: 1 1 6rem; }
+  .smart-inventory .si-stock-completion input { font-size: 16px; }
+  .smart-inventory .si-intake-stages button { gap: .3rem; padding: .45rem .15rem; font-size: .85rem; }
 }
 
 .smart-inventory .si-expiry-option { margin-block: .6rem; }

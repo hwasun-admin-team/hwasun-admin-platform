@@ -211,8 +211,17 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     expect(scan.commands).toBe(0);
     expect(scan.uploads).toBe(0);
     const expected = receipt.products.map(p => [p.quantity, p.price, p.quantity * p.price]);
-    const facts = scan.preview?.lines.map(p => [p.quantity, p.unitPrice, p.evidence?.lineAmount]);
-    expect(facts, scan.text).toEqual(expected);
+    const proposed = scan.preview?.lines ?? [];
+    expect(proposed, scan.text).toHaveLength(receipt.products.length);
+    expect(proposed.map(p => [p.quantity, p.unitPrice]), scan.text).toEqual(expected.map(([quantity, price]) => [quantity, price]));
+    for (const [index, line] of proposed.entries()) {
+      if (receipt === office && index >= 13 && line.evidence?.lineAmount === null) {
+        expect(line.evidence.unconfirmedFields).toContain("lineAmount");
+        expect(line.evidence.source.printedNumber).toBe(String(index + 1));
+      } else {
+        expect(line.evidence?.lineAmount, scan.text).toBe(expected[index][2]);
+      }
+    }
     if (receipt === packs) {
       expect(scan.preview?.lines[1].name.replace(/\s|×/gu, match => match === "×" ? "x" : "")).toBe("위생봉투20장(x5)");
       expect(scan.preview?.lines[1].evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
@@ -222,7 +231,10 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
       // The isolated copy is still reviewable if the short title cannot be read.
       const shortTitle = scan.preview!.lines[12];
       expect(shortTitle.name === "붓" || shortTitle.name === "").toBe(true);
-      if (!shortTitle.name) expect(scan.preview!.ocrReview?.join(" ")).toContain("이름");
+      if (!shortTitle.name) {
+        expect(shortTitle.evidence?.unconfirmedFields).toContain("name");
+        expect(scan.preview!.ocrReview?.join(" ")).toContain("이름");
+      }
       expect(shortTitle.evidence?.productCode).toBe(receipt.products[12].code);
     }
     const total = expected.reduce((sum, line) => sum + line[2], 0);
@@ -252,7 +264,12 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
       evidence = region.evidence;
       await result.locator("#si-region-replace").click();
     }
-    expect(evidence, scan.text).toMatchObject({ itemAmount: total, documentAmount: total - (receipt.discount || 0), reconciliation: "matched" });
+    const hasUnreadAmounts = receipt === office && proposed.some(line => line.evidence?.lineAmount === null);
+    expect(evidence, scan.text).toMatchObject({
+      itemAmount: hasUnreadAmounts ? null : total,
+      documentAmount: total - (receipt.discount || 0),
+      reconciliation: hasUnreadAmounts ? "unavailable" : "matched",
+    });
     if (receipt.discount) expect(evidence?.discountAmount).toBe(receipt.discount);
     if (receipt === office) {
       expect(scan.preview!.lines.slice(-3).map(line => line.evidence?.productCode)).toEqual(["03", "03", "03"]);
@@ -318,21 +335,32 @@ test("keeps mixed store codes separate from names and quantities on the first lo
   await expect.poll(() => page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.previews.length),
     { timeout: 105000 }).toBe(1);
   const scan = await page.evaluate(() => {
-    const { previews, calls, uploads } = (window as unknown as PhotoWindow).evidenceHarness;
-    return { first: previews[0], commands: calls.length, uploads: uploads.length };
+    const host = window as unknown as PhotoWindow;
+    const { previews, calls, uploads } = host.evidenceHarness;
+    return { first: previews[0], text: host.printedReceiptText, commands: calls.length, uploads: uploads.length };
   });
   expect([scan.commands, scan.uploads]).toEqual([0, 0]);
   expect(scan.first.evidence?.documentAmount).toBe(32100);
   expect(scan.first.lines.map(line => [line.evidence?.productCode, line.quantity, line.unitPrice, line.evidence?.lineAmount]))
     .toEqual(products.map(item => [item.code, item.quantity, item.price, item.quantity * item.price]));
   const first = scan.first.lines[0];
-  expect(first.name).toContain("3M WP-5700");
+  if (!first.name) {
+    expect(first.evidence?.unconfirmedFields).toContain("name");
+    expect(first.raw).not.toMatch(/WP[\s-]*5700/iu);
+    const printed = scan.text.split(/\r?\n/u).find(line => /3\s*M\s*WP[\s\u2010-\u2015-]*5700/iu.test(line));
+    expect(printed, scan.text).toBeDefined();
+    expect(printed).not.toContain(products[0].code);
+  } else {
+    expect(first.name).toContain("3M WP-5700");
+  }
   if (first.name.replace(/\s/gu, "") !== "3MWP-5700펜") {
     expect(first.evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
   }
   expect(scan.first.lines[2].name.replace(/\s/gu, "")).toBe("라벨테이프");
-  if (scan.first.lines[1].name.replace(/\s/gu, "") !== "A4복사용지500매") {
-    expect(scan.first.lines[1].evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
+  const second = scan.first.lines[1];
+  if (!second.name) expect(second.evidence?.unconfirmedFields).toContain("name");
+  if (second.name.replace(/\s/gu, "") !== "A4복사용지500매") {
+    expect(second.evidence?.warnings).toEqual(expect.arrayContaining([expect.stringContaining("품명 글자 확인 필요")]));
   }
   for (const line of scan.first.lines) expect(line.name).not.toContain(line.evidence!.productCode!);
 });

@@ -1,3 +1,5 @@
+import type { DutyAttachmentApi } from "./shared-duty-attachment-api";
+import { DutyAttachmentList } from "./shared-duty-attachments";
 import { DutySavedReferenceFiles } from "./shared-duty-add-references";
 import { WorkflowArchiveMaterials } from "./workflow-archive-materials";
 import { seoulToday } from "./directory-presentation";
@@ -68,10 +70,14 @@ type Props = {
   onCompleteWork?: (dutyId: string) => Promise<void>;
   recurringDutyIds?: ReadonlySet<string>;
   materialSections?: readonly string[];
+  dutyAttachmentApi?: DutyAttachmentApi;
+  initialMaterialQuery?: string;
+  initialOriginalId?: string;
+  onReturnCalendar?: () => void;
   reloadToken?: number;
 };
 type DialogMode = "evidence" | "archive";
-type DialogProps = Pick<Props, "tasks" | "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "onOpenMap" | "reloadToken"> & {
+type DialogProps = Pick<Props, "dutyAttachmentApi" | "tasks" | "cases" | "client" | "scope" | "active" | "canManage" | "onChanged" | "onPendingChange" | "onCompleteWork" | "onOpenMap" | "reloadToken"> & {
   id: string;
   mode: DialogMode;
   onClose: () => void;
@@ -83,7 +89,7 @@ type CalendarProgressSummary = {
   taskId: string;
   onOpenItem?: (target: DutyStageTarget) => void;
 };
-type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { inputsLocked: boolean; initialStepKey?: string; dotOccurrenceOn?: string | null; relatedDuties?: ReactNode; stageJump?: RefObject<((target: DutyStageTarget) => void) | null>; onStageSummary?: (value: DutyStageSnapshot) => void; progressSummary?: CalendarProgressSummary; companion?: CalendarTimelineCompanion };
+type CalendarPanelProps = Omit<DialogProps, "onClose" | "mode"> & { onOpenSavedMaterial?: (fileId: string) => void; inputsLocked: boolean; initialStepKey?: string; dotOccurrenceOn?: string | null; relatedDuties?: ReactNode; stageJump?: RefObject<((target: DutyStageTarget) => void) | null>; onStageSummary?: (value: DutyStageSnapshot) => void; progressSummary?: CalendarProgressSummary; companion?: CalendarTimelineCompanion };
 type View = "open" | "closed" | "standards" | "materials";
 type CaseStep = WorkflowDetails["case"]["steps"][number];
 type StepStatus = CaseStep["status"];
@@ -432,7 +438,7 @@ function CalendarStageSuggestions({ current, step, sources }: {
   </aside> : null;
 }
 
-function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
+function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, dutyAttachmentApi, onOpenSavedMaterial, scope, active, canManage, onChanged, onClose, closeLabel, onOpen, onOpenMap,
   onPendingChange, onCompleteWork, reloadToken, dialogMode, initialStepTitle, initialStepKey, initialOriginalId, dotOccurrenceOn = null, calendarDrawer = false, inputsLocked = false, relatedDuties, onStageSummary, stageJump, progressSummary, companion }: {
   id: string;
   tasks?: readonly SharedDuty[];
@@ -440,6 +446,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   cases: WorkflowCaseSummary[];
   api: WorkflowApi;
   fileApi: FilesApi;
+  dutyAttachmentApi?: DutyAttachmentApi;
+  onOpenSavedMaterial?: CalendarPanelProps["onOpenSavedMaterial"];
   scope: SharedDutyScope;
   active: Props["active"];
   canManage: boolean;
@@ -485,6 +493,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   const [memoPending, setMemoPending] = useState(false);
   const [writeError, setWriteError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [savedMaterialId, setSavedMaterialId] = useState<string>();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [summaryDot, setSummaryDot] = useState<{ target: DutyDotTarget; occurrenceOn: string | null }>();
@@ -660,6 +669,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     setBusy(true);
     setWriteError("");
     setFeedback("");
+    setSavedMaterialId(undefined);
     try {
       await action();
       return mounted.current && active();
@@ -707,7 +717,9 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
       try {
         let message: string;
         if (mutation.kind === "upload") {
-          await fileApi.upload(id, mutation.fileKind, mutation.file, mutation.requestId, mutation.stepKey ?? undefined, mutation.dotKey);
+          const saved = await fileApi.upload(id, mutation.fileKind, mutation.file, mutation.requestId, mutation.stepKey ?? undefined, mutation.dotKey);
+          if (!mounted.current || !active()) return;
+          if (saved.kind === "material" && !saved.originalFileId) setSavedMaterialId(saved.id);
           message = mutation.fileKind === "final" ? "확정 결과 파일을 저장했습니다."
             : materialLocation(details?.case.steps ?? [], mutation.stepKey, mutation.dotKey) + "에 저장했습니다.";
         } else {
@@ -1247,7 +1259,13 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
     {calendarDrawer && (readError || filesError) && <div className="workflow-controls">
       <button type="button" disabled={locked || keepsDraft} onClick={refresh}>다시 조회</button>
     </div>}
-    {feedback && <p className="workflow-notice" role="status">{feedback}</p>}
+    {feedback && <div className="workflow-notice workflow-save-result">
+      <span role="status">{feedback}</span>
+      {onOpenSavedMaterial && savedMaterialId && !readError && !filesError && <button type="button"
+        disabled={locked || keepsDraft} onClick={() => onOpenSavedMaterial(savedMaterialId)}>
+        <WorkflowActionIcon icon="archive" />보관함에서 확인
+      </button>}
+    </div>}
     {retry && !busy && <div className="workflow-controls">
       <button type="button" onClick={() => void send(retry)}>같은 요청 다시 보내기</button>
       {retry.kind === "upload" && <button type="button" onClick={() => {
@@ -1273,6 +1291,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
         {onOpenMap && !calendarDrawer && <button type="button" disabled={locked || keepsDraft} onClick={() => onOpenMap(id)}>지도에서 보기</button>}
       </div>}
       {!evidence && <section className="workflow-archive-references" aria-label="참고 자료">
+        {dutyAttachmentApi && <DutyAttachmentList api={dutyAttachmentApi} dutyId={snapshot.dutyId}
+          key={scope.projectId + "/" + scope.userId + "/" + snapshot.dutyId + "/" + reloadToken} />}
         <DutySavedReferenceFiles key={scope.userId + "/" + snapshot.dutyId} dutyId={snapshot.dutyId} fileApi={fileApi}
           sources={(allCases ?? cases).map(entry => ({ ...entry, section: workflowCaseSection(entry) }))}
           initiallyOpen canAdd={edit || review} locked={locked || keepsDraft} refresh={reloadToken}
@@ -1624,14 +1644,14 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, scope, a
   </section>;
 }
 
-export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, initialStepTitle, initialStepKey, dotOccurrenceOn, client, scope, active, canManage, onOpenMap,
+export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, onOpenSavedMaterial, initialStepTitle, initialStepKey, dotOccurrenceOn, client, scope, active, canManage, onOpenMap,
   onChanged, onPendingChange, onCompleteWork, reloadToken = 0, inputsLocked, relatedDuties, onStageSummary, stageJump, progressSummary, companion }: CalendarPanelProps) {
   const { projectId, userId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { projectId, userId }, active), [client, projectId, userId, active]);
   return <div className="staff-workflow-workspace">
     <WorkflowCaseDetail key={id} id={id} tasks={tasks} allCases={cases} cases={relatedCases ?? cases} api={api} fileApi={fileApi} scope={scope} active={active}
-      dialogMode="evidence" calendarDrawer onStageSummary={onStageSummary} stageJump={stageJump} progressSummary={progressSummary} companion={companion} relatedDuties={relatedDuties} dotOccurrenceOn={dotOccurrenceOn} initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
+      dialogMode="evidence" calendarDrawer onOpenSavedMaterial={onOpenSavedMaterial} onStageSummary={onStageSummary} stageJump={stageJump} progressSummary={progressSummary} companion={companion} relatedDuties={relatedDuties} dotOccurrenceOn={dotOccurrenceOn} initialStepTitle={initialStepTitle} initialStepKey={initialStepKey} inputsLocked={inputsLocked} onOpenMap={onOpenMap}
       canManage={canManage} onChanged={onChanged} onClose={dismissCalendarPanel} closeLabel="닫기" onOpen={dismissCalendarPanel}
       onPendingChange={onPendingChange} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
   </div>;
@@ -1639,7 +1659,7 @@ export function StaffWorkflowCalendarPanel({ id, cases, tasks, relatedCases, ini
 
 function dismissCalendarPanel() {}
 
-export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
+export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, dutyAttachmentApi, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
   onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -1679,7 +1699,7 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
         </div>
       </header>
       <WorkflowCaseDetail key={currentId} id={currentId} tasks={tasks} allCases={cases} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
-        dialogMode={currentMode} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior} onOpenMap={onOpenMap}
+        dialogMode={currentMode} dutyAttachmentApi={dutyAttachmentApi} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior} onOpenMap={onOpenMap}
         onPendingChange={pendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
 
     </div>
@@ -1687,11 +1707,12 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, relatedCases, 
 }
 
 export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client, scope, active, canManage, onChanged,
+  dutyAttachmentApi, initialMaterialQuery, initialOriginalId, onReturnCalendar,
   requestedCaseId, onCloseCase, onCaseAddressChange, onOpenMap, onPendingChange, onCompleteWork, recurringDutyIds, materialSections, reloadToken = 0 }: Props) {
   const { userId, projectId } = scope;
   const api = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const fileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
-  const [view, setView] = useState<View>("open");
+  const [view, setView] = useState<View>(initialMaterialQuery === undefined ? "open" : "materials");
   const [search, setSearch] = useState("");
   const [year, setYear] = useState("");
   const [category, setCategory] = useState("");
@@ -1706,7 +1727,8 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
   const searchInput = useRef<HTMLInputElement>(null);
   const resultList = useRef<HTMLElement>(null);
   const detail = useRef<HTMLElement>(null);
-  const returnTo = useRef<{ caseId: string; opener: HTMLElement | null; originalId?: string } | null>(null);
+  const returnTo = useRef<{ caseId: string; opener: HTMLElement | null; originalId?: string } | null>(
+    requestedCaseId && initialOriginalId ? { caseId: requestedCaseId, originalId: initialOriginalId, opener: null } : null);
   const focusDetail = useRef(false);
   const resultId = useId();
   const detailId = useId();
@@ -1815,6 +1837,8 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
   return <section className="staff-workflow-workspace workflow-archive" aria-label="공유 업무 보관함" data-detail-open={!!selected}>
     <header className="workflow-header workflow-archive-heading">
       <h2 ref={heading} tabIndex={-1}>공유 업무 보관함</h2>
+      {onReturnCalendar && <button type="button" className="workflow-return-calendar" disabled={detailPending}
+        onClick={onReturnCalendar}><WorkflowActionIcon icon="calendar" />캘린더로 돌아가기</button>}
       <nav className="workflow-tabs" aria-label="보관함 보기">
         {(Object.entries(archiveViews) as [View, string][]).map(([value, title]) =>
           <button key={value} type="button" aria-pressed={view === value} aria-controls={resultId} disabled={detailPending}
@@ -1824,7 +1848,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
     </header>
     {view === "standards" ? <div id={resultId}><StandardProcedures /></div> :
       view === "materials" ? <div id={resultId} className="workflow-material-archive" hidden={!!selected}>
-        <WorkflowMaterialLibrary key={projectId + ":" + userId} fileApi={fileApi} sections={materialSections}
+        <WorkflowMaterialLibrary key={projectId + ":" + userId} fileApi={fileApi} sections={materialSections} initialQuery={initialMaterialQuery}
           disabled={detailPending} reloadToken={reloadToken} onOpenOriginal={(file, opener) => selectCase(file.caseId, opener, file.id)} />
       </div> : <>
         <fieldset className="workflow-archive-filters" disabled={detailPending} aria-label="보관함 검색 및 필터">
@@ -1886,7 +1910,7 @@ export function StaffWorkflowArchive({ cases, tasks, loading, loadError, client,
       </section>}
       {selected && <section className="workflow-archive-detail" id={detailId} ref={detail} tabIndex={-1} aria-label="보관함 업무 상세">
         <WorkflowCaseDetail key={selected} id={selected} tasks={tasks} cases={cases} api={api} fileApi={fileApi}
-          initialOriginalId={returnTo.current?.caseId === selected ? returnTo.current.originalId : undefined}
+          dutyAttachmentApi={dutyAttachmentApi} initialOriginalId={returnTo.current?.caseId === selected ? returnTo.current.originalId : undefined}
           scope={scope} active={active} canManage={canManage} onChanged={onChanged} onOpen={openSource} onClose={closeCase} onOpenMap={onOpenMap}
           closeLabel={back.length ? "이전 회차로" : view === "materials" ? "자료 목록으로" : "보관함으로"}
           onPendingChange={detailPendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />

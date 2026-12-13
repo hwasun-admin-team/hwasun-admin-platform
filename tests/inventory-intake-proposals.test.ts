@@ -27,13 +27,24 @@ describe("editable intake defaults", () => {
     const input = preview(line());
     input.warnings = ["구분을 확인하지 못한 행은 비워 두었습니다.", "확인되지 않은 단가는 미입력 상태입니다. 0원으로 추정하지 않습니다."];
     const result = prepareInventoryIntakePreview(input);
-    expect(result.lines[0]).toMatchObject({ category: "기타", categorySource: "suggested", unit: "개", spec: "", quantity: null, unitPrice: null, acquisitionDate: "" });
+    expect(result.lines[0]).toMatchObject({ category: "기타", categorySource: "suggested", unit: "개", unitSuggested: true, spec: "", quantity: null, unitPrice: null, acquisitionDate: "" });
     expect(result.date).toBe("");
     expect(result.warnings).not.toContain("구분을 확인하지 못한 행은 비워 두었습니다.");
     expect(result.warnings.join(" ")).toContain("‘기타’로 제안");
     expect(result.warnings.join(" ")).toContain("‘개’를 기본 단위로 제안");
     expect(result.warnings.join(" ")).toContain("0원으로 추정하지 않습니다");
     expect(input.lines[0]).toMatchObject({ category: "", unit: "" });
+  });
+
+  it("keeps an unread printed unit blank for the reviewer", () => {
+    const parsed = preview(line({ evidence: {
+      source: { row: 3 }, lineAmount: null, supplyAmount: null, taxAmount: null,
+      amountBasis: "unspecified", unitPriceSource: "missing", unconfirmedFields: ["unit"], warnings: [],
+    } }));
+    const result = prepareInventoryIntakePreview(parsed);
+    expect(result.lines[0].unit).toBe("");
+    expect(result.lines[0].unitSuggested).toBeUndefined();
+    expect(result.warnings.join(" ")).not.toContain("‘개’를 기본 단위로 제안");
   });
 
   it("uses a literal source category label before a keyword or fallback", () => {
