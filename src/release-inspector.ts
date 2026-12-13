@@ -1,6 +1,6 @@
 const repository = "hwasun-admin-team/hwasun-admin-platform";
 const projectId = "appgprj_6ae94f0251048191b9645ccf5f5eca2d";
-const shaPattern = /^[a-f0-9]{40}$/;
+const shaPattern = /^(?!0{40}$)[a-f0-9]{40}$/;
 const scriptPattern = /^\/assets\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.js$/;
 export type ReleaseRecord = {
   schemaVersion: 1;
@@ -12,27 +12,51 @@ export type ReleaseRecord = {
   sourceTree: string;
   builtAt: string;
   entryScripts: string[];
+  privacyEntryScripts?: string[];
+  receiptOcrManifest?: { size: number; sha256: string };
 };
 const fields = ["schemaVersion", "kind", "repository", "projectId", "githubSha", "sitesSha", "sourceTree", "builtAt", "entryScripts"];
 const invalid = (): never => { throw new Error("게시본 기록의 형식을 확인할 수 없습니다."); };
 
+const allowedFields = new Set([...fields, "receiptOcrManifest", "privacyEntryScripts"]);
+function validScripts(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 8 &&
+    value.every(path => typeof path === "string" && scriptPattern.test(path) && !path.includes("..")) &&
+    new Set(value).size === value.length;
+}
+
+// Match the size and digest contract in scripts/receipt-ocr-assets.mjs without importing Node crypto.
+function parseManifest(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 2 ||
+      !Object.hasOwn(value, "size") || !Object.hasOwn(value, "sha256")) return invalid();
+  const { size, sha256 } = value as Record<string, unknown>;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > 16 * 1024 ||
+      typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) return invalid();
+  return { size, sha256 };
+}
+
 export function parseReleaseRecord(value: unknown): ReleaseRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).length !== fields.length || !Object.keys(record).every(key => fields.includes(key))) return invalid();
+  if (!fields.every(key => Object.hasOwn(record, key)) || !Object.keys(record).every(key => allowedFields.has(key))) return invalid();
   if (record.schemaVersion !== 1 || record.kind !== "build_source_record" || record.repository !== repository || record.projectId !== projectId) return invalid();
   if ((record.githubSha !== null && (typeof record.githubSha !== "string" || !shaPattern.test(record.githubSha))) ||
       typeof record.sitesSha !== "string" || !shaPattern.test(record.sitesSha) ||
       typeof record.sourceTree !== "string" || !shaPattern.test(record.sourceTree)) return invalid();
   if (typeof record.builtAt !== "string" || !Number.isFinite(Date.parse(record.builtAt)) || new Date(record.builtAt).toISOString() !== record.builtAt) return invalid();
-  if (!Array.isArray(record.entryScripts) || record.entryScripts.length > 8 ||
-      !record.entryScripts.every(path => typeof path === "string" && scriptPattern.test(path) && !path.includes("..")) ||
-      new Set(record.entryScripts).size !== record.entryScripts.length) return invalid();
+  const entries = record.entryScripts;
+  if (!validScripts(entries)) return invalid();
+  const privacy = Object.hasOwn(record, "privacyEntryScripts") ? record.privacyEntryScripts : null;
+  const manifest = Object.hasOwn(record, "receiptOcrManifest") ? parseManifest(record.receiptOcrManifest) : null;
+  if (Object.hasOwn(record, "privacyEntryScripts") && (!validScripts(privacy) || !privacy.length ||
+      privacy.some(path => entries.includes(path)))) return invalid();
   return {
     schemaVersion: 1, kind: "build_source_record", repository, projectId,
     githubSha: record.githubSha as string | null, sitesSha: record.sitesSha,
     sourceTree: record.sourceTree, builtAt: record.builtAt,
-    entryScripts: [...record.entryScripts] as string[],
+    entryScripts: [...entries],
+    ...(Array.isArray(privacy) ? { privacyEntryScripts: [...privacy] } : {}),
+    ...(manifest ? { receiptOcrManifest: manifest } : {}),
   };
 }
 

@@ -31,7 +31,7 @@ test("the optional source record checks only its public path and leaves unsaved 
     });
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify(record),
+      body: JSON.stringify({ ...record, receiptOcrManifest: { size: 2158, sha256: "d".repeat(64) } }),
     });
   });
   await page.goto("/?view=education-journal");

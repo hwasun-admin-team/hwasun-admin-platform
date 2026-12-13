@@ -17,6 +17,30 @@ describe("public source-packaging record", () => {
     parsed.entryScripts.push("/assets/another.js");
     expect(record.entryScripts).toEqual(["/assets/index-abc123.js"]);
   });
+  it("reads the 119 OCR manifest digest and optional standalone privacy scripts", () => {
+    const current = { ...record, receiptOcrManifest: { size: 2158, sha256: "d".repeat(64) } };
+    expect(parseReleaseRecord(current)).toEqual(current);
+    const newer = { ...current, privacyEntryScripts: ["/assets/privacy-current.js"] };
+    expect(parseReleaseRecord(newer)).toEqual(newer);
+    const nextCommit = { ...newer, githubSha: "e".repeat(40), entryScripts: ["/assets/index-new.js"] };
+    const parsed = parseReleaseRecord(nextCommit);
+    expect(parsed.githubSha).toBe(nextCommit.githubSha);
+    expect(compareEntryScripts(parsed, record.entryScripts)).toBe("different");
+  });
+  it("rejects invalid or extended OCR records and unrelated identities", () => {
+    const digest = { size: 2158, sha256: "d".repeat(64) };
+    for (const receiptOcrManifest of [
+      null, [], {}, { ...digest, status: "ok" }, { ...digest, sha256: "A".repeat(64) },
+      { ...digest, sha256: "d".repeat(63) }, { ...digest, sha256: "z".repeat(64) },
+      ...[0, -1, 1.5, "2158", 16385].map(size => ({ ...digest, size })),
+    ]) expect(() => parseReleaseRecord({ ...record, receiptOcrManifest })).toThrow();
+    for (const patch of [
+      { projectId: "another-site" }, { githubSha: "0".repeat(40) }, { sitesSha: "0".repeat(40) },
+      { sourceTree: "0".repeat(40) }, { githubSha: "abc" }, { status: "succeeded" },
+      { privacyEntryScripts: [] }, { privacyEntryScripts: record.entryScripts },
+      { privacyEntryScripts: ["/assets/../other.js"] }, { privacyEntryScripts: ["https://example.invalid/other.js"] },
+    ]) expect(() => parseReleaseRecord({ ...record, receiptOcrManifest: digest, ...patch })).toThrow();
+  });
   it("preserves absent GitHub comparison as unknown instead of inventing a source", () => {
     expect(parseReleaseRecord({ ...record, githubSha: null }).githubSha).toBeNull();
   });
