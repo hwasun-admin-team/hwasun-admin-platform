@@ -172,6 +172,16 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
+// Folding changes only the summary visibility. Keep the timeline out of this update.
+function DutyProgressToggle({ controls }: { controls: string }) {
+  const [collapsed, setCollapsed] = useState(false);
+  return <button type="button" className="duty-progress-toggle" aria-controls={controls}
+    aria-expanded={!collapsed} aria-label={collapsed ? "업무 요약 펼치기" : "업무 요약 접기"}
+    onClick={() => setCollapsed(value => !value)}>
+    {collapsed ? "업무 요약 펼치기" : "접기"}
+  </button>;
+}
+
 export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, shareAction, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit, canDeleteTask,
   canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen,
   checkDeleteCollaboration, confirmCollaborationDelete, deleteProtected, onDelete, onHideDate, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
@@ -214,7 +224,6 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const progressHeading = useRef<HTMLHeadingElement>(null);
   const progressTitleId = useId();
   const progressBodyId = useId();
-  const [progressCollapsed, setProgressCollapsed] = useState(false);
   const companionTitleId = useId();
   const companionId = useId();
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -410,11 +419,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
       {showingProgress && <aside className="shared-duty-companion shared-duty-companion-progress" aria-labelledby={progressTitleId}>
         <header>
           <h3 id={progressTitleId} ref={progressHeading} tabIndex={-1}>진행 요약도</h3>
-          <button type="button" className="duty-progress-toggle" aria-controls={progressBodyId}
-            aria-expanded={!progressCollapsed} aria-label={progressCollapsed ? "업무 요약 펼치기" : "업무 요약 접기"}
-            onClick={() => setProgressCollapsed(value => !value)}>
-            {progressCollapsed ? "업무 요약 펼치기" : "접기"}
-          </button>
+          <DutyProgressToggle controls={progressBodyId} />
         </header>
         <div id={progressBodyId} ref={setProgressTarget} />
       </aside>}
