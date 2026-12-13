@@ -1,4 +1,4 @@
-name: Check receipt workflow and visible quantity shortcuts before release
+name: Verify unrounded amounts, linked stock and mobile confirmation
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 50d8af1a1375ad1b2f0f7ca291cc47b4e5db5481
+          ref: dcc2f6db606c4a07339cce6b0cb60888b5e5f1a6
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "50d8af1a1375ad1b2f0f7ca291cc47b4e5db5481"
+        run: test "$(git rev-parse HEAD)" = "dcc2f6db606c4a07339cce6b0cb60888b5e5f1a6"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
