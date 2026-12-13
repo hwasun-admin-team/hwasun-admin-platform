@@ -106,7 +106,8 @@ for (const width of [360, 1109])
     const taskTools = drawer.getByRole("group", { name: "업무 도구", exact: true });
     const colorCaption = taskTools.getByRole("button", { name: "색상 변경", exact: true }).locator(".workflow-action-caption");
     await expect(colorCaption).toHaveText("색상");
-    expect(await colorCaption.evaluate(node => Number.parseFloat(getComputedStyle(node).fontSize))).toBeCloseTo(28 / 3, 2);
+    expect(await colorCaption.evaluate(node => Number.parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(12);
+    expect((await taskTools.getByRole("button", { name: "색상 변경", exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(taskTools.getByRole("button", { name: "지출·예산 변경", exact: true }).locator(".workflow-action-caption")).toHaveText("지출·예산");
     expect(await taskTools.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const stage = drawer.locator('[data-workflow-step="run"]');

@@ -34,14 +34,6 @@
   font-size: .88rem;
   font-variant-numeric: tabular-nums;
 }
-.duty-detail-state {
-  white-space: nowrap;
-  padding: 3px 7px;
-  color: var(--drawer-accent);
-  background: var(--drawer-pale);
-  border-radius: 4px;
-  font-size: .82rem;
-}
 .duty-detail-stage-progress > small {
   line-height: 1.4;
   font-size: .82rem;
@@ -118,3 +110,8 @@
 @media (forced-colors: active) {
   .duty-detail-progress-ring { border: 1px solid CanvasText; }
 }
+
+.duty-detail-dates { word-break: keep-all; }
+.duty-detail-dates > span { display: inline-block; }
+.duty-detail-overview[data-without-progress] { grid-template-columns: minmax(0, 1fr); }
+.duty-progress-note { display: block; font-size: .8rem; color: var(--drawer-muted); }

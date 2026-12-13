@@ -365,7 +365,6 @@ dl.shared-duty-drawer-category,
   font-variant-numeric: tabular-nums;
 }
 .shared-duty-task-drawer .shared-duty-summary-facts { font-size: .81rem; }
-.shared-duty-fact-list ul { display: grid; gap: 2px; margin: 4px 0 0; padding-inline-start: 1.2em; }
 .shared-duty-task-drawer .workflow-calendar-case { gap: 0; }
 .shared-duty-task-drawer .workflow-calendar-case > .workflow-detail-grid { padding-block: 8px; }
 .shared-duty-task-drawer .workflow-calendar-case .workflow-detail-grid > .workflow-panel {
@@ -494,3 +493,68 @@ dl.shared-duty-drawer-category,
 }
 .duty-drawer-leave div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 .duty-drawer-leave button { min-height: 2.75rem; padding: .375rem .75rem; }
+
+.shared-duty-task-drawer .duty-current-step { align-items: center; }
+.duty-current-step button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid #b3cfe8;
+  border-radius: 7px;
+  background: #eff6fc;
+  color: #164e83;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.duty-current-step button span:last-child { font-size: .8rem; white-space: nowrap; }
+.duty-current-step button:not(:disabled):hover { background: #deedfa; }
+.shared-duty-task-drawer .shared-duty-summary-tools {
+  padding-top: 14px;
+  margin-top: 8px;
+  gap: 6px;
+  border-top: 1px solid var(--drawer-line);
+}
+.shared-duty-summary-tools h3 {
+  flex-basis: 100%;
+  color: var(--drawer-ink);
+  margin: 0 0 4px;
+  font-size: .9rem;
+}
+.shared-duty-task-drawer .shared-duty-drawer-actions button.workflow-action-labelled,
+.shared-duty-task-drawer .workflow-stage-actions button.workflow-action-labelled,
+.shared-duty-task-drawer .shared-duty-drawer-kicker button.workflow-action-icon,
+.shared-duty-task-drawer .shared-duty-drawer-kicker button.shared-duty-status-button,
+.shared-duty-task-drawer .shared-duty-calendar-drawer-heading button.workflow-action-icon {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+.shared-duty-task-drawer .shared-duty-drawer-actions button.workflow-action-labelled {
+  border: 1px solid var(--drawer-line);
+  padding: 6px 9px;
+}
+.shared-duty-task-drawer .duty-primary-tools button.workflow-action-labelled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 12px;
+}
+.shared-duty-task-drawer .shared-duty-drawer-actions button.shared-duty-drawer-danger {
+  border-color: #dcb9ba;
+  color: #9c282e;
+}
+.shared-duty-task-drawer .shared-duty-summary-tools .shared-duty-drawer-end-actions { gap: 6px; }
+.shared-duty-task-drawer :is(.shared-duty-drawer-actions,.shared-duty-drawer-kicker,.workflow-stage-actions) .workflow-action-caption {
+  font-size: .8125rem;
+}
+.shared-duty-task-drawer :is(.shared-duty-drawer-actions,.duty-current-step) button:focus-visible {
+  outline: 2px solid var(--drawer-accent);
+  outline-offset: 1px;
+}

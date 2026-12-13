@@ -21,6 +21,7 @@ import { institutionLogoUrl } from "./institution-brand";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
+import { CalendarSharedSummary } from "./shared-duty-calendar-summary";
 import { CalendarOverflowPopover } from "./shared-duty-calendar-overflow";
 import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type CalendarMemoScope } from "./shared-duty-calendar-memos";
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
@@ -50,6 +51,7 @@ type Props = {
   scopeControls?: ReactNode;
   onFindMaterials?: (query: string, opener: HTMLButtonElement) => void;
   sharedStageHelpTasks?: readonly SharedDuty[];
+  sharedTasks?: readonly SharedDuty[];
   onShowShared?: () => void;
   loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
   dotRevision?: number;
@@ -199,6 +201,17 @@ function projectEntry(entry: CalendarEntry, start: string, end: string, signalFi
       if (!matchesCalendarSignals(signalFilters, entry.task.metadata?.leadTeam ?? null, state)) return [];
       return [{ entry: occurrence, interval: { ...interval, dotPriority: calendarDotPriority(state, entry.done), overdue: state.deadline === "overdue" }, done: entry.done }];
     });
+}
+
+function entriesOnDate(rows: ReturnType<typeof projectEntry>, date: string) {
+  return rows.filter(({ interval }) => date >= interval.from && date <= interval.through)
+    .sort((left, right) => Number(left.done) - Number(right.done)
+      || Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
+      || (left.interval.shape === "dot" ? compareDotPriority(left.interval, right.interval) : 0)
+      || Number(!!right.interval.shared) - Number(!!left.interval.shared)
+      || Number(right.interval.importance === "high") - Number(left.interval.importance === "high")
+      || (left.interval.dueOn ?? "9999").localeCompare(right.interval.dueOn ?? "9999")
+      || left.entry.title.localeCompare(right.entry.title, "ko"));
 }
 
 function dotExpensePairs(entry: CalendarEntry): WorkflowDotExpense[] {
@@ -374,7 +387,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
-export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -403,6 +416,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   } | null>(null);
   const overflowId = useId();
   const date = (selection.key === selectionStorageKey ? selection.date : restoreDate(selectionStorageKey)) ?? today;
+  const compactSummary = useRef<HTMLDivElement>(null);
   const agendaId = useId();
   const [cooperationDetailHost, setCooperationDetailHost] = useState<HTMLDivElement | null>(null);
   const agendaHeadingId = useId();
@@ -623,15 +637,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   }, [overflow, overflowDay, overflowWeek]);
   useLayoutEffect(() => { setOverflow(null); }, [scheduled, busy, mode, start, date, compactBoard]);
 
-  const activeTasks = useMemo(() => scheduled.filter(({ interval }) => date >= interval.from && date <= interval.through)
-    .sort((left, right) => Number(left.done) - Number(right.done)
-      || Number(left.interval.shape === "dot") - Number(right.interval.shape === "dot")
-      || (left.interval.shape === "dot" ? compareDotPriority(left.interval, right.interval) : 0)
-      || Number(!!right.interval.shared) - Number(!!left.interval.shared)
-      || Number(right.interval.importance === "high") - Number(left.interval.importance === "high")
-      || (left.interval.dueOn ?? "9999").localeCompare(right.interval.dueOn ?? "9999")
-      || left.entry.title.localeCompare(right.entry.title, "ko")),
-  [scheduled, date]);
+  const activeTasks = useMemo(() => entriesOnDate(scheduled, date), [scheduled, date]);
   const pendingTasks = activeTasks.filter(item => !item.done);
   const agendaTasks = pendingOnly ? pendingTasks : activeTasks;
   const ordinaryTasks = activeTasks.filter(({ entry }) => !isDotCooperation(entry.plan));
@@ -1032,9 +1038,20 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     return () => { selectDate(day); setSpotlight({ id: "followup:" + id, day, fallback: () => openDotAssignment(id) }); };
   } };
   const memoText = memo.ready ? memo.notes.get(date) : undefined;
-  const sharedToday = activeTasks.filter(({ entry, interval, done }) => !done &&
-    (interval.shared || isDotCooperation(entry.plan) &&
-      (entry.plan?.assigneeId === actorId || entry.plan?.requesterId === actorId)));
+  const sharedToday = useMemo(() => {
+    if (!sharedTasks) return activeTasks.filter(item => !item.done && !item.entry.plan && item.interval.shared);
+    const allowed = new Set(sharedTasks.map(task => task.id));
+    const listed = new Set(tasks.map(task => task.id));
+    // Reuse the main grid's dates and filters. Only project rows outside its range.
+    // Cooperation plans belong to the inbox even when their parent is shared.
+    const current = activeTasks.filter(({ entry }) => !entry.plan && allowed.has(entry.task.id));
+    const extra = sharedTasks.filter(task => !listed.has(task.id) && !task.completedAt)
+      .flatMap(task => calendarEntries(task, true))
+      .filter(entry => !entry.done && (!filterTask || filterTask(entry.task, entry.childIndex)))
+      .flatMap(entry => projectEntry(entry, date, date, signalFilters, today, actorId));
+    const rows = extra.length ? entriesOnDate([...current, ...extra], date) : current;
+    return rows.filter(item => !item.done && item.interval.shared);
+  }, [activeTasks, sharedTasks, tasks, filterTask, date, signalFilters, today, actorId]);
   const showRail = quickCategories !== undefined && (!!onRegisterDate || !!onOpenTask);
   const railActions = {
     selectedDate: date, busy, query: search, onClearQuery: () => { setSearch(""); searchInput.current?.focus(); },
@@ -1059,6 +1076,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         {scopeControls}
         <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
       </div>}
+      {showRight && <div ref={compactSummary} className="calendar-shared-slot" />}
       {onOpenTask && <section className="shared-calendar-task-search" aria-label="캘린더 업무 검색">
         <div className="shared-calendar-search-line">
           <label><span>업무 검색</span><input ref={searchInput} type="search" value={search} placeholder="업무명 또는 초성" maxLength={160}
@@ -1354,7 +1372,9 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       </ul>
     </details>}
     </div>}
-    {showRight && <CalendarSidebar dateStorageKey={selectionStorageKey}
+    {showRight && <CalendarSidebar dateStorageKey={selectionStorageKey} compactHost={compactSummary}
+      summary={compact => <CalendarSharedSummary date={date} today={today} rows={sharedToday}
+        compact={compact} busy={busy} open={onOpenTask} />}
       forceShared={calendarSharedInboxRequested(window.location.search)}
       forceCooperation={calendarCooperationInboxRequested(window.location.search)}
       panels={{
@@ -1370,23 +1390,6 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           </button>}
         </section> : undefined,
         shared: onOpenTask || handoffInbox ? <>
-          <section className="shared-calendar-sidebar-card" aria-label="선택일 공유 업무">
-            <h4><WorkflowActionIcon icon="share" />선택일 공유 업무</h4>
-            <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 진행 {sharedToday.length}건</p>
-            {sharedToday.length ? <ul className="shared-calendar-sidebar-list">{sharedToday.map(({ entry }) => {
-              const cooperation = calendarCooperation(entry.plan, actorId);
-              const plan = entry.plan;
-              return <li key={entryKey(entry)}>
-                <button type="button" disabled={busy || !plan && !onOpenTask} onClick={event => {
-                  if (plan) openDotAssignment(plan.id);
-                  else onOpenTask?.(entry.task.id, entry.childIndex, event.currentTarget, date);
-                }}>
-                  <strong>{entry.title}</strong>
-                  <small>{cooperation ? cooperation.direction + " · " + cooperation.status : "공유 일정"}</small>
-                </button>
-              </li>;
-            })}</ul> : <p>진행 중인 공유 업무가 없습니다.</p>}
-          </section>
           <InboxCalendarContext.Provider value={inboxCalendar}>{handoffInbox}</InboxCalendarContext.Provider>
         </> : undefined,
         recurring: recurringQuickCategories ? <>

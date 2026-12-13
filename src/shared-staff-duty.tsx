@@ -29,6 +29,7 @@ import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { useWorkspaceFullView } from "./use-workspace-full-view";
 import "./shared-duty-calendar-focus.css";
 import { SharedDutyCalendar } from "./shared-duty-calendar";
+import { calendarSharedDuties } from "./shared-duty-calendar-summary";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { completedDutyRecords, CompletedDutyRecord, dutyRecordTime } from "./shared-duty-completion-record";
 import { dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
@@ -474,6 +475,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     const listed = new Set(current.map(task => task.id));
     return [...current, ...stageHelpCalendarTasks.filter(task => !listed.has(task.id))];
   }, [visibleTasks, teamTasks, teamScope, teamOnly, allCalendar, showingCalendar, range, manager, stageHelpCalendarTasks]);
+  // Keep the calendar's range intact when opening a shared row from “내 업무”.
+  const sharedCalendarTasks = useMemo(() => calendarSharedDuties(
+    range === "mine" ? displayTasks : calendarTasks, userId, manager, snapshot?.actorTeam, snapshot?.assignees, assigneeFilter,
+  ), [range, displayTasks, calendarTasks, userId, manager, snapshot, assigneeFilter]);
   const recurringDutyIds = useMemo(() => new Set(snapshot?.tasks.filter(task => task.calendar?.recurring).map(task => task.id)), [snapshot]);
   const grouped = useMemo(() => buckets(teamOnly ? teamTasks : visibleTasks, today), [visibleTasks, teamTasks, teamOnly, today]);
   const completionRecords = useMemo(() => completedDutyRecords(teamOnly ? teamTasks : visibleTasks), [visibleTasks, teamTasks, teamOnly]);
@@ -552,7 +557,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   });
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
   const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
-  const drawerTask = calendarDrawer && calendarTasks.find(task => task.id === calendarDrawer.taskId);
+  const calendarDetailTask = (id: string) => calendarTasksById.get(id) ?? sharedCalendarTasks.find(task => task.id === id);
+  const drawerTask = calendarDrawer && calendarDetailTask(calendarDrawer.taskId);
   const drawerTaskId = drawerTask?.id;
   const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
   const drawerCaseId = calendarDrawer?.caseId ?? (drawerTask ? workflows.get(drawerTask.id)?.id : undefined);
@@ -1159,7 +1165,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   function navigateDutyTabs(event: KeyboardEvent<HTMLDivElement>) {
     const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
     if (!keys.includes(event.key)) return;
-    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)'));
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
     if (!tabs.length) return;
     event.preventDefault();
     const position = tabs.indexOf(event.target as HTMLButtonElement);
@@ -1191,7 +1197,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
 
   function openCalendarTask(taskId: string, childIndex: number | undefined, opener: HTMLElement,
     initialAction?: CalendarDrawer["initialAction"], initialDate?: string, occurrenceOn?: string) {
-    const task = calendarTasks.find(item => item.id === taskId);
+    const task = calendarDetailTask(taskId);
     if (blocked || !task || initialAction === "schedule" && !canEditTask(task, childIndex) ||
         initialAction === "delete" && !canDeleteTask(task, childIndex)) return;
     calendarOpener.current = opener;
@@ -1631,15 +1637,21 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         {showingCalendar && <button type="button" aria-controls={groupsId} aria-pressed={allCalendar} disabled={archiveBusy} onClick={() => chooseRange("all")}>전체 업무</button>}
       </div>}
   </>;
-  const primaryNavigation = onBoardChange && <div className={navigationHost ? "admin-nav-submenu shared-duty-sidebar-tabs" : "shared-duty-range shared-duty-main-tabs"} role="tablist"
-        aria-orientation={navigationHost ? "vertical" : "horizontal"} aria-label="통합 업무분장 화면" onKeyDown={navigateDutyTabs}>
-        <button type="button" role="tab" id="shared-duty-view-calendar" aria-controls={calendarPanelId}
-          aria-selected={!boardOpen} tabIndex={boardOpen ? -1 : 0} disabled={tabLocked}
-          onClick={() => selectDutyTab(false)}>내 캘린더</button>
-        <button type="button" role="tab" id="shared-duty-view-board" aria-controls="common-staff-duty-board"
-          aria-selected={boardOpen} tabIndex={boardOpen ? 0 : -1} disabled={tabLocked}
-          onClick={() => selectDutyTab(true)}>업무분장표</button>
-      </div>;
+  function dutyNavigation(shortcuts: boolean) {
+    return <div className={shortcuts ? "admin-nav-submenu shared-duty-sidebar-tabs" : "shared-duty-main-tabs"}
+      role={shortcuts ? "group" : "tablist"} aria-label={shortcuts ? "통합 업무분장 바로가기" : "통합 업무분장 화면"}
+      onKeyDown={navigateDutyTabs}>
+      {([false, true] as const).map(board => {
+        const selected = board === boardOpen;
+        const id = (shortcuts ? "shared-duty-shortcut-" : "shared-duty-view-") + (board ? "board" : "calendar");
+        return <button key={id} type="button" id={id} role={shortcuts ? undefined : "tab"}
+          aria-controls={board ? "common-staff-duty-board" : calendarPanelId}
+          aria-pressed={shortcuts ? selected : undefined} aria-selected={shortcuts ? undefined : selected}
+          tabIndex={shortcuts || selected ? 0 : -1} disabled={tabLocked}
+          onClick={() => selectDutyTab(board)}>{board ? "업무분장표" : "내 캘린더"}</button>;
+      })}
+    </div>;
+  }
   return <section ref={fullCalendar.root} className="shared-duty-workspace shared-calendar-focus-surface" aria-label="나의 업무"
     data-calendar-focus={calendarExpanded || undefined}
     onKeyDown={event => {
@@ -1660,7 +1672,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       notifyCalendarSaved({ projectId, userId });
       refreshOtherWindow();
     }} />}
-    {!calendarExpanded && primaryNavigation && (navigationHost ? createPortal(primaryNavigation, navigationHost) : primaryNavigation)}
+    {!calendarExpanded && onBoardChange && <>
+      {dutyNavigation(false)}
+      {navigationHost && createPortal(dutyNavigation(true), navigationHost)}
+    </>}
     {!boardOpen && <div className="shared-duty-navigation shared-duty-toolbar">
       <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
         {!onBoardChange && <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>}
@@ -1761,7 +1776,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             changeDisplay("archive");
             setArchiveEntry({ query, opener });
           }}
-          scopeControls={scopeControls} sharedStageHelpTasks={stageHelpCalendarTasks} onShowShared={() => {
+          scopeControls={scopeControls} sharedTasks={sharedCalendarTasks} sharedStageHelpTasks={stageHelpCalendarTasks} onShowShared={() => {
             if (manager) setSelectedAssignee("");
             chooseRange(manager ? "institution" : "team");
           }}

@@ -94,7 +94,28 @@
   border-radius: 6px;
 }
 #admin-duty-submenu:empty { display: none; }
-.admin-app .shared-duty-sidebar-tabs > button[aria-selected="true"] {
+.shared-duty-main-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--shared-duty-line);
+}
+.shared-duty-workspace .shared-duty-main-tabs button {
+  min-height: 44px;
+  padding-inline: 14px;
+  color: var(--shared-duty-muted);
+  font-size: .94rem;
+  font-weight: 650;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+}
+.shared-duty-workspace .shared-duty-main-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--shared-duty-accent);
+  color: var(--shared-duty-accent);
+}
+.shared-duty-main-tabs button:focus-visible { outline: 2px solid var(--shared-duty-accent); outline-offset: -2px; }
+.admin-app .shared-duty-sidebar-tabs > button[aria-pressed="true"] {
   background: #e8f2ef;
   color: #174e44;
   font-weight: 700;
@@ -414,6 +435,14 @@
   .shared-duty-navigation .shared-duty-display > button,
   .shared-duty-view-controls .shared-duty-range button,
   .shared-duty-view-controls .shared-duty-assignee-filter select { min-height: 44px; }
+}
+
+@container shared-duties (max-width: 22rem) {
+  .shared-duty-navigation .shared-duty-display { width: 100%; }
+  .shared-duty-navigation .shared-duty-display > button svg,
+  .shared-duty-view-controls .shared-duty-scope-label { display: none; }
+  .shared-duty-view-controls .shared-duty-range { width: 100%; }
+  .shared-duty-view-controls .shared-duty-range button { flex: 1 1 auto; padding-inline: 6px; }
 }
 
 @container shared-duties (max-width: 20rem) {

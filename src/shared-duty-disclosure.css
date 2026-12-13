@@ -7,7 +7,7 @@
 /* Workflow panels also appear on the map and in the archive. Use the calendar's
    disclosure controls only when those panels are shown inside its drawer. */
 .duty-disclosure,
-.shared-duty-calendar-drawer :is(.work-map-evidence, .workflow-final-evidence, .staff-purchase-execution, .shared-duty-fact-list),
+.shared-duty-calendar-drawer :is(.work-map-evidence, .workflow-final-evidence, .staff-purchase-execution),
 .shared-duty-calendar-drawer .work-map-evidence li > details,
 .shared-duty-form :is(.sw-stage-plan, .sw-composer-prior, .sw-composer-alternatives) {
   & > summary {
