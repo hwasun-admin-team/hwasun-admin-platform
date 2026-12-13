@@ -218,6 +218,20 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [relationsOpen, setRelationsOpen] = useState(false);
   const relationsTrigger = useRef<HTMLButtonElement>(null);
+  const relationOffset = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const offset = relationOffset.current;
+    if (relationsOpen || offset == null) return;
+    relationOffset.current = null;
+    const trigger = relationsTrigger.current;
+    const body = trigger?.closest<HTMLElement>(".shared-duty-calendar-drawer-body");
+    if (!trigger || !body) return;
+    // The extra stages may change the height above the opener. Restore the
+    // visible anchor, not the old document coordinate or an inner dialog.
+    const target = Math.max(0, Math.min(offset, body.clientHeight - trigger.offsetHeight));
+    body.scrollTop += trigger.getBoundingClientRect().top - body.getBoundingClientRect().top - target;
+    trigger.focus({ preventScroll: true });
+  }, [relationsOpen]);
   const [middleOpen, setMiddleOpen] = useState(false);
   const middleTrigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -398,7 +412,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     : action === "add-child" && (!!childDraft.title || childDraft.workType !== null);
   const showingProgress = !action && !child && workflow;
   const showingCompanion = action ? null : companion;
-  return <CalendarDrawerShell taskDetail title={taskTitle} onClose={onClose} navigation={navigation}
+  return <CalendarDrawerShell taskDetail stableBody title={taskTitle} onClose={onClose} navigation={navigation}
     blocked={saving || !!onRetry} protectPending={workflowBusy} onEscape={action && !dirty ? endAction : showingCompanion ? closeCompanion : undefined}
     companion={(showingProgress || showingCompanion) && <>
       {showingCompanion && <aside id={companionId} className="shared-duty-companion" aria-labelledby={companionTitleId}>
@@ -558,7 +572,11 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         onClick={() => navigation.current?.(() => setMiddleOpen(true))} />}
       {savedRelations && <WorkflowActionButton icon="link" label="상세정보 연동" caption="연동" ref={relationsTrigger}
         data-drawer-action="relations" aria-haspopup="dialog" disabled={blocked || workflowBusy}
-        onClick={() => setRelationsOpen(true)} />}
+        onClick={event => {
+          const button = event.currentTarget, body = button.closest(".shared-duty-calendar-drawer-body");
+          relationOffset.current = body ? button.getBoundingClientRect().top - body.getBoundingClientRect().top : null;
+          setRelationsOpen(true);
+        }} />}
       {onEditParent && <WorkflowActionButton icon="parent" label="등록 업무 기본 정보 변경" caption="상위 수정"
         data-drawer-action="edit-parent" disabled={blocked || workflowBusy} onClick={() => navigation.current?.(onEditParent)} />}
       {onOpenMap && <WorkflowActionButton icon="map" label="지도에서 보기" caption="지도" disabled={blocked || workflowBusy} onClick={() => navigation.current?.(onOpenMap)} />}

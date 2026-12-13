@@ -13,10 +13,16 @@ async function openRelations(page: Page, title: string) {
   const trigger = drawer.getByRole("button", { name: "상세정보 연동", exact: true });
   await trigger.scrollIntoViewIfNeeded();
   const scrollBefore = await drawer.evaluate(node => node.scrollTop);
+  const anchor = () => trigger.evaluate(button => {
+    const body = button.closest(".shared-duty-calendar-drawer-body")!;
+    const rect = button.getBoundingClientRect(), container = body.getBoundingClientRect();
+    return { scroll: body.scrollTop, offset: rect.top - container.top, visible: rect.top >= container.top && rect.bottom <= container.bottom };
+  });
+  const position = await anchor();
   await trigger.click();
   const panel = page.getByRole("dialog", { name: "상세정보 연동", exact: true });
   await expect(panel.getByRole("region", { name: "업무 연결 관리" })).toBeVisible();
-  return { panel, drawer, scrollBefore };
+  return { panel, drawer, scrollBefore, position, anchor };
 }
 
 test("a saved calendar DOT links, moves, and detaches its own occurrence without creating a workflow", async ({ page }) => {
@@ -37,7 +43,7 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await connect(page, "staff", service);
     await service.attachRpcs(page, ids.staff, ["portal_staff_duty_relation_history_v1"]);
     await page.goto("/?view=common-staff-duties");
-    const { drawer, panel, scrollBefore } = await openRelations(page, title);
+    const { drawer, panel, scrollBefore, position, anchor } = await openRelations(page, title);
     const editor = panel.getByRole("region", { name: "업무 연결 관리" });
     await expect(panel.getByRole("button", { name: "업무 보관함 만들고 자료 추가" })).toBeVisible();
     await editor.getByRole("button", {name: "목표에 연결"}).click();
@@ -70,6 +76,12 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await panel.getByRole("button", {name:"닫기", exact:true}).click();
     await expect(drawer.getByRole("button", {name:"상세정보 연동"})).toBeFocused();
     expect(await drawer.evaluate(node => node.scrollTop)).toBe(scrollBefore);
+    // Creating the archive adds progress content in front of the same opener.
+    expect(position.scroll).toBeGreaterThan(0);
+    const restored = await anchor();
+    expect(restored.visible).toBe(true);
+    expect(restored.scroll).toBeGreaterThan(0);
+    expect(Math.abs(restored.offset - position.offset)).toBeLessThanOrEqual(2);
   } finally {
     await page.goto("about:blank");
     await db.close();
