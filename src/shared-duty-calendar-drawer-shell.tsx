@@ -8,19 +8,20 @@ import "./shared-duty-calendar-drawer.css";
 export type DrawerNavigation = (leave: () => void) => void;
 type ShellProps = {
   title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean;
-  taskDetail?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
+  taskDetail?: boolean; stableBody?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
   protectPending?: boolean; navigation?: RefObject<DrawerNavigation | null>;
   companion?: ReactNode;
 };
 
-export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, besideTask = false,
+export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, stableBody = false, besideTask = false,
   editorAction, children, draft, protectPending, navigation, companion }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const scrollPosition = useRef(0);
   const wasDocked = useRef(false);
-  const docked = !!companion;
+  // Keep the same scroller if a new archive adds a progress pane behind a nested dialog.
+  const docked = stableBody || !!companion;
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLElement | null>(null);
@@ -107,6 +108,7 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
 
   return createPortal(<dialog ref={dialog} className={"shared-duty-calendar-drawer" + (centered ? " shared-duty-centered-dialog" : "")
       + (taskDetail ? " shared-duty-task-drawer" : "") + (besideTask ? " workflow-relation-drawer" : "")}
+    data-duty-body={stableBody ? "" : undefined}
     aria-labelledby={titleId} data-duty-unsaved={changed.length || locked ? "" : undefined} data-duty-companion={companion ? "" : undefined}
     data-duty-editing={changed.length && !locked ? "" : undefined}
     onScroll={event => { if (taskDetail && !docked) scrollPosition.current = event.currentTarget.scrollTop; }}

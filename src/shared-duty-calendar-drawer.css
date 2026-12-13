@@ -244,6 +244,15 @@ dl.shared-duty-drawer-category,
   color: var(--drawer-ink);
   box-shadow: -12px 0 32px #20344720;
 }
+.shared-duty-task-drawer[data-duty-body]:not([data-duty-companion])[open] {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
+}
+.shared-duty-task-drawer[data-duty-body]:not([data-duty-companion]) > .shared-duty-calendar-drawer-body {
+  grid-row: 2; grid-column: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+}
+.shared-duty-task-drawer[data-duty-body]:not([data-duty-companion]) > .duty-drawer-leave {
+  grid-row: 2; grid-column: 1; align-self: start;
+}
 .shared-duty-task-drawer[data-duty-companion][open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
 .shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-heading { grid-row: 1; min-width: 0; }
 .shared-duty-task-drawer[data-duty-companion] > .shared-duty-calendar-drawer-body { grid-row: 3; min-width: 0; overflow: auto; overscroll-behavior: contain; }
