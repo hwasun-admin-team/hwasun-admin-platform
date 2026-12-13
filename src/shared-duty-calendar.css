@@ -640,6 +640,26 @@
   .shared-duty-calendar-modes { margin-inline-start: auto; }
 }
 
+@media screen and (max-width: 480px) {
+  .shared-duty-calendar { row-gap: 6px; }
+  .shared-duty-calendar > .shared-calendar-task-search { padding: 0; border: 0; background: transparent; }
+  .shared-calendar-search-line { row-gap: 4px; }
+}
+@media screen and (max-width: 360px) {
+  .shared-calendar-shortcuts:has(> button + button) svg { display: none; }
+}
+@media screen {
+  :where([data-calendar-width~="compact"]) {
+    .shared-duty-calendar-toolbar:has(> h3 + .shared-calendar-view-toggle) {
+      padding-block: 6px;
+    }
+    .shared-duty-calendar-toolbar:has(> h3 + .shared-calendar-view-toggle) h3 {
+      flex: 1 1 50%; min-width: 0; overflow-wrap: anywhere;
+    }
+    .shared-duty-calendar-toolbar .shared-calendar-view-toggle { min-height: 44px; }
+  }
+}
+
 .shared-calendar-action-menu, .shared-calendar-task-dialog, .shared-calendar-task-context, .shared-calendar-overflow {
   --calendar-action-ink: var(--shared-duty-ink, #203447);
   --calendar-action-green: var(--shared-duty-accent, #245b88);
