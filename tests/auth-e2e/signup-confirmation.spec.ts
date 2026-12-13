@@ -13,6 +13,26 @@ async function expectShield(page: Page) {
   await expect(page.locator("body")).not.toContainText(inbox);
 }
 
+for (const width of [320, 360, 390]) {
+  test(`the full login action is reachable without scrolling at ${width}x568`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 568 });
+    const api = await mockVerifiedAccessQueue(page);
+    await page.goto("/");
+    const submit = page.getByRole("button", { name: "로그인", exact: true });
+    await expect(submit).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    expect(await submit.evaluate(button => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return scrollY === 0 && height >= 44 && button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+    await expect(page.locator("#workspace-route")).toBeVisible();
+    await expect(page.locator(".access-entry-introduction")).toBeVisible();
+    expect(api.signups).toEqual([]);
+    expect(api.calls).toEqual([]);
+  });
+}
+
 for (const width of [320, 390, 1440]) {
 
   test(`the initial sign-in button fits and signup starts at the first field at ${width}px`, async ({ page }) => {
