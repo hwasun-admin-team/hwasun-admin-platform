@@ -558,6 +558,17 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
   const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
   const calendarDetailTask = (id: string) => calendarTasksById.get(id) ?? sharedCalendarTasks.find(task => task.id === id);
+  // A meeting row must be both on this map and openable by the same
+  // calendar drawer. Only an explicit assignment or team visibility counts.
+  const meetingDutyIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (display !== "map") return ids;
+    for (const task of calendarTasks) {
+      if (manager || isDutyAssignedTo(task, userId)) ids.add(task.id);
+    }
+    for (const task of sharedCalendarTasks) ids.add(task.id);
+    return ids;
+  }, [display, manager, calendarTasks, sharedCalendarTasks, userId]);
   const drawerTask = calendarDrawer && calendarDetailTask(calendarDrawer.taskId);
   const drawerTaskId = drawerTask?.id;
   const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
@@ -1846,6 +1857,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         tasks={calendarTasks} availableTasks={displayTasks} boardEntries={boardEntries} calendarSections={calendarSections} categoryByDuty={categoryByDuty} middleTitles={middleTitles} cases={workflowCases} actorId={userId} canManage={manager}
         includeAll={institution && !assigneeFilter} includeMyCases={!institution && !teamOnly}
         focusDutyId={mapFocus} onFocusDuty={focusMapDuty} onOpenCase={openWorkflow} onOpenDuty={openMappedDuty}
+        meetingIds={meetingDutyIds} meetingScope={institution ? assigneeFilter
+          ? "담당 " + (snapshot.assignees.find(person => person.id === assigneeFilter)?.name ?? "선택한 담당자")
+          : "기관 전체" : teamOnly ? "팀 공유 업무" : "내 업무와 연결 업무"}
+        onPreviewDuty={(id, opener) => {
+          if (meetingDutyIds.has(id) && active()) openCalendarTask(id, undefined, opener);
+        }}
         procedures={procedures} proceduresUnavailable={proceduresLoading || !!proceduresError} onSaveProcedure={manager ? proceduresApi.saveMap : undefined}
         onProcedureSaved={row => {
           setProcedures(current => [...current.filter(item => item.id !== row.id), row]);
