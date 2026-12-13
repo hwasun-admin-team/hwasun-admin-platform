@@ -137,6 +137,7 @@
 .smart-inventory .si-posting-summary .si-table-wrap { margin: .75rem 0; }
 .smart-inventory .si-posting-summary table { width: 100%; min-width: 35rem; }
 .smart-inventory .si-posting-summary tr > :nth-last-child(-n + 3) { text-align: right; }
+.smart-inventory .si-posting-label { display: none; }
 .smart-inventory .si-posting-summary .si-table-wrap { container-type: inline-size; }
 @container (max-width: 36rem) {
   .smart-inventory .si-posting-summary table, .smart-inventory .si-posting-summary tbody {
@@ -174,8 +175,8 @@
     color: var(--si-muted);
     font-size: .8rem;
   }
-  .smart-inventory .si-posting-summary tbody td::before {
-    content: attr(data-label) " ";
+  .smart-inventory .si-posting-summary .si-posting-label {
+    display: inline;
     color: var(--si-muted);
     font-size: .8rem;
   }
