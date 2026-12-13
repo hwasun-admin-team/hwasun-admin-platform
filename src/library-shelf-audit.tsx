@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { FieldWorkflowGuide } from "./field-workflow-guide";
 import { downloadInventoryCsv } from "./inventory-csv";
 import { compareLibraryBookNumbers, LibraryError, libraryBookNumber } from "./library-api";
 import type { LibraryApi, LibraryCommand } from "./library-api";
@@ -348,6 +349,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       <p>도서의 실물과 보관 위치를 확인하고 결과를 제출합니다.</p></div>
       {canWrite && <button type="button" className="lb-primary" disabled={busy} onClick={start}>{pendingStart.current ? "점검 시작 다시 확인" : "새 점검 시작"}</button>}
     </header>
+    <FieldWorkflowGuide guide="shelf" />
     <div className="lb-audit-controls">
       <label className="lb-field">저장된 점검<select value={selected} disabled={busy} onChange={e => select(e.target.value)}>
         <option value="">조사일로 선택</option>

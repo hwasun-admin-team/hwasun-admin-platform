@@ -1,0 +1,92 @@
+.field-workflow-guide {
+  --field-flow-ink: #203b39;
+  --field-flow-muted: #425c58;
+  --field-flow-rule: #aabcb4;
+  --field-flow-path: #647e76;
+  --field-flow-accent: #176459;
+  min-width: 0;
+  color: var(--field-flow-ink);
+}
+.field-workflow-guide > summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--field-flow-accent);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.field-workflow-guide > summary:focus-visible {
+  outline: 2px solid #22588d;
+  outline-offset: 2px;
+}
+.field-workflow-guide-body {
+  display: grid;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid var(--field-flow-rule);
+  border-radius: 8px;
+  background: #f5f8f6;
+  font-size: .875rem;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.field-workflow-path, .field-workflow-branches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.field-workflow-path { display: grid; justify-items: center; gap: 16px; }
+.field-workflow-path > li { position: relative; max-width: 100%; }
+.field-workflow-path > li + li::before {
+  content: "";
+  position: absolute;
+  inset: -16px auto auto 50%;
+  height: 15px;
+  border-left: 1px solid var(--field-flow-path);
+}
+.field-workflow-path > li + li::after {
+  content: "";
+  position: absolute;
+  inset: -6px auto auto calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid var(--field-flow-path);
+  border-bottom: 1px solid var(--field-flow-path);
+  transform: rotate(45deg);
+}
+.field-workflow-start, .field-workflow-step, .field-workflow-decision, .field-workflow-branches > li {
+  padding: 8px 12px;
+  border: 1px solid var(--field-flow-rule);
+  border-radius: 6px;
+  background: #fff;
+}
+.field-workflow-start { border-radius: 24px; text-align: center; font-weight: 700; }
+.field-workflow-step { text-align: center; }
+.field-workflow-decision { display: flex; align-items: center; gap: 12px; }
+.field-workflow-decision > span {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--field-flow-path);
+  transform: rotate(45deg);
+}
+.field-workflow-branch-step { width: 100%; }
+.field-workflow-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px;
+}
+.field-workflow-branches > li:first-child { border-color: var(--field-flow-accent); background: #e8f3ee; }
+.field-workflow-branches small { display: block; color: var(--field-flow-muted); font-weight: 700; }
+.field-workflow-branches li p, .field-workflow-reminders dd { margin: 4px 0 0; color: var(--field-flow-muted); }
+.field-workflow-reminders {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--field-flow-rule);
+}
+.field-workflow-reminders dt { font-weight: 700; }
