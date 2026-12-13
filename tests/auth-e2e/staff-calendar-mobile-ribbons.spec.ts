@@ -77,3 +77,64 @@ for (const width of [320, 360, 390]) {
     await expect(page.getByRole("dialog", {name: "단독 자료 점검", exact: true})).toBeVisible();
   });
 }
+
+for (const width of [320, 360, 390]) {
+  test(`folding the progress diagram keeps the same ribbon and body scroll at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const today = seoulToday();
+    const first = seedCase(false);
+    const second = { ...seedCase(false), id: "98000000-0000-4000-8000-000000000083", title: "다른 점검" };
+    second.dutyId = second.id;
+    const cases = [first, second].map(task => ({ ...task, dueOn: today,
+      steps: Array.from({ length: 8 }, (_, i) => ({ ...task.steps[0], key: "step-" + i, title: "준비 점검 " + i })) }));
+    const calendarOverrides = new Map<string, Partial<SharedDuty>>();
+    for (const task of cases) calendarOverrides.set(task.id, { visibility: "team",
+      calendar: { startOn: today, importance: "normal", recurring: false, color: null } });
+    const { commands } = await scenario(page, "staff", cases, { calendarOverrides });
+    const openBand = async (title: string) => {
+      await page.locator(".shared-duty-calendar-segment .shared-duty-calendar-preview").filter({ hasText: title }).first().click();
+      const drawer = page.getByRole("dialog", { name: title, exact: true });
+      await expect(drawer.getByRole("region", { name: "업무 진행 요약" })).toContainText("준비 점검 0");
+      return drawer;
+    };
+    const drawer = await openBand(first.title);
+    const body = drawer.locator(".shared-duty-calendar-drawer-body");
+    const dock = drawer.locator(".shared-duty-companion-dock");
+    const summary = drawer.getByRole("region", { name: "업무 진행 요약" });
+    const fold = drawer.getByRole("button", { name: "업무 요약 접기", exact: true });
+    const expand = drawer.getByRole("button", { name: "업무 요약 펼치기", exact: true });
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(fold).toHaveText("접기");
+    await expect(drawer.locator("[data-calendar-share-mark=drawer]")).toHaveText("팀 공유");
+    await body.evaluate(el => { el.scrollTop = 80; });
+    const position = () => body.evaluate(el => el.scrollTop);
+    expect(await position()).toBe(80);
+    const before = await body.evaluate(el => el.clientHeight);
+    await dock.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(fold).toBeInViewport();
+    expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await fold.click();
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(summary).toBeHidden();
+    expect(await dock.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(52);
+    expect((await expand.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await body.evaluate(el => el.clientHeight)).toBeGreaterThan(before);
+    expect(await position()).toBe(80);
+    await body.evaluate(el => { el.scrollBy(0, 100); });
+    expect(await position()).toBe(180);
+    await expand.press("Enter");
+    await expect(fold).toBeFocused();
+    await expect(summary).toBeVisible();
+    expect(await position()).toBe(180);
+    await expect(drawer.locator("[data-calendar-share-mark=drawer]")).toHaveText("팀 공유");
+    await fold.click();
+    await page.setViewportSize({ width: 1109, height: 900 });
+    await expect(summary).toBeVisible();
+    await expect(expand).toHaveCount(0);
+    await page.setViewportSize({ width, height: 720 });
+    await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+    const other = await openBand(second.title);
+    await expect(other.getByRole("button", { name: "업무 요약 접기" })).toHaveAttribute("aria-expanded", "true");
+    expect(commands).toEqual([]);
+  });
+}

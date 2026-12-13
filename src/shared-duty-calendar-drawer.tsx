@@ -213,6 +213,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const companionFallback = useRef<HTMLButtonElement>(null);
   const progressHeading = useRef<HTMLHeadingElement>(null);
   const progressTitleId = useId();
+  const progressBodyId = useId();
+  const [progressCollapsed, setProgressCollapsed] = useState(false);
   const companionTitleId = useId();
   const companionId = useId();
   const [workflowBusy, setWorkflowBusy] = useState(false);
@@ -406,8 +408,15 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {showingCompanion.kind === "records" ? connections : <div ref={setCompanionTarget} />}
       </aside>}
       {showingProgress && <aside className="shared-duty-companion shared-duty-companion-progress" aria-labelledby={progressTitleId}>
-        <h3 id={progressTitleId} ref={progressHeading} tabIndex={-1}>진행 요약도</h3>
-        <div ref={setProgressTarget} />
+        <header>
+          <h3 id={progressTitleId} ref={progressHeading} tabIndex={-1}>진행 요약도</h3>
+          <button type="button" className="duty-progress-toggle" aria-controls={progressBodyId}
+            aria-expanded={!progressCollapsed} aria-label={progressCollapsed ? "업무 요약 펼치기" : "업무 요약 접기"}
+            onClick={() => setProgressCollapsed(value => !value)}>
+            {progressCollapsed ? "업무 요약 펼치기" : "접기"}
+          </button>
+        </header>
+        <div id={progressBodyId} ref={setProgressTarget} />
       </aside>}
     </>}
     draft={{dirty, label: "저장하고 닫기", canSave: canSubmit, save}}>
