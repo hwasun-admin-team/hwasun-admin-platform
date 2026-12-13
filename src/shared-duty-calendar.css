@@ -4,6 +4,15 @@
   gap: 10px;
 }
 
+@media screen and (max-width: 720px) {
+  /* Stack the mobile sections without an extra grid sizing pass over the month.
+     Keep the inner grid responsible for weekday columns, ribbons and side panels. */
+  .shared-duty-calendar {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
 .shared-duty-calendar-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
