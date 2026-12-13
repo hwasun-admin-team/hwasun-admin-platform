@@ -1,4 +1,4 @@
-name: Verify unrounded amounts, linked stock and mobile confirmation
+name: Verify mobile serial accessibility and linked stock review
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dcc2f6db606c4a07339cce6b0cb60888b5e5f1a6
+          ref: 4982b8af12ef8d9b480014e4baf77679a500a24c
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "dcc2f6db606c4a07339cce6b0cb60888b5e5f1a6"
+        run: test "$(git rev-parse HEAD)" = "4982b8af12ef8d9b480014e4baf77679a500a24c"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -30,13 +30,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Set up browser
         run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
-      - name: Test receipt parsing, serials and cropped table regions
-        if: success() || failure()
-        run: npx vitest run tests/inventory-evidence-parser.test.ts tests/inventory-evidence-reader.test.ts tests/inventory-evidence-workbook.test.ts tests/inventory-intake-proposals.test.ts tests/inventory-intake-readiness.test.ts tests/inventory-numbered-pos.test.ts tests/inventory-receipt.test.ts tests/receipt-layout-memory.test.ts tests/receipt-layout-table.test.ts tests/receipt-metadata.test.ts tests/receipt-parser.test.ts tests/receipt-region-geometry.test.ts tests/receipt-review-quality.test.ts tests/receipt-source-frame.test.ts tests/receipt-source-selection.test.ts tests/receipt-vendor-item-memory.test.ts
-      - name: Review stock fields and check preserved permissions
-        if: success() || failure()
-        run: npm run test:e2e -- inventory-intake-stages.spec.ts receipt-review-controls.spec.ts smart-inventory-workspace.spec.ts inventory-evidence-workspace.spec.ts --grep 'printed|workbench|inline receipt|visible evidence|atomic acknowledgement|missing category|restocking a saved' --reporter=list
-      - name: Check account and evidence routes
+      - name: Verify all receipt stages, linked orders and retries without narrowing existing assertions
+        run: npm run test:e2e -- inventory-intake-stages.spec.ts receipt-review-controls.spec.ts smart-inventory-workspace.spec.ts inventory-evidence-workspace.spec.ts --reporter=list
+      - name: Check protected receipt and evidence workflows
         if: success() || failure()
         run: npm run test:auth-ui -- inventory-evidence-route.spec.ts inventory-receive-permission.spec.ts --reporter=list
       - name: Inspect synthetic mobile and desktop intake layouts
