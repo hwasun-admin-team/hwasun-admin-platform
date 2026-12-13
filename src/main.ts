@@ -123,6 +123,8 @@ import { curriculumView, bindCurriculum, hasUnsavedCurriculum } from "./curricul
 import { releaseInspectorView, bindReleaseInspector } from "./release-inspector";
 import { privacyFooterView, signupPrivacyNoticeView } from "./privacy-notice";
 import { authCallbackContext, callbackFailureMessage } from "./auth-callback";
+import { inboxGuidance, resendGuidance, resendPanel, secondsBeforeResend, signupRedirect, updateResendTimer, waitBeforeResend } from "./signup-confirmation";
+import { logoutInterrupted, logoutScreen, markLogoutInterrupted } from "./logout-screen";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import {
   addFeedback,
@@ -210,6 +212,7 @@ let state: State = cloudMode ? emptyState() : structuredClone(seed),
   identity = "검수 참여자",
   writable = !cloudMode,
   busy = false;
+const guestArchiveNotice = "공동 보관함은 로그인 후 확인할 수 있습니다. 실제 문서는 문서 작업실에서 열고 편집·다운로드할 수 있습니다.";
 const checkingMembershipNotice = "로그인한 계정의 회원 권한을 확인합니다.";
 const confirmedMembershipNotice = "현재 프로젝트의 접근 권한을 확인했습니다.";
 let pendingWorkspacePage = "";
@@ -363,7 +366,10 @@ const emailStorage = {
 let authEmail = readRememberedEmail(emailStorage);
 let rememberEmail = !!authEmail;
 let signupDraft: SignupProfileDraft | undefined;
-let logoutFailed = false;
+let sendingConfirmation = false;
+let closingSession = false;
+let logoutFailed = !!cloud && logoutInterrupted();
+const sessionShielded = () => closingSession || logoutFailed;
 let authBusy = false,
   authUserId = "",
   viewGeneration = 0;
@@ -722,12 +728,12 @@ operatorAccess.subscribe(() => {
 let focusCheckActor = "";
 let focusCheckTimer: number | undefined;
 function scheduleFocusedAccessCheck() {
-  if (!focusCheckActor || focusCheckTimer !== undefined) return;
+  if (sessionShielded() || !focusCheckActor || focusCheckTimer !== undefined) return;
   // Run after the current controller promise settles: joining a read that
   // started before focus could still return the previous operator grant.
   focusCheckTimer = window.setTimeout(() => {
     focusCheckTimer = undefined;
-    if (focusCheckActor !== authUserId) { focusCheckActor = ""; return; }
+    if (sessionShielded() || focusCheckActor !== authUserId) { focusCheckActor = ""; return; }
     if (authBusy || loadingData || accountAccess.selectedActor !== authUserId || accountAccess.state().busy || operatorAccess.state().busy || rolePages.state().busy) return;
     focusCheckActor = "";
     void accountAccess.refresh();
@@ -735,6 +741,7 @@ function scheduleFocusedAccessCheck() {
   }, 0);
 }
 window.addEventListener("focus", () => {
+  if (sessionShielded()) return;
   focusCheckActor = authUserId;
   scheduleFocusedAccessCheck();
 });
@@ -803,7 +810,7 @@ function authPanel(signupMode: boolean) {
   return `<aside class="card auth-panel">${hint ? "<p>" + hint + "</p>" : ""}<h2>${heading}</h2>${
     signedIn
       ? `<p>${logoutFailed ? "로그아웃 상태 확인 필요" : "로그인한 기존 계정"} · 현재 프로젝트 역할: ${escape(cloud.approvedVolunteer ? "자원봉사자 · 교육과정 조회" : roleLabel(cloud.role))}</p>${signupProfileSummary(cloud.signupProfile)}${!connected ? '<p>관리자 승인 후 업무를 이용할 수 있습니다. 시간이 소요될 수 있습니다.</p><button type="button" data-go="안내">승인 전 관찰 페이지</button>' : ""}${cloud.role === "coordinator" ? "<p>전체 관리자는 현재 선택한 프로젝트의 관리 역할입니다. 다른 프로젝트·서비스 전체의 관리 권한은 아닙니다.</p>" : ""}<p class="account-connection">권한 연결용 계정번호 <code id="account-connection-number">${escape(authUserId || cloud.userId)}</code><button type="button" id="copy-account-connection">계정번호 복사</button></p><label>프로젝트 선택<select id="project-select" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}><option value="">프로젝트를 선택하세요</option>${cloud.projects.map((p) => `<option value="${escape(p.id)}" ${p.id === cloud.projectId ? "selected" : ""}>${escape(p.name)}</option>`).join("")}</select></label><button id="reload-data" ${authBusy || loadingData || logoutFailed ? "disabled" : ""}>공용 자료 다시 불러오기</button> <button id="logout" ${authBusy ? "disabled" : ""}>로그아웃</button>`
-      : `<div class="auth-mode-actions" role="group" aria-label="계정 화면"><button type="button" id="show-login" ${lock} aria-pressed="${!signupMode}">로그인 화면</button><button type="button" id="show-signup" ${lock} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}" ${signupMode ? "novalidate" : ""}>${signupFields}${credentials}${afterCredentials}</form>${signupMode ? "" : passwordHelp}`
+      : `<div class="auth-mode-actions" role="group" aria-label="계정 화면"><button type="button" id="show-login" ${lock} aria-pressed="${!signupMode}">로그인 화면</button><button type="button" id="show-signup" ${lock} aria-pressed="${signupMode}">계정 만들기</button></div><form id="${signupMode ? "signup-form" : "login-form"}" ${signupMode ? "novalidate" : ""}>${signupFields}${credentials}${afterCredentials}</form>${signupMode ? "" : resendPanel(authBusy, sendingConfirmation) + passwordHelp}`
   }</aside>`;
 }
 function accessEntry(signup: boolean) {
@@ -1153,6 +1160,13 @@ function refreshDocumentShell(context: AdministrationContext) {
   restoreLibraryTabScroll(previousLibraryScroll);
 }
 function render() {
+  if (sessionShielded()) {
+    // Do not mount the previous account (or start any reads) while the SDK
+    // still holds a session during a slow, failed or interrupted logout.
+    app.classList.add("admin-entry-page");
+    app.innerHTML = logoutScreen(closingSession);
+    return;
+  }
   if (librarySession && librarySession.key !== libraryAccess()?.key) closeLibrary();
   scheduleFocusedAccessCheck();
   dismissSignupValidation();
@@ -1434,11 +1448,13 @@ function focusFeedbackAction(
   (control ?? card).focus();
 }
 function visibleShellNotice() {
+  if (!authUserId && notice === guestArchiveNotice && (tab === "안내" || isAccountEntryPage(tab))) return "";
   if ((tab === "구매·물품" || tab === libraryPage || (isStaffDutyPage() || tab === "알림") && !!currentStaffDutyScope()) && (notice === checkingMembershipNotice || notice === confirmedMembershipNotice) &&
       !requiresObserver(cloudMode, authUserId, connected, authInitializing)) return "";
   return notice;
 }
 function showNotice() {
+  if (sessionShielded()) return;
   document.querySelector("#notice")!.textContent = visibleShellNotice();
 }
 function hideAfterReadFailure(error: unknown) {
@@ -1488,6 +1504,7 @@ async function loadProjectState(generation: number, verified?: RolePageAccessSna
   });
 }
 function reload(verified?: RolePageAccessSnapshot | null): Promise<void> {
+  if (sessionShielded()) return Promise.resolve();
   const loading = reloadProject(verified).finally(() => {
     if (activeProjectReload === loading) activeProjectReload = null;
   });
@@ -1590,7 +1607,7 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
         tab = "내 계정";
         history.replaceState(history.state, "", pageUrl(window.location.href, tab));
       } else if (authInitializing && !callback.present && !authUserId && error instanceof AccessUnavailable)
-        notice = "공동 보관함은 로그인 후 확인할 수 있습니다. 실제 문서는 문서 작업실에서 열고 편집·다운로드할 수 있습니다.";
+        notice = guestArchiveNotice;
     } else {
       writable = false;
       connected = false;
@@ -1648,6 +1665,7 @@ async function verifyNavigation(id: number): Promise<boolean> {
   }
 }
 async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false) {
+  if (sessionShielded()) return;
   if (page === "기관·기준정보") page = "기관·조직";
   if (!workspacePages.includes(page)) return;
   if (saving || authBusy) {
@@ -1711,7 +1729,9 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
   if (isDocumentPage(tab) && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
-function hasUnfinishedPortalWork() {
+function hasUnfinishedPortalWork(reason: "leave" | "logout" = "leave") {
+  const readingOwnStatus = reason === "logout" && tab === "안내" && !connected && !!authUserId &&
+    accountAccess.selectedActor === authUserId && accountAccess.refreshingEntryOnly;
   return accountPasswordWorkspace.hasPendingWork || mealsWorkspace.hasPendingWork || instructorPaymentWorkspace.hasPendingWork ||
     evaluationWorkspace.hasPendingWork || meetingWorkspace.hasPendingWork || officialDraftWorkspace.hasPendingWork ||
     taskDrafts.size || opinionDrafts.size || draftRecovery.pending ||
@@ -1719,7 +1739,7 @@ function hasUnfinishedPortalWork() {
     staffDirectoryWorkspace.hasPendingWork || commonStaffDuty.hasPendingWork || hasUnsavedTimetable() ||
     hasUnsavedCurriculum() || academicSchedule.hasPendingWork || foundationIntake.hasPendingWork ||
     foundationLibrary.hasPendingWork || operations.hasPendingWork || people.hasPendingWork ||
-    peopleLifecycle.hasPendingWork || accountAccess.hasPendingWork || operatorAccess.hasPendingWork ||
+    peopleLifecycle.hasPendingWork || (accountAccess.hasPendingWork && !readingOwnStatus) || operatorAccess.hasPendingWork ||
     accountEntryWorkspace.hasPendingWork || pageSettingsWorkspace.hasPendingWork || accountManagementWorkspace.hasPendingWork ||
     operatorWorkspace.hasPendingWork || peopleWorkspace.hasPendingWork || educationOperations.hasPendingWork ||
     inventoryOperations.hasPendingWork;
@@ -1731,6 +1751,7 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 window.addEventListener("popstate", async () => {
+  if (sessionShielded()) return;
   const entry = ++navigationSequence;
   pendingWorkspacePage = "";
   routeSearchDraft = null;
@@ -2094,7 +2115,7 @@ function bind() {
         notice = "";
         navigateWorkspace(mode ? "계정 생성" : "내 계정");
         document
-          .querySelector<HTMLInputElement>(".auth-panel [name=email]")
+          .querySelector<HTMLInputElement>(mode ? "#signup-name" : "#login-form [name=email]")
           ?.focus();
       };
   }
@@ -2138,6 +2159,59 @@ function bind() {
       toggle.setAttribute("aria-pressed", String(visible));
       toggle.textContent = visible ? "비밀번호 숨기기" : "비밀번호 보기";
     };
+  const resend = document.querySelector<HTMLButtonElement>("#resend-confirmation");
+  if (resend && emailInput) {
+    updateResendTimer(resend, authBusy);
+    resend.onclick = async () => {
+      if (!cloud || !resend.isConnected || authBusy || authUserId || cloud.userId || secondsBeforeResend()) return;
+      const email = emailInput.value.trim();
+      if (!email || email.length > 254 || !emailInput.validity.valid) {
+        const message = document.getElementById("confirmation-result")!;
+        message.textContent = "위 이메일 칸에 가입할 때 쓴 이메일 주소를 입력해 주세요.";
+        emailInput.setAttribute("aria-invalid", "true");
+        emailInput.setAttribute("aria-describedby", message.id);
+        emailInput.addEventListener("input", () => {
+          message.textContent = "";
+          emailInput.removeAttribute("aria-invalid");
+          emailInput.removeAttribute("aria-describedby");
+        }, { once: true });
+        emailInput.focus();
+        return;
+      }
+      const generation = viewGeneration;
+      authEmail = email;
+      authBusy = sendingConfirmation = true;
+      notice = "";
+      waitBeforeResend();
+      render();
+      // Resend never signs in, creates a user, or sends a password or profile.
+      // Unknown and already verified addresses receive the same public answer.
+      let answer = resendGuidance;
+      const offline = "요청 결과를 확인하지 못했습니다. 메일함과 연결 상태를 확인한 뒤 다시 시도하세요.";
+      try {
+        const { error } = await cloud.client.auth.resend({
+          type: "signup", email, options: { emailRedirectTo: signupRedirect(window.location.origin) },
+        });
+        if (error && isAuthRetryableFetchError(error)) answer = offline;
+      } catch {
+        answer = offline;
+      } finally {
+        waitBeforeResend();
+        authBusy = sendingConfirmation = false;
+        if (authUserId) {
+          // Another tab signed in while Auth was busy. Recheck that actor.
+          void reload();
+        } else {
+          render();
+          const result = document.getElementById("confirmation-result");
+          if (result && generation === viewGeneration) {
+            result.textContent = answer;
+            result.focus();
+          }
+        }
+      }
+    };
+  }
   const signup = document.querySelector<HTMLFormElement>("#signup-form");
   if (signup) {
     const readSignupDraft = (): SignupProfileDraft => {
@@ -2189,7 +2263,7 @@ function bind() {
         email,
         password: password.value,
         options: {
-          emailRedirectTo: new URL("/", window.location.origin).href,
+          emailRedirectTo: signupRedirect(window.location.origin),
           data: signupProfileMetadata(profileResult.profile),
         },
       });
@@ -2199,7 +2273,8 @@ function bind() {
       let signupGuidance: AuthGuidanceStage | null = null;
       try {
         const { data, error } = await pending;
-        if (error) {
+        if (error && error.code !== "user_already_exists" && error.code !== "email_exists") {
+          if (error.status === 429 || isAuthRetryableFetchError(error)) waitBeforeResend();
           notice = isAuthRetryableFetchError(error)
             ? "가입 응답을 확인하지 못했습니다. 먼저 메일함을 확인한 뒤 연결 상태를 확인하고 다시 시도해 주세요."
             : error.code === "email_address_not_authorized"
@@ -2216,14 +2291,14 @@ function bind() {
           }
         } else {
           signupDraft = undefined;
+          waitBeforeResend();
           signupGuidance = data.session ? null : "signup-sent";
           if (tab === "계정 생성") {
             tab = "내 계정";
             pendingWorkspacePage = "";
             history.replaceState(null, "", pageUrl(window.location.href, tab));
           }
-          notice =
-            "확인 이메일을 받을 수 있는 주소라면 메일함과 스팸함을 확인해 주세요. 가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요. 확인 후 로그인하세요. 관리자 승인 후 업무를 이용할 수 있으며, 승인까지 시간이 소요될 수 있습니다. 승인 전에는 제한된 관찰 페이지를 제공합니다. 이미 가입했다면 로그인하세요. 메일이 이미 확인된 계정은 로그인해 기관 연결 상태를 확인하세요.";
+          notice = inboxGuidance;
           if (data.session) {
             // Unexpected auto-confirm config still cannot grant a membership.
             authUserId = data.session.user.id;
@@ -2866,9 +2941,12 @@ function bind() {
 }
 async function logoutCurrentSession() {
   if (!cloud || authBusy || (!authUserId && !cloud.userId && !logoutFailed)) return;
-  if (!logoutFailed && !isAccountEntryPage(tab) && (saving || hasUnfinishedPortalWork()) &&
+  if (!logoutFailed && !isAccountEntryPage(tab) && (saving || hasUnfinishedPortalWork("logout")) &&
       !window.confirm("저장하지 않은 내용이 사라질 수 있습니다. 로그아웃할까요?")) return;
-  authBusy = true;
+  const actor = authUserId;
+  closingSession = authBusy = true;
+  markLogoutInterrupted(true);
+  focusCheckActor = "";
   cloud.invalidate();
   clearPrivateView();
   notice = "로그아웃 중입니다.";
@@ -2876,9 +2954,7 @@ async function logoutCurrentSession() {
   try {
     const { error } = await cloud.client.auth.signOut({ scope: "local" });
     logoutFailed = Boolean(error);
-    if (error) {
-      notice = "자료는 비웠지만 로그아웃 요청에 실패했습니다. 연결을 확인하고 로그아웃을 다시 시도해 주세요.";
-    } else {
+    if (!logoutFailed && (!authUserId || authUserId === actor)) {
       authUserId = "";
       authEmail = readRememberedEmail(emailStorage);
       rememberEmail = !!authEmail;
@@ -2889,9 +2965,12 @@ async function logoutCurrentSession() {
     }
   } catch {
     logoutFailed = true;
-    notice = "자료는 비웠지만 로그아웃 요청에 실패했습니다. 다시 시도해 주세요.";
   } finally {
-    authBusy = false;
+    closingSession = authBusy = false;
+    const changedActor = !!authUserId && !!actor && authUserId !== actor;
+    if (changedActor) logoutFailed = false;
+    markLogoutInterrupted(logoutFailed);
+    if (changedActor) { void reload(); return; }
     render();
     app.querySelector<HTMLElement>(logoutFailed ? "#portal-logout" : "#login-form [name=email]")?.focus();
   }
@@ -2908,9 +2987,21 @@ if (cloud) {
   cloud.client.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") recoveringPassword = true;
     const next = session?.user.id ?? "";
+    // A failed signOut can clear the SDK's local session. INITIAL_SESSION
+    // with no user is not a new logout result. Keep the explicit retry usable.
+    if (!closingSession && logoutFailed && (event === "SIGNED_OUT"
+        || (!authInitializing && event === "SIGNED_IN" && next && authUserId !== next))) {
+      logoutFailed = false;
+      markLogoutInterrupted(false);
+    }
     if (next === authUserId && event !== "SIGNED_OUT") return;
     const previousUserId = authUserId;
-    if (previousUserId && previousUserId !== next) documents.disconnect(true);
+    if (previousUserId && previousUserId !== next) {
+      documents.disconnect(true);
+      authEmail = readRememberedEmail(emailStorage);
+      rememberEmail = !!authEmail;
+      signupDraft = undefined;
+    }
     authUserId = next;
     cloud!.invalidate();
     clearPrivateView(!previousUserId && !!next);
@@ -2919,7 +3010,7 @@ if (cloud) {
       : "세션이 종료되었습니다. 다시 로그인해 주세요.";
     render();
     // Never await SDK calls inside the auth callback (SDK lock).
-    if (next && !authBusy && !authInitializing)
+    if (next && !authBusy && !authInitializing && !sessionShielded())
       setTimeout(() => {
         void reload();
       }, 0);
@@ -2942,8 +3033,10 @@ if (callback.present || initialWorkspaceHref !== callback.cleanHref)
   history.replaceState(history.state, "", initialWorkspaceHref);
 await reload();
 authInitializing = false;
-if (callback.present && callbackFailed) notice = callbackFailureMessage;
-const loginAfterLink = !recoveringPassword && !authUserId && !callback.otherFlow && (callback.signup || callback.hadCode && callbackFailed);
+if (callback.present && callbackFailed) notice = callback.otherFlow
+  ? "이 링크로 요청을 마치지 못했습니다. 해당 절차에서 받은 가장 최근 메일을 확인해 주세요."
+  : callback.expired ? "이미 사용했거나 만료된 링크입니다. 가입을 신청하셨다면 먼저 로그인을 시도하세요." : callbackFailureMessage;
+const loginAfterLink = !sessionShielded() && !recoveringPassword && !authUserId && !callback.otherFlow && (callback.expired || callback.signup || callback.hadCode && callbackFailed);
 if (loginAfterLink) {
   tab = "내 계정";
   // Keep an explicitly requested destination and hash available to the user.
@@ -2952,6 +3045,6 @@ if (loginAfterLink) {
 render();
 const restrictedOnEntry = restrictedStage();
 if (cloud?.applicationState === "unverified") showAuthGuidance("verify-required", "#login-form [name=email]");
-else if (loginAfterLink) showAuthGuidance("verification-link", "#login-form [name=email]");
-else if (restrictedOnEntry && (initialBusinessPage || restrictedOnEntry === "approval-pending" &&
-  (callback.signup || callback.hadCode && !callbackFailed && !callback.otherFlow && !recoveringPassword && !!cloud?.signupProfile))) showAuthGuidance(restrictedOnEntry);
+else if (loginAfterLink) showAuthGuidance(callback.expired ? "expired-link" : "verification-link", "#login-form [name=email]");
+else if (restrictedOnEntry && (initialBusinessPage || !callbackFailed && !callback.otherFlow && !recoveringPassword &&
+  (callback.signup || callback.hadCode && !!cloud?.signupProfile))) showAuthGuidance(restrictedOnEntry);
