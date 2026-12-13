@@ -2,14 +2,16 @@ import { expect, test, type Page } from "@playwright/test";
 import type { OpsSnapshot } from "../../src/operations-types";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { openReceiptSourceTools } from "../document-support/open-inventory-evidence";
-import { scanBounds, scanPanels, statementItems, syntheticReleaseCardSlip, syntheticReleaseStatement, syntheticReleaseTwoPanelScan } from "../document-support/receiving-release-fixtures";
+import { goTo } from "../ui-navigation";
+import { fadingTitles, multipageTitles, scanBounds, scanPanels, statementItems, syntheticNumberedPages,
+  syntheticReleaseCardSlip, syntheticReleaseStatement, syntheticReleaseTwoPanelScan, syntheticThermalTable, wrappedTitles } from "../document-support/receiving-release-fixtures";
 import { inventoryFieldFixtureProjection } from "../inventory-fixture-projection";
 import { rolePageRouteService } from "../role-page-route-fixture";
 
 const supabaseOrigin = "https://gbqmrsyjxdoyusfcjlna.supabase.co";
 const localOrigin = "http://127.0.0.1:4183";
 
-async function openReceiving(page: Page) {
+async function openReceiving(page: Page, throughMenu = false) {
   const writeAttempts: string[] = [];
   const assets = new Map<string, number>();
   await page.route("**/*", route => {
@@ -41,7 +43,12 @@ async function openReceiving(page: Page) {
     if (url.origin === localOrigin && url.pathname.startsWith("/receipt-ocr/")) assets.set(url.pathname, response.status());
   });
   await loginAccessActor(page, "staff");
-  await page.goto("/?view=operations-inventory&inventory=receive");
+  if (throughMenu) {
+    await goTo(page, "구매·물품");
+    const tab = page.locator("#si-tab-receive");
+    await expect(tab).toBeVisible();
+    if (await tab.getAttribute("aria-selected") !== "true") await tab.click();
+  } else await page.goto("/?view=operations-inventory&inventory=receive");
   await expect(page.locator("#si-tab-receive")).toHaveAttribute("aria-selected", "true");
   const input = page.locator("#oi-receipt-file");
   await expect(input).toBeAttached();
@@ -77,6 +84,63 @@ test("the built Site reads every item and number in a 13-row Korean PDF statemen
     await expect(rows.nth(index).getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue(String(item.unitPrice));
   }
   expect(receipt.assets.size).toBe(0);
+  expect(receipt.writeAttempts).toEqual([]);
+  // Empty units cannot become stock just because a file had enough item names.
+  const noSpec = page.getByRole("checkbox", { name: /원본에 규격 열 없음/u });
+  await expect(page.getByRole("group", { name: "이 증빙의 공통 확인" })).toContainText("빈 규격 13행 일괄 확인");
+  await noSpec.check();
+  await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
+  const ownConfirmation = page.locator("#oi-purchase-confirm");
+  await expect(ownConfirmation).toBeDisabled();
+  const common = page.locator("#si-actual-unit-all");
+  await expect(common.getByRole("button", { name: /실수령 단위/u })).toBeDisabled();
+  await common.getByRole("button", { name: "개", exact: true }).click();
+  await expect(ownConfirmation).toBeDisabled();
+  await common.getByRole("button", { name: /13행 실수령 단위/u }).click();
+  await expect(ownConfirmation).toBeEnabled();
+  await expect(ownConfirmation).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "입고 확정", exact: true })).toBeDisabled();
+  expect(receipt.writeAttempts).toEqual([]);
+});
+
+test("mobile compares both panels in one selection and keeps a hidden quantity on hold, without typing or posting", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 360, height: 780 });
+  const receipt = await openReceiving(page);
+  await page.evaluate(() => {
+    document.addEventListener("beforeinput", () => document.body.setAttribute("data-typed", "yes"), true);
+  });
+  await receipt.input.setInputFiles(await syntheticReleaseTwoPanelScan(page));
+  const guide = page.getByRole("region", { name: "원본 판독과 품목 검수" });
+  await expect(receipt.status).toContainText("검수표 23품목", { timeout: 45000 });
+  const names = () => receipt.names.evaluateAll(fields => fields.map(f => (f as HTMLInputElement).value));
+  expect(await names()).toEqual(scanPanels.flat());
+  await expect(guide).toHaveAttribute("data-pending", "1");
+  await page.locator("#si-stash").click();
+  await page.locator("#si-read-table").click();
+  const editor = page.getByRole("region", { name: "품목 영역 선택", exact: true });
+  await expect(editor.locator("canvas")).toBeVisible();
+  await editor.getByRole("button", { name: "전체 영역 선택", exact: true }).click();
+  await editor.getByRole("button", { name: "선택 영역 다시 읽기", exact: true }).click();
+  const comparison = page.locator("#si-region-result");
+  await expect(comparison.getByRole("heading").first()).toContainText("23행", { timeout: 45000 });
+  await expect(comparison).toContainText("겹침 가능 23행 · 새 위치 0행");
+  await expect(page.locator("#si-region-append")).toBeDisabled();
+  await page.locator("#si-region-merge").click();
+  await expect(guide).toContainText("13행 수량");
+  await expect(guide.getByRole("figure")).toBeVisible();
+  await expect(guide).toContainText("판독 불가", { timeout: 25000 });
+  await expect(guide.locator(".si-ocr-choice button strong")).toHaveCount(0);
+  await guide.getByRole("button", { name: "후보 제외 · 보류" }).click();
+  await expect(page.locator("#si-intake-step-confirm")).toHaveAttribute("aria-disabled", "true");
+  await expect(guide).toHaveAttribute("data-held", "1");
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#si-restore").click();
+  await expect(guide).toHaveAttribute("data-held", "0");
+  expect(await names()).toEqual(scanPanels.flat());
+  await expect(page.locator(".si-receipt-line").nth(12).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
+  await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(receipt.writeAttempts).toEqual([]);
 });
 
@@ -117,8 +181,124 @@ test("the built Site shows an itemless card slip as zero candidates with order d
   await receipt.input.setInputFiles(await syntheticReleaseCardSlip());
   await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 15000 });
   await expect(receipt.status).toContainText("품목 후보 0행");
+  await expect(page.locator(".si-ocr-guide")).toHaveAttribute("data-needs-table", "true");
+  await expect(page.locator("#si-stash")).toBeDisabled();
   await expect(receipt.status).toContainText("주문 상세");
   expect(await receipt.names.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value).filter(Boolean))).toEqual([]);
   expect(receipt.assets.size).toBe(0);
   expect(receipt.writeAttempts).toEqual([]);
+});
+
+// Use the entry staff open in the application. No direct route, injected OCR or stock write.
+test.describe("receiving from the purchasing menu", () => {
+  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+  test.beforeEach(async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      document.addEventListener("beforeinput", e => {
+        if ((e.target as HTMLElement)?.closest(".si-receive")) document.body.dataset.typed = "yes";
+      }, true);
+    });
+  });
+
+  test("one touch-drawn table and a pictured candidate recover a faded last title", async ({ page }) => {
+    const receipt = await openReceiving(page, true);
+    await receipt.input.setInputFiles(await syntheticThermalTable(page, "fading"));
+    const guide = page.locator(".si-ocr-guide");
+    await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 45000 });
+    await expect(receipt.names).toHaveCount(6);
+    const first = await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value));
+    expect(first.slice(0, 5)).toEqual(fadingTitles.slice(0, 5));
+    expect(["", fadingTitles[5]]).toContain(first[5]);
+    await page.locator("#si-read-table").click();
+    const editor = page.getByRole("region", { name: "품목 영역 선택", exact: true });
+    const surface = editor.locator(".rre-surface");
+    await expect(surface).toBeVisible();
+    await surface.evaluate(el => el.scrollIntoView({ block: "center" }));
+    const box = (await surface.boundingBox())!;
+    const point = (x: number, y: number) => ({ x: box.x + x * box.width, y: box.y + y * box.height });
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(.02, .19)] });
+      for (let i = 1; i <= 8; i++) {
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove",
+          touchPoints: [point(.02 + .965 * i / 8, .19 + .664 * i / 8)] });
+      }
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally { await session.detach(); }
+    const area = editor.locator(".rre-selection");
+    await expect(area).toBeVisible();
+    expect(await area.evaluate(el => parseFloat(el.style.top))).toBeCloseTo(19, 0);
+    await editor.getByRole("button", { name: "원본 확대", exact: true }).click();
+    await expect(editor.locator(".rre-view")).toHaveAttribute("data-enlarged", "true");
+    await editor.getByRole("button", { name: "선택 영역 다시 읽기", exact: true }).click();
+    await expect(page.locator("#si-region-result")).toContainText("겹침 가능 6행 · 새 위치 0행", { timeout: 45000 });
+    await page.locator("#si-region-merge").click();
+    await expect(guide).toBeVisible();
+    if (!first[5] || await guide.getAttribute("data-pending") !== "0") {
+      await expect(guide).toContainText("6행 물품명");
+      await expect(guide.getByRole("figure")).toBeVisible();
+      await guide.getByRole("button", { name: /^크레파스 확인/u }).click({ timeout: 25000 });
+    }
+    await expect(guide).toHaveAttribute("data-pending", "0");
+    expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(fadingTitles);
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    await expect(page.locator("#si-stash")).toBeEnabled();
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+
+  test("a wrapped description on tilted paper stays one row with its own numbers", async ({ page }) => {
+    const receipt = await openReceiving(page, true);
+    await receipt.input.setInputFiles(await syntheticThermalTable(page, "wrapped"));
+    await expect(receipt.status).toContainText("검수표 6품목", { timeout: 45000 });
+    expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(wrappedTitles);
+    for (const row of await page.locator(".si-receipt-line").all()) {
+      await expect(row.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+      await expect(row.getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("500");
+    }
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+
+  test("two pages preserve a gap and allow only original-title choices", async ({ page }) => {
+    const receipt = await openReceiving(page, true);
+    await receipt.input.setInputFiles(await syntheticNumberedPages());
+    await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 45000 });
+    const guide = page.locator(".si-ocr-guide");
+    await expect(guide).toContainText("원문 연번 3 누락 가능");
+    await expect(receipt.names).toHaveCount(6);
+    const ordinals = page.locator(".si-receipt-line .si-sheet-source-number");
+    const printed = [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n);
+    await expect(ordinals).toHaveText(printed);
+    const preload = guide.getByRole("button", { name: "남은 칸만 먼저 대조", exact: true });
+    if (await preload.isVisible()) await preload.click();
+    const batch = guide.locator("details").filter({ hasText: /일치한 글자 \d+칸 함께 확인/u });
+    await expect(batch).toBeVisible();
+    await batch.locator("summary").click();
+    const entries = batch.locator("li > span");
+    await expect(entries.first()).toBeVisible();
+    const labels = await entries.allTextContents();
+    expect(labels.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const text of labels) {
+      const match = text.match(/^(\d+)행 물품명 · (.+)$/u);
+      expect(match, text).not.toBeNull();
+      expect(match![2]).toBe(multipageTitles[Number(match![1]) - 1]);
+    }
+    await expect(batch.locator("canvas")).toHaveCount(labels.length);
+    await batch.getByRole("button", { name: /함께 확인/u }).click();
+    for (let i = 0; i < 6 && await guide.getAttribute("data-pending") !== "0"; i++) {
+      const pair = guide.locator(".si-ocr-pair");
+      await expect(pair.getByRole("figure")).toBeVisible();
+      const n = Number((await pair.innerText()).match(/^(\d+)행 물품명/u)![1]);
+      const option = pair.getByRole("button").filter({ has: page.getByText(multipageTitles[n - 1], { exact: true }) });
+      await option.click({ timeout: 25000 });
+    }
+    await expect(guide).toHaveAttribute("data-pending", "0");
+    await expect(ordinals).toHaveText(printed);
+    expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(multipageTitles);
+    await expect(guide).toContainText("원문 연번 3 누락 가능");
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
 });

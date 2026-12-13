@@ -90,6 +90,10 @@ test("reviewed source cells carry one issued number, quantity and value through 
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 
   await goToReceiptConfirmation(page);
+  await expect(page.locator("#oi-purchase-confirm")).toBeDisabled();
+  await expect(register).toBeDisabled();
+  await page.getByRole("group", { name: "1행 실제 단위 선택" }).getByRole("button", { name: "개", exact: true }).click();
+  await expect(register).toBeDisabled();
   await page.locator("#oi-purchase-confirm").check();
   await register.click();
   await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");

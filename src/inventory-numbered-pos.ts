@@ -134,6 +134,21 @@ export function numberedPosTable(text: string) {
       continue;
     }
     const pair = paired[index];
+    // A damaged one-glyph title may look like a store code with one price
+    // (e.g. "13 2"). Only bind the printed ordinal when both adjacent items
+    // have their own complete retail detail. Never manufacture a name or ID.
+    const partial = !pair && previousOrdinal && order?.hasCode && /^(\d{1,3})[.)]?\s+[\d?]{1,2}$/u.exec(line);
+    const following = partial && details[nextContent(index + 1)];
+    if (partial && following && Number(partial[1]) === previousOrdinal + 1 &&
+        following.values.every(v => number.test(v)) && paired[nextContent(following.last + 1)]?.title.ordinal === previousOrdinal + 2 &&
+        rows.at(-1)?.cells[5] && rows.at(-1)?.printedNumber && Number(rows.at(-1)?.printedNumber) === previousOrdinal) {
+      rows.push({ row: index + 1, printedNumber: partial[1], numberedValuesRow: following.last + 1,
+        cells: ["", "", ...following.values, following.productCode], unreadableName: true });
+      previousOrdinal = Number(partial[1]);
+      unclear = true;
+      index = following.last;
+      continue;
+    }
     const orphan = !pair && details[index];
     if (orphan) {
       if (firstTitle < 0) firstTitle = index;

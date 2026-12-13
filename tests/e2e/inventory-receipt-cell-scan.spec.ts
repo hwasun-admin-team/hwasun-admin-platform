@@ -431,6 +431,12 @@ test("deleting the row being scanned releases registration and discards its late
   await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).check();
   await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
   await goToReceiptConfirmation(page);
+  await expect(confirmed).toBeDisabled();
+  for (const row of [1, 2]) {
+    await page.getByRole("group", { name: row + "행 실제 단위 선택", exact: true })
+      .getByRole("button", { name: "개", exact: true }).click();
+    if (row === 1) await expect(confirmed).toBeDisabled();
+  }
   await confirmed.check();
   await expect(register).toBeEnabled();
   await page.getByRole("button", { name: "검수표 수정", exact: true }).click();

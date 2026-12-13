@@ -25,7 +25,7 @@ export type ReceiptDraftLine = { name: string; spec: string; unit: string; quant
 export type ReceiptLayoutToken = {
   text: string; x: number; y: number; width: number; height?: number;
   /** Tesseract word score (0–100) and a stronger isolated reading for optional review. */
-  confidence?: number; reread?: string;
+  confidence?: number; reread?: string; otherReading?: string; otherWeak?: boolean;
 };
 /** Ephemeral comparison of an uncertain printed title with the same pixels in
  * the upright OCR canvas. The first reading stays in the original page text. */
@@ -33,11 +33,16 @@ export type ReceiptTitleRead = {
   row: number; uncertain: boolean; candidate?: string;
   left: number; top: number; width: number; height: number;
 };
+export type ReceiptPosFigure = {
+  row: number; valuesRow: number; index: number; code: string;
+  field: "unitPrice" | "amount" | "quantity"; text: string; corroborated?: string;
+  left: number; top: number; width: number; height: number;
+};
 export type ReceiptPaperPerspective = {
   leftTop: number; leftBottom: number; rightTop: number; rightBottom: number; start: number; span: number;
 };
 export type ReceiptSourceTransform = [number, number, number, number, number, number];
-export type ReceiptLayoutPage = { toSource?: ReceiptSourceTransform; sourceFrame?: { x: number; y: number; width: number; height: number }; perspective?: ReceiptPaperPerspective; page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string; titleReads?: ReceiptTitleRead[] };
+export type ReceiptLayoutPage = { panel?: "왼쪽" | "오른쪽"; toSource?: ReceiptSourceTransform; sourceFrame?: { x: number; y: number; width: number; height: number }; perspective?: ReceiptPaperPerspective; page: number; width: number; height: number; tokens: ReceiptLayoutToken[]; text?: string; titleReads?: ReceiptTitleRead[]; posFigures?: ReceiptPosFigure[] };
 export type ReceiptDraft = { layoutPages?: ReceiptLayoutPage[]; date: string; vendor: string; reference: string; lines: ReceiptDraftLine[]; rawText: string; warnings: string[] };
 export type ReceiptOCRProgress = { status: string; progress: number };
 export interface ReceiptOCRService { recognize(file: File, onProgress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal): Promise<ReceiptDraft>; }
