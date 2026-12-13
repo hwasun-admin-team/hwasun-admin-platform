@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { WorkflowActionIcon } from "./workflow-action-button";
 import "./shared-duty-calendar-sidebar.css";
 
@@ -7,7 +8,7 @@ const panelIds = ["cooperation", ...legacyPanelIds] as const;
 type PanelId = typeof panelIds[number];
 type SidebarLayout = { order: readonly PanelId[]; hidden: readonly PanelId[] };
 const panelLabels: Record<PanelId, string> = { cooperation: "협조함", memo: "메모", shared: "공유 업무", recurring: "반복 업무" };
-const defaultLayout: SidebarLayout = { order: panelIds, hidden: [] };
+const defaultLayout: SidebarLayout = { order: ["cooperation", "shared", "memo", "recurring"], hidden: [] };
 const settingVersion = 2;
 
 function isPanelId(value: unknown): value is PanelId {
@@ -52,7 +53,9 @@ export function calendarCooperationInboxRequested(search: string): boolean {
   return params.get("stageInbox") === "1" || !!params.get("stageHelp");
 }
 
-export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCooperation = false }: {
+export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCooperation = false, summary, compactHost }: {
+  summary?: (compact: boolean) => ReactNode;
+  compactHost?: RefObject<HTMLDivElement | null>;
   dateStorageKey?: string;
   panels: Partial<Record<PanelId, ReactNode>>;
   forceShared: boolean;
@@ -62,6 +65,17 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
   const [record, setRecord] = useState(() => ({ key, layout: readLayout(key), failed: false }));
   const layout = record.key === key ? record.layout : readLayout(key);
   const visibleIds = layout.order.filter(id => panels[id] != null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const target = compactHost?.current;
+    const container = target?.parentElement;
+    if (!target || !container) return;
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setHost(entry.contentRect.width <= 720 ? target : null);
+    });
+    resize.observe(container);
+    return () => resize.disconnect();
+  }, [compactHost]);
 
   useEffect(() => {
     const refresh = () => setRecord({ key, layout: readLayout(key), failed: false });
@@ -111,7 +125,10 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
       const forced = id === "shared" && forceShared || id === "cooperation" && forceCooperation;
       const hidden = layout.hidden.includes(id) && !forced;
       return <div className="shared-calendar-sidebar-slot" key={id} data-calendar-sidebar-widget={id}
-        hidden={hidden}>{id === "cooperation" && hidden ? null : panels[id]}</div>;
+        hidden={hidden}>
+        {id === "shared" && !layout.hidden.includes(id) && summary && (host ? createPortal(summary(true), host) : summary(false))}
+        {id === "cooperation" && hidden ? null : panels[id]}
+      </div>;
     })}
   </aside>;
 }

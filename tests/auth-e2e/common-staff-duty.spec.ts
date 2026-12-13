@@ -428,11 +428,11 @@ test("an independently completed DOT can later be associated with its official b
 });
 
 function calendarTab(panel: Locator) {
-  return panel.page().locator("#admin-sidebar #shared-duty-view-calendar");
+  return panel.page().locator("#admin-sidebar #shared-duty-shortcut-calendar");
 }
 
 function boardTab(panel: Locator) {
-  return panel.page().locator("#admin-sidebar #shared-duty-view-board");
+  return panel.page().locator("#admin-sidebar #shared-duty-shortcut-board");
 }
 
 async function selectSidebarTab(button: Locator) {
@@ -650,7 +650,8 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   if (mobile) await page.getByRole("button", {name:"전체 메뉴 열기",exact:true}).click();
   await calendarTab(workspace).press("ArrowDown");
   const publishedBoard = boardPanel(page);
-  await expect(openBoard).toHaveAttribute("aria-selected", "true");
+  await expect(openBoard).toHaveAttribute("aria-pressed", "true");
+  await expect(workspace.getByRole("tab", { name: "업무분장표", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(calendar(workspace)).toBeHidden();
   await expect(publishedBoard).toContainText(publishedTitle);
   await expect(publishedBoard.locator('#dp-save, [contenteditable="true"], [draggable="true"]')).toHaveCount(0);
@@ -856,7 +857,8 @@ test("personal calendar opens first and uses the signed-in assignee while admini
     await Promise.all([manager.goto(personalRoute), staff.goto(personalRoute)]);
     for (const [panel, workCalendar] of [[adminPanel, managerCalendar], [staffPanel, staffCalendar]]) {
       await expect(panel.getByRole("group", { name: "업무 도구", exact: true })).toBeVisible();
-      await expect(calendarTab(panel)).toHaveAttribute("aria-selected", "true");
+      await expect(calendarTab(panel)).toHaveAttribute("aria-pressed", "true");
+      await expect(panel.getByRole("tab", { name: "내 캘린더", exact: true })).toHaveAttribute("aria-selected", "true");
       await expect(workCalendar).toBeVisible();
       await expect(day(workCalendar, today)).toHaveAttribute("aria-current", "date");
       await expect(panel.getByRole("heading", { name: "오늘", exact: true })).toHaveCount(0);
@@ -1250,7 +1252,7 @@ test("calendar day memos persist across browsers and are visible only to their a
     await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "사이드바 기본값 복원", exact: true }).click();
-    await expect.poll(widgetOrder).toEqual(["cooperation", "memo", "shared", "recurring"]);
+    await expect.poll(widgetOrder).toEqual(["cooperation", "shared", "memo", "recurring"]);
     await expect(mailbox).toBeVisible();
     expect(fixture.commands).toHaveLength(0);
   } finally {
