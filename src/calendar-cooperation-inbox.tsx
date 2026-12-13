@@ -232,7 +232,7 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
             showRequests(other, "attention");
             focusRow(0);
           }}>
-            {stageHelpDirections[other]}에서 처리할 항목 {counts[other]}건 보기
+            {`${stageHelpDirections[other]}에서 처리할 항목 ${counts[other]}건 보기`}
           </button>}
         </>}
         {(!dot || !stage) && <p role="status">협조 요청을 불러오는 중입니다.</p>}

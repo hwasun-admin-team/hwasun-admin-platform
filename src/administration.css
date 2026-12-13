@@ -671,6 +671,14 @@
   .admin-app .admin-topbar { gap: .35rem; padding-inline: .625rem; }
   .admin-topbar-brand { gap: .25rem; }
   .admin-app .admin-topbar-actions { gap: .3rem; }
+  .admin-app .admin-topbar:has(.account-logout) .admin-topbar-actions { flex: none; }
+  .admin-app .admin-topbar:has(.account-logout) .account-nav a:first-of-type {
+    width: 4.25rem;
+    padding-inline: .125rem;
+    justify-content: center;
+    word-break: keep-all;
+    line-height: 1.35;
+  }
 }
 @media screen and (max-width: 23rem) {
   .admin-app:has(#operations-inventory) .admin-topbar {

@@ -1315,7 +1315,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           <span>{progressLabel}</span>
         </div>
         <div className="shared-duty-calendar-agenda-tools">
-          {(pendingOnly || pendingTasks.length < activeTasks.length) && <button type="button" aria-pressed={pendingOnly}
+          {(pendingOnly || activeTasks.length > 0) && <button type="button" aria-pressed={pendingOnly}
             onClick={() => setPendingOnly(value => !value)}>미완료만 보기</button>}
           {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}><WorkflowActionIcon icon="add" />이 날짜에 업무 등록</button>}
         </div>
