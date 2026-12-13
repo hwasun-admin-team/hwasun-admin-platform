@@ -13,6 +13,7 @@ import type { RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindNames, mapNodeState } from "./staff-workflow-map-canvas";
 import { matchesMapGroup, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
+import { WorkMapMeeting } from "./staff-workflow-map-meeting";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { WorkMapSelectionRelations } from "./work-map-selection-relations";
@@ -45,6 +46,9 @@ type Props = {
   actorId: string;
   canManage: boolean;
   focusDutyId: string | null;
+  meetingIds: ReadonlySet<string>;
+  meetingScope: string;
+  onPreviewDuty: (id: string, opener: HTMLButtonElement) => void;
   includeAll?: boolean;
   includeMyCases?: boolean;
   onFocusDuty: (id: string | null) => void;
@@ -82,8 +86,8 @@ function initialChoice(dutyId: string | null): MapChoice | undefined {
 const noLayoutGroups: MapBoardGroup[] = [];
 
 export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks, categoryByDuty, middleTitles, boardEntries, calendarSections, cases, scope, actorId, canManage, focusDutyId, includeAll,
-  includeMyCases, onFocusDuty, onOpenCase: openCase, onOpenDuty: openDuty, onRegister: register, procedures, proceduresUnavailable, onSaveProcedure, onProcedureSaved, reloadToken, onChanged, onDutiesChanged, onPendingChange, active, locked }: Props) {
-  const [read, setRead] = useState<{ api: typeof api; snapshot?: WorkflowMapSnapshot; error?: string }>();
+  meetingIds, meetingScope, onPreviewDuty, includeMyCases, onFocusDuty, onOpenCase: openCase, onOpenDuty: openDuty, onRegister: register, procedures, proceduresUnavailable, onSaveProcedure, onProcedureSaved, reloadToken, onChanged, onDutiesChanged, onPendingChange, active, locked }: Props) {
+  const [read, setRead] = useState<{ api: typeof api; snapshot?: WorkflowMapSnapshot; readAt?: number; error?: string }>();
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const today = seoulToday();
@@ -140,7 +144,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     let current = true;
     setLoading(true);
     void api.map.overview().then(snapshot => {
-      if (current && active()) setRead({ api, snapshot });
+      if (current && active()) setRead({ api, snapshot, readAt: Date.now() });
     }).catch((error: unknown) => {
       if (current && active()) setRead({ api, error: error instanceof Error ? error.message : "업무 연결을 조회하지 못했습니다." });
     }).finally(() => { if (current && active()) setLoading(false); });
@@ -696,6 +700,14 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         </div>
       </div>
       <div className="work-map-collections" hidden={full.expanded && !showTools}>
+      {!full.expanded && !loading && thisRead.readAt && <WorkMapMeeting
+        graph={field} ids={meetingIds} active={active} today={today} readAt={thisRead.readAt}
+        context={[meetingScope, mode === "chart" ? "조직도" : "화이트보드", filterLabels[filter],
+          "예정 회차 " + period.start + " ~ " + period.end,
+          currentSection?.section, middleOptions.find(option => option.key === middleScope)?.label, groupScope && choices.find(entry => entry.id === groupScope)?.title,
+          query.trim() && "검색 “" + query.trim() + "”",
+          visible.length < filtered.length && "현재 펼친 묶음만"].filter(Boolean).join(" · ")}
+        disabled={lockedUi || editing || !!pair || multi} onOpen={onPreviewDuty} />}
       <WorkMapPresets api={api} selected={selectedNodes} tasks={availableTasks} locked={lockedUi} onPendingChange={pending}
         onApply={(rows, additive) => {
           selection.apply(rows, additive); setMulti(true); resetViewFocus();

@@ -73,7 +73,7 @@ export async function seedMap() {
   return { expense, ledger, daily, extra, file };
 }
 
-export async function connect(page: Page, actor: "staff" | "applicant", service: ReturnType<typeof workflowSqlService>) {
+export async function connect(page: Page, actor: "staff" | "applicant" | "operator", service: ReturnType<typeof workflowSqlService>) {
   page.setDefaultTimeout(10_000);
   await scenario(page, actor, []);
   await service.attachRpcs(page, ids[actor], [
