@@ -17,13 +17,19 @@ for (const width of [360, 390, 768, 1440]) {
       dotKey:"dot-run", dotTitle:title, occurrenceOn:null, startOn:today, dueOn:due, done:false, revision:1, canManage:false, canWork:true,
       requesterId:ids.operator, requesterName:"합성 요청자", assigneeId:ids.staff, assigneeName:"합성 협조자", color:"#704198",
       metadata:{leadTeam:"행정팀", expenditure:true, budgetSource:"지자체", paymentMethod:"카드"}, note:"합성 요청", response:"", files:[], sharedFiles:[] };
-    await scenario(page,"staff",[], { dotPlanRpc: (route) => route.fulfill({json:{rows:[item]}}) });
+    let ownReads = 0;
+    await scenario(page, "staff", [], { dotPlanRpc: route => {
+      if (route.request().postDataJSON().p_mode === "mine") ownReads++;
+      return route.fulfill({ json: { rows: [item] } });
+    }});
     const calendar = page.getByRole("region",{name:"업무 캘린더",exact:true});
     const agenda = calendar.locator(".shared-duty-calendar-agenda");
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toBeVisible();
     await expect(agenda).toContainText(oneDay ? "캘린더 표시일" : "협조 마감");
     await expect(agenda).toContainText("협조 처리 필요");
     await expect(agenda).toContainText("협조 진행 1건");
+    await expect(page.getByRole("group", { name: "협조함", exact: true }).locator(".calendar-cooperation-count")).toHaveText("처리 필요 1");
+    expect(ownReads).toBe(1);
     await expect(agenda).not.toContainText(/마감 D-|오늘 마감|기한초과/);
     await expect(agenda).toContainText("행정팀");
     await expect(agenda).toContainText("지자체");
