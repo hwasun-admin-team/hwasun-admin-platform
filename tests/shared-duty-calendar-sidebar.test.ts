@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { calendarCooperationInboxRequested, calendarSharedInboxRequested, parseCalendarSidebarLayout } from "../src/shared-duty-calendar-sidebar";
 
 it("restores only recognized sidebar preferences and fills missing cards", () => {
-  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["cooperation", "memo", "shared", "recurring"], hidden: [] });
+  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["cooperation", "shared", "memo", "recurring"], hidden: [] });
   expect(parseCalendarSidebarLayout("not-json")).toEqual(parseCalendarSidebarLayout(null));
   expect(parseCalendarSidebarLayout(JSON.stringify({
     version: 1, order: ["recurring", "recurring", "unrecognized"], hidden: ["memo", "memo", { private: "ignore" }],

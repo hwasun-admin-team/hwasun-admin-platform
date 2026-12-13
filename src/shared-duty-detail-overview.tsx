@@ -160,8 +160,10 @@ function pendingStages(
 }
 
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
-function showDate(day: string) {
-  return <time dateTime={day}>{date.format(new Date(day))}</time>;
+const monthDay = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
+function showDate(day: string, start?: string) {
+  const format = start?.slice(0, 4) === day.slice(0, 4) ? monthDay : date;
+  return <time dateTime={day}>{format.format(new Date(day))}</time>;
 }
 
 export function DutyDetailOverview({
@@ -173,6 +175,8 @@ export function DutyDetailOverview({
   caseId,
   stage,
   workflowStatus,
+  onGoToStep,
+  locked,
 }: {
   task: SharedDuty;
   completed: boolean;
@@ -182,6 +186,8 @@ export function DutyDetailOverview({
   caseId?: string;
   stage?: DutyStageSnapshot;
   workflowStatus?: string;
+  onGoToStep?: (target: DutyStageTarget) => void;
+  locked?: boolean;
 }) {
   const scope = caseId && stage?.id === caseId ? stage : undefined;
   const resolved = scope?.state === "ready" && scope.dutyId === task.id ? scope : undefined;
@@ -189,9 +195,8 @@ export function DutyDetailOverview({
   const failed = scope?.state === "error" || scope?.state === "ready" && scope.dutyId !== task.id;
   const units = resolved?.unitProgress;
   const percent = units?.total ? (units.done === units.total ? 100 : Math.min(99, Math.round((100 * units.done) / units.total))) : null;
-  const status = completed ? "완료" : "진행 중";
+  const stepKey = !completed && onGoToStep ? resolved?.currentKey : undefined;
   const caption =
-    (!caseId && (workflowStatus || "연결된 진행 단계 없음")) ||
     (loading
       ? "단계 확인 중"
       : failed
@@ -209,9 +214,8 @@ export function DutyDetailOverview({
   const { startOn: start, dueOn: end } = schedule;
   const times = startTime && endTime ? `${startTime}–${endTime}` : startTime ? `시작 ${startTime}` : endTime ? `종료 ${endTime}` : "";
   return (
-    <div className="duty-detail-overview">
-      <div className="duty-detail-stage-progress" role="group" aria-label="업무 진행 상황">
-        {percent !== null ? (
+    <div className="duty-detail-overview" data-without-progress={percent === null || undefined}>
+      {percent !== null && <div className="duty-detail-stage-progress" role="group" aria-label="업무 진행 상황">
           <div
             className="duty-detail-progress-ring"
             role="progressbar"
@@ -224,27 +228,29 @@ export function DutyDetailOverview({
           >
             <strong aria-hidden="true">{percent}%</strong>
           </div>
-        ) : (
-          <strong className="duty-detail-state">{status}</strong>
-        )}
         <small>{caption}</small>
-      </div>
+      </div>}
       <div className="duty-detail-overview-body">
         <dl>
-          <div>
-            <dt>주관</dt>
-            <dd>{dutyOwnerLabel(task) ?? "미지정"}</dd>
+          <div className="duty-current-step">
+            <dt>현재 단계</dt>
+            <dd>{stepKey && onGoToStep ?
+              <button type="button" aria-label={current + " 단계로 이동"} disabled={locked}
+                onClick={() => onGoToStep({ stepKey })}>
+                <span>{current}</span><span aria-hidden="true">이동 ↓</span>
+              </button> : (percent === null && caseId && (loading || failed) ? caption : current)}
+              {percent === null && caseId && !loading && !failed && <small className="duty-progress-note">{caption}</small>}</dd>
           </div>
           <div>
             <dt>담당자</dt>
             <dd>{dutyAssigneeLabel(task)}</dd>
           </div>
           <div>
-            <dt>일정</dt>
-            <dd>
+            <dt>{start && end && start !== end ? "기간" : end ? "마감" : "일정"}</dt>
+            <dd className="duty-detail-dates">
               {start && end && start !== end ? (
                 <>
-                  {showDate(start)} {startTime} – {showDate(end)} {endTime}
+                  {showDate(start)} {startTime} – <span>{showDate(end, start)} {endTime} 마감</span>
                 </>
               ) : end ? (
                 showDate(end)
@@ -256,14 +262,14 @@ export function DutyDetailOverview({
               {!(start && end && start !== end) && times && <> · {times}</>}
             </dd>
           </div>
-          <div>
-            <dt>현재 단계</dt>
-            <dd>{current}</dd>
-          </div>
-          <div>
+          {dutyOwnerLabel(task) && <div>
+            <dt>주관</dt>
+            <dd>{dutyOwnerLabel(task)}</dd>
+          </div>}
+          {budget.expenditure != null && <div>
             <dt>예산·결제</dt>
             <dd>{dutyBudgetSummary(budget)}</dd>
-          </div>
+          </div>}
         </dl>
       </div>
     </div>
