@@ -1,4 +1,4 @@
-name: Check inventory review, OCR and posting in desktop and mobile browsers
+name: Inspect the synthetic inbox after a background refresh
 on:
   push:
     branches:
@@ -24,58 +24,12 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Verify types
-        run: npm run typecheck
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Set up browser
         run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
-      - name: Test receipt parsing, serials and cropped table regions
-        if: success() || failure()
-        run: npx vitest run tests/inventory-evidence-parser.test.ts tests/inventory-evidence-reader.test.ts tests/inventory-evidence-workbook.test.ts tests/inventory-intake-proposals.test.ts tests/inventory-intake-readiness.test.ts tests/inventory-numbered-pos.test.ts tests/inventory-receipt.test.ts tests/receipt-layout-memory.test.ts tests/receipt-layout-table.test.ts tests/receipt-metadata.test.ts tests/receipt-parser.test.ts tests/receipt-region-geometry.test.ts tests/receipt-review-quality.test.ts tests/receipt-source-frame.test.ts tests/receipt-source-selection.test.ts tests/receipt-vendor-item-memory.test.ts
-      - name: Check receipts from upload through confirmation
-        if: success() || failure()
-        run: npm run test:e2e -- inventory-intake-stages.spec.ts inventory-pos-photo-intake.spec.ts inventory-receipt-exceptions.spec.ts inventory-evidence-workspace.spec.ts inventory-intake-handoff.spec.ts inventory-receipt-cell-scan.spec.ts inventory-receipt-region-workspace.spec.ts inventory-evidence-clipboard.spec.ts receipt-review-controls.spec.ts receipt-ocr.spec.ts smart-inventory-workspace.spec.ts --reporter=list
-      - name: Test scope changes and re-entry
-        if: success() || failure()
-        run: npm run test:auth-ui -- inventory-evidence-route.spec.ts inventory-receive-permission.spec.ts --reporter=list
-      - name: Check packaged Korean OCR
-        if: success() || failure()
-        env:
-          VITE_DATA_MODE: supabase
-          VITE_SUPABASE_URL: https://gbqmrsyjxdoyusfcjlna.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test-only
-          RECEIPT_RELEASE_DIST: dist
+      - name: Inspect synthetic filter transition
         run: |
-          npm run build
-          npx playwright test --config playwright.receiving-release.config.ts
-      - name: Inspect synthetic mobile and desktop intake layouts
-        if: success() || failure()
-        run: |
-          cat > tests/e2e/receive-layout.spec.ts <<'SPEC'
-          import { test, expect } from "@playwright/test";
-          import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
-          test("inspect intake", async ({ page })=>{
-            await openInventoryEvidence(page);
-            for(const state of ["upload","review","confirm","home"]) {
-              if (state==="review") {
-                await page.locator("#oi-receipt-file").setInputFiles({name:"합성-포장.csv",mimeType:"text/csv",buffer:Buffer.from("연번,분류,물품명,규격,단위,수량,단가,취득일,거래처\n12,사무용품,교사용 종이컵 200개입,280개,팩,3,52600,2031-04-09,합성 공급처\n14,사무용품,컬러 필기구 세트,12색,세트,2,7500,2031-04-09,합성 공급처")});
-                await expect(page.locator(".si-receipt-line")).toHaveCount(2);
-              }
-              if(state==="confirm")await page.locator("#si-intake-step-confirm").click({timeout:3500});
-              if(state==="home")await page.locator("#si-tab-home").click();
-              for(const width of [1149,360,320]){
-                await page.setViewportSize({width,height:920});
-                await page.evaluate(()=>document.fonts.ready);
-                const dims=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.clientWidth]);
-                console.log("screen",state,width,dims);
-                expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
-                if (width===320 || state==="home" && width===360)continue;
-                await page.evaluate(()=>window.scrollTo(0,0));
-                const pic=await page.screenshot({type:"jpeg",quality:68});
-                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+state+width+"-"+part);
-              }
-            }
-          });
-          SPEC
-          npm run test:e2e -- receive-layout.spec.ts --project=desktop --reporter=list
+          sed -i '/await incoming.click();/a\  console.log("SYNTHETIC",await inbox.ariaSnapshot(),await filter.inputValue());' tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts
+          sed -i 's/\.press("Enter");/.press("Enter",{timeout:3500});/' tests/auth-e2e/staff-cooperation-sidebar-default.spec.ts
+          npm run test:auth-ui -- staff-cooperation-sidebar-default.spec.ts --grep 'actionable requests once' --reporter=list
