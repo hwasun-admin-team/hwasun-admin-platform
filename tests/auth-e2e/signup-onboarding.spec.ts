@@ -190,6 +190,46 @@ for (const [width, height] of [[320, 640], [360, 740], [390, 844], [1440, 900]])
   });
 }
 
+for (const [width, height, percent] of [
+  [320, 568, 100], [320, 640, 100], [360, 740, 100],
+  [640, 320, 100], [360, 740, 125], [1440, 900, 100],
+]) {
+  test(`signup guidance starts at its title and returns to visible help at ${width}x${height} ${percent}%`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockOnboarding(context);
+    await page.goto("/");
+    if (percent !== 100) await page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
+    await page.locator("#show-signup").click();
+    await fillSignup(page);
+    await submitSignup(page);
+    const dialog = page.locator('#auth-guidance-dialog[data-stage="signup-sent"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute("aria-labelledby", "auth-guidance-title");
+    const readable = (el: HTMLElement | SVGElement) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    };
+    const heading = dialog.getByRole("heading", { name: "가입 메일을 확인해 주세요" });
+    expect(await heading.evaluate(readable)).toBe(true);
+    expect(await dialog.evaluate(el => el.scrollTop)).toBe(0);
+    const close = dialog.getByRole("button", { name: "로그인 화면으로" });
+    if (width === 1440) await expect(close).toBeFocused();
+    if (await heading.evaluate(el => el === document.activeElement)) await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "재발송 방법 보기" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const help = page.locator("#confirmation-help");
+    await expect(help).toBeFocused();
+    await expect.poll(() => help.evaluate(readable)).toBe(true);
+    await expect(page.locator("#resend-confirmation")).toBeDisabled();
+    expect(api.signups).toHaveLength(1);
+    expect(api.reads).toEqual([]);
+    expect(api.blocked).toEqual([]);
+  });
+}
+
 test("mobile signup and its required-field dialog fit a narrow screen and remain keyboard accessible", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mockOnboarding(context);
