@@ -1672,36 +1672,38 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       notifyCalendarSaved({ projectId, userId });
       refreshOtherWindow();
     }} />}
-    {!calendarExpanded && onBoardChange && <>
-      {dutyNavigation(false)}
-      {navigationHost && createPortal(dutyNavigation(true), navigationHost)}
-    </>}
-    {!boardOpen && <div className="shared-duty-navigation shared-duty-toolbar">
-      <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
-        {!onBoardChange && <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>}
-        {displayLinks.map(link => <button key={link.view} type="button" disabled={archiveBusy}
-          aria-controls={groupsId} aria-pressed={display === link.view} aria-label={link.label}
-          onClick={() => changeDisplay(link.view)}>
-          <WorkflowActionIcon icon={link.icon} />
-          <span className="shared-duty-nav-label">{link.label}</span>
-          <span className="shared-duty-nav-short" aria-hidden="true">{link.short}</span>
-        </button>)}
-        <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "category"} aria-label="분류 설정 · 하위업무 카테고리 결정" title="하위업무 카테고리 결정" onClick={() => changeDisplay("category")}><WorkflowActionIcon icon="settings" />분류 설정</button>
-      </div>
-      <div className="shared-duty-actions" role="group" aria-label="업무 도구">
-        {!!completionRecords.length && <button type="button" onClick={showCompleted}>완료 기록 {completionRecords.length}건</button>}
-        {snapshot?.trashAvailable && <button type="button" ref={trashOpener} className="shared-duty-trash-trigger" aria-label="업무 휴지통"
-          aria-haspopup="dialog" disabled={blocked || formOpen} onClick={() => setTrashScope(trashApi)}>
-          <WorkflowActionIcon icon="trash" />휴지통
-        </button>}
-        <WorkflowActionButton icon="refresh" label="새로고침" disabled={blocked} onClick={refresh} />
-        <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
-          disabled={!snapshot || blocked || (manager && !snapshot.assignees.length)}
-          onClick={() => { if (formOpen) dismissForm(); else { setFeedback(""); setFormOpen(true); } }}>
-          <WorkflowActionIcon icon="add" />{manager ? "업무 배정" : "내 업무 등록"}
-        </button>
-      </div>
-    </div>}
+    <div className="shared-duty-viewbar">
+      {!calendarExpanded && onBoardChange && <>
+        {dutyNavigation(false)}
+        {navigationHost && createPortal(dutyNavigation(true), navigationHost)}
+      </>}
+      {!boardOpen && <div className="shared-duty-navigation shared-duty-toolbar">
+        <div className="shared-duty-range shared-duty-display" role="group" aria-label="업무 표시 방식">
+          {!onBoardChange && <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "calendar"} onClick={() => changeDisplay("calendar")}>캘린더</button>}
+          {displayLinks.map(link => <button key={link.view} type="button" disabled={archiveBusy}
+            aria-controls={groupsId} aria-pressed={display === link.view} aria-label={link.label}
+            onClick={() => changeDisplay(link.view)}>
+            <WorkflowActionIcon icon={link.icon} />
+            <span className="shared-duty-nav-label">{link.label}</span>
+            <span className="shared-duty-nav-short" aria-hidden="true">{link.short}</span>
+          </button>)}
+          <button type="button" disabled={archiveBusy} aria-controls={groupsId} aria-pressed={display === "category"} aria-label="분류 설정 · 하위업무 카테고리 결정" title="하위업무 카테고리 결정" onClick={() => changeDisplay("category")}><WorkflowActionIcon icon="settings" />분류 설정</button>
+        </div>
+        <div className="shared-duty-actions" role="group" aria-label="업무 도구">
+          {!!completionRecords.length && <button type="button" onClick={showCompleted}>완료 기록 {completionRecords.length}건</button>}
+          {snapshot?.trashAvailable && <button type="button" ref={trashOpener} className="shared-duty-trash-trigger" aria-label="업무 휴지통"
+            aria-haspopup="dialog" disabled={blocked || formOpen} onClick={() => setTrashScope(trashApi)}>
+            <WorkflowActionIcon icon="trash" />휴지통
+          </button>}
+          <WorkflowActionButton icon="refresh" label="새로고침" disabled={blocked} onClick={refresh} />
+          <button type="button" ref={openButton} className="shared-duty-primary" aria-expanded={formOpen}
+            disabled={!snapshot || blocked || (manager && !snapshot.assignees.length)}
+            onClick={() => { if (formOpen) dismissForm(); else { setFeedback(""); setFormOpen(true); } }}>
+            <WorkflowActionIcon icon="add" />{manager ? "업무 배정" : "내 업무 등록"}
+          </button>
+        </div>
+      </div>}
+    </div>
     <section className="shared-duty-top-panel" id={calendarPanelId} hidden={boardOpen} tabIndex={-1}
       role={onBoardChange ? "tabpanel" : undefined} aria-label={calendarExpanded ? "내 캘린더" : undefined}
       aria-labelledby={onBoardChange && !calendarExpanded ? "shared-duty-view-calendar" : undefined}>

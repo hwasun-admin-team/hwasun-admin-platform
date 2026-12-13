@@ -1069,14 +1069,15 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     onDrag: startDrag, onDragPoint: dragAtPoint,
   };
   const showPicker = memo.enabled || !!onRegisterDate || !!onOpenTask;
+  const summarySlot = showRight && <div ref={compactSummary} className="calendar-shared-slot" />;
   return <section className="shared-duty-calendar" aria-label="업무 캘린더" aria-busy={busy}
     data-has-rail={showRail || overdueTasks.length > 0 || undefined} data-has-right-rail={showRight || undefined}
     data-has-cooperation-inbox={!!cooperationInbox || undefined} data-dragging={dragging || undefined}>
-      {scopeControls && <div className="shared-duty-view-controls shared-calendar-scope-toolbar">
+      {scopeControls ? <div className="shared-duty-view-controls shared-calendar-scope-toolbar">
         {scopeControls}
         <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
-      </div>}
-      {showRight && <div ref={compactSummary} className="calendar-shared-slot" />}
+        {summarySlot}
+      </div> : summarySlot}
       {onOpenTask && <section className="shared-calendar-task-search" aria-label="캘린더 업무 검색">
         <div className="shared-calendar-search-line">
           <label><span>업무 검색</span><input ref={searchInput} type="search" value={search} placeholder="업무명 또는 초성" maxLength={160}

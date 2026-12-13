@@ -73,6 +73,10 @@ for (const [width, actor, lead] of [
       if (width <= 720) {
         await expect(toggle).toHaveAttribute("aria-expanded", "false");
         expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        if (phone) {
+          const filter = (await cal.locator(".shared-calendar-signal-filters > summary").boundingBox())!;
+          expect(Math.abs((await toggle.boundingBox())!.y - filter.y)).toBeLessThan(10);
+        }
         expect((await box.boundingBox())!.y).toBeLessThan((await cal.locator(".shared-duty-calendar-board").boundingBox())!.y);
         await press(toggle);
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -88,9 +92,10 @@ for (const [width, actor, lead] of [
       const row = box.getByRole("button").filter({ hasText: shared.title });
       await expect(row).toContainText("오늘 마감");
       await expect(row).toContainText(peer.name);
-      await row.scrollIntoViewIfNeeded();
+      await row.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
       await row.focus();
       const initial = await page.evaluate(() => scrollY);
+      expect(initial).toBeGreaterThan(0);
       await press(row);
       const detail = show(shared.title);
       await expect(detail).toBeVisible();
