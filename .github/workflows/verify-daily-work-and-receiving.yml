@@ -1,0 +1,73 @@
+name: Check calendar, archive and cooperation flows
+on:
+  push:
+    branches:
+      - collab/wngk1149-spec/verify-daily-work-and-receiving-20261213
+permissions:
+  contents: read
+jobs:
+  browser-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ac0cac2cf9ab45072f2396dd73e99c99cd341ba0
+          persist-credentials: false
+      - name: Verify exact source
+        run: test "$(git rev-parse HEAD)" = "ac0cac2cf9ab45072f2396dd73e99c99cd341ba0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify types
+        run: npm run typecheck
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Set up browser
+        run: node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROMIUM_PATH=' + chromium.executablePath())" >> "$GITHUB_ENV"
+      - name: Test daily workspace and material search
+        run: npx vitest run tests/shared-duty-calendar-sidebar.test.ts tests/shared-duty-calendar-signals.test.ts tests/staff-workflow-material-library-api.test.ts tests/staff-workflow-material-library-db.test.ts tests/staff-workflow-files-api.test.ts
+      - name: Test focused calendar and archive workflows
+        if: success() || failure()
+        run: npm run test:auth-ui -- staff-duty-inbox-calendar.spec.ts staff-cooperation-sidebar-default.spec.ts staff-workflow-stage-inbox.spec.ts staff-workflow-archive-layout.spec.ts staff-workflow-archive-materials.spec.ts staff-workflow-material-library.spec.ts staff-workflow-upload.spec.ts staff-duty-drawer-dismissal.spec.ts --reporter=list
+      - name: Check calendar regressions
+        if: success() || failure()
+        run: npm run test:auth-ui -- common-staff-duty.spec.ts --grep 'scheduled children stay in their parent|personal calendar opens first|calendar day memos persist' --reporter=list
+      - name: Check synthetic desktop and mobile layouts
+        if: success() || failure()
+        run: |
+          cat > tests/auth-e2e/daily-layout.spec.ts <<'SPEC'
+          import { test, expect } from "@playwright/test";
+          import { seoulToday } from "../../src/directory-presentation";
+          import { scenario, seedCase, seedStep, activeId, managerName, staffName, recordedAt } from "./staff-workflow-fixture";
+          import { accessFixtureIds as ids } from "../account-access-route-fixture";
+          test("inspect synthetic daily layout", async ({ page }) => {
+            const rows = Array.from({length:6},(_,i)=>({
+              id:"501e1260-093a-4978-b97a-0128c699906"+i,caseId:activeId,caseTitle:["교육 물품 구입","월말 증빙 제출","교육과정 개편","현장학습 점검","원본 확인","수업일지"][i],
+              stepKey:seedStep.key,stepTitle:"준비",dotKey:null,dotTitle:null,senderId:ids.operator,senderName:managerName,recipientId:ids.staff,recipientName:staffName,state:"requested",
+              note:"합성 검토 요청",response:"",requestedAt:recordedAt,answeredAt:null,resolvedAt:null,resolverName:null,files:[],canAnswer:true,canResolve:false,canOpenCase:true
+            }));
+            await page.setViewportSize({width:1149,height:909});
+            await scenario(page,"staff",[{...seedCase(false),dueOn:seoulToday()}],{helpRpc:(route,rpc)=>route.fulfill({json:rpc.endsWith("_count_v1")?6:rpc.endsWith("_messages_v1")?[]:rows})});
+            await expect(page.locator(".calendar-cooperation-row").first()).toBeVisible();
+            for(const width of [1149,1109,360,320]){
+              await page.setViewportSize({width,height:909});
+              await page.evaluate(()=>document.fonts.ready);
+              const sidebar = page.locator(".shared-calendar-sidebar");
+              const dims = await sidebar.evaluate(el=>[document.documentElement.scrollWidth,el.clientWidth,el.scrollWidth]);
+              console.log("screen",width,dims);
+              expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
+              expect.soft(dims[2]).toBeLessThanOrEqual(dims[1]+1);
+              if(width===1149||width===360){
+                const pic = width===1149?await page.screenshot({type:"jpeg",quality:74}):await sidebar.screenshot({type:"jpeg",quality:75});
+                for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+width+"-"+part);
+              }
+            }
+          });
+          SPEC
+          npm run test:auth-ui -- daily-layout.spec.ts --reporter=list
