@@ -3160,6 +3160,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   });
   const evidenceInput = <EvidenceImportPanel w={w} stage={stage} />;
   const photographic = activeDocument && supportsRegion(activeDocument.file) ? activeDocument : undefined;
+  const inspection = photographic && !scanning && (photographic.status === "ready" || photographic.status === "error")
+    ? inspectReceipt(r.lines, exceptions, photographic.ocrReview) : undefined;
   const rowSource = photographic ? (line: Pick<ReceiptLine, "key" | "raw" | "evidence">, defaultExpanded = false) =>
     <ReceiptRowSource file={photographic.file} lineKey={line.key} marks={photographic.cellMarks ?? []} defaultExpanded={defaultExpanded}
       sourceRegion={line.evidence?.source.region} sourcePage={line.evidence?.source.page} sourceRow={line.evidence?.source.row} raw={line.raw} /> : undefined;
@@ -3269,10 +3271,10 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     {stage === "review" && !scanning && photographic && photographic.status !== "saved" &&
       (tableOpen || photographic.regionResult
         ? <EvidenceRegionReview w={w} document={photographic} open={tableOpen} setOpen={setTableOpen} />
-        : (photographic.status === "ready" || photographic.status === "error") && <ReceiptInspectionPanel
+        : inspection && <ReceiptInspectionPanel
           key={photographic.id + ":" + r.id} disabled={locked || !!pendingSource} file={photographic.file}
           firstFailed={photographic.firstRead === "failed" && !photographic.tableAccepted}
-          report={inspectReceipt(r.lines, exceptions, photographic.ocrReview)} names={r.lines.map(line => line.name)}
+          report={inspection} names={r.lines.map(line => line.name)}
           read={w.options.compareEvidenceCells} afterTable={!!photographic.tableAccepted}
           onTable={w.options.readEvidenceRegion ? () => { if (metadataCurrent()) setTableOpen(true); } : undefined}
           saved={!!photographic.reviewCopy && !r.linkedOrder && !photographic.reviewCopy.draft.linkedOrder && !r.evidenceId &&
@@ -3347,7 +3349,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     {!!r.warnings.length && <details className="si-review-warnings"><summary>검수 참고사항 {r.warnings.length}건</summary><ul>{r.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
     </fieldset>}
     {!scanning && activeDocument && r.lines.some(line => line.name.trim()) && <ReceiptReviewPrintButton
-      key={`print:${activeDocument.id}`} filename={activeDocument.file.name} date={r.date} vendor={r.vendor} reference={r.reference}
+      key={`print:${activeDocument.id}:${r.id}`} fileId={activeDocument.id} issues={issues} inspection={inspection}
+      filename={activeDocument.file.name} date={r.date} vendor={r.vendor} reference={r.reference}
       lines={r.lines} saved={activeDocument.status === "saved"} disabled={!w.canPrepareEvidence() || !!pendingSource || !!activeDocument.regionResult} />}
   </>;
   const reviewForm = <form id="oi-purchase-form" onSubmit={event => {

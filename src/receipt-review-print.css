@@ -1,7 +1,117 @@
 .receipt-review-print { display: none; }
-
+.receipt-review-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.smart-inventory .receipt-review-controls button { min-height: 44px; max-width: 100%; white-space: normal; }
+.smart-inventory .receipt-review-controls button[aria-expanded="true"] { background: #e1f0ec; color: #114e43; }
+.receipt-review-preview {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid #abc9c1;
+  padding: clamp(10px, 2vw, 22px);
+  border-radius: 10px;
+  background: white;
+  color: #143e38;
+  overflow-wrap: anywhere;
+}
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-heading img { width: 36mm; max-width: 100%; height: auto; }
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-heading h2 { margin: 0; font-size: 17pt; }
+:is(.receipt-review-preview,.receipt-review-print) p { margin: 2mm 0; }
+:is(.receipt-review-preview,.receipt-review-print) dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1mm 4mm;
+  margin: 3mm 0;
+}
+:is(.receipt-review-preview,.receipt-review-print) dd { margin: 0; }
+:is(.receipt-review-preview,.receipt-review-print) small { display: block; }
+:is(.receipt-review-preview,.receipt-review-print) ul { margin-block: 4px; padding-inline-start: 18px; }
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-changes h3 { font-size: 1em; margin-bottom: 4px; }
+.receipt-review-preview .receipt-review-alert { color: #834108; font-weight: 700; }
+.receipt-review-preview .receipt-review-edition { color: #456660; font-size: .9rem; }
+.receipt-review-preview .receipt-review-scroll { overflow: auto; max-height: 60dvh; }
+.receipt-review-preview .receipt-review-scroll:focus-visible { outline: 3px solid #205c51; outline-offset: -3px; }
+.smart-inventory .receipt-review-preview table { width: 100%; min-width: 780px; border-collapse: collapse; }
+.smart-inventory .receipt-review-preview :is(td,th) {
+  padding: 8px;
+  border: 1px solid #c5d9d4;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.smart-inventory .receipt-review-preview thead th { position: sticky; top: 0; background: #eaf5f2; z-index: 1; }
+.smart-inventory .receipt-review-preview tbody th { min-width: 9em; }
+.smart-inventory .receipt-review-preview td:nth-child(n+5) { text-align: right; font-variant-numeric: tabular-nums; }
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-source { display: inline; font-weight: 400; }
+.receipt-review-caption { font-weight: 700; }
+:is(.receipt-review-preview,.receipt-review-print) .receipt-review-alert { word-break: keep-all; }
+.receipt-review-preview p { word-break: keep-all; }
+@media screen and (max-width: 820px) {
+  .smart-inventory .receipt-review-preview table, .smart-inventory .receipt-review-preview tbody {
+    display: block;
+    min-width: 0;
+  }
+  .smart-inventory .receipt-review-preview thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .smart-inventory .receipt-review-preview tr {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid #abc9c1;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .smart-inventory .receipt-review-preview tbody :is(td,th) {
+    min-width: 0;
+    border: none;
+    padding: 6px 10px;
+    font-size: 1rem;
+    line-height: 1.45;
+    text-align: left;
+  }
+  .smart-inventory .receipt-review-preview tbody th {
+    grid-column: 1 / -1;
+    background: #eaf5f2;
+  }
+  .smart-inventory .receipt-review-preview td::before {
+    content: attr(data-field);
+    display: block;
+    color: #47615b;
+    font-size: .84rem;
+    font-weight: 400;
+  }
+  .smart-inventory .receipt-review-preview td:nth-child(3) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-weight: 700;
+  }
+  .smart-inventory .receipt-review-preview td:nth-child(n+7) { background: #f2f6f5; }
+  .smart-inventory .receipt-review-preview dl { column-gap: 8px; }
+}
 @media print {
-  @page receipt-review { size: A4 portrait; margin: 12mm; }
+  @page receipt-review { size: A4 portrait !important; margin: 12mm !important; }
+  html:has(body > .receipt-review-print),
+  body:has(> .receipt-review-print) { background: white !important; }
+  body:has(> .receipt-review-print) {
+    page: receipt-review !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body:has(> .receipt-review-print) > #app,
   body:has(> .receipt-review-print) > :not(.receipt-review-print) { display: none !important; }
   body > .receipt-review-print {
     display: block !important;
@@ -11,17 +121,16 @@
     font: 10pt/1.4 "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
     overflow-wrap: anywhere;
   }
-  .receipt-review-print h1 { margin: 0; font-size: 17pt; }
-  .receipt-review-print p { margin: 2mm 0; }
-  .receipt-review-print dl { display: grid; grid-template-columns: max-content 1fr; gap: 1mm 4mm; margin: 3mm 0; }
-  .receipt-review-print dd { margin: 0; }
   .receipt-review-print table { width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; font-size: 9pt; }
-  .receipt-review-print caption { text-align: left; margin: 2mm 0; }
+  .receipt-review-print .receipt-review-caption { break-after: avoid; }
   .receipt-review-print thead { display: table-header-group; }
-  .receipt-review-print tr { break-inside: avoid; }
-  .receipt-review-print th, .receipt-review-print td { padding: 1.6mm; border: 1px solid #777; text-align: left; vertical-align: top; }
-  .receipt-review-print th:nth-child(2) { width: 20%; }
-  .receipt-review-print th:nth-child(4) { width: 10%; }
-  .receipt-review-print td:nth-child(n+4) { text-align: right; }
-  .receipt-review-print small { display: block; }
+  .receipt-review-print tr, .receipt-review-print li { break-inside: avoid; }
+  .receipt-review-print .receipt-review-changes h3 { break-after: avoid; }
+  .receipt-review-print th, .receipt-review-print td { padding: 1.2mm; border: 1px solid #777; text-align: left; vertical-align: top; }
+  .receipt-review-print th:nth-child(1) { width: 19%; }
+  .receipt-review-print th:nth-child(3) { width: 18%; }
+  .receipt-review-print th:nth-child(5) { width: 9%; }
+  .receipt-review-print td:nth-child(n+5) { text-align: right; }
+  .receipt-review-print small { font-size: 8.5pt; font-weight: 400; }
+  .receipt-review-print .receipt-review-alert { font-weight: bold; }
 }
