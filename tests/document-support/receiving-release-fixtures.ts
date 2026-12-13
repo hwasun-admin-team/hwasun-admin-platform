@@ -143,7 +143,7 @@ export async function syntheticThermalTable(page: Page, variant: "fading" | "wra
 }
 
 export const multipageTitles = ["방수 네임펜", "흰색 도화지", "인쇄용지", "자석 클립", "천연 지우개", "교육용 퍼즐"];
-export async function syntheticNumberedPages() {
+export async function syntheticNumberedPages(fontSize = 15) {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   // The full training font has an ambiguous word separator in the text map.
@@ -151,7 +151,7 @@ export async function syntheticNumberedPages() {
   const font = await document.embedFont(await readFile(fontPath), { subset: false });
   for (let index = 0; index < 2; index++) {
     const p = document.addPage([710, 530]);
-    const put = (text: string, x: number, y: number) => p.drawText(text, { x, y, size: 15, font });
+    const put = (text: string, x: number, y: number) => p.drawText(text, { x, y, size: fontSize, font });
     put("합성 비품표", 40, 492); put("2031-04-09", 440, 492);
     const x = [44, 125, 356, 428, 504, 595];
     ["연번", "물품명", "수량", "단위", "단가", "금액"].forEach((text, j) => put(text, x[j], 415));
