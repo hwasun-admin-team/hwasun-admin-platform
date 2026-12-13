@@ -28,6 +28,10 @@ function confirmedHeader(table: InventoryEvidenceTable, vendor: string, scope: R
 /** Used once when a fresh document becomes a draft. Ambiguous matches stay in manual review. */
 export function applyKnownReceiptLayout(preview: InventoryReceiptPreview, scope: ReceiptLayoutScope | null, filename = ""): InventoryReceiptPreview {
   if (!scope || !preview.vendor || !preview.sourceTables?.length) return preview;
+  // A remembered column order cannot recover unreadable characters.
+  if (preview.lines.some(line => line.evidence?.unconfirmedFields?.length) ||
+      (preview.sourceReading === "ocr" && !preview.lines.length &&
+        preview.sourceTables.some(table => table.rows.some(row => row.uncertainCells?.length)))) return preview;
   const lines: InventoryReceiptLine[] = [];
   for (const table of preview.sourceTables) {
     const match = confirmedHeader(table, preview.vendor, scope);

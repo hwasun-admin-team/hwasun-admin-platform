@@ -32,6 +32,10 @@ const paths = {
   map: "m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2Zm6-2v15m6-12v15",
   parent: "M18 18h-5a5 5 0 0 1-5-5V4m-5 5 5-5 5 5",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  camera: "M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  gallery: "M3 4h18v16H3ZM3 17l5-5 4 4 3-3 6 6M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0",
+  folder: "M3 5h7l2 2h9v12H3ZM3 10h18",
+  scan: "M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M3 12h18M7 7v2m4-2v2m6-2v2M7 15v2m6-2v2m4-2v2",
   archive: "M3 4h18v5H3ZM5 9v11h14V9M9 13h6",
   help: "M3 4h18v13H9l-5 4v-4H3Zm4 5h10m-10 4h6",
 };

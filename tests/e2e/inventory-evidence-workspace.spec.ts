@@ -424,7 +424,7 @@ test("applying one page of a scanned statement preserves reviewed quantities on 
   })).toEqual([1, 2]);
 });
 
-test("a scanned receipt requires an amount and explicit confirmation when its specification is absent", async ({ page }) => {
+test("a scanned receipt can keep the amount unknown after explicit confirmation that the specification is absent", async ({ page }) => {
   await setup(page);
   await page.locator("#oi-receipt-file").setInputFiles(png());
   await waitForEvidence(page);
@@ -437,7 +437,12 @@ test("a scanned receipt requires an amount and explicit confirmation when its sp
   const advance = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
   await expect(advance).toBeDisabled();
   await missingSpec.check();
-  await expect(advance).toBeDisabled();
+  await expect(advance).toBeEnabled();
+  await goToReceiptConfirmation(page);
+  await expect(page.getByRole("region", { name: "입고 확정 요약" })).toContainText("입고 금액 미확인");
+  await confirm.check();
+  await expect(register).toBeEnabled();
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
   await page.getByRole("button", { name: "단가 입력", exact: true }).click();
   await expect(price).toBeFocused();
   await price.fill("0");
