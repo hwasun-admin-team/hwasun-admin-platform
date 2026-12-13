@@ -235,10 +235,32 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(page.locator("#si-region-result")).toContainText("겹침 가능 6행 · 새 위치 0행", { timeout: 45000 });
     await page.locator("#si-region-merge").click();
     await expect(guide).toBeVisible();
-    if (!first[5] || await guide.getAttribute("data-pending") !== "0") {
-      await expect(guide).toContainText("6행 물품명");
-      await expect(guide.getByRole("figure")).toBeVisible();
-      await guide.getByRole("button", { name: /^크레파스 확인/u }).click({ timeout: 25000 });
+    // Depending on rasterization the last title may already be correct,
+    // with a weak printed heading left to check. Compare each actual prompt
+    // with the fixture; a heading must never stand in for a name or amount.
+    const checked = new Set<string>();
+    while (await guide.getAttribute("data-pending") !== "0") {
+      const pair = guide.locator(".si-ocr-pair");
+      await expect(pair.getByRole("figure")).toBeVisible();
+      const label = (await pair.locator(":scope > div > strong").first().innerText()).trim();
+      expect(checked.has(label), label).toBe(false);
+      checked.add(label);
+      const header = /^1쪽 · (물품명|수량|단위|단가|금액) 열$/u.exec(label);
+      if (header) {
+        await expect(pair).toContainText("6행에 해당하는 제목");
+        await expect(pair.locator(".si-ocr-choice button strong")).toHaveCount(0);
+        await pair.getByRole("button", {
+          name: "원문에서 ‘" + header[1] + "’ 열 제목 확인", exact: true,
+        }).click({ timeout: 25000 });
+      } else {
+        expect(label).toMatch(/^6행 물품명 · 원문 6번$/u);
+        await pair.getByRole("button", { name: /^크레파스 확인/u }).click({ timeout: 25000 });
+      }
+    }
+    await expect(guide).toHaveAttribute("data-held", "0");
+    for (const row of await page.locator(".si-receipt-line").all()) {
+      await expect(row.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+      await expect(row.getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("500");
     }
     await expect(guide).toHaveAttribute("data-pending", "0");
     expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(fadingTitles);
@@ -298,6 +320,55 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(ordinals).toHaveText(printed);
     expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(multipageTitles);
     await expect(guide).toContainText("원문 연번 3 누락 가능");
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+
+  test("a different PDF type size preserves every word as an individual, pictured choice", async ({ page }) => {
+    const receipt = await openReceiving(page, true);
+    await receipt.input.setInputFiles(await syntheticNumberedPages(13.5));
+    await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 45000 });
+    const guide = page.locator(".si-ocr-guide");
+    await expect(guide).toContainText("원문 연번 3 누락 가능");
+    await expect(receipt.names).toHaveCount(6);
+    const before = await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value));
+    const checked = new Set<number>();
+    for (let i = 0; i < 6 && await guide.getAttribute("data-pending") !== "0"; i++) {
+      const pair = guide.locator(".si-ocr-pair");
+      await expect(pair.getByRole("figure")).toBeVisible();
+      const index = Number((await pair.innerText()).match(/^(\d+)행 물품명/u)![1]) - 1;
+      expect(checked.has(index)).toBe(false);
+      checked.add(index);
+      const title = multipageTitles[index];
+      const option = pair.getByRole("button").filter({ has: page.getByText(title, { exact: true }) });
+      await expect(option, "original words for row " + (index + 1)).toBeEnabled({ timeout: 25000 });
+      if (i === 0) {
+        for (const width of [320, 390, 360]) {
+          await page.setViewportSize({ width, height: 780 });
+          await expect(option).toBeVisible();
+          const layout = await option.evaluate(button => {
+            const name = button.querySelector("strong")!, method = button.querySelector("small")!;
+            const tap = button.getBoundingClientRect();
+            return {
+              oneLine: name.getClientRects().length === 1,
+              separate: name.getBoundingClientRect().bottom <= method.getBoundingClientRect().top,
+              fits: button.scrollWidth <= button.clientWidth + 1 && tap.width >= 44 && tap.height >= 44,
+            };
+          });
+          expect(layout).toEqual({ oneLine: true, separate: true, fits: true });
+        }
+      }
+      if ((await option.innerText()).includes("개별 확인")) {
+        expect(before[index]).not.toBe(title);
+        await expect(guide.locator(".si-ocr-batch li").filter({ hasText: (index + 1) + "행 물품명" })).toHaveCount(0);
+      }
+      await option.click();
+    }
+    await expect(guide).toHaveAttribute("data-pending", "0");
+    await expect(guide).toHaveAttribute("data-held", "0");
+    await expect(page.locator(".si-receipt-line .si-sheet-source-number")).toHaveText(
+      [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n));
+    expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(multipageTitles);
     await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
     expect(receipt.writeAttempts).toEqual([]);
   });

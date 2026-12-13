@@ -258,6 +258,39 @@ describe("isolated original-cell comparison", () => {
       expect(line.cellSources!.name!.pdfTitle).toBeUndefined();
     }
   });
+  it("offers a weak literal PDF word match beside the original, with no automatic write or group vote", async () => {
+    const preview = await read(sheet());
+    const line = preview.lines[0];
+    line.cellSources!.name!.raw = line.name = "흰색⺟도화지";
+    const before = structuredClone(line.evidence);
+    const reads = [
+      { mode: "7" as const, raw: "흰색 도화지", clear: false },
+      { mode: "6" as const, raw: "흰색. 도화지", clear: false },
+    ];
+    await comparePdfNames(preview, new File(["pdf"], "sample.pdf"), async (_file, requests) =>
+      requests.map(({ id }) => ({ id, reads })), () => {});
+    const input = { ...line, key: "row", itemId: "", quantity: String(line.quantity), unitPrice: String(line.unitPrice) };
+    const [target] = inspectReceipt([input], []).targets;
+    const reading = { id: target.id, reads: structuredClone(reads) };
+    const options = probeChoices(target, reading);
+    expect(options.candidates).toEqual([{ value: "흰색 도화지", methods: ["PDF 글자와 한 줄 일치 · 개별 확인"] }]);
+    expect(options.unanimous).toBe(false);
+    expect(line.name).toBe("흰색⺟도화지");
+    expect(line.cellSources!.name!.pdfTitle).toBeUndefined();
+    expect(line.evidence).toEqual(before);
+    expect(probeChoices(target, { ...reading, id: "stale" }).candidates).toEqual([]);
+    for (const change of [
+      { fixed: true }, { ambiguous: true }, { region: undefined }, { pdfReads: undefined },
+      { value: "흰색⺟도화즤" }, { value: "흰색⺟⺟도화지" }, { value: "흰색⺟도화지2" },
+      { field: "quantity" as const }, { field: "unit" as const },
+    ]) expect(probeChoices({ ...target, ...change }, reading).candidates).toEqual([]);
+    const changed = inspectReceipt([{ ...input, name: "흰색⺟도화지", cellSources: {
+      ...input.cellSources, name: { ...input.cellSources!.name!, raw: "다른⺟도화지" },
+    } }], []).targets[0];
+    expect(probeChoices(changed, reading).candidates).toEqual([]);
+    const other = [reads[0], { ...reads[1], raw: "다른 종이" }];
+    expect(probeChoices(target, { ...reading, reads: other }).candidates).toEqual([]);
+  });
   it("isolates malformed text-layer glyphs before normalization and offers only corroborated readings", async () => {
     const [line] = await linesFor(sheet());
     line.name = "천연⺟지우개";

@@ -146,7 +146,8 @@ export function inspectReceipt(lines: readonly InspectionLine[],
         : "원본과 명암 보정 후 읽은 값이 다릅니다.";
       const table = line.tableChoices?.[field];
       if (table) reason = value ? "기존 값과 새 표가 다릅니다. 원본과 대조하세요." : "새 표에서 빈칸의 후보를 찾았습니다.";
-      const pdf = !table && field === "name" && cell?.pdfReads ? cell : undefined;
+      const pdf = !table && field === "name" && cell?.pdfReads &&
+        (!badGlyph || cell.raw === value) ? cell : undefined;
       if (pdf?.pdfTitle === value && value) reason = "PDF 글자와 두 번 읽은 원본의 띄어쓰기를 대조하세요.";
       if (badGlyph) reason = "문자 정보가 깨져 있습니다. 원본 그림과 다시 읽은 후보를 대조하세요.";
       if (!reason && !held) continue;
@@ -187,6 +188,25 @@ export function probeText(field: ReceiptProbeField, raw: string): string {
   return (field === "quantity" ? n > 0 && n <= 1_000_000 : n <= 10_000_000_000) ? String(n) : "";
 }
 
+// A malformed PDF separator sometimes leaves both words intact. The PDF
+// comparison is attached only to an anchored row and two original crops.
+// If just one weak crop literally has those words and a space, make that
+// reading available for a single visual decision. Never repair arbitrary
+// text, derive a number, update the line, or include it in a batch.
+function pdfWordChoice(target: ReviewTarget, reads: ReceiptProbeReading["reads"]) {
+  if (target.field !== "name" || !target.badGlyph || !target.region || !target.pdfReads ||
+      target.tableReading || reads.length !== 2 || target.pdfReads.length !== 2 ||
+      !["6", "7"].every(mode => reads.some(r => r.mode === mode)) ||
+      !reads.every((r, index) => {
+        const original = target.pdfReads![index];
+        return original.mode === r.mode && original.raw === r.raw && original.clear === r.clear;
+      })) return;
+  const words = /^([가-힣]{2,})[\u2E80-\u2FDF\uE000-\uF8FF\uFFFD]([가-힣]{2,})$/u.exec(target.value);
+  if (!words) return;
+  const value = words[1] + " " + words[2];
+  return reads.find(r => r.raw.trim() === value);
+}
+
 export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading) {
   const votes = new Map<string, Set<string>>();
   const add = (raw: string, label: string) => {
@@ -213,12 +233,16 @@ export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading)
       if (read.clear || text === probeText(target.field, target.raw) ||
           reads.some(r => r.mode !== read.mode && text === probeText(target.field, r.raw))) add(read.raw, read.mode === "7" ? "한 줄" : "명암 보정");
     }
+    const match = pdfWordChoice(target, reads);
+    if (match && !votes.has(match.raw.trim())) {
+      add(match.raw, "PDF 글자와 " + (match.mode === "7" ? "한 줄" : "명암 보정") + " 일치 · 개별 확인");
+    }
   }
   const candidates = [...votes].map(([value, methods]) => ({ value, methods: [...methods] }));
   const choice = candidates[0];
   // Never bulk-confirm a number, unit, conflicting reading, or a replacement for an edited value.
   const unanimous = candidates.length === 1 && (target.field === "name" || target.field === "spec") &&
-    !target.held && !target.otherReading && !target.tableReading && choice.methods.length === 3 && reads.length === 2 && reads.every(r => r.clear) &&
+    !target.held && !target.badGlyph && !target.otherReading && !target.tableReading && choice.methods.length === 3 && reads.length === 2 && reads.every(r => r.clear) &&
     (!target.value || target.value === choice.value);
   return { candidates, unanimous };
 }
