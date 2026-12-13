@@ -150,9 +150,25 @@ async function verifyPackReceipt(page: Page, quantity: number) {
   await expect(draft.getByRole("textbox", { name: "물품명", exact: true })).toHaveValue(name);
   await expect(draft.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(quantity));
 
+  // The grouped amount may have been read twice from its printed cell.
+  // Accept only the exact original amounts, separately from the stock check.
+  const recheck = page.getByRole("region", { name: "3차 원본 대조", exact: true });
+  for (const [index, total] of [quantity * 4200, 4 * 3600].entries()) {
+    if (await recheck.locator(".si-ocr-pair strong").filter({ hasText: new RegExp("^" + (index + 1) + "행 금액") }).isVisible()) {
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      await recheck.getByRole("button", { name: new RegExp("^" + total + " 확인") }).click();
+    }
+  }
+
   // Use the real download implemented by the workspace instead of the fixture's label callback.
   await page.evaluate(() => { delete (window as unknown as PhotoWindow).evidenceHarness.workspace.options.downloadLabels; });
   await goToReceiptConfirmation(page);
+  await expect(page.locator("#oi-purchase-confirm")).toBeDisabled();
+  for (const row of [1, 2]) {
+    const units = page.getByRole("group", { name: row + "행 실제 단위 선택", exact: true });
+    await units.getByRole("button", { name: "개", exact: true }).click();
+    if (row === 1) await expect(page.locator("#oi-purchase-confirm")).toBeDisabled();
+  }
   await page.locator("#oi-purchase-confirm").check();
   await page.locator("#si-receive-product-option").check();
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기" });
@@ -299,7 +315,8 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
     }
     await expect(name).toHaveValue(before);
     await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
-    const expectedTitle = packaged && initialSpec === item.spec ? item.name + " " + item.spec : item.name;
+    if (packaged) expect(initialSpec.replace(/×/gu, "x")).toBe(item.spec);
+    const expectedTitle = packaged ? item.name + " " + initialSpec : item.name;
     expect((await name.inputValue()).replace(/\s+/gu, "")).toBe(expectedTitle.replace(/\s+/gu, ""));
     await expect(spec).toHaveValue(initialSpec);
     await expect(rows.nth(index).getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue(String(item.quantity));
@@ -414,7 +431,15 @@ for (const angle of [3.5, -4]) {
       }
     }
     const bulk = page.getByRole("checkbox", { name: /원본에 규격 열 없음/ });
-    await expect(next).toBeDisabled(); await bulk.check(); await expect(next).toBeEnabled();
+    await expect(next).toBeDisabled();
+    await bulk.check();
+    const heading = page.getByRole("button", { name: /원문에서 .*열 제목 확인/ });
+    if (await heading.isVisible()) {
+      await expect(next).toBeDisabled();
+      await expect(heading).toContainText(/단가|수량|금액|품명/);
+      await heading.click();
+    }
+    await expect(next).toBeEnabled();
     const first = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
     await first.uncheck(); await expect(next).toBeDisabled(); await expect(bulk).not.toBeChecked();
     await page.getByLabel("규격(선택)", { exact: true }).first().fill("1상자");

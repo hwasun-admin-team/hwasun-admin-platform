@@ -93,3 +93,72 @@ export async function syntheticReleaseTwoPanelScan(page: Page) {
   }, { panels: scanPanels, font });
   return { name: "synthetic-two-panel-scan.png", mimeType: "image/png", buffer: Buffer.from(encoded, "base64") };
 }
+
+// Synthetic paper only. Text and foreground levels are fixed for repeated OCR comparisons.
+export const fadingTitles = ["합성 클립 세트", "종이 색테이프", "검정 유성펜", "학습용 카드", "인덱스 플래그", "크레파스"];
+export const wrappedTitles = ["투명 서류봉투", "색연필", "교육용 모서리 보호대 대형", "스케치북", "메모지", "종이컵"];
+export async function syntheticThermalTable(page: Page, variant: "fading" | "wrapped") {
+  const font = (await readFile(scanFontPath)).toString("base64");
+  const data = await page.evaluate(async ({ font, titles, fading }) => {
+    const face = new FontFace("ThermalFixture", "url(data:font/woff2;base64," + font + ")");
+    (document.fonts as FontFaceSet & { add(font: FontFace): void }).add(await face.load());
+    await document.fonts.ready;
+    const paper = document.createElement("canvas");
+    paper.width = 1540; paper.height = 1140;
+    const g = paper.getContext("2d")!;
+    g.fillStyle = "#fbfaf5"; g.fillRect(0, 0, paper.width, paper.height);
+    g.fillStyle = "#4a4947"; g.font = "40px ThermalFixture";
+    g.fillText("합성 교육문구점", 570, 94);
+    g.fillText("거래 명세  2031-04-09", 84, 178);
+    const columns = [70, 258, 836, 992, 1135, 1335];
+    ["연번", "물품명", "수량", "단위", "단가", "금액"].forEach((t, j) => g.fillText(t, columns[j], 287));
+    let y = 380;
+    titles.forEach((name, index) => {
+      const wrapped = !fading && index === 2;
+      const row = [String(index + 1), wrapped ? "교육용 모서리" : name, "2", "개", "500", "1000"];
+      row.forEach((text, col) => {
+        g.save();
+        if (fading && col === 1 && index > 0) {
+          g.fillStyle = ["#484746", "#65635f", "#7a7974", "#8a8784", "#938f8c", "#a8a5a3"][index];
+          g.font = "37px ThermalFixture"; g.filter = "blur(1.7px)";
+        }
+        g.fillText(text, columns[col] + (col === 0 || col === 2 ? 20 : 0), y);
+        g.restore();
+      });
+      if (wrapped) { g.fillText("보호대 대형", columns[1], y + 52); y += 52; }
+      y += 83;
+    });
+    g.fillText("합계", 80, 1020); g.fillText("6,000", 1328, 1020);
+    const copy = document.createElement("canvas");
+    copy.width = paper.width; copy.height = paper.height;
+    const h = copy.getContext("2d")!;
+    h.fillStyle = "#fbfaf5"; h.fillRect(0, 0, copy.width, copy.height);
+    h.translate(copy.width / 2, copy.height / 2);
+    h.rotate((fading ? -.6 : -1.4) * Math.PI / 180);
+    h.filter = "blur(1.1px)";
+    h.drawImage(paper, -paper.width / 2, -paper.height / 2);
+    return copy.toDataURL("image/png").split(",")[1];
+  }, { font, fading: variant === "fading", titles: variant === "fading" ? fadingTitles : wrappedTitles });
+  return { name: "synthetic-thermal-" + variant + ".png", mimeType: "image/png", buffer: Buffer.from(data, "base64") };
+}
+
+export const multipageTitles = ["방수 네임펜", "흰색 도화지", "인쇄용지", "자석 클립", "천연 지우개", "교육용 퍼즐"];
+export async function syntheticNumberedPages() {
+  const document = await PDFDocument.create();
+  document.registerFontkit(fontkit);
+  // The full training font has an ambiguous word separator in the text map.
+  // The printed shapes on both pages are the independent reference.
+  const font = await document.embedFont(await readFile(fontPath), { subset: false });
+  for (let index = 0; index < 2; index++) {
+    const p = document.addPage([710, 530]);
+    const put = (text: string, x: number, y: number) => p.drawText(text, { x, y, size: 15, font });
+    put("합성 비품표", 40, 492); put("2031-04-09", 440, 492);
+    const x = [44, 125, 356, 428, 504, 595];
+    ["연번", "물품명", "수량", "단위", "단가", "금액"].forEach((text, j) => put(text, x[j], 415));
+    multipageTitles.slice(index * 3, index * 3 + 3).forEach((name, i) => {
+      [String([1, 2, 4, 5, 6, 7][index * 3 + i]), name, "2", "개", "500", "1000"]
+        .forEach((s, j) => put(s, x[j], 350 - i * 75));
+    });
+  }
+  return { name: "synthetic-numbered.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()) };
+}

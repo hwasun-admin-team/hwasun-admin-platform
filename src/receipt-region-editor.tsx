@@ -110,13 +110,21 @@ export function useReceiptPreview(file: File, page: number, attempt: number, reg
   };
 }
 
-export function ReceiptRegionExcerpt({ file, region }: { file: File; region: ReceiptRegion }) {
+export function ReceiptRegionExcerpt({ file, region, stamp, onReady, compact }: {
+  file: File; region: ReceiptRegion; compact?: boolean; stamp?: string; onReady?: (stamp: string, ready: boolean) => void;
+}) {
   const uid = useId();
   const [attempt, setAttempt] = useState(0);
   const [enlarged, setEnlarged] = useState(false);
   const { current } = useReceiptPreview(file, region.page, attempt, region);
+  const ready = !!current && "preview" in current;
+  useEffect(() => {
+    if (!ready || !stamp || !onReady) return;
+    onReady(stamp, true);
+    return () => onReady(stamp, false);
+  }, [stamp, ready, onReady]);
   return <figure className="receipt-region-excerpt" aria-labelledby={uid}>
-    <figcaption id={uid}>{region.page}쪽에서 선택한 원본 영역</figcaption>
+    <figcaption id={uid}>{region.page}{compact ? "쪽 원본" : "쪽에서 선택한 원본 영역"}</figcaption>
     {!current ? <p role="status">원본 영역을 준비하고 있습니다.</p> : "error" in current ? <div role="alert">
       <p>{current.error}</p>
       <button type="button" onClick={() => setAttempt(value => value + 1)}>원본 영역 다시 열기</button>

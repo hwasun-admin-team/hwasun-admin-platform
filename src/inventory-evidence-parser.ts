@@ -305,7 +305,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       if (output.length > inventoryReceiptLimits.rows) throw new InventoryReceiptItemLimitError("입고 품목은 한 번에 100행까지 검수합니다. 문서를 나누어 등록하세요. 일부 행만 잘라 가져오지 않습니다.");
     }
   }
-  if (!output.length) throw new InventoryColumnReviewNeeded("명세서의 상품명·수량 열과 품목 행을 확인하지 못했습니다. 원문을 대조해 표로 입력하세요.");
+  if (!output.length) throw new InventoryColumnReviewNeeded("명세서의 상품명·수량 열과 품목 행을 확인하지 못했습니다. 표 범위와 원본을 확인하세요.");
   const documentDate = distinctValue(dates) ?? "";
   if (!documentDate) warnings.add(dates.size > 1 ? "거래 날짜가 여러 개입니다. 날짜별로 나누어 입고하고 각 행의 원본 날짜를 확인하세요." : "원본의 거래 날짜를 확인하지 못했습니다. 오늘 날짜나 발급일로 대체하지 않습니다.");
   for (const line of output) { if (!line.acquisitionDate) line.acquisitionDate = documentDate; for (const warning of line.evidence?.warnings ?? []) warnings.add(warning); }
@@ -543,7 +543,9 @@ export function parsePosEvidence(input: string, context: InventoryEvidenceContex
   return preview;
 }
 
-export type ReceiptPosWeakCells = { numbers: readonly number[]; possibleName: boolean };
+export type ReceiptPosWeakCells = {
+  numbers: readonly number[]; possibleName: boolean; figures?: import("./operations-types").ReceiptPosFigure[];
+};
 
 export function parseNumberedInventoryReceipt(text: string, context: InventoryEvidenceContext = {}, titleReads?: ReceiptTitleRead[],
   weakCellsAtRow?: (printedRow: number) => ReceiptPosWeakCells): InventoryReceiptPreview | null {
@@ -571,6 +573,16 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
     const original = row.numberedValuesRow ? weakCellsAtRow?.(row.numberedValuesRow) : undefined;
     if (original) {
       weak.push(...original.numbers.map(index => columnOrder[index]));
+      for (const cell of original.figures ?? []) {
+        const column = columnOrder[cell.index];
+        if (cell.row !== row.row || cell.code !== row.cells[5] || cell.text !== row.cells[column]) continue;
+        const value = cell.corroborated;
+        if (!table.unheaded && column !== 2 && value && /^[1-9]\d{0,2}(?:,\d{3})+$/u.test(value) &&
+            value === cell.text.replaceAll(".", ",")) {
+          row.cells[column] = value;
+          if (weak.includes(column)) weak.splice(weak.indexOf(column), 1);
+        } else if (cell.text.includes(".")) weak.push(column);
+      }
       if (row.nameRoleNeedsReview && original.possibleName) weak.push(0);
     }
     if (weak.length) row.uncertainCells = [...new Set([...(row.uncertainCells ?? []), ...weak])];
@@ -641,7 +653,7 @@ export function parseInventoryEvidenceText(text: string, context: InventoryEvide
     return true;
   }) : privacyFiltered;
   const draft = adaptReceiptDraft(parseReceiptText(filtered.map(line => line.raw).join("\n")));
-  if (!draft.lines.length) throw new InventoryColumnReviewNeeded("영수증의 품목 행을 확인하지 못했습니다. 원본을 대조해 표에 직접 입력하세요.");
+  if (!draft.lines.length) throw new InventoryColumnReviewNeeded("영수증의 품목 행을 확인하지 못했습니다. 품목표를 다시 읽거나 다른 증빙을 확인하세요.");
   let lastSource = -1;
   for (const [index, line] of draft.lines.entries()) {
     const sourceIndex = filtered.findIndex((value, sourceIndex) => sourceIndex > lastSource && value.raw.trim().normalize("NFKC") === line.raw.trim().normalize("NFKC"));

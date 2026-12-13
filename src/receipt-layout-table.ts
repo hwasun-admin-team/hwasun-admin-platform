@@ -1,4 +1,4 @@
-import type { ReceiptLayoutPage, ReceiptLayoutToken } from "./operations-types";
+import type { ReceiptLayoutPage, ReceiptLayoutToken, ReceiptPosFigure } from "./operations-types";
 import { inventoryEvidenceColumn, isInventoryItemHeader, isEvidenceFooterLabel, printedReceiptTotal, type InventoryEvidenceTable, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import { numberedPosTable } from "./inventory-numbered-pos";
 import { extractReceiptMetadata } from "./receipt-metadata";
@@ -18,6 +18,16 @@ export function receiptVisualRows(words: readonly Word[]): Word[][] {
     else row.push(word);
   }
   return rows.map(row => row.sort((a, b) => a.x - b.x));
+}
+
+/** Word centres can differ by half a pixel along the same line. Require
+ * a single non-overlapping row with literal left-to-right agreement. */
+export function clearReceiptCell(words: readonly Word[], raw: string) {
+  if (!words.length || !raw.trim() || /[\r\n]/u.test(raw)) return false;
+  const rows = receiptVisualRows(words);
+  return rows.length === 1 && rows[0].every((w, i, row) =>
+    w.confidence !== undefined && w.confidence > 80 && (!i || end(row[i - 1]) <= w.x)) &&
+    compact(rows[0].map(w => w.text).join("")) === compact(raw);
 }
 
 function joined(words: readonly Word[]) {
@@ -70,6 +80,76 @@ function heading(words: Word[]): Word[] | null {
     ? labels : null;
 }
 
+export const receiptSheetName = (page: ReceiptLayoutPage) => page.page + "쪽" + (page.panel ? " " + page.panel : "");
+
+/**
+ * Split only a repeated, aligned item schema with evidence on both sides.
+ * Never use a guessed midpoint or combine two independent payment slips.
+ * Coordinates remain in the original OCR frame, including after deskew.
+ */
+export function receiptTablePanels(page: ReceiptLayoutPage): ReceiptLayoutPage[] {
+  if (page.panel || !page.tokens.length) return [page];
+  const rows = receiptVisualRows(page.tokens);
+  if (rows.some(row => /(?:승인번호|사업자등록|카드번호|카드매출|카드결제|영수증번호|전화번호)/u.test(compact(joined(row))))) return [page];
+  for (const [index, row] of rows.entries()) {
+    if (row.length < 6 || row.length > 40) continue;
+    const columns = row.filter(word => inventoryEvidenceColumn(word.text));
+    if (columns.length < 6 || columns.length % 2) continue;
+    const mid = columns.length / 2;
+    const roles = columns.map(word => inventoryEvidenceColumn(word.text));
+    const fields = roles.slice(0, mid);
+    if (!isInventoryItemHeader(fields) || !fields.includes("quantity") ||
+      !(fields.includes("unitPrice") || fields.includes("amount")) ||
+      new Set(fields).size !== fields.length || fields.some((field, i) => field !== roles[mid + i]) ||
+      columns.some(word => word.confidence !== undefined && word.confidence <= 80)) continue;
+    const a = columns[mid - 1], b = columns[mid];
+    if (b.x - end(a) < 2 * Math.min(height(a), height(b))) continue;
+    const cut = (end(a) + b.x) / 2;
+    const body = rows.slice(index + 1);
+    if (body.some(words => words.some(word => word.x < cut && end(word) > cut))) continue;
+    if (rows.some(words => [false, true].every(right => {
+      const side = words.filter(word => (center(word) >= cut) === right);
+      return /^(?:합계|총액|거래명세서|영수증|공급자|거래처|주문번호|매장명|발행일)/u.test(compact(joined(side)));
+    }))) continue;
+    const halves = [false, true].map(right => {
+      const belongs = (word: Word) => (center(word) >= cut) === right;
+      const content = rows.map(words => words.filter(belongs)).filter(words => words.length);
+      return { ...page, panel: right ? "오른쪽" : "왼쪽", tokens: content.flat(), text: content.map(joined).join("\n"),
+        titleReads: undefined, posFigures: undefined } as ReceiptLayoutPage;
+    });
+    if (!halves.every(side => {
+      const table = positionedReceiptTable(side);
+      if (!table.headerRow) return false;
+      const name = fields.indexOf("name"), price = fields.indexOf("unitPrice"), amount = fields.indexOf("amount");
+      return table.rows.filter(item => item.row > table.headerRow! && /\p{L}/u.test(item.cells[name] ?? "") &&
+        [price, amount].some(n => n >= 0 && /^[\d,]+$/u.test(item.cells[n] ?? ""))).length >= 2;
+    })) continue;
+    return halves;
+  }
+  return [page];
+}
+
+/** Column evidence is transient. No guessed column width for an unheaded receipt. */
+export function receiptColumns(page: ReceiptLayoutPage) {
+  let anchors: Word[] | null = null;
+  return receiptVisualRows(page.tokens).map((words, index) => {
+    const header = heading(words);
+    if (header) anchors = header;
+    else if (endsItemSection(observedCells(words))) anchors = null;
+    const cells = !header && anchors ? alignedGroups(words, anchors).map((tokens, column) => {
+      const label = anchors![column];
+      const field = inventoryEvidenceColumn(label.text);
+      const previous = anchors![column - 1], next = anchors![column + 1];
+      const left = previous ? (end(previous) + label.x) / 2 : Math.max(0, label.x - label.width);
+      const right = next ? (end(label) + next.x) / 2 : Math.min(page.width, end(label) + label.width);
+      const weak = tokens.some(word => word.confidence !== undefined && word.confidence <= 80);
+      const unclearHeader = label.confidence !== undefined && label.confidence <= 80;
+      return { field, label, tokens, left, right, weak, unclearHeader, raw: joined(tokens) };
+    }) : [];
+    return { page, row: index + 1, words, cells };
+  });
+}
+
 function alignedGroups(words: Word[], anchors: Word[]): Word[][] {
   const groups: Word[][] = anchors.map(() => []);
   const cuts = anchors.slice(1).map((next, i) => (end(anchors[i]) + next.x) / 2);
@@ -79,6 +159,36 @@ function alignedGroups(words: Word[], anchors: Word[]): Word[][] {
     groups[index].push(word);
   }
   return groups;
+}
+
+/** A POS code line must be a unique physical match for the printed code and
+ * all three values. A short price is never guessed from its row total. */
+export function numberedReceiptFigures(page: ReceiptLayoutPage): ReceiptPosFigure[] {
+  if (!page.text || !page.tokens.some(token => token.confidence !== undefined)) return [];
+  const table = numberedPosTable(page.text);
+  if (!table || table.unheaded) return [];
+  const rows = receiptVisualRows(page.tokens);
+  const fields = table.priceFirst ? ["unitPrice", "quantity", "amount"] as const : ["quantity", "unitPrice", "amount"] as const;
+  const result: ReceiptPosFigure[] = [];
+  for (const row of table.itemRows) {
+    const code = row.cells[5];
+    if (!row.printedNumber || !code || !row.numberedValuesRow || row.numberedValuesRow === row.row) continue;
+    const values = table.priceFirst ? [row.cells[3], row.cells[2], row.cells[4]] : row.cells.slice(2, 5);
+    const matches = rows.filter(words => words.length >= 4 &&
+      compact(words.slice(0, -3).map(w => w.text).join("")).replace(/^[*＊]/u, "") === code &&
+      words.slice(-3).every((word, index) => word.text === values[index]));
+    if (matches.length !== 1) continue;
+    const words = matches[0];
+    for (const [index, word] of words.slice(-3).entries()) {
+      if ((word.confidence ?? 100) > 80 && !word.text.includes(".")) continue;
+      const field = fields[index], h = height(word), pad = Math.max(2, Math.round(h * .2));
+      const column = words.length - 3 + index;
+      if (word.x - end(words[column - 1]) < pad || (words[column + 1] && words[column + 1].x - end(word) < pad)) continue;
+      result.push({ row: row.row, valuesRow: row.numberedValuesRow, index, field, code, text: word.text,
+        left: word.x - pad, top: word.y - h / 2 - pad, width: word.width + 2 * pad, height: h + 2 * pad });
+    }
+  }
+  return result;
 }
 
 /** A title on a separate POS line can run across several columns. Match the
@@ -94,7 +204,7 @@ export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
   const rowKeys = physical.map(words => key(words.map(word => word.text).join("")));
   let cursor = 0;
   return table.itemRows.flatMap(row => {
-    if (!row.cells[5] || !row.cells[0] || row.unreadableName) return [];
+    if (!row.cells[5] || (!row.cells[0] && !(row.unreadableName && row.printedNumber))) return [];
     const title = (printed[row.row - 1] ?? "").trim();
     const index = rowKeys.indexOf(key(title), cursor);
     if (index < 0) return [];
@@ -108,12 +218,12 @@ export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
     const numberCell = /^[₩￦]?[\d,.]+(?:원|개|팩|박스)?$/u;
     if (!words.length || words.slice(-3).filter(word => numberCell.test(word.text)).length >= 2 ||
       words.some((word, i) => i > 0 && word.x - end(words[i - 1]) > height(word) * 1.8 && numberCell.test(word.text))) return [];
-    const low = words.some(w => w.confidence !== undefined && (w.confidence < 70 ||
+    const low = words.some(w => w.confidence !== undefined && (w.confidence <= 80 ||
       w.confidence < 85 && (/^[A-Z]{1,2}$/u.test(w.text) || /[=％%\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(w.text))));
-    if (!low) return [];
+    if (!low && !row.unreadableName) return [];
     const left = words[0].x, top = Math.min(...words.map(w => w.y - height(w) / 2));
     const right = Math.max(...words.map(end)), bottom = Math.max(...words.map(w => w.y + height(w) / 2));
-    return [{ row: row.row, words, original: title.replace(ordinal?.[0] ?? "", ""),
+    return [{ row: row.row, words, unreadable: !!row.unreadableName, original: title.replace(ordinal?.[0] ?? "", ""),
       left, top, width: right - left, height: bottom - top }];
   });
 }
@@ -125,6 +235,11 @@ export function preservesTitleAnchors(words: Word[], candidate: string): boolean
   const confident = words.filter(word => (word.confidence ?? 0) >= 87);
   const stable = confident.filter(word => /^(?:[A-Z\d]*[A-Z][A-Z\d._/-]*|[가-힣]{2,})$/iu.test(word.text));
   if (stable.some(word => !key(candidate).includes(key(word.text)))) return false;
+  // Korean titles are frequently split into several single-syllable tokens.
+  // Protect the joined run as well as a clear, standalone item after a model.
+  const korean = words.map(word => (word.confidence ?? 0) >= 80 && /^[가-힣]+$/u.test(word.text) ? word.text : "|").join("");
+  if ((korean.match(/[가-힣]{2,}/gu) ?? []).some(part => !key(candidate).includes(part)) ||
+    confident.some(word => /^[가-힣]$/u.test(word.text) && !key(candidate).includes(word.text))) return false;
   const amount = /\d+(?:[.,]\d+)*/gu;
   const digits = new Set(candidate.match(amount) ?? []);
   if (confident.some(word => [...word.text.matchAll(amount)].some(match => !digits.has(match[0])))) return false;
@@ -217,18 +332,19 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
     }
     const uncertainCells: number[] = [], verifiedRereads: number[] = [];
     groups?.forEach((group, i) => {
-      const weak = group.filter(word => word.confidence !== undefined && (word.confidence < 70 ||
+      const weak = group.filter(word => word.otherReading || word.confidence !== undefined && (word.confidence < 70 ||
+        word.confidence <= 80 && ["quantity", "unitPrice", "amount", "unit", "ordinal", "supply", "tax"].includes(fields[i] ?? "") ||
         fields[i] === "spec" && word.confidence < 85 && /^[a-z]{1,3}$/iu.test(word.text) ||
         fields[i] === "name" && word.confidence < 85 && (/^[A-Za-z][sSoOlI]$/u.test(word.text) || /[\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(word.text))));
       if (weak.length) uncertainCells.push(i);
-      if (weak.length && rereadCells[i] && weak.every(word => word.reread)) verifiedRereads.push(i);
+      if (weak.length && rereadCells[i] && weak.every(word => word.reread && !word.otherReading)) verifiedRereads.push(i);
     });
     const visualLine = { baseline: (Math.min(...words.map(word => word.y)) + Math.max(...words.map(word => word.y))) / 2,
       height: Math.min(...words.map(height)) };
     return { row, page: page.page, cells, visualLine, ...(Object.keys(rereadCells).length ? { rereadCells } : {}),
       ...(uncertainCells.length ? { uncertainCells } : {}), ...(verifiedRereads.length ? { verifiedRereads } : {}) };
   });
-  return { sheet: `${page.page}쪽`, rows, headerRow };
+  return { sheet: receiptSheetName(page), rows, headerRow };
 }
 
 export function positionedReceiptTable(page: ReceiptLayoutPage): InventoryEvidenceTable {
@@ -258,7 +374,16 @@ function mergeReceiptNameContinuations(rows: InventoryEvidenceTableRow[]): Inven
           quantity >= 0 && !/^\d[\d,]*(?:\s*(?:개|권|장|세트|박스|봉|대|통|병))?$/u.test(item.cells[quantity] ?? "") ||
           ordinal >= 0 && !/^\d{1,8}[.)]?$/u.test(item.cells[ordinal] ?? "")) return [];
       const gap = Math.abs(item.visualLine.baseline - row.visualLine!.baseline);
-      return gap <= Math.max(item.visualLine.height, row.visualLine!.height) * 1.35 ? [{ item, gap }] : [];
+      // A wrapped line on a thermal receipt may sit farther from its title
+      // than letters in a PDF. Require consecutive printed numbers on both
+      // sides and an unambiguous closer baseline before extending the limit.
+      const previous = rows[index - 1], following = rows[index + 1];
+      const previousNo = previous?.cells[ordinal], nextNo = following?.cells[ordinal];
+      const between = ordinal >= 0 && item === previous && following?.page === row.page && following.visualLine &&
+        /^\d{1,8}$/u.test(previousNo ?? "") && Number(nextNo) === Number(previousNo) + 1 &&
+        gap < (following.visualLine.baseline - row.visualLine!.baseline) * .75;
+      const height = Math.max(item.visualLine.height, row.visualLine!.height);
+      return gap <= height * (between ? 2 : 1.35) ? [{ item, gap }] : [];
     }).sort((a, b) => a.gap - b.gap);
     const [closest, next] = candidates;
     if (!closest || next && closest.gap > next.gap * .66) continue;

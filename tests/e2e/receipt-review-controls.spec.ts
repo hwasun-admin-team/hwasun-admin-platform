@@ -96,7 +96,17 @@ test("replacing the original rows with a crop clears the previous source grid's 
     await region.getByRole("spinbutton", { name: edge }).fill(value);
   }
   await region.getByRole("button", { name: "선택 영역 다시 읽기" }).click();
-  await page.getByRole("button", { name: "품목 행 교체" }).click();
+  const replace = page.getByRole("button", { name: "품목 행 교체" });
+  const warning = page.waitForEvent("dialog");
+  const canceled = replace.click();
+  const dialog = await warning;
+  const message = dialog.message();
+  await dialog.dismiss();
+  await canceled;
+  expect(message).toContain("기존 초안을 유지");
+  await expect(item).toHaveValue("기존 표에서 수정한 이름");
+  page.once("dialog", dialog => dialog.accept());
+  await replace.click();
   await expect(item).toHaveValue("다른 영역 품목");
   await openReceiptSourceTools(page);
   if (!await source.isVisible()) await summary.click();

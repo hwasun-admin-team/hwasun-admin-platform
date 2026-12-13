@@ -165,9 +165,18 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
 
           return <tbody key={line.key} className="si-receipt-line" aria-label={rowLabel}>
             <tr className="si-receipt-summary-row" data-expanded={expanded} onKeyDown={event => {
-              if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
-                event.preventDefault(); event.target.blur();
+              if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing ||
+                  event.altKey || event.metaKey || event.ctrlKey || !["Enter", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+              const field = event.target.closest<HTMLElement>("[data-field]")?.dataset.field;
+              if (!field) return;
+              const step = event.key === "ArrowUp" || event.key === "Enter" && event.shiftKey ? -1 : 1;
+              for (let row = index + step; row >= 0 && row < lines.length; row += step) {
+                const next = document.getElementById("si-line-" + lines[row].key + "-" + field);
+                if (!(next instanceof HTMLInputElement) || next.disabled) continue;
+                event.preventDefault(); next.focus(); next.select(); return;
               }
+              event.preventDefault();
+              if (event.key === "Enter") event.target.blur();
             }}>
               {columns.map(({ key, label }) => {
                 const Tag = key === "name" ? "th" : "td";
