@@ -4,7 +4,7 @@ import { calendarCooperation, isDotCooperation } from "./shared-duty-calendar-si
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import type { StaffStageHelpApi, StageHelpRequest } from "./staff-workflow-stage-help-api";
 import { stageHelpChanged, stageHelpTargetLabel } from "./staff-workflow-help-address";
-import { stageHelpActivity, stageHelpPresentation } from "./staff-workflow-help-presentation";
+import { stageHelpActivity, stageHelpDirections, stageHelpPresentation } from "./staff-workflow-help-presentation";
 import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference } from "./staff-help-popup-preference";
 import { dotAssignmentChanged, openDotAssignment } from "./workflow-dot-assignment-events";
 import { InboxCalendarContext, InboxFollowUp } from "./workflow-inbox-calendar";
@@ -12,7 +12,8 @@ import { dotPlanError, type DotPlanApi } from "./workflow-dot-plan-editor";
 import "./calendar-cooperation-inbox.css";
 
 type MailResult<T> = { rows: T[]; error?: string };
-type Direction = "received" | "sent";
+const directions = ["received", "sent"] as const;
+type Direction = typeof directions[number];
 type Request = ({ kind: "dot"; row: WorkflowDotPlan } | { kind: "stage"; row: StageHelpRequest }) & {
   key: string;
   title: string;
@@ -66,6 +67,7 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
   const [version, setVersion] = useState(0);
   const [selection, setSelection] = useState<{ key: string; scope: string }>();
   const selectionOpener = useRef<HTMLButtonElement | null>(null);
+  const requestList = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const detailId = useId();
   const scopeKey = projectId + ":" + actorId;
@@ -125,11 +127,30 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
       || Number(left.done) - Number(right.done) || right.priorityDate - left.priorityDate || left.key.localeCompare(right.key));
   }
 
-  const incoming = requests("received"), outgoing = requests("sent");
-  const unread = incoming.filter(item => item.attention).length + outgoing.filter(item => item.attention).length;
-  const list = (direction === "received" ? incoming : outgoing).filter(item =>
-    state === "all" || item.done === (state === "done"));
-  const selected = selection?.scope === scopeKey ? [...incoming, ...outgoing].find(item => item.key === selection.key) : undefined;
+  const byDirection = { received: requests("received"), sent: requests("sent") };
+  const complete = dot && stage && !dot.error && !stage.error;
+  const counts = complete ? {
+    received: byDirection.received.filter(item => item.attention).length,
+    sent: byDirection.sent.filter(item => item.attention).length,
+  } : undefined;
+  const total = counts && counts.received + counts.sent;
+  const other = direction === "received" ? "sent" : "received";
+  const list = byDirection[direction].filter(item => {
+    if (state === "attention") return item.attention;
+    return state === "all" || item.done === (state === "done");
+  });
+  const selected = selection?.scope === scopeKey
+    ? [...byDirection.received, ...byDirection.sent].find(item => item.key === selection.key) : undefined;
+
+  function showRequests(side: Direction, filter: string) {
+    setDirection(side);
+    setState(filter);
+    setLimit(pageSize);
+  }
+
+  function focusRow(index: number) {
+    requestAnimationFrame(() => requestList.current?.children[index]?.querySelector("button")?.focus());
+  }
 
   function target(item: Request) {
     if (item.kind === "dot") return calendar?.target("dot", item.row.id);
@@ -168,18 +189,26 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
         history.replaceState(history.state, "", url);
       }
     }}>
-      <summary ref={summary}>협조함 {unread > 0 && <span className="calendar-cooperation-count" aria-label={"처리할 요청 " + unread + "건"}>{unread}</span>}</summary>
+      <summary ref={summary}>협조함 {total !== undefined &&
+        <span className="calendar-cooperation-count" data-attention={total > 0 || undefined}>처리 필요 {total}</span>}</summary>
       {open && <div className="calendar-cooperation-content">
         <div className="calendar-cooperation-directions" role="group" aria-label="요청 구분">
-          <button type="button" aria-pressed={direction === "received"} onClick={() => { setDirection("received"); setLimit(pageSize); }}>받은 요청</button>
-          <button type="button" aria-pressed={direction === "sent"} onClick={() => { setDirection("sent"); setLimit(pageSize); }}>보낸 요청</button>
+          {directions.map(side => <button key={side} type="button" aria-pressed={direction === side}
+            aria-label={stageHelpDirections[side]} aria-description={counts && `처리 필요 ${counts[side]}건`}
+            onClick={() => showRequests(side, state)}>
+            {stageHelpDirections[side]}
+            {counts && <span className="calendar-cooperation-direction-count" data-attention={counts[side] > 0 || undefined}>
+              {counts[side]}
+            </span>}
+          </button>)}
         </div>
         <label className="calendar-cooperation-filter">완료 상태
-          <select value={state} onChange={event => { setState(event.currentTarget.value); setLimit(pageSize); }}>
-            <option value="all">전체</option><option value="open">진행 중</option><option value="done">완료</option>
+          <select value={state} onChange={event => showRequests(direction, event.currentTarget.value)}>
+            <option value="all">전체</option><option value="attention">처리 필요</option>
+            <option value="open">진행 중</option><option value="done">완료</option>
           </select>
         </label>
-        {list.length > 0 && <ul className="calendar-cooperation-items">{list.slice(0, limit).map(item => {
+        {list.length > 0 && <ul key={direction + state} ref={requestList} className="calendar-cooperation-items">{list.slice(0, limit).map(item => {
           const active = item.key === selected?.key;
           const description = target(item) ? (item.kind === "dot" ? "캘린더에서 이 점 업무 표시" : "캘린더에서 연결 업무 표시") : "요청 상세 보기";
           return <li key={item.key} data-inbox-dot={item.kind === "dot" ? item.row.id : undefined}
@@ -188,21 +217,34 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
               aria-controls={active ? detailId : undefined} data-attention={item.attention || undefined}
               data-received-request={item.kind === "stage" && direction === "received" && item.attention || undefined}
               onClick={event => select(item, event.currentTarget)}>
-              <span className="calendar-cooperation-kind">{labels[item.kind]}</span>
               <strong>{item.title}</strong>
-              <span className="calendar-cooperation-meta"><span>{item.person}</span><span>{item.state}</span></span>
-              {item.calendarDate && <time dateTime={item.calendarDate}>{item.calendarDate}</time>}
+              <span className="calendar-cooperation-meta"><span>{labels[item.kind]}</span><span>{item.person}</span></span>
+              <span className="calendar-cooperation-meta">
+                <span className="calendar-cooperation-state">{item.state}</span>
+                {item.calendarDate && <time dateTime={item.calendarDate}>{item.calendarDate}</time>}
+              </span>
             </button>
           </li>;
         })}</ul>}
-        {!list.length && dot && stage && !dot.error && !stage.error && <p role="status">해당하는 협조 요청이 없습니다.</p>}
+        {!list.length && counts && <>
+          <p role="status">{state === "attention" ? `${stageHelpDirections[direction]} 중 처리할 항목이 없습니다.` : "해당하는 협조 요청이 없습니다."}</p>
+          {(state === "all" || state === "attention") && counts[other] > 0 && <button type="button" onClick={() => {
+            showRequests(other, "attention");
+            focusRow(0);
+          }}>
+            {stageHelpDirections[other]}에서 처리할 항목 {counts[other]}건 보기
+          </button>}
+        </>}
         {(!dot || !stage) && <p role="status">협조 요청을 불러오는 중입니다.</p>}
         {(dot?.error || stage?.error) && <div className="calendar-cooperation-error" role="alert">
           {dot?.error && <p>점 업무 협조 · {dot.error}</p>}
           {stage?.error && <p>단계 자료 요청 · {stage.error}</p>}
           <button type="button" onClick={refresh}>다시 조회</button>
         </div>}
-        {list.length > limit && <button type="button" onClick={() => setLimit(value => value + pageSize)}>요청 더 보기</button>}
+        {list.length > limit && <button type="button" onClick={() => {
+          setLimit(limit + pageSize);
+          focusRow(limit);
+        }}>요청 더 보기</button>}
         <button type="button" className="calendar-cooperation-popup" onClick={() => setHelpPopupsMuted(popupScope, !muted)}>
           {helpPopupPreferenceLabel(muted)}
         </button>
@@ -229,7 +271,7 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
         {selected.row.response && <div className="calendar-cooperation-body"><h4>{selected.kind === "dot" ? "제출 내용" : "답변"}</h4><p>{selected.row.response}</p></div>}
         <footer>
           <button type="button" className="calendar-cooperation-primary" onClick={() => openRequest(selected)}>{selected.action}</button>
-          {selected.kind === "dot" && !selected.done && <InboxFollowUp id={selected.row.id} />}
+          {selected.kind === "dot" && !selected.done && <InboxFollowUp key={selected.key} id={selected.row.id} />}
         </footer>
       </section>, calendar.detailHost)}
   </>;

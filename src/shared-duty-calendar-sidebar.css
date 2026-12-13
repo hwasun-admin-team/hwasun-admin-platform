@@ -7,13 +7,36 @@
   background: #fff;
 }
 
-.shared-calendar-sidebar-settings { grid-column: 1 / -1; }
+.shared-calendar-sidebar-settings { grid-column: 1 / -1; padding: 0 10px; }
 .shared-calendar-sidebar-settings summary {
   cursor: pointer;
-  padding: 4px 0 4px 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
   color: var(--shared-duty-ink, #203447);
   font-size: .84rem;
   font-weight: 700;
+}
+
+.shared-calendar-sidebar-settings[open] { padding-bottom: 10px; }
+.shared-calendar-sidebar-settings > summary::after,
+.shared-calendar-sidebar .workflow-flow-inbox-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 3px auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.shared-calendar-sidebar-settings[open] > summary::after,
+.shared-calendar-sidebar .workflow-flow-inbox-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
+.shared-calendar-sidebar-settings summary svg, .shared-calendar-sidebar-card h4 svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--shared-duty-accent);
 }
 
 .shared-calendar-sidebar-settings fieldset {
@@ -53,7 +76,14 @@
 
 .shared-calendar-sidebar-slot { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .shared-calendar-sidebar-slot[hidden] { display: none; }
-.shared-calendar-sidebar-card h4 { margin: 0 0 4px; font-size: .86rem; color: var(--shared-duty-ink, #203447); }
+.shared-calendar-sidebar-card h4 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 4px;
+  font-size: .88rem;
+  color: var(--shared-duty-ink, #203447);
+}
 .shared-calendar-sidebar-card p { margin: 4px 0 8px; line-height: 1.45; overflow-wrap: anywhere; }
 .shared-calendar-sidebar-card .shared-calendar-sidebar-note { max-height: 8rem; overflow: auto; white-space: pre-wrap; color: var(--shared-duty-ink, #203447); }
 .shared-calendar-sidebar-list {
@@ -83,6 +113,74 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.shared-calendar-sidebar-slot > :is(.workflow-flow-inbox, .staff-purchase-execution, .shared-calendar-quick-rail, .shared-calendar-sidebar-card) {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  color: var(--shared-duty-ink);
+  border: 1px solid var(--shared-duty-line);
+  border-radius: 8px;
+  background: white;
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+.shared-calendar-sidebar-slot > :is(.workflow-flow-inbox, .staff-purchase-execution, .shared-calendar-quick-rail) {
+  padding-block: 0;
+}
+.shared-calendar-sidebar-slot > :is(.workflow-flow-inbox:has([aria-expanded="true"]), .staff-purchase-execution[open]) {
+  padding-bottom: 10px;
+}
+.shared-calendar-sidebar .workflow-flow-inbox-toggle,
+.shared-calendar-sidebar .staff-purchase-execution > summary {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: .88rem;
+}
+.shared-calendar-sidebar .staff-purchase-execution > summary {
+  display: list-item;
+  padding-block: 12px;
+  box-sizing: border-box;
+}
+.shared-calendar-sidebar .workflow-flow-inbox-toggle span {
+  margin: 0;
+  color: #844409;
+  background: #fff4df;
+  border: 0;
+  font-size: .78rem;
+}
+.shared-calendar-sidebar .purchase-finance-items { margin: 0; padding: 0; list-style: none; }
+.shared-calendar-sidebar .shared-calendar-sidebar-card > button,
+.shared-calendar-sidebar .purchase-finance-items button {
+  width: 100%;
+  padding-inline: 6px;
+  color: var(--shared-duty-accent);
+  border-color: var(--shared-duty-line);
+}
+.shared-calendar-sidebar .workflow-flow-rows > li {
+  padding: 7px;
+  background: var(--shared-duty-pale);
+  border-inline-start-color: var(--shared-duty-accent);
+}
+.shared-calendar-sidebar .workflow-flow-inbox :is(button, input, textarea, select) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.shared-calendar-sidebar .workflow-flow-inbox :is(.workflow-flow-form, .workflow-flow-docs) { padding: 5px; }
+.shared-calendar-sidebar .shared-calendar-quick-rail-header > h3 > .shared-calendar-quick-disclosure { font-size: .88rem; }
+.shared-calendar-sidebar .shared-calendar-sidebar-list button { border-color: transparent; background: var(--shared-duty-pale); }
+.shared-calendar-sidebar .shared-calendar-sidebar-list button:hover { border-color: var(--shared-duty-accent); }
+.shared-calendar-sidebar :is(button, summary, select):focus-visible {
+  outline: 2px solid var(--shared-duty-accent);
+  outline-offset: -2px;
+}
+
 @container shared-duties (max-width: 720px) {
   .shared-duty-calendar .shared-calendar-sidebar-setting button { min-width: 38px; min-height: 44px; }
 }

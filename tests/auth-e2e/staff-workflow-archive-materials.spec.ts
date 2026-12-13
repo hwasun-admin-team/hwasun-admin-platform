@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { downloadedBytes, pdfFormFixture } from "../document-support/files";
 import { activeId, activeTitle, earlierId, recordedAt, scenario, seedCase, seedStep, staffName, type Case } from "./staff-workflow-fixture";
 
 const priorTitle = "합성 지난 도서 검토";
@@ -89,4 +92,53 @@ test("teammate sees only permitted archive totals and no inaccessible final file
   await expect(references.getByText(reference.name, { exact: true })).toHaveCount(0);
   await expect(previous).not.toContainText(priorTitle);
   await expect(previous.getByRole("button")).toHaveCount(0);
+});
+
+test("archive loads registration originals on demand and refreshes their access when reopened", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/portal_staff_duty_originals_v1")) {
+      requests.push(request.postDataJSON().p_duty_id);
+    }
+  });
+
+  const { detail } = await openArchive(page, "staff");
+  const summary = detail.locator("summary").filter({ hasText: "업무 원본 첨부" });
+  await expect(summary).toBeVisible();
+  expect(requests).toEqual([]);
+
+  const contents = pdfFormFixture("SYNTHETIC_ARCHIVE_ORIGINAL");
+  const original = {
+    id: uuid(506), name: "합성 등록 원본.pdf", mime: "application/pdf", size: contents.length,
+    sha256: createHash("sha256").update(contents).digest("hex"), uploadedAt: recordedAt,
+  };
+  let revoked = false;
+  await page.route("**/rpc/portal_staff_duty_originals_v1", route => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      p_project_id: ids.project, p_expected_actor_id: ids.staff, p_duty_id: activeId, p_op: "list",
+    });
+    return revoked ? route.fulfill({ status: 403, json: { code: "42501" } }) : route.fulfill({ json: [original] });
+  });
+  await page.route("**/storage/v1/object/**hwasun-staff-duty/**", route => {
+    expect(route.request().method()).toBe("GET");
+    const path = new URL(route.request().url()).pathname.split("/hwasun-staff-duty/")[1];
+    expect(path).toBe([ids.project, activeId, original.id].join("/"));
+    return route.fulfill({ body: contents, contentType: original.mime });
+  });
+
+  await summary.press("Enter");
+  const button = detail.getByRole("button", { name: original.name, exact: true });
+  await expect(button).toBeVisible();
+  expect(requests).toEqual([activeId]);
+  const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+  expect(download.suggestedFilename()).toBe(original.name);
+  expect(await downloadedBytes(download)).toEqual(contents);
+  expect(requests).toEqual([activeId, activeId]);
+
+  await summary.press("Enter");
+  await expect(detail.getByText(original.name, { exact: true })).toHaveCount(0);
+  revoked = true;
+  await summary.press("Enter");
+  await expect(detail.getByText("첨부 자료를 조회할 수 없습니다.", { exact: false })).toBeVisible();
+  await expect(button).toHaveCount(0);
 });

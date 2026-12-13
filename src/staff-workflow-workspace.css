@@ -96,6 +96,46 @@
   color: var(--workflow-green);
 }
 
+.workflow-archive {
+  --workflow-ink: var(--shared-duty-ink, #203447);
+  --workflow-line: var(--shared-duty-line, #d9e0e7);
+  --workflow-muted: var(--shared-duty-muted, #536577);
+  --workflow-green: var(--shared-duty-accent, #245b88);
+  --workflow-tint: var(--shared-duty-pale, #eff4f9);
+}
+.workflow-save-result {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.workflow-save-result button, .workflow-archive .workflow-return-calendar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: .84rem;
+  color: var(--shared-duty-accent, #245b88);
+  border-color: var(--shared-duty-line, #d9e0e7);
+}
+.workflow-save-result button svg, .workflow-return-calendar svg { width: 16px; height: 16px; }
+.workflow-archive-references > .duty-registration-sharing {
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--workflow-line);
+  border-radius: var(--workflow-radius);
+  color: var(--workflow-ink);
+  background: white;
+}
+.workflow-archive-references > .duty-registration-sharing summary {
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.workflow-archive-references > .duty-registration-sharing ul { padding: 0; list-style: none; }
+.workflow-archive-references > .duty-registration-sharing li > button { max-width: 100%; overflow-wrap: anywhere; }
 .workflow-archive-heading { display: grid; }
 .workflow-archive-heading .workflow-tabs { padding: 0; border: 0; background: transparent; }
 .workflow-archive-grid, .workflow-archive-detail, .workflow-browser { min-width: 0; }

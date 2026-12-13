@@ -48,6 +48,7 @@ type Props = {
   onPeriodChange?: (start:string,end:string)=>void;
   focusToggle?: ReactNode;
   scopeControls?: ReactNode;
+  onFindMaterials?: (query: string, opener: HTMLButtonElement) => void;
   sharedStageHelpTasks?: readonly SharedDuty[];
   onShowShared?: () => void;
   loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
@@ -373,7 +374,7 @@ function DutyAgendaRow({ entry, actorId, today, category, middle, triggerProps, 
   </li>;
 }
 
-export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -383,6 +384,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const [signalFilters, setSignalFilters] = useState(windowFilters?.signals ?? noSignalFilters);
   const planList = useCalendarDotPlans(loadDotPlans, dotRevision);
   const [search, setSearch] = useState("");
+  const [pendingOnly, setPendingOnly] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState(() => ({ key: selectionStorageKey, date: initialView.date ?? restoreDate(selectionStorageKey) }));
   const [menu, setMenu] = useState<TaskTrigger | null>(null);
@@ -630,6 +632,8 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       || (left.interval.dueOn ?? "9999").localeCompare(right.interval.dueOn ?? "9999")
       || left.entry.title.localeCompare(right.entry.title, "ko")),
   [scheduled, date]);
+  const pendingTasks = activeTasks.filter(item => !item.done);
+  const agendaTasks = pendingOnly ? pendingTasks : activeTasks;
   const ordinaryTasks = activeTasks.filter(({ entry }) => !isDotCooperation(entry.plan));
   const completedCount = ordinaryTasks.filter(item => item.done).length;
   const cooperationCount = activeTasks.length - ordinaryTasks.length;
@@ -796,6 +800,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   }, [requestedDay]);
 
   function storeDate(value: string | null) {
+    setPendingOnly(false);
     setSelection({ key: selectionStorageKey, date: value });
     if (!selectionStorageKey) return;
     try {
@@ -1055,8 +1060,22 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         <CalendarSignalControls filters={signalFilters} change={setSignalFilters} />
       </div>}
       {onOpenTask && <section className="shared-calendar-task-search" aria-label="캘린더 업무 검색">
-        <label><span>업무 검색</span><input ref={searchInput} type="search" value={search} placeholder="업무명 또는 초성" maxLength={160}
-          onChange={event => setSearch(event.currentTarget.value)} /></label>
+        <div className="shared-calendar-search-line">
+          <label><span>업무 검색</span><input ref={searchInput} type="search" value={search} placeholder="업무명 또는 초성" maxLength={160}
+            onChange={event => setSearch(event.currentTarget.value)} /></label>
+          <div className="shared-calendar-shortcuts">
+            {onFindMaterials && <button type="button" disabled={busy}
+              onClick={event => onFindMaterials(search.trim(), event.currentTarget)}>
+              <WorkflowActionIcon icon="archive" />제출 자료 찾기
+            </button>}
+            <button type="button" disabled={busy || planList.loading} aria-controls={agendaId}
+              onClick={() => { openDayAgenda(date); setPendingOnly(true); }}>
+              <WorkflowActionIcon icon="checklist" />
+              <time dateTime={date}>{shortDate.format(new Date(date))}</time>
+              미완료{!planList.error && !planList.loading && " " + pendingTasks.length + "건"}
+            </button>
+          </div>
+        </div>
         {matchesSearch && <>
           <div className="shared-calendar-search-count">
             <span role="status">{searchCount > 6 ? `검색 ${searchCount}건 중 6건` : `검색 ${searchCount}건`}</span>
@@ -1296,6 +1315,8 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           <span>{progressLabel}</span>
         </div>
         <div className="shared-duty-calendar-agenda-tools">
+          {(pendingOnly || pendingTasks.length < activeTasks.length) && <button type="button" aria-pressed={pendingOnly}
+            onClick={() => setPendingOnly(value => !value)}>미완료만 보기</button>}
           {onRegisterDate && <button type="button" disabled={busy} onClick={event => onRegisterDate(date, undefined, undefined, event.currentTarget)}><WorkflowActionIcon icon="add" />이 날짜에 업무 등록</button>}
         </div>
       </header>
@@ -1306,12 +1327,14 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           data-inbox-identity={"followup:" + plan.id} data-inbox-day={date} disabled={busy}
           onClick={() => openDotAssignment(plan.id)}>{plan.dotTitle}</button></li>)}</ul>
       </section>}
-      {activeTasks.length ? <ul className="shared-duty-calendar-task-list">
-        {activeTasks.map(({ entry }) => <DutyAgendaRow key={entryKey(entry)} entry={entry} actorId={actorId} today={today} triggerProps={taskTrigger(entry, date, "agenda")}
+      {agendaTasks.length ? <ul className="shared-duty-calendar-task-list">
+        {agendaTasks.map(({ entry }) => <DutyAgendaRow key={entryKey(entry)} entry={entry} actorId={actorId} today={today} triggerProps={taskTrigger(entry, date, "agenda")}
           menuProps={!entry.plan && onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined}
           category={entryCategory(entry, categoryByDuty)} middle={middleTitles?.get(entry.task.id)} busy={busy} canEdit={canEditDetails}
           onEdit={onEditDetails ? editFromAgenda : undefined} />)}
-      </ul> : <p className="shared-duty-empty">{sectionFilter ? "선택한 분류에는 이날 예정된 업무가 없습니다." : "이 날짜에 예정된 업무가 없습니다."}</p>}
+      </ul> : <p className="shared-duty-empty">{pendingOnly
+        ? planList.error ? "점 업무 일정을 불러오지 못했습니다." : planList.loading ? "업무 확인 중" : "현재 보기 범위에 미완료 업무가 없습니다."
+        : sectionFilter ? "선택한 분류에는 이날 예정된 업무가 없습니다." : "이 날짜에 예정된 업무가 없습니다."}</p>}
     </section>
     </div>
     {(showRail || overdueTasks.length > 0) && <div className="shared-calendar-left-rail">
@@ -1337,7 +1360,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       panels={{
         cooperation: cooperationInbox ? <InboxCalendarContext.Provider value={inboxCalendar}>{cooperationInbox}</InboxCalendarContext.Provider> : undefined,
         memo: memo.enabled ? <section className="shared-calendar-sidebar-card" aria-label="선택일 메모">
-          <h4>선택일 메모</h4>
+          <h4><WorkflowActionIcon icon="memo" />선택일 메모</h4>
           <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 나만 보기</p>
           {memo.error ? <><p role="status">{memo.error}</p><button type="button" disabled={busy} onClick={memo.retry}>다시 조회</button></>
             : memoText ? <p className="shared-calendar-sidebar-note">{memoText}</p>
@@ -1348,7 +1371,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         </section> : undefined,
         shared: onOpenTask || handoffInbox ? <>
           <section className="shared-calendar-sidebar-card" aria-label="선택일 공유 업무">
-            <h4>선택일 공유 업무</h4>
+            <h4><WorkflowActionIcon icon="share" />선택일 공유 업무</h4>
             <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 진행 {sharedToday.length}건</p>
             {sharedToday.length ? <ul className="shared-calendar-sidebar-list">{sharedToday.map(({ entry }) => {
               const cooperation = calendarCooperation(entry.plan, actorId);
