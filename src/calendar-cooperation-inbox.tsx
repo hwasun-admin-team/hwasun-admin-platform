@@ -205,14 +205,14 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
       }
     }}>
       <summary ref={summary}>협조함 {total !== undefined &&
-        <span className="calendar-cooperation-count" data-attention={total > 0 || undefined}>처리 필요 {total}</span>}</summary>
+        <span className="calendar-cooperation-count" data-has-pending={total > 0 || undefined}>처리 필요 {total}</span>}</summary>
       {open && <div className="calendar-cooperation-content">
         <div className="calendar-cooperation-directions" role="group" aria-label="요청 구분">
           {directions.map(side => <button key={side} type="button" aria-pressed={direction === side}
             aria-label={stageHelpDirections[side]} aria-description={counts && `처리 필요 ${counts[side]}건`}
             onClick={() => showRequests(side, state)}>
             {stageHelpDirections[side]}
-            {counts && <span className="calendar-cooperation-direction-count" data-attention={counts[side] > 0 || undefined}>
+            {counts && <span className="calendar-cooperation-direction-count" data-has-pending={counts[side] > 0 || undefined}>
               {counts[side]}
             </span>}
           </button>)}
