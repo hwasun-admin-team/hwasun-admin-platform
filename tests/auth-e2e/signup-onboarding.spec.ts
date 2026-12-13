@@ -147,6 +147,89 @@ test("an unexpected auto-confirm signup still enters the unapproved observer pag
   expect(api.signups).toHaveLength(1); expect(api.blocked).toEqual([]);
 });
 
+for (const [width, height] of [[320, 640], [360, 740], [390, 844], [1440, 900]]) {
+  test(`multiple empty signup fields return to the first visible error in form order at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockOnboarding(context);
+    await page.goto("/");
+    await page.locator("#show-signup").click();
+    const form = page.locator("#signup-form");
+    const dialog = page.locator("#signup-validation-dialog");
+    for (const [field, hint, correction] of [
+      ["signupName", "이름", profile.name],
+      ["signupPhone", "전화", "010-0000-0000"],
+      ["signupKind", "선택", "staff"],
+      ["email", "이메일", "onboarding@example.invalid"],
+      ["password", "8자", ""],
+    ]) {
+      await submitSignup(page);
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator("#signup-validation-message")).toContainText(hint);
+      if (field !== "password") await expect(dialog).not.toContainText("비밀번호");
+      if (field === "signupPhone" || field === "email") await page.keyboard.press("Escape");
+      else await dialog.locator("button").click();
+      const input = form.locator(`[name="${field}"]`).first();
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      // A focused control behind the sticky header is not usable.
+      await expect.poll(() => input.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight &&
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      })).toBe(true);
+      if (field === "signupKind") await form.locator("[name=signupKind][value=staff]").check();
+      else if (correction) await input.fill(correction);
+      if (correction) await expect(form.locator('[aria-invalid="true"]')).toHaveCount(0);
+    }
+    await expect(form.locator("[name=signupKind]:checked")).toHaveValue("staff");
+    await expect(form.locator("#signup-name")).toHaveValue(profile.name);
+    await expect(form.locator("#auth-password")).toHaveValue("");
+    expect(api.signups).toHaveLength(0);
+    expect(api.reads).toEqual([]);
+    expect(api.blocked).toEqual([]);
+  });
+}
+
+for (const [width, height, percent] of [
+  [320, 568, 100], [320, 640, 100], [360, 740, 100],
+  [640, 320, 100], [360, 740, 125], [1440, 900, 100],
+]) {
+  test(`signup guidance starts at its title and returns to visible help at ${width}x${height} ${percent}%`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockOnboarding(context);
+    await page.goto("/");
+    if (percent !== 100) await page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
+    await page.locator("#show-signup").click();
+    await fillSignup(page);
+    await submitSignup(page);
+    const dialog = page.locator('#auth-guidance-dialog[data-stage="signup-sent"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute("aria-labelledby", "auth-guidance-title");
+    const readable = (el: HTMLElement | SVGElement) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    };
+    const heading = dialog.getByRole("heading", { name: "가입 메일을 확인해 주세요" });
+    expect(await heading.evaluate(readable)).toBe(true);
+    expect(await dialog.evaluate(el => el.scrollTop)).toBe(0);
+    const close = dialog.getByRole("button", { name: "로그인 화면으로" });
+    if (width === 1440) await expect(close).toBeFocused();
+    if (await heading.evaluate(el => el === document.activeElement)) await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "재발송 방법 보기" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const help = page.locator("#confirmation-help");
+    await expect(help).toBeFocused();
+    await expect.poll(() => help.evaluate(readable)).toBe(true);
+    await expect(page.locator("#resend-confirmation")).toBeDisabled();
+    expect(api.signups).toHaveLength(1);
+    expect(api.reads).toEqual([]);
+    expect(api.blocked).toEqual([]);
+  });
+}
+
 test("mobile signup and its required-field dialog fit a narrow screen and remain keyboard accessible", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mockOnboarding(context);

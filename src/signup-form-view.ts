@@ -1,4 +1,3 @@
-import { MIN_PASSWORD_LENGTH } from "./password-policy";
 import { signupInstitution, type SignupProfile } from "./signup-profile";
 import "./signup-onboarding.css";
 
@@ -28,18 +27,23 @@ export function dismissSignupValidation(): void {
 export function showSignupValidation(message: string, field: HTMLElement): void {
   dismissSignupValidation();
   field.setAttribute("aria-invalid", "true");
-  field.addEventListener("input", () => field.removeAttribute("aria-invalid"), { once: true });
+  // Radio choices share a single error, even when the user picks a different option.
+  const inputGroup = field.closest(".signup-kind-options") ?? field;
+  inputGroup.addEventListener("input", () => field.removeAttribute("aria-invalid"), { once: true });
   const dialog = document.createElement("dialog");
   dialog.id = "signup-validation-dialog";
   dialog.className = "signup-validation-dialog";
   dialog.setAttribute("role", "alertdialog");
   dialog.setAttribute("aria-labelledby", "signup-validation-title");
   dialog.setAttribute("aria-describedby", "signup-validation-message");
-  dialog.innerHTML = `<h2 id="signup-validation-title">가입 정보를 확인해 주세요</h2><p id="signup-validation-message"></p><p>필수 정보를 입력하고 비밀번호를 ${MIN_PASSWORD_LENGTH}자 이상으로 맞춘 뒤 다시 요청해 주세요.</p><button type="button" id="signup-validation-close" autofocus>확인하고 수정</button>`;
+  dialog.innerHTML = `<h2 id="signup-validation-title">가입 정보를 확인해 주세요</h2><p id="signup-validation-message"></p><button type="button" id="signup-validation-close" autofocus>확인하고 수정</button>`;
   dialog.querySelector("#signup-validation-message")!.textContent = message;
   dialog.addEventListener("close", () => {
     dialog.remove();
-    if (field.isConnected) field.focus();
+    if (!field.isConnected) return;
+    // Native focus may align the field behind the mobile navigation bar.
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "center", inline: "nearest" });
   }, { once: true });
   dialog.querySelector<HTMLButtonElement>("#signup-validation-close")!.onclick = () => dialog.close();
   document.body.append(dialog);
@@ -132,8 +136,24 @@ export function showAuthGuidance(stage: AuthGuidanceStage, focusSelector = "#mai
   }
   dialog.addEventListener("close", () => {
     dialog.remove();
-    document.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: focusSelector === "#main" });
+    const target = document.querySelector<HTMLElement>(focusSelector);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (focusSelector === "#main") return;
+    // The fixed header can cover a focused hint or input after closing.
+    const box = target.getBoundingClientRect();
+    const center = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (box.top < 0 || box.bottom > innerHeight || !target.contains(center))
+      target.scrollIntoView({ block: "center", inline: "nearest" });
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
+  // On short screens, native button autofocus can skip the instructions.
+  // Keep the normal action focus when the dialog already opens at the top.
+  if (dialog.scrollTop > 0) {
+    const title = dialog.querySelector("h2")!;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+  }
 }

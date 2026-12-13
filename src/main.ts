@@ -2226,14 +2226,6 @@ function bind() {
     signup.onsubmit = async (event) => {
       event.preventDefault();
       if (authBusy || !cloud) return;
-      const emailField = signup.querySelector<HTMLInputElement>("[name=email]")!;
-      const email = emailField.value.trim();
-      if (!email || email.length > 254 || !emailField.validity.valid) {
-        notice = "올바른 이메일 주소를 입력해 주세요.";
-        showNotice();
-        showSignupValidation(notice, emailField);
-        return;
-      }
       signupDraft = readSignupDraft();
       const profileResult = validateSignupProfile(signupDraft);
       if (!profileResult.ok) {
@@ -2241,6 +2233,14 @@ function bind() {
         showNotice();
         const name = { name: "signupName", phone: "signupPhone", kind: "signupKind" }[profileResult.field];
         showSignupValidation(notice, signup.querySelector<HTMLElement>(`[name=${name}]`)!);
+        return;
+      }
+      const emailField = signup.querySelector<HTMLInputElement>("[name=email]")!;
+      const email = emailField.value.trim();
+      if (!email || email.length > 254 || !emailField.validity.valid) {
+        notice = "올바른 이메일 주소를 입력해 주세요.";
+        showNotice();
+        showSignupValidation(notice, emailField);
         return;
       }
       const password =
