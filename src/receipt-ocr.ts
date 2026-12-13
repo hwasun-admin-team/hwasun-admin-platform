@@ -1,6 +1,8 @@
+import { increasePaperContrast, numberedTableSignal, preferNumberedTable } from "./receipt-numbered-contrast";
+import { receiptProbeLimit, type ReceiptProbe, type ReceiptProbeReading } from "./receipt-inspection";
 import { extractReceiptMetadata, extractSelectedReceiptMetadata, type ReceiptMetadata } from "./receipt-metadata";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
-import { numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
+import { clearReceiptCell, numberedReceiptFigures, numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { alignReceiptText } from "./receipt-text-rotation";
 import { deskewReceiptPhoto, normalizeReceiptPhoto, receiptPaperPerspective } from "./receipt-image-perspective";
@@ -17,7 +19,7 @@ type PageReading = ReceiptLayoutPage & { text: string };
 
 class ReceiptOCRStartupError extends Error {
   constructor() {
-    super("문서 인식기를 시작하지 못했습니다. 문서 다시 읽기를 선택하거나 원본을 보며 검수표에 직접 입력하세요.");
+    super("문서 인식기를 시작하지 못했습니다. 문서 다시 읽기를 선택하세요. 계속 실패하면 보류하고 선명한 사진이나 다른 증빙을 준비하세요.");
   }
 }
 
@@ -81,23 +83,11 @@ class LocalReceiptWorker {
     original?: { image: ImageBitmap; bounds: Pick<ReceiptImageRegion, "x" | "y" | "width" | "height"> }) {
     const crop = document.createElement("canvas");
     try {
-      const regions = numberedReceiptTitleRegions(page);
-      if (!regions.length) return;
-      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height }) =>
-        ({ row, left, top, width, height, uncertain: true }));
-      page.titleReads = readings;
-      for (const [index, region] of regions.slice(0, 8).entries()) {
-        const { left, top, width, height } = region;
-        const reading = readings[index];
-        if (width < 4 || height < 5 || height > 160 || width > 1800) continue;
-        const pad = Math.max(3, Math.round(height * .23));
-        const x = Math.max(0, left - pad), y = Math.max(0, top - pad);
-        const w = Math.min(source.width, left + width + pad) - x, h = Math.min(source.height, top + height + pad) - y;
-        const scale = Math.min(2, 2200 / w, 160 / h);
+      const readCrop = async (x: number, y: number, w: number, h: number, scale: number, mode: "6" | "7") => {
         crop.width = Math.ceil(w * scale) + 32;
         crop.height = Math.ceil(h * scale) + 32;
         const ctx = crop.getContext("2d");
-        if (!ctx) return;
+        if (!ctx) throw friendly();
         ctx.fillStyle = "#fff";
         ctx.fillRect(0, 0, crop.width, crop.height);
         if (original) {
@@ -110,24 +100,68 @@ class LocalReceiptWorker {
         } else {
           ctx.drawImage(source, x, y, w, h, 16, 16, w * scale, h * scale);
         }
-        const isolated = await this.recognize(crop, "7", page.page);
-        const text = isolated.text.trim();
-        if (!text || text.includes("\n") || text.length > 400 || !/\p{L}/u.test(text)) continue;
-        const confidence = isolated.tokens.map(t => t.confidence ?? 0);
-        if (!confidence.length || Math.min(...confidence) < 55 ||
-          confidence.reduce((sum, score) => sum + score, 0) / confidence.length < 84) continue;
-        const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "").toUpperCase();
-        if (key(text) === key(region.original)) {
-          reading.uncertain = Math.min(...confidence) < 80;
-          continue;
+        return this.recognize(crop, mode, page.page);
+      };
+      const figures = numberedReceiptFigures(page);
+      if (figures.length) page.posFigures = figures;
+      // Only resolve a weak thousands separator if two readings support
+      // the same printed digits. Quantities are never promoted here.
+      for (const cell of figures.filter(cell => cell.field !== "quantity").slice(0, 6)) {
+        if (!/^\d{1,3}(?:[.,]\d{3})+$/u.test(cell.text)) continue;
+        const { left: x, top: y, width: w, height: h } = cell;
+        if (x < 0 || y < 0 || x + w > source.width || y + h > source.height || w > 560 || h > 160) continue;
+        const values: string[] = [];
+        for (const [mode, scale] of [["7", 1], ["6", 1.6]] as const) {
+          const isolated = await readCrop(x, y, w, h, scale, mode);
+          const value = isolated.text.trim();
+          if (isolated.tokens.length !== 1 || (isolated.tokens[0].confidence ?? 0) <= 80 ||
+              isolated.tokens[0].text !== value || !/^[1-9]\d{0,2}(?:,\d{3})+$/u.test(value) ||
+              value !== cell.text.replaceAll(".", ",")) break;
+          values.push(value);
         }
-        // Keep legible model numbers, product names and printed bundle counts.
-        // A new high average must not erase a clear word next to a weak glyph.
-        if (!preservesTitleAnchors(region.words, text)) continue;
-        const multipliers = [...region.original.matchAll(/[x×]\s*(\d+)/giu)];
-        if (multipliers.some(match => !key(text).replace(/×/gu, "X").includes("X" + match[1]))) continue;
-        reading.candidate = text.replace(/([x×])(\s*\d+)/giu, (value, _sign, count: string) =>
-          multipliers.find(match => match[1] === count.trim())?.[0] ?? value);
+        if (values.length === 2 && values[0] === values[1]) cell.corroborated = values[0];
+      }
+      const regions = numberedReceiptTitleRegions(page);
+      if (!regions.length) return;
+      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height }) =>
+        ({ row, left, top, width, height, uncertain: true }));
+      page.titleReads = readings;
+      for (const [index, region] of regions.slice(0, 8).entries()) {
+        const { left, top, width, height } = region;
+        const reading = readings[index];
+        if (width < 4 || height < 5 || height > 160 || width > 1800) continue;
+        if (region.unreadable) continue;
+        // Native strokes are often more legible than a magnified thermal
+        // print. Retry a weak or conflicting line with a different block mode.
+        const attempts = [["7", 1, .2, .24], ["6", 1.6, .2, .24]] as ["7" | "6", number, number, number][];
+        // Overlapping boxes around a printed multiplier can cut its closing
+        // bracket. Widen the crop only for those unresolved pack titles.
+        if (/[x×]\s*\d+/iu.test(region.original)) attempts.push(["6", 1.6, .25, .25]);
+        for (const [mode, zoom, marginX, marginY] of attempts) {
+          const padX = Math.max(3, Math.round(height * marginX)), padY = Math.max(3, Math.round(height * marginY));
+          const x = Math.max(0, left - padX), y = Math.max(0, top - padY);
+          const w = Math.min(source.width, left + width + padX) - x, h = Math.min(source.height, top + height + padY) - y;
+          const scale = Math.min(zoom, 2200 / w, 160 / h);
+          const isolated = await readCrop(x, y, w, h, scale, mode);
+          const text = isolated.text.trim();
+          if (!text || text.includes("\n") || text.length > 400 || !/\p{L}/u.test(text) || /^[A-Za-z]$/u.test(text)) continue;
+          const confidence = isolated.tokens.map(t => t.confidence ?? 0);
+          if (!confidence.length || Math.min(...confidence) < 55 ||
+            confidence.reduce((sum, score) => sum + score, 0) / confidence.length < 84) continue;
+          const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "").toUpperCase().replace(/×/gu, "X");
+          if (key(text) === key(region.original)) {
+            reading.uncertain = Math.min(...confidence) <= 80;
+            if (reading.uncertain) continue;
+            break;
+          }
+          if (!preservesTitleAnchors(region.words, text)) continue;
+          const multipliers = [...region.original.matchAll(/[x×]\s*(\d+)/giu)];
+          const observed = [...text.matchAll(/[x×]\s*(\d+)/giu)];
+          if (multipliers.some(match => !observed.some(next => next[1] === match[1]))) continue;
+          reading.candidate = text.replace(/([x×])(\s*\d+)/giu, (value, _sign, count: string) =>
+            multipliers.find(match => match[1] === count.trim())?.[0] ?? value);
+          break;
+        }
         // A changed reading is a proposal. The original is still available
         // even when every word in the new crop scored highly.
       }
@@ -278,6 +312,73 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
     const pages = await this.readPages(file, { ...region }, onProgress, signal, "cell");
     return pages[0].text.trim();
   }
+  /** One local worker for a small batch. Read the original pixels twice,
+   * changing both segmentation and lighting. Never read a neighbouring cell. */
+  compareReceiptCells(file: File, requests: readonly ReceiptProbe[], onProgress: Progress, signal?: AbortSignal) {
+    return receiptDeadline(signal, async lifetime => {
+      if (!requests.length || requests.length > receiptProbeLimit) throw friendly();
+      let worker: LocalReceiptWorker | undefined;
+      const stop = () => worker?.terminate();
+      lifetime.addEventListener("abort", stop, { once: true });
+      try {
+        return await withReceiptInput(file, lifetime, async (input, pages) => {
+          const output: ReceiptProbeReading[] = [];
+          for (const request of requests) {
+            check(lifetime);
+            const { region, id } = request;
+            if (!Number.isInteger(region.page) || region.page < 1 || region.page > pages) throw friendly();
+            onProgress({ status: `원본 ${region.page}쪽 · ${output.length + 1}/${requests.length}칸 대조 중`, progress: output.length / requests.length });
+            const page = await receiptPage(input, region.page, lifetime);
+            const result: ReceiptProbeReading = { id, reads: [] };
+            try {
+              const { canvas } = await renderReceiptPage(page, region, false, lifetime, 5, true);
+              const crop = document.createElement("canvas");
+              try {
+                // A modest white border helps Tesseract read isolated glyphs.
+                const scale = Math.min(3, Math.max(1, 80 / canvas.height), 1800 / canvas.width, 480 / canvas.height);
+                crop.width = Math.ceil(canvas.width * scale) + 24;
+                crop.height = Math.ceil(canvas.height * scale) + 24;
+                const ctx = crop.getContext("2d", { willReadFrequently: true });
+                if (!ctx) throw friendly();
+                ctx.fillStyle = "white";
+                ctx.fillRect(0, 0, crop.width, crop.height);
+                ctx.drawImage(canvas, 12, 12, crop.width - 24, crop.height - 24);
+                const pixels = ctx.getImageData(12, 12, crop.width - 24, crop.height - 24).data;
+                let dark = 255, light = 0;
+                for (let i = 0; i < pixels.length && light - dark < 16; i += 4) {
+                  const gray = (pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4;
+                  dark = Math.min(dark, gray); light = Math.max(light, gray);
+                }
+                if (light - dark >= 16) {
+                  if (!worker) {
+                    const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
+                    worker = new LocalReceiptWorker(base, lifetime, () => {});
+                    await worker.initialize(base);
+                  }
+                  for (const mode of ["7", "6"] as const) {
+                    check(lifetime);
+                    if (mode === "6") normalizeReceiptLighting(crop);
+                    const read = await worker.recognize(crop, mode, region.page);
+                    const raw = read.text.trim();
+                    const clear = clearReceiptCell(read.tokens, raw);
+                    result.reads.push({ mode, raw, clear });
+                  }
+                }
+              } finally {
+                canvas.width = canvas.height = crop.width = crop.height = 0;
+              }
+            } finally { if ("cleanup" in page) page.cleanup(); }
+            output.push(result);
+          }
+          check(lifetime);
+          return output;
+        });
+      } finally {
+        lifetime.removeEventListener("abort", stop);
+        stop();
+      }
+    });
+  }
   async recognizeMetadataRegion(file: File, region: ReceiptImageRegion, onProgress: Progress, signal?: AbortSignal, field?: keyof ReceiptMetadata) {
     if (field) return extractSelectedReceiptMetadata(await this.recognizeCellRegion(file, region, onProgress, signal), field);
     const pages = await this.readPages(file, { ...region }, onProgress, signal, "metadata");
@@ -307,6 +408,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
         let rectified: HTMLCanvasElement | null = null;
         let rotated: ReturnType<typeof alignReceiptText> = null;
         let primary = canvas;
+        let contrast: HTMLCanvasElement | undefined;
         try {
           rectified = purpose === "cell" ? null : deskewReceiptPhoto(canvas);
           if (rectified) {
@@ -358,7 +460,8 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             const reading = await worker!.recognize(pixels, segmentation, pageNumber, true);
             return { reading, pixels, score: evaluateReading(reading.text) };
           };
-          let best = await readItems(primary, rectified ? "3" : "6");
+          const initial = await readItems(primary, rectified ? "3" : "6");
+          let best = initial;
           const first = best.score;
           const usable = first.verified >= 3 &&
             (first.balanced || (region && first.completeRows && !first.mismatch && first.layout >= 42));
@@ -369,6 +472,26 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             if (rectified && best.score.verified === 0) {
               const unwarped = await readItems(canvas, "3");
               if (betterReading(best.score, unwarped.score) === unwarped.score) best = unwarped;
+            }
+          }
+          // Keep typed, repeated headers and numbered rows ahead of a flat
+          // POS parse. A second image is useful only when the first lacks evidence.
+          const signal = numberedTableSignal(initial.reading);
+          if (!rectified && signal && !signal.ready) {
+            check(lifetime);
+            const second = await renderReceiptPage(page, bounds, false, lifetime, 5, !!region);
+            contrast = second.canvas;
+            increasePaperContrast(contrast);
+            const straight = !("getViewport" in page) ? alignReceiptText(contrast) : null;
+            if (straight) {
+              contrast.width = contrast.height = 0;
+              contrast = straight.canvas;
+            }
+            normalizeReceiptLighting(contrast);
+            const candidate = await readItems(contrast, "6");
+            if (preferNumberedTable(initial.reading, candidate.reading)) {
+              best = candidate;
+              if (straight) best.reading.toSource = straight.toSource;
             }
           }
           if (total === 1) {
@@ -384,6 +507,7 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           canvas.width = canvas.height = 0;
           if (rectified) rectified.width = rectified.height = 0;
           if (primary !== canvas) primary.width = primary.height = 0;
+          if (contrast) contrast.width = contrast.height = 0;
         }
       };
       try {

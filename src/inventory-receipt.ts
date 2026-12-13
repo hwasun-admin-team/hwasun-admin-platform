@@ -39,7 +39,15 @@ export type InventoryDocumentEvidence = {
   reconciliation: "matched" | "mismatch" | "unavailable";
   warnings: string[];
 };
+export type ReceiptProbeField = "name" | "spec" | "quantity" | "unit" | "unitPrice" | "amount" | "ordinal";
+export type ReceiptCellSources = Partial<Record<ReceiptProbeField, {
+  pdfReads?: import("./receipt-inspection").ReceiptProbeReading["reads"]; pdfTitle?: string;
+  header?: { region: import("./receipt-image").ReceiptImageRegion; raw: string };
+  region: import("./receipt-image").ReceiptImageRegion; raw: string; otherReading?: string; otherWeak?: boolean; weak: boolean; ambiguous: boolean;
+}>>;
 export type InventoryReceiptLine = {
+  /** Local-only crop geometry and original print, separate from all ledger facts. */
+  cellSources?: ReceiptCellSources;
   category: string;
   categorySource: InventoryCategorySource;
   categoryReason: string;

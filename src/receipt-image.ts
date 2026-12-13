@@ -4,7 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 export const receiptOCRLimits = { bytes: 20 * 1024 * 1024, pages: 5, imagePixels: 24_000_000, renderPixels: 6_000_000, edge: 16000, timeoutMs: 120000 } as const;
 export const aborted = () => new DOMException("문서 인식을 취소했습니다.", "AbortError");
 export const check = (signal: AbortSignal) => { if (signal.aborted) throw aborted(); };
-export const friendly = () => new Error("문서를 인식하지 못했습니다. 선명한 PNG·JPG·WebP 또는 5쪽 이내 PDF로 다시 시도하거나 표에 직접 입력하세요.");
+export const friendly = () => new Error("문서를 인식하지 못했습니다. 보류하고 선명한 PNG·JPG·WebP 또는 5쪽 이내 PDF로 다시 시도하세요.");
 export function pending<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(aborted());
   return new Promise((resolve, reject) => {

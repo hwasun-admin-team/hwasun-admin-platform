@@ -1,9 +1,10 @@
+import { comparePdfNames } from "./receipt-pdf-check";
 import { attachReceiptRowRegions } from "./receipt-row-regions";
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
 import { InventoryColumnReviewNeeded, InventoryPosBoundaryError, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
-import { positionedReceiptTable, receiptItemTable, receiptTextTable, receiptVisualRows, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
+import { positionedReceiptTable, receiptTablePanels, receiptItemTable, receiptTextTable, receiptVisualRows, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
@@ -84,20 +85,21 @@ function receiptPosWeakCells(text: string, layout?: ReceiptLayoutPage) {
     let possibleName = false;
     for (const words of wordsByText.get(key(raw)) ?? []) {
       const first = words[0];
-      possibleName ||= parts.length === 4 && first && key(first.text) === parts[0] && (first.confidence ?? 100) < 70;
+      possibleName ||= parts.length === 4 && first && key(first.text) === parts[0] && (first.confidence ?? 100) <= 80;
       let end = words.length;
       for (let index = 2; index >= 0; index--) {
         let candidate = "", missing = false;
         while (end > 0 && candidate.length < values[index].length) {
           const word = words[--end];
           candidate = key(word.text) + candidate;
-          missing ||= (word.confidence ?? 100) < 70;
+          missing ||= (word.confidence ?? 100) <= 80;
         }
         if (candidate !== values[index]) break;
         if (missing) weak.add(index);
       }
     }
-    return { numbers: [...weak], possibleName };
+    return { numbers: [...weak], possibleName,
+      figures: layout.posFigures?.filter(cell => cell.valuesRow === printedRow) };
   };
 }
 
@@ -202,12 +204,12 @@ function previewFromRecognition(recognized: ReceiptDraft, filename: string, page
     preview.ocrReview = assessReceiptPreview(preview);
     return preview;
   }
-  const tables = recognized.layoutPages?.length
-    ? recognized.layoutPages.map(positionedReceiptTable) : [receiptTextTable(recognized.rawText, page)];
-  const singlePage = recognized.layoutPages?.length === 1 ? recognized.layoutPages[0] : undefined;
+  const pages = recognized.layoutPages?.flatMap(receiptTablePanels) ?? [];
+  const tables = pages.length ? pages.map(positionedReceiptTable) : [receiptTextTable(recognized.rawText, page)];
+  const singlePage = pages.length === 1 ? pages[0] : undefined;
   // Source row numbers in titleReads refer to the original page, including
   // leading blank lines. The generic receipt draft trims its text.
-  return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage), recognized.layoutPages ?? []);
+  return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage), pages);
 }
 
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
@@ -218,6 +220,7 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
     const pages = recognized.layoutPages ?? [];
     const layout = pages[0];
     if (pages.length > 1 || layout && layout.page !== region.page) throw new Error("선택한 쪽과 판독한 쪽이 다릅니다. 범위를 다시 선택하세요.");
+    if (layout && receiptTablePanels(layout).length === 2) return previewFromRecognition(recognized, file.name, region.page);
     const positioned = layout?.tokens.length ? positionedReceiptTable(layout) : undefined;
     const text = layout ? layout.text ?? positioned?.rows.map(row => row.cells.join("\t")).join("\n") ?? "" : recognized.rawText;
     const printed = receiptTextTable(text, region.page);
@@ -255,7 +258,7 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
 }
 
 /** All extraction stays in this window. Parsing is a proposal, never a stock write. */
-export function createInventoryEvidenceReader(ocr: ReceiptOCRService): InventoryEvidenceReader {
+export function createInventoryEvidenceReader(ocr: ReceiptOCRService & Partial<Pick<BrowserReceiptOCR, "compareReceiptCells">>): InventoryEvidenceReader {
   const read: InventoryEvidenceReader = async (file, progress, signal) => {
     check(signal);
     if (!file || file.size < 1 || file.size > receiptOCRLimits.bytes) throw new Error("파일당 20MB 이내의 원본을 선택하세요.");
@@ -276,15 +279,25 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
     } else if (extension === "pdf") {
       const document = await readPdf(file, progress, signal); check(signal);
       const tables = inventoryPdfTables(document.pages);
-      const source = document.pages.map(positionedReceiptTable);
+      const panels = tables ? document.pages : document.pages.flatMap(receiptTablePanels);
+      const source = panels.map(positionedReceiptTable);
       if (tables) {
         preview = attachReceiptRowRegions(withSource(source, () => parseInventoryEvidenceTables(tables, {
           filename: file.name, format: "coupang",
         })), document.pages);
         preview.sourceReading = "pdf-text";
-      } else if (document.pages.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
-        preview = attachReceiptRowRegions(receiptPreview(document.text, source, file.name), document.pages);
+      } else if (panels.every((page, index) => page.tokens.length && ((page.text?.length ?? 0) >= 80 || source[index].headerRow !== undefined))) {
+        preview = attachReceiptRowRegions(receiptPreview(document.text, source, file.name), panels);
         preview.sourceReading = "pdf-text";
+        if (ocr.compareReceiptCells) {
+          try {
+            await comparePdfNames(preview, file, ocr.compareReceiptCells.bind(ocr), event =>
+              progress({ status: event.status, progress: .8 + .19 * event.progress }), signal);
+          } catch {
+            // Optional raster comparison must not discard the native document.
+            check(signal);
+          }
+        }
       } else {
         const recognized = await ocr.recognize(file, progress, signal); check(signal);
         preview = previewFromRecognition(recognized, file.name);
@@ -297,7 +310,9 @@ export function createInventoryEvidenceReader(ocr: ReceiptOCRService): Inventory
     } else if (extension === "tsv") throw new Error("TSV 파일은 표 붙여 넣기를 사용하거나 Excel에서 CSV로 저장한 뒤 올려 주세요.");
     else throw new Error("PDF·XLSX·CSV·JPG·PNG·WebP를 선택하세요. XLS·XLSM은 Excel에서 XLSX로 저장한 뒤 올려 주세요.");
     check(signal);
-    if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.length)) throw new Error("품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요.");
+    if (!preview.lines.length && !preview.sourceTables?.some(table => table.rows.length)) throw new Error(
+      preview.sourceReading === "spreadsheet" ? "품목 표를 확인하지 못했습니다. 원본을 대조해 표를 붙여 넣거나 수기로 검수 행을 추가하세요." :
+        "품목을 확인하지 못했습니다. 품목표를 다시 읽거나 더 선명한 다른 증빙을 확인하세요.");
     progress({ status: preview.lines.length ? "품목·수량·금액 제안을 준비했습니다" : "읽은 원문에서 품목 열을 지정해 주세요", progress: 1 });
     return preview;
   };
