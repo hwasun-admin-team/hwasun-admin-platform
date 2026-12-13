@@ -1,6 +1,6 @@
-import type { InventoryReceiptPreview } from "./inventory-receipt";
+import type { InventoryReceiptPreview, ReceiptCellSources } from "./inventory-receipt";
 import type { ReceiptLayoutPage } from "./operations-types";
-import { receiptVisualRows } from "./receipt-layout-table";
+import { receiptSheetName, receiptColumns } from "./receipt-layout-table";
 import type { ReceiptImageRegion } from "./receipt-image";
 
 const printKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/(\d)개입/gu, "$1개");
@@ -30,18 +30,83 @@ function originalRegion(page: ReceiptLayoutPage, x1: number, x2: number, y1: num
     width: (right - left) * frame.width, height: (bottom - top) * frame.height };
 }
 
+/** Only the printed column supplies text or numbers. Retain its position when blank. */
+function locateCells(rows: ReturnType<typeof receiptColumns>) {
+  const first = rows[0];
+  if (!first || !first.cells.length) return;
+  const fields: ReceiptCellSources = {};
+  for (const cell of first.cells) {
+    const field = cell.field;
+    if (field !== "ordinal" && field !== "name" && field !== "spec" && field !== "unit" &&
+        field !== "quantity" && field !== "unitPrice" && field !== "amount") continue;
+    if (first.cells.filter(other => other.field === field).length !== 1) continue;
+    const fragments = (field === "name" ? rows : [first]).flatMap(row => row.cells.filter(c => c.field === field));
+    const tokens = fragments.flatMap(c => c.tokens);
+    const rowWords = tokens.length ? tokens : first.words;
+    const pad = Math.max(1, Math.min(...first.words.map(w => w.height || 1)) * .24);
+    const extra = (field === "name" || field === "spec") && cell.weak ? pad * 5 : 0;
+    const left = tokens.length ? Math.min(...tokens.map(w => w.x)) - extra : cell.left;
+    const right = tokens.length ? Math.max(...tokens.map(w => w.x + w.width)) + extra : cell.right;
+    const neighbours = first.cells.filter(other => other !== cell).flatMap(c => c.tokens);
+    const previous = neighbours.filter(w => w.x + w.width <= left).map(w => w.x + w.width);
+    const next = neighbours.filter(w => w.x >= right).map(w => w.x);
+    const region = originalRegion(first.page, Math.max(left - pad, ...previous), Math.min(right + pad, ...next),
+      Math.min(...rowWords.map(w => w.y - (w.height || 1) / 2)) - pad,
+      Math.max(...rowWords.map(w => w.y + (w.height || 1) / 2)) + pad);
+    if (!region) continue;
+    const touches = neighbours.some(w => w.x < right && w.x + w.width > left);
+    const label = cell.label, half = (label.height || 1) / 2;
+    // The header crop is shared across all of its rows. Body glyph sizes vary.
+    const margin = Math.max(1, half * .48);
+    const header = cell.unclearHeader ? originalRegion(first.page, label.x - margin, label.x + label.width + margin,
+      label.y - half - margin, label.y + half + margin) : undefined;
+    const prior = tokens.find(t => t.otherReading);
+    fields[field] = { region, ...(header ? { header: { region: header, raw: label.text } } : {}), raw: fragments.map(c => c.raw).join(" ").trim(),
+      otherReading: prior?.otherReading, otherWeak: prior?.otherWeak,
+      weak: fragments.some(c => c.weak), ambiguous: touches || cell.unclearHeader && !header };
+  }
+  return Object.keys(fields).length ? fields : undefined;
+}
+
 /** Position-aligned tables can use the source row even when its name is unreadable.
  * Plain POS text still requires a unique match on complete printed tokens. */
 export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages: readonly ReceiptLayoutPage[]) {
   const rows = pages.filter(page => !!page.sourceFrame).flatMap(page =>
-    receiptVisualRows(page.tokens).map((words, index) => ({ page, row: index + 1, words, keys: words.map(w => printKey(w.text)) })));
+    receiptColumns(page).map(row => ({ ...row, keys: row.words.map(w => printKey(w.text)) })));
   for (const line of preview.lines) {
     const evidence = line.evidence;
     const name = printKey(line.name);
     if (!evidence) continue;
     const source = evidence.source;
-    const positioned = source.page && source.sheet === `${source.page}쪽`
-      ? rows.filter(row => source.page === row.page.page && (source.row === row.row || source.continuationRows?.includes(row.row)))
+    // POS titles and numeric values occupy separate lines. Keep their crops
+    // even when the title is empty, or its spacing changed on a second read.
+    const page = pages.length === 1 ? pages[0] : undefined;
+    if (page && !source.sheet && (!source.page || page.page === source.page) && evidence.productCode && source.printedNumber) {
+      const title = page.titleReads?.find(t => t.row === source.row);
+      const ordinal = /^(\d{1,3})[.)]?(?:\s+|$)/u.exec(page.text?.split(/\r?\n/u)[source.row - 1]?.trim() ?? "");
+      if (title && ordinal?.[1] === source.printedNumber) {
+        const { left, top, width, height } = title;
+        const pad = Math.max(2, Math.round(height * .15));
+        const region = originalRegion(page, left - pad, left + width + pad, top - pad, top + height + pad);
+        if (region) {
+          line.cellSources = { name: { region, raw: line.name, weak: title.uncertain, ambiguous: false } };
+          evidence.source = { ...source, page: page.page, region };
+        }
+      }
+      for (const figure of page.posFigures ?? []) {
+        if (figure.row !== source.row || figure.code !== evidence.productCode) continue;
+        const { left, top, width, height, field } = figure;
+        const region = originalRegion(page, left, left + width, top, top + height);
+        if (!region) continue;
+        line.cellSources ??= {};
+        line.cellSources[field] = { region, raw: figure.text, weak: true, ambiguous: false,
+          ...(field !== "quantity" && figure.corroborated && /^[1-9]\d{0,2}(?:,\d{3})+$/u.test(figure.corroborated) &&
+              figure.corroborated === figure.text.replaceAll(".", ",") ? { otherReading: figure.corroborated } : {}) };
+      }
+    }
+    const positioned = source.page && source.sheet
+      ? rows.filter(row => source.page === row.page.page && source.sheet === receiptSheetName(row.page) &&
+        (source.row === row.row || source.continuationRows?.includes(row.row)))
       : [];
     const found = positioned.length || !name || !/\p{L}/u.test(name) ? [] :
       rows.filter(row => (!source.page || source.page === row.page.page) && row.keys.some((first, index) => {
@@ -52,6 +117,16 @@ export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages:
     }));
     const match = positioned[0] ?? (found.length === 1 ? found[0] : undefined);
     if (!match) continue;
+    const locations = locateCells(positioned);
+    if (locations) {
+      line.cellSources = locations;
+      for (const [field, title] of [["name", "품명"], ["spec", "규격"]] as const) {
+        const data = locations[field];
+        if (data?.raw && (data.weak || data.ambiguous) && !evidence.warnings.some(note => note.startsWith(title + " 글자 확인 필요"))) {
+          evidence.warnings.push(title + " 글자 확인 필요. 원문의 글자와 열 위치를 대조하세요.");
+        }
+      }
+    }
     const following = rows[rows.indexOf(match) + 1];
     const code = evidence.productCode && printKey(evidence.productCode).replace(/^\*/u, "");
     const twoLines = code && following?.page === match.page && following.keys[0]?.replace(/^\*/u, "") === code;

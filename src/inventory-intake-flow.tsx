@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { InventoryLineEvidence } from "./inventory-receipt";
+import type { InventoryLineEvidence, ReceiptCellSources } from "./inventory-receipt";
 import "./inventory-intake-flow.css";
 import { inventorySheetColumns } from "./inventory-sheet-columns";
 
@@ -39,7 +39,17 @@ export function ReceiptExpiryDate({ value, onChange, id, collapsible }: {
   </details> : field;
 }
 
-type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string; unitSuggested?: boolean; evidence?: InventoryLineEvidence };
+type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string; unitSuggested?: boolean; evidence?: InventoryLineEvidence;
+  cellSources?: ReceiptCellSources; reviewOriginal?: { unit?: string } };
+
+const receiptUnits = ["개", "팩", "세트", "박스", "장", "권"];
+/** Only a genuinely absent unit is eligible. Unreadable, previously edited
+ * and catalogue-linked cells need separate review. */
+export function unprintedUnitRows(lines: readonly SummaryLine[]) {
+  return lines.filter(line => line.name.trim() && !line.itemId && line.evidence &&
+    line.reviewOriginal?.unit === "" && !line.unit && !line.cellSources?.unit &&
+    !line.evidence.unconfirmedFields?.includes("unit"));
+}
 
 function receiptLineAmount(line: Pick<SummaryLine, "quantity" | "unitPrice">) {
   if (!line.quantity.trim() || !line.unitPrice.trim()) return null;
@@ -57,8 +67,9 @@ export function receiptReviewTotal(lines: readonly Pick<SummaryLine, "quantity" 
   return { total, unpriced };
 }
 
-export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview, locked, onComplete }: {
+export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview, locked, onComplete, onUnits }: {
   locked: boolean;
+  onUnits?: (keys: string[], unit: string) => void;
   onComplete: (key: string, field: "quantity" | "unit", value: string) => void;
   lines: readonly SummaryLine[]; date: string; vendor: string; serialFor: (id: string) => number | undefined; onReview: () => void;
 }) {
@@ -67,6 +78,10 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
     const quantity = !line.quantity.trim(), unit = !line.itemId && !line.unit.trim();
     return quantity || unit ? [[line.key, { quantity, unit }] as const] : [];
   })));
+  const [proposed, setProposed] = useState({ scope: "", unit: "" });
+  const missing = onUnits ? unprintedUnitRows(lines) : [];
+  const scope = JSON.stringify(missing.map(l => [l.key, l.name]));
+  const selected = proposed.scope === scope ? proposed.unit : "";
   const won = (amount: number) => amount.toLocaleString("ko-KR") + "원";
   const { total, unpriced } = receiptReviewTotal(lines);
   const columns = inventorySheetColumns(false);
@@ -77,7 +92,19 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
     <p>{date || "입고일 미입력"} · {vendor || "거래처 미입력"}</p>
     {gaps.size > 0 && <fieldset className="si-stock-completion" disabled={locked}>
       <legend>실수령 정보 입력</legend>
-      <p>증빙에서 확인하지 못한 수량과 단위를 실제 받은 물품에 맞춰 입력하세요. 단가는 비워도 됩니다.</p>
+      <p>실제로 받은 수량과 단위를 확인하고 선택하세요. 단가는 비워도 됩니다.</p>
+      {onUnits && missing.length > 1 && <section className="si-actual-units" id="si-actual-unit-all" aria-label="같은 실수령 단위 확인">
+        <strong>단위가 없는 {missing.length}행을 모두 같은 단위로 받으셨나요?</strong>
+        <p>{missing.map(l => l.name).join(" · ")}</p>
+        <p>다른 단위가 섞여 있으면 아래에서 행별로 선택하세요.</p>
+        <div className="si-actual-picks" role="group" aria-label="공통 단위 선택">
+          {receiptUnits.map(unit => <button type="button" key={unit} aria-pressed={selected === unit}
+            onClick={() => setProposed({ scope, unit: unit === selected ? "" : unit })}>{unit}</button>)}
+        </div>
+        <button type="button" disabled={!selected} onClick={() => {
+          if (selected && receiptUnits.includes(selected)) onUnits(missing.map(l => l.key), selected);
+        }}>{selected ? missing.length + "행 실수령 단위 ‘" + selected + "’ 적용" : "실수령 단위를 먼저 선택하세요"}</button>
+      </section>}
       {lines.map((line, index) => {
         const gap = gaps.get(line.key);
         if (!gap) return null;
@@ -92,6 +119,17 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
             <input required maxLength={30} aria-label={row + " 실수령 단위"}
               value={line.unit} onChange={event => onComplete(line.key, "unit", event.target.value)} />
           </label>}
+          {gap.quantity && <div className="si-actual-picks" role="group" aria-label={row + " 실제 수량 선택"}>
+            <button type="button" disabled={Number(line.quantity) <= 1} aria-label={row + " 실제 수량 1 줄이기"}
+              onClick={() => onComplete(line.key, "quantity", String(Number(line.quantity) - 1))}>−1</button>
+            <button type="button" disabled={Number(line.quantity) >= 1000000} aria-label={row + " 실제 수량 1 늘리기"}
+              onClick={() => onComplete(line.key, "quantity", String(Number(line.quantity) + 1))}>+1</button>
+          </div>}
+          {gap.unit && !line.itemId && <div className="si-actual-picks" role="group" aria-label={row + " 실제 단위 선택"}>
+            {receiptUnits.map(unit =>
+              <button type="button" key={unit} aria-pressed={line.unit === unit}
+                onClick={() => onComplete(line.key, "unit", unit)}>{unit}</button>)}
+          </div>}
         </div>;
       })}
     </fieldset>}

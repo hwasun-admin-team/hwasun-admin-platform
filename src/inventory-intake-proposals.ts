@@ -67,7 +67,7 @@ export function receiptPackageDiffers(source: ReceiptSku, target: ReceiptSku): b
 }
 
 /** Prepare editable defaults without turning them into original document facts. */
-export function prepareInventoryIntakePreview(preview: InventoryReceiptPreview): InventoryReceiptPreview {
+export function prepareInventoryIntakePreview(preview: InventoryReceiptPreview, requirePrintedUnit = false): InventoryReceiptPreview {
   const prepared = structuredClone(preview);
   let defaultUnits = 0, fallbackCategories = 0;
   for (const line of prepared.lines) {
@@ -79,7 +79,7 @@ export function prepareInventoryIntakePreview(preview: InventoryReceiptPreview):
       line.categoryReason = category.reason;
       if (category.value === "기타" && category.source === "suggested") fallbackCategories++;
     }
-    if (!line.unit.trim() && !line.evidence?.unconfirmedFields?.includes("unit")) {
+    if (!requirePrintedUnit && !line.unit.trim() && !line.evidence?.unconfirmedFields?.includes("unit")) {
       line.unit = "개";
       line.unitSuggested = true;
       defaultUnits++;
