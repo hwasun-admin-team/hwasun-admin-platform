@@ -147,6 +147,49 @@ test("an unexpected auto-confirm signup still enters the unapproved observer pag
   expect(api.signups).toHaveLength(1); expect(api.blocked).toEqual([]);
 });
 
+for (const [width, height] of [[320, 640], [360, 740], [390, 844], [1440, 900]]) {
+  test(`multiple empty signup fields return to the first visible error in form order at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockOnboarding(context);
+    await page.goto("/");
+    await page.locator("#show-signup").click();
+    const form = page.locator("#signup-form");
+    const dialog = page.locator("#signup-validation-dialog");
+    for (const [field, hint, correction] of [
+      ["signupName", "이름", profile.name],
+      ["signupPhone", "전화", "010-0000-0000"],
+      ["signupKind", "선택", "staff"],
+      ["email", "이메일", "onboarding@example.invalid"],
+      ["password", "8자", ""],
+    ]) {
+      await submitSignup(page);
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator("#signup-validation-message")).toContainText(hint);
+      if (field !== "password") await expect(dialog).not.toContainText("비밀번호");
+      if (field === "signupPhone" || field === "email") await page.keyboard.press("Escape");
+      else await dialog.locator("button").click();
+      const input = form.locator(`[name="${field}"]`).first();
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      // A focused control behind the sticky header is not usable.
+      await expect.poll(() => input.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight &&
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      })).toBe(true);
+      if (field === "signupKind") await form.locator("[name=signupKind][value=staff]").check();
+      else if (correction) await input.fill(correction);
+      if (correction) await expect(form.locator('[aria-invalid="true"]')).toHaveCount(0);
+    }
+    await expect(form.locator("[name=signupKind]:checked")).toHaveValue("staff");
+    await expect(form.locator("#signup-name")).toHaveValue(profile.name);
+    await expect(form.locator("#auth-password")).toHaveValue("");
+    expect(api.signups).toHaveLength(0);
+    expect(api.reads).toEqual([]);
+    expect(api.blocked).toEqual([]);
+  });
+}
+
 test("mobile signup and its required-field dialog fit a narrow screen and remain keyboard accessible", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const api = await mockOnboarding(context);
