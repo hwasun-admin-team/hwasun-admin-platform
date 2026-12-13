@@ -136,8 +136,24 @@ export function showAuthGuidance(stage: AuthGuidanceStage, focusSelector = "#mai
   }
   dialog.addEventListener("close", () => {
     dialog.remove();
-    document.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: focusSelector === "#main" });
+    const target = document.querySelector<HTMLElement>(focusSelector);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (focusSelector === "#main") return;
+    // The fixed header can cover a focused hint or input after closing.
+    const box = target.getBoundingClientRect();
+    const center = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (box.top < 0 || box.bottom > innerHeight || !target.contains(center))
+      target.scrollIntoView({ block: "center", inline: "nearest" });
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
+  // On short screens, native button autofocus can skip the instructions.
+  // Keep the normal action focus when the dialog already opens at the top.
+  if (dialog.scrollTop > 0) {
+    const title = dialog.querySelector("h2")!;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+  }
 }
