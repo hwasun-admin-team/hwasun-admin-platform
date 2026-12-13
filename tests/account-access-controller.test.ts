@@ -23,7 +23,10 @@ it("defers private RPCs offroute and allows a membership-free own entry", async 
 it("shares entry refresh and returns immutable private snapshots", async () => {
   const f = fixture(), gate = deferred<AccessEntry>(); f.readEntry.mockImplementationOnce(() => gate.promise);
   f.controller.connectActor(actor); const first = f.controller.refresh(), second = f.controller.refresh(); expect(first).toBe(second);
+  expect(f.controller.hasPendingWork).toBe(true);
+  expect(f.controller.refreshingEntryOnly).toBe(true);
   gate.resolve(entry()); expect(await first).toBe(true); expect(f.readEntry).toHaveBeenCalledTimes(1);
+  expect(f.controller.refreshingEntryOnly).toBe(false);
   const copy = f.controller.state(); copy.entry!.projects[0].permissions.learners.read = false;
   expect(f.controller.state().entry!.projects[0].permissions.learners.read).toBe(true);
 });
@@ -51,6 +54,8 @@ it("refreshes acknowledged account changes and the selected admin view without o
   const onSaved = vi.fn(), f = fixture(onSaved); await ready(f); await f.controller.loadAdmin(project);
   const gate = deferred<AccessReceipt>(); f.execute.mockImplementationOnce(() => gate.promise);
   const pending = f.controller.execute(accessCommand(), project, request); expect(onSaved).not.toHaveBeenCalled();
+  expect(f.controller.hasPendingWork).toBe(true);
+  expect(f.controller.refreshingEntryOnly).toBe(false);
   gate.resolve(accessReceipt()); expect(await pending).toBe(true);
   expect(f.controller.state()).toMatchObject({ phase: "ready", mutationOutcome: "saved", admin: { projectId: project } });
   expect(f.readAdmin).toHaveBeenCalledTimes(2); expect(onSaved).toHaveBeenCalledWith(actor, project); expect(f.controller.hasPendingWork).toBe(false);
@@ -58,7 +63,10 @@ it("refreshes acknowledged account changes and the selected admin view without o
 it("retains exact unknown account payload/request across refresh and rejects altered replacements", async () => {
   const f = fixture(); await ready(f); f.execute.mockRejectedValueOnce(new AccountAccessError("indeterminate", "합성 응답 손실", true));
   expect(await f.controller.execute(accessCommand(), project, request)).toBe(false);
-  expect(await f.controller.refresh()).toBe(true);
+  const refresh = f.controller.refresh();
+  expect(f.controller.hasPendingWork).toBe(true);
+  expect(f.controller.refreshingEntryOnly).toBe(false);
+  expect(await refresh).toBe(true);
   const changed = accessCommand(); if (changed.type === "configureInstitution") changed.label = "합성 다른 입력";
   expect(await f.controller.execute(changed, project, request)).toBe(false);
   expect(await f.controller.execute(accessCommand(), otherProject, request)).toBe(false);

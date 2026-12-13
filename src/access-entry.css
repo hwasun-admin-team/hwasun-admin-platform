@@ -360,3 +360,81 @@ section.access-entry-guide {
     display: none;
   }
 }
+
+.access-entry .auth-panel .confirmation-resend {
+  display: grid;
+  gap: .5rem;
+  margin-top: .75rem;
+  padding: .8rem;
+  border-radius: .6rem;
+  background: #f1f6f4;
+  color: #264840;
+  font-size: .9rem;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.access-entry .auth-panel .confirmation-resend p { margin: 0; color: inherit; }
+.confirmation-resend :is(span, p):empty { display: none; }
+.access-entry .auth-panel #resend-confirmation { color: #135949; border: 1px solid #528073; background: white; }
+.access-entry .auth-panel #resend-confirmation:disabled { color: #415854; opacity: 1; background: #e2ebe8; }
+#confirmation-result:focus { outline: 2px solid #176b5a; outline-offset: 2px; }
+.logout-screen {
+  width: min(30rem, calc(100% - 2rem));
+  margin: 10vh auto;
+  border: 1px solid #cbded8;
+  border-radius: .8rem;
+  padding: 1.25rem;
+  color: #173f49;
+  background: #fff;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.logout-screen h1 { font-size: 1.15rem; }
+.logout-screen #notice { display: block; padding: 0; margin: 1rem 0; line-height: 1.7; color: #264840; }
+.logout-screen #portal-logout { width: 100%; min-height: 48px; }
+
+/* Leave the prelaunch route picker available without pushing credentials off screen. */
+.admin-entry-page .access-entry .auth-remember-row label.remember-email {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  word-break: keep-all;
+}
+.admin-entry-page .logout-screen { min-height: 0; }
+.admin-entry-page .logout-screen #notice:not(:empty) { background: transparent; padding: 0; }
+.signup-validation-dialog #auth-guidance-help {
+  margin-top: .55rem;
+  background: #f1f6f4;
+  border: 1px solid #71958a;
+  color: #154d41;
+}
+#auth-guidance-dialog { word-break: keep-all; overflow-wrap: anywhere; }
+#confirmation-help:focus { outline: 2px solid #176b5a; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .admin-app.admin-entry-page .admin-content > .admin-breadcrumb { display: none; }
+  .admin-app.admin-entry-page .admin-mobile-picker {
+    align-items: center;
+    margin-top: .5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .admin-app.admin-entry-page .admin-mobile-picker > label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: .6rem;
+    margin: 0;
+  }
+  .admin-app.admin-entry-page .admin-mobile-picker :is(select, button) { min-height: 44px; }
+  .admin-app.admin-entry-page .admin-topbar .account-nav a { white-space: nowrap; }
+  .admin-entry-page .access-entry { margin-top: 0; }
+  .admin-entry-page .auth-panel .auth-mode-actions { margin-top: .45rem; }
+  .admin-entry-page .auth-panel form { gap: .55rem; margin-top: .7rem; }
+  .admin-entry-page .access-entry .auth-panel { padding: .9rem; }
+}
+@media (max-width: 360px) {
+  .admin-app.admin-entry-page .admin-topbar .admin-brand { width: min(46vw, 165px); }
+}

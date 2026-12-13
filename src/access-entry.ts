@@ -16,7 +16,7 @@ const escape = (value: string) => value.replace(/[&<>"']/g, character => ({
 
 const signupSteps = [
   ["계정 신청", "이름, 전화번호와 가입 구분을 입력하고 이메일 주소로 계정을 신청합니다."],
-  ["이메일 인증", "가장 최근 확인 메일의 링크를 가입을 진행한 브라우저에서 열고 로그인합니다."],
+  ["이메일 인증", "가입한 브라우저에서 가장 최근 메일을 열어 이메일을 확인하고 로그인합니다. 메일이 없다면 스팸함을 확인한 뒤 로그인 화면에서 다시 요청하세요."],
   ["기관 승인", "내 계정에서 신청 상태를 확인합니다. 기관이 승인한 뒤 배정된 업무를 시작할 수 있습니다."],
 ] as const;
 
@@ -58,10 +58,9 @@ export function accessEntryView(options: AccessEntryOptions): string {
       ${identity}
       ${authenticated ? `<div class="access-entry-tour">${navigation}</div>` : ""}
     </header>
-    ${signup ? context : ""}
     <div class="access-entry-controls">${authPanelHtml}
       ${authenticated ? "" : '<p class="access-entry-account-note">행정망 계정은 함께배움 앱, ChatGPT 계정과 각각 관리됩니다.</p>'}
     </div>
-    ${signup ? "" : context}
+    ${context}
   </section>`;
 }

@@ -185,6 +185,29 @@ test("a delayed membership check never exposes a locally saved academic schedule
 });
 
 
+test("new and already registered addresses get identical guidance without opening a session", async ({ page, context }) => {
+  const messages: string[] = [];
+  for (const code of [undefined, "email_exists", "user_already_exists"]) {
+    const api = await mockOnboarding(context, code ? { signupError: { code, status: 422 } } : {});
+    await page.goto("/?view=signup");
+    await fillSignup(page);
+    await submitSignup(page);
+    const dialog = page.locator('#auth-guidance-dialog[data-stage="signup-sent"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("스팸메일함");
+    await expect(page.locator("#notice")).toContainText("받은편지함");
+    messages.push(await dialog.innerText(), await page.locator("#notice").innerText());
+    await expect(page.locator("body")).not.toContainText("synthetic-private-error-detail");
+    await expect(page.locator("#auth-password")).toHaveValue("");
+    await expect(page.locator("#resend-confirmation")).toBeDisabled();
+    await expect(page.locator("#account-connection-number,#pending-observer-page")).toHaveCount(0);
+    expect(api.signups).toHaveLength(1);
+    expect(api.reads).toEqual([]);
+    expect(api.blocked).toEqual([]);
+  }
+  expect(messages.slice(2)).toEqual([...messages.slice(0, 2), ...messages.slice(0, 2)]);
+});
+
 test("a server weak-password rejection opens a safe criteria dialog and clears the password", async ({ page, context }) => {
   const api = await mockOnboarding(context, { signupError: { code: "weak_password", status: 422 } });
   await page.goto("/?view=signup", { waitUntil: "networkidle" }); await fillSignup(page); await submitSignup(page);

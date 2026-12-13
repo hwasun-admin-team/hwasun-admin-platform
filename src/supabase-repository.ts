@@ -11,7 +11,7 @@ import type { AccessProject } from "./account-access-types";
 import { readSignupProfileMetadata, type SignupProfile } from "./signup-profile";
 export class AccessUnavailable extends Error {}
 export class EmailConfirmationRequired extends AccessUnavailable {
-  constructor() { super("이메일 확인이 필요합니다. 확인 메일에서 Verify(이메일 확인)를 누른 뒤 다시 로그인해 주세요."); }
+  constructor() { super("이메일 확인이 필요합니다. 가장 최근 가입 메일에서 이메일을 확인한 뒤 다시 로그인해 주세요."); }
 }
 function needsEmailConfirmation(user: { email?: string; email_confirmed_at?: string; app_metadata?: { provider?: string } }) {
   return !!user.email && !user.email_confirmed_at && (Object.hasOwn(user, "email_confirmed_at") || user.app_metadata?.provider === "email");
@@ -127,7 +127,7 @@ export class SupabaseRepository implements PortalRepository {
       this.applicationState = entry.requests.some(request => request.status === "pending") ? "pending" : "unlinked";
       throw new AccessUnavailable(this.applicationState === "pending"
         ? "참여 승인 대기 · 기관에 신청이 접수됐습니다. 내 계정에서 승인 상태를 확인해 주세요."
-        : "참여 승인 대기·신청 안내 · 접수 중인 신청이 없습니다. 내 계정에서 기관 연결 상태를 확인해 주세요.");
+        : "기관 연결 확인 · 현재 참여 승인 대기 중인 신청이 없습니다. 내 계정에서 연결 상태를 확인하고 필요하면 기관을 선택해 신청하세요.");
     }
     if (this.selectedProject && !approved.some(project => project.id === this.selectedProject)) {
       this.selectedProject = "";

@@ -643,7 +643,10 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#login-form")).toBeVisible();
     if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
-    await expect(page.locator("#auth-guidance-steps")).toContainText("Verify · 이메일 확인");
+    await expect(page.locator("#auth-guidance-steps")).toContainText("이메일 확인하기");
+    await expect(page.locator("#auth-guidance-steps")).toContainText("스팸메일함");
+    await expect(page.locator("#auth-guidance-steps")).toContainText("확인 메일 다시 받기");
+    await expect(page.locator("#resend-confirmation")).toBeDisabled();
     await page.locator("#auth-guidance-close").click();
     await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
     await expect(page.locator("#login-form [name=email]")).toBeFocused();
@@ -680,6 +683,8 @@ for (const mobile of [false, true]) {
       .getByRole("button", { name: "계정 만들기", exact: true })
       .focus();
     await page.keyboard.press("Enter");
+    await expect(page.locator("#signup-name")).toBeFocused();
+    await page.locator("#show-login").click();
     await expect(page.getByLabel("이메일", { exact: true })).toBeFocused();
   });
 }
