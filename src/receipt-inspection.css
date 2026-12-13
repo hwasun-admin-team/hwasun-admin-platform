@@ -31,7 +31,17 @@
 .si-ocr-pair { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin-top: 12px; }
 .si-ocr-pair > div, .si-ocr-step > div { min-width: 0; }
 .si-ocr-choice { display: grid; align-content: center; gap: 8px; }
-.si-ocr-choice button small { display: block; color: inherit; }
+.smart-inventory .si-ocr-guide .si-ocr-choice > button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.si-ocr-choice button strong { font-size: 1rem; }
+.si-ocr-choice button small { display: block; margin-top: 2px; color: inherit; }
 .si-ocr-common {
   margin-bottom: 12px;
   display: flex;
