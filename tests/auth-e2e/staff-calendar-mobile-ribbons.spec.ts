@@ -27,6 +27,18 @@ for (const width of [320, 360, 390]) {
     await scenario(page, "staff", cases, { calendarOverrides: overrides });
     const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
     const week = calendar.locator(`[data-week-start="${weekStart}"]`);
+    // The mobile stack must preserve the board width and the seven date columns.
+    const board = calendar.locator(".shared-duty-calendar-board");
+    await expect(board).toHaveAttribute("data-calendar-width", /compact/);
+    const box = (await board.boundingBox())!;
+    expect(box.width).toBeGreaterThan(width * 0.8);
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    const cells = await week.locator("[data-calendar-cell]").evaluateAll(items =>
+      items.map(item => { const { left, right } = item.getBoundingClientRect(); return { left, right }; }));
+    expect(cells).toHaveLength(7);
+    expect(cells[0].left).toBeGreaterThanOrEqual(box.x - 1);
+    for (let i = 1; i < cells.length; i++) expect(cells[i].left).toBeGreaterThanOrEqual(cells[i - 1].right - 1);
+    expect(cells[6].right).toBeLessThanOrEqual(box.x + box.width + 1);
     const cards = week.locator(".shared-duty-calendar-segment");
     await expect(cards).toHaveCount(7);
     const dateButton = week.locator(`[data-shared-calendar-date="${overlap}"]`);
