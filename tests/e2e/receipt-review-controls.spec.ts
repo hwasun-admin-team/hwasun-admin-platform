@@ -104,3 +104,77 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await apply.click();
   await expect(item).toHaveValue("다른 영역 품목");
 });
+
+test("receipt review keeps the printed row number and marks only unresolved OCR cells", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await page.evaluate(() => {
+    const { workspace } = (window as unknown as EvidenceWindow).evidenceHarness;
+    workspace.options.readEvidence = async () => ({
+      date: "2031-04-09", vendor: "합성 문구", reference: "", rawText: "", warnings: [], sourceReading: "ocr",
+      lines: [
+        {
+          category: "", categorySource: "missing", categoryReason: "",
+          name: "", spec: "파란색", unit: "개", quantity: 2, unitPrice: null, acquisitionDate: "2031-04-09", raw: "",
+          evidence: {
+            source: { page: 1, row: 4, printedNumber: "07" },
+            lineAmount: null, supplyAmount: null, taxAmount: null, amountBasis: "unspecified", unitPriceSource: "missing",
+            unconfirmedFields: ["name", "unitPrice", "lineAmount"], warnings: [],
+          },
+        },
+      ],
+    });
+  });
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "합성 명세서.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()),
+  });
+  const review = page.getByRole("region", { name: "증빙 품목 검수표", exact: true });
+  const name = review.getByRole("textbox", { name: "물품명", exact: true });
+  const unitPrice = review.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await expect(review.getByText("원문 연번 07", { exact: true })).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#si-intake-step-confirm")).toBeDisabled();
+  expect(await review.evaluate(element => Boolean(element.compareDocumentPosition(
+    document.getElementById("oi-purchase-date")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(unitPrice).toHaveValue("");
+  await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
+  await expect(review.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
+  await expect(review.getByText("원문 금액을 읽지 못함", { exact: true })).toHaveCSS("color", "rgb(155, 57, 53)");
+  await name.fill("합성 보관함");
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
+  await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
+  const quantity = review.getByRole("spinbutton", { name: "수량", exact: true });
+  await quantity.fill("0");
+  await expect(page.locator("#si-intake-step-confirm")).toBeDisabled();
+  await quantity.fill("");
+  await review.getByRole("button", { name: "1행 상세 보기" }).click();
+  await review.getByRole("textbox", { name: "단위", exact: true }).fill("");
+  await goToReceiptConfirmation(page);
+  const summary = page.getByRole("region", { name: "입고 확정 요약" });
+  await expect(summary).toContainText("원문 연번 07");
+  await expect(summary).toContainText("입고 금액 미확인");
+  const actual = summary.getByRole("spinbutton", { name: "1행 실수령 수량" });
+  const unit = summary.getByRole("textbox", { name: "1행 실수령 단위" });
+  const approved = page.locator("#oi-purchase-confirm");
+  const save = page.getByRole("button", { name: "라벨 없이 입고 확정" });
+  await expect(actual).toHaveValue("");
+  await expect(unit).toHaveValue("");
+  await expect(approved).toBeDisabled();
+  await actual.pressSequentially("12");
+  await expect(actual).toHaveValue("12");
+  await expect(approved).toBeDisabled();
+  await unit.fill("상자");
+  await approved.check();
+  await expect(save).toBeEnabled();
+  await actual.fill("0");
+  await expect(save).toBeDisabled();
+  await expect(approved).not.toBeChecked();
+  await actual.fill("12");
+  await approved.check();
+  const calls = () => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.map(call => call.command));
+  expect(await calls()).toEqual([]);
+  await save.click();
+  await expect.poll(calls).toMatchObject([{ type: "receive", lines: [
+    { item: { name: "합성 보관함", unit: "상자" }, quantity: 12, unitPrice: null },
+  ] }]);
+});

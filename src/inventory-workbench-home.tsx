@@ -5,13 +5,14 @@ import { inventoryJournal, journalKinds } from "./inventory-journal";
 import { inventoryStockBand, inventoryStockRows, isWorkbenchSupplyCategory } from "./inventory-stock-model";
 import { inventoryTabNames } from "./inventory-workflow";
 import type { InventorySnapshot } from "./smart-inventory-types";
+import { WorkflowActionIcon } from "./workflow-action-button";
 import "./inventory-workbench-home.css";
 
 const shortcuts = [
-  { tab: "receive", description: "증빙으로 등록", icon: "🧾" },
-  { tab: "scan", description: "스캔으로 배부", icon: "📲" },
-  { tab: "stock", description: "수량·위치 조회", icon: "📒" },
-  { tab: "quarterly", description: "장부·실물 대조", icon: "📋" },
+  { tab: "receive", description: "증빙으로 등록", icon: "attach" },
+  { tab: "scan", description: "스캔으로 배부", icon: "scan" },
+  { tab: "stock", description: "수량·위치 조회", icon: "archive" },
+  { tab: "quarterly", description: "장부·실물 대조", icon: "checklist" },
 ] as const;
 
 type Props = {
@@ -21,6 +22,8 @@ type Props = {
   onStockItem: (itemId: string) => void;
   busy?: boolean;
   showReceiving?: boolean;
+  pending: { id: string; name: string; status: string }[];
+  onResume: (id: string) => void;
 };
 
 const previewCount = 5;
@@ -46,7 +49,7 @@ function RecentVouchers({ direction, entries, onVoucher, busy }: { direction: "�
   </section>;
 }
 
-export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStockItem, busy = false, showReceiving = true }: Props) {
+export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStockItem, busy = false, showReceiving = true, pending, onResume }: Props) {
   const recent = useMemo(() => {
     const journal = inventoryJournal(snapshot, false).filter(entry => !entry.transaction.voided);
     return {
@@ -71,10 +74,21 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStoc
     <section aria-label="작업 바로가기">
       <div className="si-workbench-shortcuts">{shortcuts.filter(({ tab }) => showReceiving || tab !== "receive").map(({ tab, description, icon }) =>
         <button type="button" className="si-workbench-shortcut" key={tab} onClick={() => onNavigate(tab)}>
-          <span className="si-workbench-shortcut-icon" aria-hidden="true">{icon}</span>
+          <span className="si-workbench-shortcut-icon" aria-hidden="true"><WorkflowActionIcon icon={icon} /></span>
           <span><strong>{inventoryTabNames[tab]}</strong><small>{description}</small></span>
         </button>)}</div>
     </section>
+    {showReceiving && pending.length > 0 && <section className="si-workbench-panel si-workbench-pending" aria-labelledby="si-pending-title">
+      <header><h2 id="si-pending-title">입고 이어서 하기</h2>
+        <span className="si-workbench-badge" data-attention="true">미확정 {pending.length}건</span></header>
+      <p className="si-workbench-scope">이 창에서 작업 중인 증빙입니다. 창을 닫으면 검수 내용이 사라집니다.</p>
+      <ul>{pending.map(row => <li key={row.id}>
+        <button type="button" className="si-workbench-row" disabled={busy} onClick={() => onResume(row.id)}>
+          <span className="si-workbench-product"><strong>{row.name}</strong><small>{row.status}</small></span>
+          <span className="si-workbench-resume">이어서 보기</span>
+        </button>
+      </li>)}</ul>
+    </section>}
     <div className="si-workbench-panels">
       <section className="si-workbench-panel" aria-labelledby="si-workbench-recent">
         <header><h2 id="si-workbench-recent">최근 변화</h2>

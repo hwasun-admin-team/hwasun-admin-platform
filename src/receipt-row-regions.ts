@@ -30,27 +30,32 @@ function originalRegion(page: ReceiptLayoutPage, x1: number, x2: number, y1: num
     width: (right - left) * frame.width, height: (bottom - top) * frame.height };
 }
 
-/** Attach a verified visual row. The printed name must match consecutive complete
- * tokens on exactly one row. For two-line POS layouts include the next line only
- * when its leading product code matches the independently extracted purchase line. */
+/** Position-aligned tables can use the source row even when its name is unreadable.
+ * Plain POS text still requires a unique match on complete printed tokens. */
 export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages: readonly ReceiptLayoutPage[]) {
   const rows = pages.filter(page => !!page.sourceFrame).flatMap(page =>
-    receiptVisualRows(page.tokens).map(words => ({ page, words, keys: words.map(w => printKey(w.text)) })));
+    receiptVisualRows(page.tokens).map((words, index) => ({ page, row: index + 1, words, keys: words.map(w => printKey(w.text)) })));
   for (const line of preview.lines) {
     const evidence = line.evidence;
     const name = printKey(line.name);
-    if (!evidence || !name || !/\p{L}/u.test(name)) continue;
-    const found = rows.filter(row => (!evidence.source.page || evidence.source.page === row.page.page) && row.keys.some((first, index) => {
+    if (!evidence) continue;
+    const source = evidence.source;
+    const positioned = source.page && source.sheet === `${source.page}쪽`
+      ? rows.filter(row => source.page === row.page.page && (source.row === row.row || source.continuationRows?.includes(row.row)))
+      : [];
+    const found = positioned.length || !name || !/\p{L}/u.test(name) ? [] :
+      rows.filter(row => (!source.page || source.page === row.page.page) && row.keys.some((first, index) => {
       if (!first || !name.startsWith(first)) return false;
       let phrase = first;
       for (let i = index + 1; phrase.length < name.length && i < row.keys.length; i++) phrase += row.keys[i];
       return phrase === name;
     }));
-    if (found.length !== 1) continue;
-    const match = found[0], following = rows[rows.indexOf(match) + 1];
+    const match = positioned[0] ?? (found.length === 1 ? found[0] : undefined);
+    if (!match) continue;
+    const following = rows[rows.indexOf(match) + 1];
     const code = evidence.productCode && printKey(evidence.productCode).replace(/^\*/u, "");
     const twoLines = code && following?.page === match.page && following.keys[0]?.replace(/^\*/u, "") === code;
-    const words = twoLines ? [...match.words, ...following.words] : match.words;
+    const words = positioned.length ? positioned.flatMap(row => row.words) : twoLines ? [...match.words, ...following.words] : match.words;
     const pad = Math.max(1, Math.min(...words.map(w => w.height || 1)) * .16);
     const region = originalRegion(match.page, Math.min(...words.map(w => w.x)) - pad, Math.max(...words.map(w => w.x + w.width)) + pad,
       Math.min(...words.map(w => w.y - (w.height || 1) / 2)) - pad, Math.max(...words.map(w => w.y + (w.height || 1) / 2)) + pad);
