@@ -161,3 +161,18 @@ test("save without labels preserves the receipt on retry and prints only on a la
   await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.pdfs.length)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.length)).toBe(2);
 });
+
+test("a gap in printed serials prompts comparison without inventing a product or losing the next name", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "합성-이름목록.csv", mimeType: "text/csv",
+    buffer: Buffer.from("연번,제품명\n01,접는 자\n03,스티커"),
+  });
+  await expect(page.locator(".si-ordinal-review")).toContainText("01 → 03");
+  const names = page.getByRole("textbox", { name: "물품명", exact: true });
+  await expect(names).toHaveCount(2);
+  await expect(names.first()).toHaveValue("접는 자");
+  await expect(names.last()).toHaveValue("스티커");
+  await expect(page.getByRole("spinbutton", { name: "수량", exact: true }).first()).toHaveValue("");
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
+});

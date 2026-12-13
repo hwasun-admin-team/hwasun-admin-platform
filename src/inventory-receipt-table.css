@@ -1,3 +1,20 @@
+.smart-inventory .si-receipt-names {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  color: var(--si-green);
+  font-variant-numeric: tabular-nums;
+}
+.smart-inventory .si-receipt-names button, .smart-inventory .si-ordinal-review {
+  color: #913728;
+  border: 1px solid #e2b8af;
+  background: #fff6f3;
+  border-radius: .45rem;
+  padding: .4rem .65rem;
+  font-size: .875rem;
+}
+.smart-inventory .si-ordinal-review { margin: 0 0 .5rem; }
 .smart-inventory .si-receipt-table-tools {
   display: flex;
   align-items: center;

@@ -83,10 +83,28 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const columns = inventorySheetColumns(showDetails);
+  const unnamed = lines.filter(line => !line.itemId && !line.name.trim());
+  const breaks = lines.flatMap((line, index) => {
+    const previous = lines[index - 1]?.evidence?.source, here = line.evidence?.source;
+    if (!previous?.printedNumber || !here?.printedNumber || previous.page !== here.page ||
+        previous.sheet !== here.sheet || previous.filename !== here.filename ||
+        Number(here.printedNumber) === Number(previous.printedNumber) + 1) return [];
+    return [`${previous.printedNumber} → ${here.printedNumber}`];
+  });
   return <>
     <div className="si-receipt-table-tools">
+      <div className="si-receipt-names">
+        <strong>물품명 입력 {lines.length - unnamed.length}/{lines.length}행</strong>
+        {unnamed.length > 0 && <button type="button" disabled={locked}
+          onClick={() => document.getElementById("si-line-" + unnamed[0].key + "-name")?.focus()}>
+          빈 물품명 {unnamed.length}행 확인
+        </button>}
+      </div>
       <InventorySheetColumnToggle id="si-receipt-columns" expanded={showDetails} onChange={setShowDetails} />
     </div>
+    {breaks.length > 0 && <p className="si-ordinal-review" role="status">
+      원문 연번이 이어지지 않습니다. {breaks.slice(0, 3).join(", ")}{breaks.length > 3 && ` 외 ${breaks.length - 3}곳`} · 원본과 대조하세요.
+    </p>}
     <div className="si-table-wrap si-receipt-table-wrap" role="region" aria-label="증빙 품목 검수표" tabIndex={0}>
       <table className="si-receipt-summary-table" data-details={showDetails}>
         <colgroup>{columns.map(({ key }) => <col key={key} className={`si-sheet-${key}-col`} />)}</colgroup>

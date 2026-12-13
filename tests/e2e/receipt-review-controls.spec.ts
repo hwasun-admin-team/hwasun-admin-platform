@@ -140,7 +140,12 @@ test("receipt review keeps the printed row number and marks only unresolved OCR 
   await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
   await expect(review.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
   await expect(review.getByText("원문 금액을 읽지 못함", { exact: true })).toHaveCSS("color", "rgb(155, 57, 53)");
+  const findName = page.getByRole("button", { name: "빈 물품명 1행 확인" });
+  await findName.press("Enter");
+  await expect(name).toBeFocused();
   await name.fill("합성 보관함");
+  await expect(findName).toHaveCount(0);
+  await expect(page.getByText("물품명 입력 1/1행", { exact: true })).toBeVisible();
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
   await expect(unitPrice).toHaveAttribute("aria-invalid", "true");
   const quantity = review.getByRole("spinbutton", { name: "수량", exact: true });
