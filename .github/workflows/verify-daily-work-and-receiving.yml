@@ -1,4 +1,4 @@
-name: Check calendar, archive and cooperation flows
+name: Recheck keyboard filters and narrow mobile navigation
 on:
   push:
     branches:
@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ac0cac2cf9ab45072f2396dd73e99c99cd341ba0
+          ref: 90a784336ce232bf024fc683cfcb85e725d21c4d
           persist-credentials: false
       - name: Verify exact source
-        run: test "$(git rev-parse HEAD)" = "ac0cac2cf9ab45072f2396dd73e99c99cd341ba0"
+        run: test "$(git rev-parse HEAD)" = "90a784336ce232bf024fc683cfcb85e725d21c4d"
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".node-version"
@@ -34,10 +34,7 @@ jobs:
         run: npx vitest run tests/shared-duty-calendar-sidebar.test.ts tests/shared-duty-calendar-signals.test.ts tests/staff-workflow-material-library-api.test.ts tests/staff-workflow-material-library-db.test.ts tests/staff-workflow-files-api.test.ts
       - name: Test focused calendar and archive workflows
         if: success() || failure()
-        run: npm run test:auth-ui -- staff-duty-inbox-calendar.spec.ts staff-cooperation-sidebar-default.spec.ts staff-workflow-stage-inbox.spec.ts staff-workflow-archive-layout.spec.ts staff-workflow-archive-materials.spec.ts staff-workflow-material-library.spec.ts staff-workflow-upload.spec.ts staff-duty-drawer-dismissal.spec.ts --reporter=list
-      - name: Check calendar regressions
-        if: success() || failure()
-        run: npm run test:auth-ui -- common-staff-duty.spec.ts --grep 'scheduled children stay in their parent|personal calendar opens first|calendar day memos persist' --reporter=list
+        run: npm run test:auth-ui -- staff-duty-inbox-calendar.spec.ts staff-cooperation-sidebar-default.spec.ts topbar-logout.spec.ts --reporter=list
       - name: Check synthetic desktop and mobile layouts
         if: success() || failure()
         run: |
@@ -61,10 +58,11 @@ jobs:
               const sidebar = page.locator(".shared-calendar-sidebar");
               const dims = await sidebar.evaluate(el=>[document.documentElement.scrollWidth,el.clientWidth,el.scrollWidth]);
               console.log("screen",width,dims);
+              if (width < 400) await sidebar.evaluate(el=>el.scrollIntoView({block:'start'}));
               expect.soft(dims[0]).toBeLessThanOrEqual(width+1);
               expect.soft(dims[2]).toBeLessThanOrEqual(dims[1]+1);
-              if(width===1149||width===360){
-                const pic = width===1149?await page.screenshot({type:"jpeg",quality:74}):await sidebar.screenshot({type:"jpeg",quality:75});
+              if(width===1149||width===360||width===320){
+                const pic = true?await page.screenshot({type:"jpeg",quality:74}):await sidebar.screenshot({type:"jpeg",quality:75});
                 for(const part of pic.toString('base64').match(/.{1,3600}/g)??[])console.log("LAYOUT-"+width+"-"+part);
               }
             }
