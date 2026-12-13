@@ -89,6 +89,8 @@ test("cooperation counts actionable requests once and withholds totals when a so
   self.canAnswer = false;
   await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
   await expect(total).toHaveText("처리 필요 1");
+  await expect(filter).toHaveValue("attention");
+  await expect(outgoing).toHaveAttribute("aria-pressed", "true");
   await incoming.click();
   await expect(incoming).toHaveAccessibleDescription("처리 필요 0건");
   await inbox.getByRole("button", { name: "보낸 요청에서 처리할 항목 1건 보기" }).press("Enter");

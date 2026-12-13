@@ -30,6 +30,20 @@ const labels = { dot: "점 업무 협조", stage: "단계 자료 요청" };
 const dateLabel = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 const pageSize = 4;
 
+// Focus and permission refreshes can remount the calendar. Retain only the two
+// filter settings in this tab, never request contents or the selected task.
+function restoreMailboxView(key: string, direct: boolean): { direction: Direction; state: string } {
+  const initial = { direction: "received", state: "all" } as const;
+  if (direct) return initial;
+  try {
+    const [side, state] = (window.sessionStorage.getItem(key) ?? "").split("/");
+    if ((side === "received" || side === "sent") && ["all", "attention", "open", "done"].includes(state)) {
+      return { direction: side, state };
+    }
+  } catch { /* Browsers blocking storage still support the live filters. */ }
+  return initial;
+}
+
 function useMailboxRows<T>(
   scope: string, open: boolean, load: () => Promise<T[]>, version: number, message: (error: unknown) => string,
 ) {
@@ -61,8 +75,8 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
   const directEntry = useRef(new URLSearchParams(window.location.search).get("stageInbox") === "1");
   const summary = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(true);
-  const [direction, setDirection] = useState<Direction>("received");
-  const [state, setState] = useState("all");
+  const viewKey = "hwasun:cooperation-view:" + projectId + ":" + actorId;
+  const [{ direction, state }, setView] = useState(() => restoreMailboxView(viewKey, directEntry.current));
   const [limit, setLimit] = useState(pageSize);
   const [version, setVersion] = useState(0);
   const [selection, setSelection] = useState<{ key: string; scope: string }>();
@@ -143,8 +157,9 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
     ? [...byDirection.received, ...byDirection.sent].find(item => item.key === selection.key) : undefined;
 
   function showRequests(side: Direction, filter: string) {
-    setDirection(side);
-    setState(filter);
+    setView({ direction: side, state: filter });
+    try { window.sessionStorage.setItem(viewKey, side + "/" + filter); }
+    catch { /* Keep the in-memory selection. */ }
     setLimit(pageSize);
   }
 
