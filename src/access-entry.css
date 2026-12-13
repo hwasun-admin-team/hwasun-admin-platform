@@ -438,3 +438,13 @@ section.access-entry-guide {
 @media (max-width: 360px) {
   .admin-app.admin-entry-page .admin-topbar .admin-brand { width: min(46vw, 165px); }
 }
+
+/* Keep the whole login action in view on short phones without shrinking its touch target. */
+@media (max-width: 760px) and (max-height: 620px) {
+  .admin-entry-page .access-entry-login { row-gap: .5rem; }
+  .admin-entry-page .access-entry-login .access-entry-story { padding-block: .4rem; }
+  .admin-entry-page .access-entry-login .access-entry-introduction { margin-top: 0; line-height: 1.5; }
+  .admin-entry-page .access-entry-login .auth-panel { padding-top: .5rem; }
+  .admin-entry-page .access-entry-login .auth-mode-actions,
+  .admin-entry-page .access-entry-login #login-form { margin-top: .35rem; }
+}
