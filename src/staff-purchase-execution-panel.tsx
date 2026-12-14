@@ -1,5 +1,5 @@
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { inventoryOrders } from "./inventory-navigation";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
 import { WorkflowEvidenceBundleDownload } from "./staff-workflow-evidence-bundle-download";
@@ -18,6 +18,43 @@ type Common = { api: StaffPurchaseApi; flowApi: Pick<ReturnType<typeof createSta
 type Command = StaffPurchaseExecutionCommand;
 const errText = (error: unknown) => error instanceof Error ? error.message : "구매·지출 원장을 조회하지 못했습니다.";
 const dateText = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+const financeTasks = {
+  payment: {
+    title: "카드결제일 기록",
+    summary: "구입신청서와 실제 카드 승인 내역을 대조합니다.",
+    guide: "구입처와 품목, 신청 예상금액을 카드 승인 내역과 대조하세요. 이미 결제한 건만 실제 결제일을 기록하세요.",
+  },
+  evidence: {
+    title: "지출 증빙 검토",
+    summary: "내게 제출된 영수증 또는 거래명세서와 검수 사진을 확인합니다.",
+    guide: "영수증 또는 거래명세서의 품목·수량·금액을 구입신청서와 대조하고, 검수 사진에서 실제 받은 물품을 확인하세요.",
+  },
+};
+
+export function purchaseFinanceTask(row: StaffPurchaseFinanceItem) {
+  if (row.state === "requested" && row.canPay) return financeTasks.payment;
+  if (row.state === "submitted" && row.canReview) return financeTasks.evidence;
+  return null;
+}
+
+function PurchaseNextStep({ row, finance }: { row: StaffPurchaseExecution; finance: boolean }) {
+  const task = purchaseFinanceTask(row);
+  if (task) return <section className="purchase-next" aria-label="지금 할 일">
+    <strong>{task.title}</strong>
+    <p>{task.guide}</p>
+  </section>;
+  const editing = !finance && row.canEdit;
+  const message = {
+    requested: "행정 담당자가 카드 승인 내역을 확인한 뒤 실제 결제일을 기록합니다.",
+    paid: editing ? null : "물품 담당자가 입고·검수 후 증빙을 제출하면 지정된 행정 담당자가 검토합니다.",
+    submitted: "증빙을 받은 행정 담당자가 검토 중입니다.",
+    returned: editing ? "보완 요청을 확인하고 수정한 파일철을 다시 인계한 뒤 보완 증빙을 재제출하세요."
+      : "물품 담당자가 보완한 증빙을 다시 제출하면 검토할 수 있습니다.",
+    approved: "지출 증빙 검토가 끝났습니다. 검토 결과와 처리 이력을 확인할 수 있습니다.",
+    cancelled: null,
+  }[row.state];
+  return message ? <p className="purchase-next">{message}</p> : null;
+}
 function useRead<T>(load: () => Promise<T>, reload: number, enabled = true) {
   const [read, setRead] = useState<{ load: typeof load; reload: number; data?: T; error?: string }>();
   useEffect(() => {
@@ -205,6 +242,7 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
   save: (c: Command) => Promise<void>; reload: number;
 }) {
   const initialDate = useRef(seoulToday());
+  const actionHint = useId();
   const [when, setWhen] = useState(initialDate.current), [note, setNote] = useState("");
   useCalendarDrawerDraft({dirty: !!note || when !== initialDate.current, label: "지출 원장", discard: () => { setWhen(initialDate.current); setNote(""); }});
   const [retry, setRetry] = useState(0);
@@ -234,6 +272,7 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
     return <><p><strong>구입신청 연결 취소</strong>{lastCancellation?.note && " · " + lastCancellation.note}</p>{correction}{history}</>;
   }
   return <>
+    <PurchaseNextStep row={row} finance={finance} />
     <dl className="purchase-states"><div><dt>카드결제</dt><dd>{row.paidOn ? row.paidOn + " 확정" : "확정 전"}</dd></div>
       <div><dt>실물 입고</dt><dd>{delivery}{row.inventoryVisible && total > 0 ? " · " + complete + "/" + total + "품목 전량 입고" : ""}</dd></div>
       <div><dt>지출 증빙</dt><dd>{({ requested: "제출 전", paid: "제출 전", submitted: "행정 검토 중", returned: "보완 요청", approved: "확인 완료" })[row.state]}</dd></div></dl>
@@ -245,7 +284,7 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
     {row.reviewNote && <p><strong>{row.state === "returned" ? "보완 요청" : "검토 메모"}</strong> · {row.reviewNote}</p>}
     {row.inventoryVisible && <ul className="purchase-lines">{row.lines.map(line => <li key={line.orderId}>
       <a href={inventoryOrders(row.caseId, line.orderId)}>{line.itemName} · 발주·입고 열기</a> <span>{line.received}/{line.quantity} 입고{line.closed && line.received < line.quantity && " · 잔량 종결"}</span></li>)}</ul>}
-    {row.purchaseDocument && <details open={row.state === "requested" && row.canPay || undefined}>
+    {row.purchaseDocument && <details open={!!purchaseFinanceTask(row) || undefined}>
       <summary>연결한 구입신청서 · {row.purchaseDocument.requestedOn}</summary>
       <ul>{row.purchaseDocument.lines.map((item, index) => <li key={index}>
         <strong>{item.itemName}</strong> · {item.vendor} · 수량 {item.quantity.toLocaleString("ko-KR")} × 단가 {item.unitPrice.toLocaleString("ko-KR")}원
@@ -253,10 +292,11 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
       <p>신청 예상금액 <strong>{row.purchaseDocument.lines.reduce((sum,l) => sum + BigInt(l.quantity) * BigInt(l.unitPrice), 0n).toLocaleString("ko-KR")}원</strong></p>
     </details>}
     {correction}
-    {row.state === "requested" && row.canPay && <form onSubmit={e => { e.preventDefault(); if (when) void save({ op: "pay", ...base, paidOn: when, note: note.trim() }); }}>
+    {row.state === "requested" && row.canPay && <form className="purchase-decision" onSubmit={e => { e.preventDefault(); if (when) void save({ op: "pay", ...base, paidOn: when, note: note.trim() }); }}>
       <label>실제 카드결제일<input required type="date" value={when} max={seoulToday()} onChange={e => setWhen(e.currentTarget.value)} /></label>
       <label>결제 메모<input maxLength={500} value={note} onChange={e => setNote(e.currentTarget.value)} /></label>
-      <button type="submit" disabled={busy || !when}>실제 카드결제 확인</button></form>}
+      <small id={actionHint}>확인하면 구매·지출 원장에 결제일과 메모가 저장됩니다. 카드 결제나 물품 입고는 실행되지 않습니다.</small>
+      <button type="submit" className="shared-duty-primary" aria-describedby={actionHint} disabled={busy || !when}>실제 카드결제 확인</button></form>}
     {needHandoffs && !flow?.data && <Loading error={flow?.error} retry={() => setRetry(n => n + 1)} />}
     {needMaterials && !sourceFiles?.data && <Loading error={sourceFiles?.error} retry={() => setRetry(n => n + 1)} />}
     {maySubmit && <>
@@ -271,11 +311,14 @@ function ExecutionFields({ row, canLink, common, finance, busy, save, reload }: 
         return flow.handoffs.find(handoff => handoff.id === linked.id && handoff.fileScope === "case")?.files ?? [];
       }} />}
     {maySubmit && !!flow?.data && <EvidenceSubmission row={row} busy={busy} options={sent} save={save} />}
-    {row.state === "submitted" && row.canReview && <div>
-      <label>행정 검토 의견<textarea maxLength={500} rows={2} value={note} onChange={e => setNote(e.currentTarget.value)} /></label>
+    {row.state === "submitted" && row.canReview && <div className="purchase-decision">
+      {flow?.data && !linked && <p role="status">제출된 파일철을 찾을 수 없습니다. 파일철을 확인한 뒤 검토를 완료할 수 있습니다.</p>}
+      <label>행정 검토 의견<textarea aria-describedby={actionHint} maxLength={500} rows={2} value={note}
+        placeholder="예) 거래명세서에 누락된 수량을 기재해 주세요." onChange={e => setNote(e.currentTarget.value)} /></label>
+      <small id={actionHint}>자료가 맞으면 확인을 완료하세요. 보완이 필요하면 의견에 사유를 적고 보완을 요청하세요.</small>
       <div className="workflow-controls"><button type="button" disabled={busy || !note.trim()}
         onClick={() => void save({ op: "return", ...base, note: note.trim() })}>보완 요청</button>
-        <button type="button" disabled={busy || !linked} onClick={() => void save({ op: "approve", ...base, note: note.trim() })}>지출 증빙 확인 완료</button></div></div>}
+        <button type="button" className="shared-duty-primary" disabled={busy || !linked} onClick={() => void save({ op: "approve", ...base, note: note.trim() })}>지출 증빙 확인 완료</button></div></div>}
     {history}
   </>;
 }
@@ -340,12 +383,12 @@ export function StaffPurchaseFinanceQueue(props: Common) {
     // original payment officer or reviewer to revisit the saved case.
     let valid = true;
     void props.api.byCase(id).then(snapshot => {
-      if (!valid || !props.active()) return;
+      if (!valid || !props.active() || requested.current !== id) return;
       requested.current = null;
       if (snapshot.execution) setSelected({ api: props.api, row: snapshot.execution });
       else setAbsent(true);
     }).catch(() => {
-      if (valid && props.active()) { requested.current = null; setAbsent(true); }
+      if (valid && props.active() && requested.current === id) { requested.current = null; setAbsent(true); }
     });
     return () => { valid = false; };
   }, [result, props.api, props.active]);
@@ -355,12 +398,23 @@ export function StaffPurchaseFinanceQueue(props: Common) {
     setSelected(null); setFinanceAddress(null);
     requestAnimationFrame(() => { if (opener.current?.isConnected) opener.current.focus(); else summary.current?.focus(); });
   };
-  return <details className="staff-purchase-execution" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary ref={summary}>행정팀 구매 확인</summary>
-    {open && (result?.data ? result.data.length ? <ul className="purchase-finance-items">{result.data.map(row => <li key={row.caseId}>
-      <button type="button" aria-haspopup="dialog" onClick={e => {
-        opener.current=e.currentTarget; setSelected({ api:props.api, row }); setAbsent(false); setFinanceAddress(row.caseId);
-      }}>{row.caseTitle} · {purchaseStateLabels[row.state]}</button></li>)}</ul> : <p>확인할 구매 건이 없습니다.</p>
+  const groups = [financeTasks.evidence, financeTasks.payment].map(task => ({
+    task, rows: result?.data?.filter(row => purchaseFinanceTask(row) === task) ?? [],
+  })).filter(group => group.rows.length);
+  return <details className="staff-purchase-execution purchase-finance" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary ref={summary}><span>행정팀 구매 확인</span><small>카드결제일 기록 · 지출 증빙 검토</small></summary>
+    {open && (result?.data ? groups.length ? groups.map(({task, rows}) =>
+      <section key={task.title} className="purchase-finance-group" aria-label={task.title}>
+        <h4>{task.title} <span>{rows.length}건</span></h4>
+        <p>{task.summary}</p>
+        <ul className="purchase-finance-items">{rows.map(row => <li key={row.caseId}>
+          <button type="button" aria-haspopup="dialog" onClick={e => {
+            requested.current = null;
+            opener.current=e.currentTarget; setSelected({ api:props.api, row }); setAbsent(false); setFinanceAddress(row.caseId);
+          }}><strong>{row.caseTitle}</strong> <span>· {purchaseStateLabels[row.state]}</span></button>
+        </li>)}</ul>
+      </section>)
+      : <p>지금 처리할 구매 건이 없습니다. 결제일을 기록할 구입신청서와 내게 검토를 맡긴 지출 증빙이 여기에 표시됩니다.</p>
       : <Loading error={result?.error} retry={() => setRetry(n => n + 1)} />)}
     {absent && <p role="status">요청한 건을 현재 구매 확인 목록에서 찾을 수 없습니다.</p>}
     {current && <CalendarDrawerShell title={"구매 처리 · " + current.caseTitle} blocked={pending} onClose={close}>

@@ -32,7 +32,7 @@ import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { calendarSharedDuties } from "./shared-duty-calendar-summary";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { completedDutyRecords, CompletedDutyRecord, dutyRecordTime } from "./shared-duty-completion-record";
-import { dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import { dutyBandScope, dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import type { DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -132,6 +132,7 @@ type Draft = DutyHierarchyDraft & {
   stageChoice?: RegistrationStageChoice;
   referenceCaseId?: string;
   quickSource?: WorkMapRegistrationItem;
+  repeatSource?: string;
   assigneeId: string; coAssigneeIds: string[]; dueOn: string; shared: boolean;
   calendar: SharedDutyCalendarSettings;
 };
@@ -485,7 +486,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     return titles;
   }, [displayTasks, templates, defaults, workflowCases, procedures]);
   const visibleTasks = useMemo(() => displayTasks.filter(task =>
-    institution ? !assigneeFilter || isDutyAssignedTo(task, assigneeFilter) : isDutyAssignedTo(task, userId) && (!ownSharedOnly || task.visibility === "team")
+    institution ? !assigneeFilter || isDutyAssignedTo(task, assigneeFilter) : isDutyAssignedTo(task, userId) &&
+      (!ownSharedOnly || task.visibility === "team" || task.assigneeId !== userId)
   ), [displayTasks, institution, assigneeFilter, userId,ownSharedOnly]);
   // Explicit co-assignments already appear in ‘내 업무’, including private and team-visible work.
   const teamTasks = useMemo(() => !manager
@@ -493,12 +495,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     [manager, displayTasks, userId]);
   const stageHelpCalendarTasks = useMemo(() => displayTasks.filter(task => task.sharedByStageHelp), [displayTasks]);
   const calendarTasks = useMemo(() => {
-    const current = teamOnly ? teamTasks : (!teamScope || allCalendar) && teamTasks.length
+    const current = teamOnly ? (showingCalendar ? [...teamTasks, ...visibleTasks.filter(task => task.assigneeId !== userId)] : teamTasks) : (!teamScope || allCalendar) && teamTasks.length
       ? [...visibleTasks, ...teamTasks] : visibleTasks;
     if (!showingCalendar || range !== "team" || manager || !stageHelpCalendarTasks.length) return current;
     const listed = new Set(current.map(task => task.id));
     return [...current, ...stageHelpCalendarTasks.filter(task => !listed.has(task.id))];
-  }, [visibleTasks, teamTasks, teamScope, teamOnly, allCalendar, showingCalendar, range, manager, stageHelpCalendarTasks]);
+  }, [visibleTasks, teamTasks, teamScope, teamOnly, allCalendar, showingCalendar, range, manager, stageHelpCalendarTasks, userId]);
   // Keep the calendar's range intact when opening a shared row from “내 업무”.
   const sharedCalendarTasks = useMemo(() => calendarSharedDuties(
     range === "mine" ? displayTasks : calendarTasks, userId, manager, snapshot?.actorTeam, snapshot?.assignees, assigneeFilter,
@@ -575,11 +577,19 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     return matchCategory(source ? officialCategory(source, task.childIndex)
       : boardByKey.get(task.id)?.domainKey ?? canonicalSectionKeys.get(workflowSectionKey(task.category)));
   }, personalCategories.includeBoardTemplates);
-  const repeatingCategories = quickCategories.flatMap(group => {
-    const tasks = group.tasks.filter(task => !!task.recurring &&
-      (task.id === task.boardKey && !!task.assigned || task.kind === "existing" && !!task.own && !!task.canPlace));
-    return tasks.length ? [{ ...group, tasks }] : [];
-  });
+  const repeatingCategories = useMemo(() => {
+    const completed: CalendarQuickTask[] = [];
+    const groups = quickCategories.flatMap(group => {
+      const tasks = group.tasks.filter(task => {
+        if (!task.recurring) return false;
+        if (task.own && task.completed) { completed.push(task); return false; }
+        return task.id === task.boardKey && !!task.assigned || task.kind === "existing" && !!task.own && !!task.canPlace;
+      });
+      return tasks.length ? [{ ...group, tasks }] : [];
+    });
+    if (completed.length) groups.push({ key:"completed-repeats", category:"완료한 반복 업무", tasks:completed, recentCount:0, lastUsedOn:null });
+    return groups;
+  }, [quickCategories]);
   const inlineTask = inlineWorkflow && snapshot?.tasks.find(task => task.id === inlineWorkflow.taskId);
   const inlineCaseId = inlineWorkflow?.caseId ?? (inlineTask ? workflows.get(inlineTask.id)?.id : undefined);
   const calendarDetailTask = (id: string) => calendarTasksById.get(id) ?? sharedCalendarTasks.find(task => task.id === id);
@@ -599,6 +609,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const loadDrawerHistory = useCallback(() => drawerTaskId ? api.detailsHistory(drawerTaskId) : Promise.resolve([]), [api, drawerTaskId]);
   const drawerCaseId = calendarDrawer?.caseId ?? (drawerTask ? workflows.get(drawerTask.id)?.id : undefined);
   const drawerChild = calendarDrawer?.childIndex;
+  const drawerQuickTask = drawerTask && drawerTask.assigneeId === userId
+    ? quickCategories.flatMap(group => group.tasks).find(task => task.parentId === drawerTask.id && task.childIndex === drawerChild)
+    : undefined;
   const drawerDate = calendarDrawer?.fromCalendarCell ? calendarDrawer.occurrenceOn : undefined;
   const drawerBoardMiddle = drawerTask?.boardSource && boardByKey.get(boardQuickId({ taskId: drawerTask.boardSource.taskId, itemId: null }));
   const availableDrawerChild = drawerChild === undefined || !!drawerTask?.structure?.checklist[drawerChild];
@@ -1362,15 +1375,16 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     requestAnimationFrame(() => (opener?.isConnected ? opener : openButton.current)?.focus({ preventScroll: true }));
   }
 
-  async function saveRailDefault(values: StaffDutyDefaultValues) {
-    if (!defaultEditor || !onSaveDefault || blocked || writing.current || !active()) return false;
+  async function saveRailDefault(values: StaffDutyDefaultValues,
+    editor: { template: RailBoardTemplate; openedWith: StaffDutyDefaultValues } | null = defaultEditor) {
+    if (!editor || !onSaveDefault || blocked || writing.current || !active()) return false;
     setDefaultSaving(true);
     onPendingChange?.(true);
     try {
-      const { taskId, itemId } = defaultEditor.template.source;
-      await onSaveDefault(taskId, itemId, values, defaultEditor.openedWith);
+      const { taskId, itemId } = editor.template.source;
+      await onSaveDefault(taskId, itemId, values, editor.openedWith);
       if (!mounted.current || !active()) return false;
-      setFeedback(`‘${values.title ?? defaultEditor.template.title}’ 업무의 기본값을 저장했습니다.`);
+      setFeedback(`‘${values.title ?? editor.template.title}’ 업무의 기본값을 저장했습니다.`);
       return true;
     } finally {
       if (mounted.current && active()) {
@@ -1401,10 +1415,26 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     } });
   }
 
+  function canToggleRailRepeat(task: CalendarQuickTask) {
+    if (task.kind !== "existing" || !task.own || !task.canPlace) return false;
+    const board = task.id === task.boardKey && railBoardEntry(task);
+    return !board || board.recurring === undefined || !!task.repeat || canEditRailTask(task);
+  }
+
   function toggleRailRepeat(task: CalendarQuickTask) {
-    const existing = task.parentId && calendarTasks.find(item => item.id === task.parentId);
-    if (!existing || railBoardEntry(task) || !canEditTask(existing, task.childIndex)) return;
+    const existing = task.parentId && calendarTasksById.get(task.parentId);
+    if (!existing || blocked || !canToggleRailRepeat(task) || !canEditTask(existing, task.childIndex)) return;
     const plan = dutyDatePlan(existing, task.childIndex);
+    const board = task.id === task.boardKey && railBoardEntry(task);
+    // A quick placement follows the staff member's own board defaults in the rail.
+    if (board && board.recurring !== undefined && !plan.repeat) {
+      const { title, domainId, domainLabel, workType, recurring } = boardDefaultsByActor.get(userId + ":" + task.boardKey) ?? {};
+      const openedWith = { title, domainId, domainLabel, workType, recurring };
+      setWriteError("");
+      void saveRailDefault({ ...openedWith, recurring: !task.recurring }, { template: board, openedWith })
+        .catch(error => { if (mounted.current && active()) setWriteError(error instanceof Error ? error.message : "반복 설정을 저장하지 못했습니다."); });
+      return;
+    }
     void saveSchedule(existing, task.childIndex, { ...plan, recurring: !plan.recurring, repeat: undefined });
   }
 
@@ -1497,7 +1527,36 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       dutyId: source.id, title: candidate.title, childIndex: index, presetDutyRevision: source.revision };
   }
 
-  function reuseFromCalendar(candidate: CalendarQuickTask, date: string, opener: HTMLButtonElement) {
+  function reuseFromCalendar(candidate: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize = false) {
+    if (customize && candidate.recurring && !formOpen && snapshot && !blocked && opsDate(date) && canCreateForSelf && !teamOnly) {
+      const template = candidate.kind === "template" && boardByKey.get(candidate.id);
+      const source = candidate.parentId ? calendarTasksById.get(candidate.parentId) : undefined;
+      if (!template && (!source || !reusableItem(candidate))) return;
+      startFromCalendar(date, candidate.shape, template ? candidate.id : undefined, opener);
+      if (template) {
+        setDraft(current => ({ ...current, repeatSource: candidate.title,
+          calendar: { ...current.calendar, recurring: false, repeat: undefined } }));
+      } else if (source) {
+        const plan = dutyDatePlan(source, candidate.childIndex);
+        const span = plan.startOn && plan.dueOn ? (Date.parse(plan.dueOn) - Date.parse(plan.startOn)) / 86_400_000 : 0;
+        const startOn = candidate.shape === "bar" && plan.startOn && plan.dueOn ? dutyDateAdd(date, -span) : null;
+        const bandScope = dutyBandScope(source, snapshot.actorTeam) ?? "personal";
+        const workType = candidate.workType ?? null;
+        const calendar = source.calendar;
+        // A copy never carries completion, requests, financial data, links, or sharing permissions.
+        setDraft(current => ({ ...current, repeatSource: candidate.title, section: candidate.category, workType,
+          checklist: [{ key: "first", title: candidate.title, workType }],
+          metadata: { ...emptyDutyMetadata, leadTeam: dutyLeadTeamForBandScope(bandScope),
+            memo: candidate.childIndex === undefined ? source.metadata?.memo ?? "" : "" },
+          calendar: { ...current.calendar, bandScope, startOn: startOn && opsDate(startOn) ? startOn : null,
+            color: calendar?.color ?? null, defaultColor: calendar?.defaultColor,
+            ...(candidate.childIndex === undefined && (calendar?.startTime || calendar?.endTime)
+              ? { startTime: calendar.startTime ?? null, endTime: calendar.endTime ?? null } : {}) },
+        }));
+      }
+      requestAnimationFrame(() => nameInput.current?.focus({ preventScroll: true }));
+      return;
+    }
     const item = reusableItem(candidate);
     if (!item || !snapshot || blocked || !opsDate(date) || formOpen) return;
     startFromCalendar(date, candidate.shape, undefined, opener);
@@ -1629,7 +1688,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       today={draft.dueOn || today} locked={blocked} onModeChange={setPresetMode} onPendingChange={archivePending} onChanged={refresh}>{content}</CalendarPresetRegistration>}
     nameField={<label>업무 명<textarea aria-label="업무 명" aria-describedby={usesMiddleTitle ? entryInputId + "-default-title" : undefined} id={entryInputId + (firstChild?.key ?? "first")} ref={nameInput} rows={1}
       maxLength={structureLimits.title} placeholder="캘린더 표출" value={firstChild?.title ?? ""} onChange={event => changeChild(0,event.target.value)} />
-      {usesMiddleTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}</label>}
+      {usesMiddleTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}
+      {draft.repeatSource && <small className="duty-repeat-copy-note">‘{draft.repeatSource}’의 사본입니다. 원본은 유지되고 새 업무로 저장됩니다.</small>}</label>}
     shapeField={<><DutyShapeField value={draftShape}
       onChange={shape => setDraft(current => ({...current,calendar:calendarForShape(current.calendar,shape)}))} />
       {pausedPlan && <small role="status">띠의 단계와 이전 자료는 점 업무에 저장되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
@@ -1947,7 +2007,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           categoryFilter={showPersonalCategories ? "나의 업무" : calendarSection} filterTask={filteredCalendarTask}
           onOpenTask={(taskId, childIndex, opener, date, action) => openCalendarTask(taskId, childIndex, opener, action, undefined, date)}
           cooperationInbox={<CalendarCooperationInbox dotApi={workflowApi.dotPlans} stageApi={workflowApi.help} actorId={userId} projectId={projectId} />}
-          handoffInbox={<StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow}
+          handoffInbox={<StaffWorkflowInbox api={workflowApi} fileApi={workflowFileApi} actorId={userId} cases={workflowCases} onOpenCase={openWorkflow} canManage={manager}
             locked={saving || !!attempt} onPendingChange={archivePending} reloadToken={workflowRevision} />}
           onPlaceExisting={(taskId, childIndex, date, opener) => {
             const task = calendarTasksById.get(taskId);
@@ -1962,12 +2022,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           canToggleQuickDate={task => !teamOnly && (task.kind === "template" ? canCreateForSelf : !!task.canPlace)}
           onToggleQuickDate={toggleRailDate}
           onToggleQuickRecurring={toggleRailRepeat}
-          canToggleQuickRecurring={task => task.kind === "existing" && !!task.canPlace && !railBoardEntry(task)}
+          canToggleQuickRecurring={canToggleRailRepeat}
           onCreateRecurring={canCreateForSelf && !teamOnly ? (opener, date) => {
             setWriteError("");
             setRepeatCreate({ title: "", opener, date, shape: "dot", placement: "manual" });
           } : undefined}
-          onReuseQuick={canCreateForSelf && !teamOnly ? reuseFromCalendar : undefined} canReuseQuick={task => !!reusableItem(task)}
+          onReuseQuick={canCreateForSelf && !teamOnly ? reuseFromCalendar : undefined}
+          canReuseQuick={task => task.kind === "template" ? !!task.recurring && boardByKey.has(task.id) : !!reusableItem(task)}
           quickFilters={<>
             <div className="shared-calendar-board-rail shared-quick-category-icons"><label data-active={!!calendarSection || showPersonalCategories || undefined}
               title={"캘린더 분류 · " + (calendarSection || (showPersonalCategories ? "나의 업무" : "모든 분류"))}>
@@ -2077,6 +2138,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         onSkipFiles={attempt?.originals?.length && !saving ? finishWithoutPendingOriginals : undefined}
         onSave={(changes,files)=>editDetails(drawerTask,changes,drawerChild,files)} />}
       onSchedule={canEditTask(drawerTask, drawerChild) ? plan => saveSchedule(drawerTask, drawerChild, plan) : undefined}
+      repeatAction={drawerQuickTask && canToggleRailRepeat(drawerQuickTask)
+        ? { selected: !!drawerQuickTask.recurring, toggle: () => toggleRailRepeat(drawerQuickTask) } : undefined}
       onAddChild={drawerChild === undefined && canEditTask(drawerTask) ? (title, workType) => addChild(drawerTask, title, workType) : undefined}
       onSelectChild={index => {
         setWriteError("");
@@ -2154,9 +2217,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         onPendingChange: archivePending, onCompleteWork: completeArchivedWork,
       } : undefined} />}
     {shareTarget && <DutyShareForm key={shareTarget.duty.id} api={workflowApi} {...shareTarget}
-      actorId={userId} recipients={snapshot?.assignees ?? []} onClose={closeShare} onShared={shared => {
+      actorId={userId} recipients={snapshot?.assignees ?? []} onClose={closeShare} onShared={(shared, summary) => {
         if (!active()) return;
-        setFeedback(shared === "dot" ? "선택한 점 업무를 맡겼습니다." : "업무를 공유했습니다.");
+        setFeedback(summary ?? (shared === "dot" ? "선택한 점 업무를 맡겼습니다." : "업무를 공유했습니다."));
         refreshCollaborationInbox();
         notifyCalendarSaved(scope);
         refresh();

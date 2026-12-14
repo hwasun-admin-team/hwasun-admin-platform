@@ -7,4 +7,67 @@
 .purchase-states { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7.5rem),1fr)); gap: .5rem; }
 .purchase-states div { padding: .4rem .5rem; background: #eff6f2; }
 .purchase-states dd { font-weight: 600; margin: .25rem 0 0; }
-.purchase-lines, .purchase-finance-items { padding-inline-start: 1.25rem; }
+.purchase-lines { padding-inline-start: 1.25rem; }
+.staff-purchase-execution.purchase-finance { padding: 0 .8rem; }
+.purchase-finance > summary { padding-block: .7rem; line-height: 1.5; }
+.purchase-finance > summary small {
+  display: inline-block;
+  margin-left: .65rem;
+  color: #486277;
+  font-size: .875rem;
+  font-weight: 500;
+}
+.purchase-finance-group { border-top: 1px solid #d6e2e8; padding-block: .75rem; }
+.purchase-finance-group h4 { margin: 0; font-size: 1rem; }
+.purchase-finance-group h4 span { color: #17614c; margin-left: .2rem; }
+.purchase-finance-group p, .purchase-finance > p, .purchase-decision small {
+  display: block;
+  margin: .3rem 0 .55rem;
+  color: #425b70;
+  font-size: .875rem;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.purchase-finance-items { margin: 0; padding: 0; list-style: none; }
+.purchase-finance-items li button {
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: .45rem;
+  align-items: center;
+  padding: .5rem .7rem;
+  text-align: left;
+  color: #183d5e;
+  background: #f5f9fc;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.purchase-finance-items li button span { font-size: .875rem; color: #275e87; }
+.purchase-finance-items li button::after {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  margin-right: .1rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.staff-purchase-execution .purchase-next {
+  background: #eef6fb;
+  border-inline-start: 3px solid #216298;
+  padding: .65rem .75rem;
+  margin: 0 0 .65rem;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.staff-purchase-execution .purchase-next p { margin: .15rem 0 0; }
+.staff-purchase-execution .purchase-decision {
+  padding-block: .8rem;
+  margin-block: .75rem;
+  border-block: 1px solid #d6e2e8;
+}
+.purchase-decision label { flex: 1 1 10rem; }
+.purchase-decision :is(input, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+.purchase-decision small { flex-basis: 100%; margin: .1rem 0 .4rem; }
+.purchase-decision .workflow-controls, .staff-purchase-execution form.purchase-decision { justify-content: flex-end; }

@@ -1,10 +1,71 @@
-.duty-share-form,.duty-share-form fieldset{display:grid;gap:12px;min-width:0}
+.duty-share-form,.duty-share-form fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;overflow-wrap:anywhere}
 .duty-share-form>fieldset{padding:0;border:0;margin:0}
 .duty-share-form label,.duty-share-form label>span{display:grid;gap:5px;min-width:0}
 .duty-share-form label small,.duty-share-form p{color:var(--muted,#52667c)}
 .duty-share-form p{margin:0;font-size:.86rem;line-height:1.5}
 .duty-share-form .duty-share-stage-list{border:1px solid #cbd8e4;border-radius:8px;padding:8px 12px;max-height:14rem;overflow:auto}
 .duty-share-form .duty-share-stage-list label,.duty-share-form .duty-share-option{display:flex;align-items:flex-start;gap:8px}
-.duty-share-form .duty-share-stage-list input,.duty-share-form .duty-share-option input{flex:none;margin-top:3px}
+.shared-duty-workspace .duty-share-form input:is([type="radio"], [type="checkbox"]) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 2px 0;
+  accent-color: var(--drawer-accent);
+}
 .duty-share-title{overflow-wrap:anywhere}
-.duty-share-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.duty-share-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px 2px;
+  border-top: 1px solid var(--drawer-line);
+  background: white;
+}
+.duty-share-purpose { display: grid; gap: 4px; padding: 10px 12px; border-radius: 7px; background: var(--drawer-pale); }
+.duty-share-purpose p { display: grid; grid-template-columns: auto 1fr; gap: 10px; color: var(--drawer-ink); }
+.duty-share-purpose strong { color: var(--drawer-accent); }
+.duty-share-form .duty-share-people { padding: 4px 0 0; margin: 0; border: 0; gap: 8px; }
+.duty-share-people legend { padding: 0; font-weight: 700; }
+.duty-share-toolbar,.duty-share-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.duty-share-toolbar > span { margin-inline-end: auto; color: var(--drawer-accent); font-size: .86rem; }
+.duty-share-form .duty-share-toolbar button,
+.duty-share-form .duty-share-chips button { min-height: 36px; padding: 5px 9px; font-size: .84rem; }
+.duty-share-chips { max-height: 90px; overflow-y: auto; }
+.duty-share-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 6px; max-height: 13rem; overflow: auto; padding: 2px; }
+.duty-share-choices:empty { display: none; }
+.duty-share-form .duty-share-choices label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 50px;
+  padding: 7px 9px;
+  box-sizing: border-box;
+  border: 1px solid var(--drawer-line);
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: .92rem;
+  line-height: 1.3;
+}
+.duty-share-form .duty-share-choices label > span { flex: 1; gap: 2px; }
+.duty-share-choices label > small { flex: none; }
+.duty-share-choices label:focus-within { outline: 2px solid var(--drawer-accent); }
+.duty-share-form .duty-share-choices [data-existing] { background: #f5f7f9; color: #526575; cursor: default; }
+.duty-share-form .duty-share-choices [data-selected],.duty-share-form .duty-share-chips button {
+  border-color: var(--drawer-accent); color: var(--drawer-accent); background: var(--drawer-pale); font-weight: 650;
+}
+.duty-share-form .duty-share-result { font-weight: 700; color: var(--drawer-ink); font-size: 1rem; }
+.duty-share-progress { list-style: none; display: grid; margin: 0; padding: 0; max-height: 48dvh; overflow: auto; }
+.duty-share-progress li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 4px; border-bottom: 1px solid var(--drawer-line); }
+.duty-share-progress strong { color: var(--drawer-muted); font-size: .86rem; }
+.duty-share-progress [data-result="sent"] strong { color: #14604c; }
+.duty-share-progress [data-result="failed"] strong,.duty-share-progress small { grid-column-end: -1; color: #9b3a26; }
+.duty-share-progress small { grid-column: 1/-1; }
+@media (max-width: 420px) {
+  .duty-share-form .duty-share-toolbar button, .duty-share-form .duty-share-chips button { min-height: 44px; }
+  .duty-share-toolbar > span { flex-basis: 100%; }
+  .duty-share-actions button { flex-grow: 1; }
+}

@@ -29,6 +29,7 @@ type DetailProps = {
   sections: readonly string[];
   shareTeam?: string | null;
   shareAction?: ReactNode;
+  repeatAction?: { selected: boolean; toggle: () => void };
   initialAction?: "edit" | "schedule" | "delete" | "stage";
   initialDate?: string;
   returnFocus?: number | "edit-parent";
@@ -171,7 +172,7 @@ function DutyDetailsHistory({ load, revision, hasChildren }: {
   </details>;
 }
 
-export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, shareAction, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit, canDeleteTask,
+export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, sections, shareTeam, shareAction, repeatAction, initialAction, initialDate, returnFocus, blocked, saving, error, canEdit, canDeleteTask,
   canComplete, canReopen, canStartWorkflow, workflowStatus, trashAvailable, budgetEditable = true, onClose, onRetry, renderEditor, onEditParent, onComplete, onReopen,
   checkDeleteCollaboration, confirmCollaborationDelete, deleteProtected, onDelete, onHideDate, onStartWorkflow, onOpenArchive, onOpenMap, navigation,
   onSchedule, onAddChild, onSelectChild, loadDetailsHistory, workflow, connections, middleSettings, savedRelations }: DetailProps) {
@@ -188,6 +189,9 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     visibility: task.visibility,
   };
   const canSchedule = !!onSchedule && !completedAt;
+  const [stopRepeatAt, setStopRepeatAt] = useState<number>();
+  const confirmStop = !!schedule.repeat && stopRepeatAt === (task.revision ?? 1);
+  const repeatButton = useRef<HTMLButtonElement>(null);
   const canAddChild = !!onAddChild && !child && !completedAt;
   const canDelete = canDeleteTask ?? (canEdit && !completedAt);
   const [action, setAction] = useState<Action | null>(
@@ -344,7 +348,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
 
   async function save() {
     if (!canSubmit) return false;
-    const plan = unknownDate ? { startOn: null, dueOn: null, recurring: false } : scheduleDraft;
+    const plan = unknownDate ? { startOn: null, dueOn: null, recurring: scheduleDraft.recurring } : scheduleDraft;
     const accepted = action === "schedule" ? await onSchedule?.(plan)
         : action === "add-child" ? await onAddChild?.(childDraft.title.trim(), childDraft.workType)
           : action === "complete" ? await onComplete() : action === "reopen" ? await onReopen()
@@ -465,10 +469,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         onGoToStep={showingProgress && !completedAt ? openStageItem : undefined} locked={blocked || workflowBusy}
         startTime={!child ? task.calendar?.startTime : undefined} endTime={!child ? task.calendar?.endTime : undefined}
         caseId={!child ? workflow?.id : undefined} stage={stageSummary} workflowStatus={!child ? workflowStatus : undefined} />
-      {(middleLabel || current.workType || schedule.recurring) && <dl className="shared-duty-summary-facts">
+      {(middleLabel || current.workType || (repeatAction?.selected ?? schedule.recurring)) && <dl className="shared-duty-summary-facts">
         {middleLabel && <div className="shared-duty-fact-wide"><dt>중분류</dt><dd>{middleLabel}</dd></div>}
         {current.workType && <div><dt>업무 구분</dt><dd><span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span></dd></div>}
-        {schedule.recurring && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "반복 표시만"}</dd></div>}
+        {(repeatAction?.selected ?? schedule.recurring) && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "필요한 날에 사용"}</dd></div>}
       </dl>}
       {!action && !workflow && connections && <div className="shared-duty-overview-actions">
         <button type="button" ref={companionFallback} aria-expanded={showingCompanion?.kind === "records"}
@@ -481,6 +485,25 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("edit"))} />}
         {canSchedule && <WorkflowActionButton icon="calendar" label="일정 설정" caption="일정" data-drawer-action="schedule"
           disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => start("schedule"))} />}
+        {canSchedule && repeatAction && <WorkflowActionButton icon="refresh" ref={repeatButton}
+          label={repeatAction.selected ? "반복 업무 해제" : "반복 업무로 지정"} caption={repeatAction.selected ? "반복 해제" : "반복 지정"}
+          tooltip={repeatAction.selected ? "반복 업무 목록에서 해제" : "반복 업무 목록에 보관하고 필요한 날마다 사용"}
+          data-drawer-action="repeat" aria-pressed={repeatAction.selected} disabled={blocked || workflowBusy}
+          onClick={() => navigation.current?.(() => {
+            if (schedule.repeat) setStopRepeatAt(confirmStop ? undefined : task.revision ?? 1);
+            else repeatAction.toggle();
+          })} />}
+      </div>}
+      {!action && repeatAction && canSchedule && confirmStop && <div role="group" aria-label="자동 반복 해제 확인" className="duty-stop-repeat">
+        <p>{dutyRepeatLabels[schedule.repeat!]} 자동 반복을 중단하고 반복 업무 목록에서 해제할까요? 원래 일정과 직접 추가한 날짜는 유지됩니다.</p>
+        <button type="button" disabled={blocked || workflowBusy} onClick={() => {
+          setStopRepeatAt(undefined);
+          repeatButton.current?.focus();
+        }}>유지</button>
+        <button type="button" disabled={blocked || workflowBusy} onClick={() => navigation.current?.(() => {
+          setStopRepeatAt(undefined);
+          repeatAction.toggle();
+        })}>자동 반복 해제</button>
       </div>}
       {action && <form ref={form} className="shared-duty-drawer-form" onSubmit={event => { event.preventDefault(); void save().then(ok => { if (ok) endAction(); }); }}>
         {action === "schedule" ? <fieldset className="shared-duty-drawer-fields" disabled={locked}>
@@ -490,7 +513,7 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
             <input type="checkbox" checked={unknownDate} onChange={event => {
               const unknown = event.currentTarget.checked;
               setUnknownDate(unknown);
-              if (unknown) setScheduleDraft({ ...scheduleDraft, recurring: false, repeat: undefined });
+              if (unknown) setScheduleDraft({ ...scheduleDraft, repeat: undefined });
             }} />날짜 미정
           </label>
           <SharedDutyDateFields startOn={unknownDate ? null : scheduleDraft.startOn} dueOn={unknownDate ? null : scheduleDraft.dueOn}
@@ -498,15 +521,18 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
               ?? (task.visibility !== "team" && task.calendar?.importance === "low" ? "dot" : "bar")) === "dot"}
             disabled={unknownDate || locked} onChange={dates => {
               if (!dates.startOn && !dates.dueOn) setUnknownDate(true);
-              setScheduleDraft(current => ({ ...current, ...dates, ...(!dates.startOn && !dates.dueOn ? { recurring: false, repeat: undefined } : {}) }));
+              setScheduleDraft(current => ({ ...current, ...dates, ...(!dates.startOn && !dates.dueOn ? { repeat: undefined } : {}) }));
             }} />
           <label className="shared-duty-drawer-toggle shared-duty-drawer-field-wide">
-            <input type="checkbox" disabled={unknownDate} checked={!unknownDate && scheduleDraft.recurring}
+            <input type="checkbox" checked={scheduleDraft.recurring}
               onChange={event => {
                 const recurring = event.currentTarget.checked;
                 setScheduleDraft({ ...scheduleDraft, recurring, repeat: recurring ? scheduleDraft.repeat : undefined });
               }} />반복 업무로 표시
           </label>
+          {unknownDate && scheduleDraft.recurring && <p className="shared-duty-drawer-field-wide shared-duty-drawer-inherited">
+            반복 업무에 보관한 뒤 필요한 날짜에 추가할 수 있습니다.
+          </p>}
           {!unknownDate && scheduleDraft.recurring && (scheduleDraft.startOn || scheduleDraft.dueOn) &&
             <div className="shared-duty-drawer-field-wide">
               <DutyRepeatField value={scheduleDraft.repeat} onChange={repeat => setScheduleDraft({ ...scheduleDraft, repeat })} />

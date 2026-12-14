@@ -8,6 +8,8 @@ const href = "/privacy.html";
 async function expectCommonFooter(page: Page) {
   const footer = page.locator("footer.portal-public-footer");
   await expect(footer.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", href);
+  await expect(footer.getByRole("link", { name: title, exact: true })).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(footer.getByRole("link", { name: "권리 행사와 문의" })).toHaveAttribute("href", href + "#rights");
   await expect(footer.getByRole("link", { name: "기관 문의 061-372-8396", exact: true })).toBeVisible();
 }
 
@@ -24,20 +26,65 @@ test("the public privacy information loads without authentication or protected d
   expect(protectedRequests).toEqual([]);
 });
 
-test("the logged-out footer and signup preserve the same public privacy link and draft", async ({ page }) => {
+test("the logged-out footer and signup open the same notice in place without losing the draft", async ({ page }) => {
   await page.route("https://*.supabase.co/**", route => route.abort());
   await page.goto("/?view=account");
   await expectCommonFooter(page);
   await page.getByRole("button", { name: "계정 만들기", exact: true }).click();
   const email = page.locator("#signup-form").getByLabel("이메일", { exact: true });
   await email.fill("privacy-draft@example.invalid");
-  const [notice] = await Promise.all([
-    page.context().waitForEvent("page"),
-    page.locator("#signup-form").getByRole("link", { name: "개인정보 처리 안내 (새 창)", exact: true }).click(),
-  ]);
-  await expect(notice.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  await notice.close();
+  const trigger = page.locator("#signup-form").getByRole("link", { name: title, exact: true });
+  const before = page.url();
+  await trigger.press("Enter");
+  const dialog = page.getByRole("dialog", { name: title, exact: true });
+  await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: title + " 닫기" })).toBeFocused();
+  await dialog.getByRole("link", { name: "접근·저장" }).click();
+  await expect(dialog.getByRole("region", { name: "접근권한과 브라우저 저장" })).toBeFocused();
+  await expect(page).toHaveURL(before);
+  expect(page.context().pages()).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
   await expect(email).toHaveValue("privacy-draft@example.invalid");
+});
+
+test("mobile rights, contact and copy actions never include the private page route", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.route("https://*.supabase.co/**", route => route.abort());
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+  }));
+  await page.goto("/?view=account&draft=synthetic-private-data");
+  const footer = page.locator("footer.portal-public-footer");
+  const rights = footer.getByRole("link", { name: "권리 행사와 문의" });
+  await rights.click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog.getByRole("region", { name: "권리 행사와 문의" })).toBeFocused();
+  await expect(dialog.getByRole("link", { name: "061-372-8396" })).toBeInViewport();
+  await dialog.getByRole("button", { name: "안내 주소 복사" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", new URL(href, page.url()).href);
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(rights).toBeFocused();
+  await footer.getByRole("button", { name: "맨 위로" }).click();
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("the public address remains available when clipboard access is blocked", async ({ page }) => {
+  await page.route("https://*.supabase.co/**", route => route.abort());
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await page.goto("/?view=account");
+  const trigger = page.locator("footer.portal-public-footer").getByRole("link", { name: title, exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await dialog.getByRole("button", { name: "안내 주소 복사" }).click();
+  const address = dialog.getByRole("textbox", { name: "공개 안내 주소" });
+  await expect(address).toBeVisible();
+  await expect(address).toHaveValue(new URL(href, page.url()).href);
+  await expect(address).not.toBeEditable();
+  await dialog.getByRole("button", { name: title + " 닫기" }).click();
+  await expect(trigger).toBeFocused();
 });
 
 for (const actor of ["operator", "staff"] as const) {
@@ -50,6 +97,15 @@ for (const actor of ["operator", "staff"] as const) {
     if (actor === "staff") await expect(page.locator("#pw-new")).toBeDisabled();
     else await expect(page.locator("#pw-new")).toBeEnabled();
     await expectCommonFooter(page);
+    const trigger = page.locator("footer.portal-public-footer").getByRole("link", { name: title, exact: true });
+    const previousCalls = api.calls.length;
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: title });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).not.toContainText(accessFixtureIds.learner);
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(trigger).toBeFocused();
+    expect(api.calls).toHaveLength(previousCalls);
     expect(api.calls.filter(call => call.command !== undefined)).toEqual([]);
   });
 }
@@ -59,6 +115,8 @@ test("the pending account displays the common privacy footer", async ({ page }) 
   await loginAccessActor(page, "applicant");
   await expect(page.locator("#ae-link-form")).toBeVisible();
   await expectCommonFooter(page);
+  await page.locator("footer.portal-public-footer").getByRole("link", { name: title, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: title })).toBeVisible();
 });
 
 test("the inventory shell includes the same privacy link", async ({ page }) => {

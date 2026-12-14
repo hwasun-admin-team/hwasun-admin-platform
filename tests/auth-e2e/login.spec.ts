@@ -582,7 +582,7 @@ for (const mobile of [false, true]) {
       .click();
     await expect(page.getByRole("heading", { name: "행정망 계정 신청", exact: true })).toBeVisible();
     await expect(page.locator(".access-entry-signup .access-entry-guide li")).toHaveCount(3);
-    await expect(page.getByRole("link", { name: "개인정보 처리 안내 (새 창)" })).toHaveAttribute("href", "/privacy.html");
+    await expect(page.locator("#signup-form").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveAttribute("aria-haspopup", "dialog");
     const fill = async (confirm = "test-password-123") => {
       await page.locator("#signup-form [name=signupName]").fill("합성 가입자");
       await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");

@@ -43,6 +43,16 @@ export async function seedOriginal(caseId: string, name: string, dotKey?: string
   return id;
 }
 
+// Calendar registration validates the chosen band owner even without a due date.
+export async function installMapRegistration() {
+  for (const migration of ["20261204025721_staff_workflow_map_defaults", "20261204025747_staff_workflow_map_reference_files",
+    "20261204030731_staff_workflow_map_source_procedure", "20261207092100_staff_duty_create_link",
+    "20261207092200_staff_duty_add_reference_files", "20261207110000_staff_duty_reopen",
+    "20261207111000_staff_duty_metadata", "20261210103300_staff_duty_band_scope"]) {
+    await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+  }
+}
+
 export async function seedMap() {
   await openWorkflowMapDatabase();
   for (const migration of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard", "20261203071001_staff_workflow_related_bands",

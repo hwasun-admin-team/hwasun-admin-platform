@@ -126,7 +126,7 @@ test("purchase execution: inventory staff link an existing grouped request back 
     return route.fulfill({ json: { case: existing, history: [], canEdit: true, canManage: false, workCompletedAt: null } });
   });
   await page.route(educationOrigin + "/rest/v1/rpc/portal_staff_duty_list_v1", route =>
-    route.fulfill({ json: { actorName: "합성 교육 담당자", actorTeam: "교육팀", canManage: false, assignees: [], tasks: [{
+    route.fulfill({ json: { actorName: "합성 교육 담당자", actorTeam: "교육팀", canManage: true, assignees: [], tasks: [{
       id: activeId, title: existing.title, assigneeId: actors.a, assigneeName: "합성 교육 담당자", assignedByName: "합성 담당자",
       assignedAt: "2026-12-01T01:00:00Z", dueOn: existing.dueOn, completedAt: null, completedByName: null, visibility: "team", structure: null,
     }] } }));
@@ -144,14 +144,24 @@ test("purchase execution: inventory staff link an existing grouped request back 
   expect(purchase.commands[0].command).toEqual({ op: "link", caseId: activeId, requestId, channel: "offline" });
   const returnLink = detail.getByRole("link", { name: "캘린더로 돌아가기", exact: true });
   await expect(returnLink).toHaveAttribute("href", new RegExp("dutyCase=" + activeId));
+  await expect(detail.getByRole("link", { name: "카드결제일 기록 열기" })).toHaveCount(0);
   await returnLink.click();
   await expect(page).toHaveURL(new RegExp("dutyCase=" + activeId));
   const archive = page.getByRole("region", { name: "업무 진행과 증빙", exact: true });
   await expect(archive.getByRole("heading", { name: existing.title, exact: true })).toBeVisible();
   await archive.getByText("구매·지출 원장", { exact: true }).click();
+  // The same link becomes actionable only when the server returns permission to record payment.
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_staff_purchase_execution_v1", route => route.fulfill({
+    json: { execution: { ...purchase.row, canPay: true }, canLink: false },
+  }));
   await archive.getByRole("link", { name: /발주·입고 열기/ }).click();
   await expect(page).toHaveURL(new RegExp("purchaseOrder=" + order.order.id));
   await expect(page.getByRole("dialog", { name: "발주 상세" })).toContainText(order.itemName);
+  const financeLink = detail.getByRole("link", { name: "카드결제일 기록 열기" });
+  await expect(financeLink).toHaveAttribute("href", "?view=common-staff-duties&purchaseExecution=" + activeId);
+  await financeLink.click();
+  await expect(page.getByRole("dialog", { name: "구매 처리 · " + existing.title })).toContainText("실제 결제일을 기록하세요");
+  expect(purchase.commands).toHaveLength(1);
   expect(ledger.attempts.map(command => command.type)).toEqual(["saveReorderIntent"]);
   expect(reviewItems.map(id => reviewStock(state, id))).toEqual(before);
   expect(inventoryOrderRows(state).find(item => item.order.id === order.order.id)?.order.request).toEqual(source);
@@ -218,8 +228,12 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
       await expect(finance.getByRole("region", { name: "업무 캘린더", exact: true })).toBeVisible();
       await expect(finance.getByText("행정팀 구매 확인", { exact: true })).toHaveCount(0);
       await finance.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+      await expect(finance.getByText("카드결제일 기록 · 지출 증빙 검토", { exact: true })).toBeVisible();
       await finance.getByText("행정팀 구매 확인", { exact: true }).click();
-      await finance.getByRole("button", { name: title + " · " + stateLabel, exact: true }).click();
+      const task = stateLabel === "결제 대기" ? "카드결제일 기록" : "지출 증빙 검토";
+      const group = finance.getByRole("region", { name: task, exact: true });
+      await expect(group.getByRole("heading")).toContainText("1건");
+      await group.getByRole("button", { name: title + " · " + stateLabel, exact: true }).click();
       return finance.getByRole("region", { name: "구매 처리 · " + title, exact: true });
     }
     let review = await openFinance("결제 대기");
@@ -230,12 +244,15 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     expect(width).toBeGreaterThan(420);
     expect(await finance.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1110);
     await expect(review.getByText("2,000원", { exact: true })).toBeVisible();
+    await expect(review.getByRole("region", { name: "지금 할 일" })).toContainText("카드 승인 내역과 대조");
+    await expect(review.getByRole("button", { name: "실제 카드결제 확인" })).toHaveAccessibleDescription(/결제일과 메모가 저장/);
     await expect(review).toContainText("합성 교육상사");
     await expect(review.getByRole("link", { name: /발주·입고 열기/ })).toHaveCount(0);
     await review.getByLabel("실제 카드결제일").fill(seoulToday());
     await review.getByRole("textbox", { name: "결제 메모" }).fill("합성 카드승인 확인");
     await review.getByRole("button", { name: "실제 카드결제 확인" }).click();
     await expect.poll(() => purchase.row?.state).toBe("paid");
+    await expect(review).toContainText("물품 담당자가 입고·검수 후");
     await page.reload();
     archivePanel = await purchaseArchive(page, title);
     ledger = book(archivePanel);
@@ -287,6 +304,11 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     }
     await sendBundle([receipt.name, photo.name], "합성 구매 1차 증빙");
     review = await openFinance("행정 검토 중");
+    await expect(review.getByRole("region", { name: "지금 할 일" })).toContainText("검수 사진");
+    await expect(review.getByText("2,000원", { exact: true })).toBeVisible();
+    await expect(review.getByLabel("행정 검토 의견")).toHaveAccessibleDescription(/의견에 사유를 적고/);
+    await finance.setViewportSize({ width: 360, height: 740 });
+    expect(await review.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     const offeredPhoto = review.getByRole("button", { name: photo.name, exact: true });
     await expect(offeredPhoto).toBeVisible();
     const [downloadedPhoto] = await Promise.all([finance.waitForEvent("download"), offeredPhoto.click()]);
@@ -305,6 +327,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await review.getByRole("textbox", { name: "행정 검토 의견" }).fill("합성 거래명세서의 수량을 다시 확인하세요.");
     await review.getByRole("button", { name: "보완 요청", exact: true }).click();
     await expect.poll(() => purchase.row?.state).toBe("returned");
+    await expect(review).toContainText("보완한 증빙을 다시 제출");
     await page.reload(); archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
     await expect(ledger).toContainText("합성 거래명세서의 수량을 다시 확인하세요.");
     await expect(ledger.getByRole("button", { name: "지출 증빙 확인 완료", exact: true })).toHaveCount(0);
@@ -315,6 +338,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await review.getByRole("textbox", { name: "행정 검토 의견" }).fill("합성 결제·입고·정정 내역 확인");
     await review.getByRole("button", { name: "지출 증빙 확인 완료", exact: true }).click();
     await expect.poll(() => purchase.row?.state).toBe("approved");
+    await expect(review).toContainText("지출 증빙 검토가 끝났습니다.");
     await page.reload(); archivePanel = await purchaseArchive(page, title); ledger = book(archivePanel);
     await expect(ledger.getByText("확인 완료", { exact: true })).toBeVisible();
     await expect(ledger.getByLabel("실제 카드결제일")).toHaveCount(0);
