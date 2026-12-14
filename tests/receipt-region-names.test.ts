@@ -152,6 +152,25 @@ describe("선택 영역의 물품명 열", () => {
     expect(preview.lines.map(line => line.name)).toEqual(["색연필 세트", "붓"]);
   });
 
+  it.each(["INSIDE", "매장명", "연필"])("keeps a lone unlabelled cell in the source until explicitly selected (%s)", async text => {
+    const preview = await read(text);
+    expect(preview.lines).toEqual([]);
+    const table = preview.sourceTables![0];
+    expect(table.rows.map(r => r.cells)).toEqual([[text]]);
+    const { mapping } = selection(table);
+    if (text === "매장명") {
+      expect(() => mappedReceiptLines(table, mapping, [0], "물품.pdf", "", table, true)).toThrow("품명 열을 지정");
+      return;
+    }
+    const [chosen] = mappedReceiptLines(table, mapping, [0], "물품.pdf", "", table, true);
+    expect(chosen).toMatchObject({ name: text, quantity: null, unitPrice: null });
+  });
+
+  it("retains a single title with an explicit item heading", async () => {
+    const preview = await read("물품명\n연필");
+    expect(preview.lines).toMatchObject([{ name: "연필", quantity: null, unitPrice: null }]);
+  });
+
   it("leaves payment-only and order-only crops empty", async () => {
     const preview = await read("주문번호 123456\n거래일자 2030-01-01\n합성 카드 매출전표\n승인번호 000000\n결제금액 2200\n승인 구분 국내 카드 일시불");
     expect(preview.lines).toHaveLength(0);
