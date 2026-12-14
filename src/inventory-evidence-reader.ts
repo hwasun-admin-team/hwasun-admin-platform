@@ -220,7 +220,9 @@ function proposeRegionNames(preview: InventoryReceiptPreview, table: InventoryEv
     line.evidence?.lineAmount != null || line.evidence?.source.sheet)) return;
   const { header, mapping, indices } = suggestedRegionSelection(table);
   if (!indices.length || indices.length > inventoryReceiptLimits.rows) return;
-  if (!header && table.rows.length > 1) {
+  // One unlabelled cell could be a shop name or a fragment picked for
+  // correction. Keep it selectable in the source without creating an item.
+  if (!header) {
     const descriptive = indices.filter(i => !/^[A-Z\d._/-]*\d[A-Z\d._/-]*$/iu.test(table.rows[i].cells[mapping.indexOf("name")]));
     if (descriptive.length < 2) return;
   }
