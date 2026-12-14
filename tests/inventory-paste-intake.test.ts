@@ -46,7 +46,7 @@ describe("reviewable inventory clipboard intake", () => {
     expect(result.lines[0]).toMatchObject({ name: "색연필", quantity: 2, unit: "개", unitPrice: 3000, evidence: { source: { row: 4 }, unitPriceSource: "derived" } });
     expect(result.evidence).toMatchObject({ documentAmount: 8100, shippingAmount: 2000, discountAmount: 500, taxAmount: 600, itemAmount: null, reconciliation: "unavailable" });
     expect(result.rawText).not.toMatch(/SYNTHETIC_PRIVATE_PERSON|배송비|할인금액|부가세|총결제금액/);
-    expect(result.warnings.join(" ")).toContain("재고 품목에서 제외");
+    expect(result.warnings.join(" ")).toContain("입고 품목에서 제외");
   });
 
   it("does not invent dates, units, quantities or source prices when receipt suffixes are ambiguous", () => {

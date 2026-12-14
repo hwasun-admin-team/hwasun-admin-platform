@@ -1,0 +1,36 @@
+.smart-inventory .si-stock-bulk .si-stock-destination { flex: 2 1 20rem; }
+.smart-inventory .si-stock-bulk .si-stock-destination > label { flex: none; font-size: .81rem; font-weight: 700; }
+.smart-inventory .si-stock-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .38rem; min-width: 0; container-type: inline-size;
+}
+.smart-inventory .si-stock-choice-controls { display: flex; flex-wrap: wrap; gap: .3rem; }
+.smart-inventory .si-stock-choice .si-stock-choice-controls select { flex: 1 1 5.5rem; text-overflow: ellipsis; }
+.smart-inventory .si-stock-choice :is(select, input:not([type=checkbox])) {
+  color: var(--record-text, var(--si-ink)); border-color: var(--record-border, #a8c2b8);
+  font-size: 1rem; min-height: 44px; padding: .45rem;
+}
+.smart-inventory .si-stock-choice :is(.si-stock-choice-controls, .si-stock-choice-results) button {
+  min-height: 44px; margin: 0; padding: .35rem .48rem; font-size: .85rem;
+}
+.smart-inventory .si-stock-choice button:is([aria-expanded=true], [aria-pressed=true]) {
+  color: var(--si-green); background: var(--si-pale); border-color: var(--si-green);
+}
+.smart-inventory .si-stock-choice-search { display: grid; gap: .3rem; }
+.smart-inventory .si-stock-choice-results {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px;
+  max-height: min(13rem, 38dvh); overflow-y: auto; padding: 2px;
+}
+.smart-inventory .si-stock-choice-results button { justify-content: start; text-align: start; word-break: keep-all; }
+.smart-inventory .si-stock-choice-results button:focus-visible { outline-offset: -3px; }
+.smart-inventory .si-stock-choice-path { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
+.smart-inventory .si-stock-choice-path > label {
+  display: grid; gap: .15rem; min-width: 0; font-size: .83rem; font-weight: 600;
+}
+.smart-inventory .si-stock-choice-path > label input { font-weight: 400; }
+.smart-inventory .si-stock-choice p { margin: 0; }
+.smart-inventory .si-stock-choice [role=alert] { color: var(--si-red); }
+@container (max-width: 14.5rem) {
+  .smart-inventory .si-stock-choice-controls:has(> button:nth-of-type(2)) > select { flex-basis: 100%; }
+  .smart-inventory .si-stock-choice-controls:has(> button:nth-of-type(2)) > button { flex: 1; }
+  .smart-inventory .si-stock-choice-path { grid-template-columns: minmax(0, 1fr); }
+}

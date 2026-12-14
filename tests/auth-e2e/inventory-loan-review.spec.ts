@@ -69,7 +69,7 @@ test("an outstanding loan opens the matching borrower and item, bounds a partial
   await search.fill(names[1]);
   await expect(list).toContainText("검색 조건에 맞는 대여품이 없습니다.");
   await search.fill(names[0]);
-  const editor = page.getByRole("dialog", { name: "반납·재고 정정" });
+  const editor = page.getByRole("dialog", { name: "반납·수량 정정" });
   for (const quantity of [1, 2]) {
     await list.getByRole("button", { name: "반납 등록" }).click();
     await expect(editor.getByRole("combobox", { name: "물품", exact: true })).toHaveValue(reviewItems[0]);

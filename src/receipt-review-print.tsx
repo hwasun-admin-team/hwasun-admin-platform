@@ -50,7 +50,7 @@ function ReviewSheet({ edition, printed }: { edition: Edition; printed?: number 
       <ul>{sheet.rows.map(row => row.changes.length > 0 &&
         <li key={row.position}>{row.position}행 · {row.changes.join(" · ")}</li>)}</ul>
     </div>}
-    {!sheet.saved && <p>실제로 받은 수량과 단위는 입고 전에 확인하세요. 미리보기와 인쇄로 재고가 바뀌지 않습니다.</p>}
+    {!sheet.saved && <p>실제로 받은 수량과 단위는 입고 전에 확인하세요. 미리보기와 인쇄로 보유 수량이 바뀌지 않습니다.</p>}
   </article>;
 }
 

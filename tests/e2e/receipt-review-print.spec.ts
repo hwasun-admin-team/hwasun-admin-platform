@@ -74,7 +74,7 @@ test("the reviewed receipt prints edits and original amounts across A4 pages wit
       expect(sheet).toContain("원문금액");
     }
     const all = sheets.join("");
-    expect(all).not.toMatch(/검수표인쇄|미리보기접기|로그아웃|물품대장|재고등록/);
+    expect(all).not.toMatch(/검수표인쇄|미리보기접기|로그아웃|물품대장|물품등록|재고등록/);
     expect(all.match(/C10\d\d/g)).toEqual(Array.from({ length: 80 }, (_, i) => "C" + (1000 + i)));
     for (const expected of ["검수초안", "원문금액과차이", "단가450→1100", "2031-04-09", "연습문구상사", "수정한품목", "C1000", "C1079", "연습품목79"]) {
       expect(all).toContain(expected);

@@ -2,7 +2,7 @@ import { linkedOrderForPurchase, orderReference } from "./inventory-orders";
 import { inventoryPackageName } from "./inventory-package-name";
 import type { InventoryAuditEvent, InventorySnapshot } from "./smart-inventory-types";
 
-export const journalKinds = { purchase: "입고", issue: "출고 · 배부·대여", return: "입고 · 반납", adjust: "재고 정정" } as const;
+export const journalKinds = { purchase: "입고", issue: "출고 · 배부·대여", return: "입고 · 반납", adjust: "수량 정정" } as const;
 type JournalEntry = ReturnType<typeof inventoryJournal>[number];
 export type JournalPeriod = "all" | "fortnight" | "month" | "custom";
 export type JournalDates = { from: string; to: string };
@@ -49,7 +49,7 @@ export function inventoryJournal(snapshot: InventorySnapshot, readRecipients = s
       return { ...line, name, spec, unit: order?.unit ?? item?.unit ?? "단위 미확인", code: codes.get(line.itemId) || "" };
     });
     const party = transaction.entity === "purchase" ? transaction.record.data.vendor || "거래처 미입력"
-      : transaction.record.data.learnerId ? recipients.get(transaction.record.data.learnerId) || "수령인 확인 범위 밖" : "공용 재고 처리";
+      : transaction.record.data.learnerId ? recipients.get(transaction.record.data.learnerId) || "수령인 확인 범위 밖" : "공용 물품 처리";
     const reference = transaction.entity === "purchase" ? transaction.record.data.reference : transaction.record.data.reason;
     const kind = transaction.entity === "purchase" ? "purchase" : transaction.record.data.kind;
     const key = transaction.entity + ":" + record.id;

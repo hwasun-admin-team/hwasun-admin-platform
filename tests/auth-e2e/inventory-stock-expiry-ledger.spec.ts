@@ -28,7 +28,7 @@ test("ledger expiry editing distinguishes two receipts and blocks a stale draft 
   await row.locator("summary").click();
   await expect(row.locator(".si-stock-expiries time")).toHaveText(["2026-12-02", "2026-12-05"]);
   await expect(row.getByRole("button", { name: "소비기한 관리" })).toHaveCount(0);
-  await stock.getByRole("tab", { name: "수정", exact: true }).click();
+  await stock.getByRole("button", { name: "정보 수정", exact: true }).click();
   if (await row.locator("details").getAttribute("open") === null) await row.locator("summary").click();
   await row.getByRole("button", { name: "소비기한 관리" }).click();
 
@@ -61,7 +61,7 @@ test("a read-only operator can inspect a legacy stock date without exposing edit
   await stock.getByRole("button", { name: "전체 목록", exact: true }).click();
   const row = stock.locator('tbody[data-item-id="' + reviewItems[0] + '"]');
   await row.locator("summary").click();
-  await expect(row.locator(".si-stock-expiries")).toContainText("기존 재고");
+  await expect(row.locator(".si-stock-expiries")).toContainText("기존 물품");
   await expect(row.locator("time")).toHaveText("2027-01-10");
   await expect(stock.getByRole("button", { name: "소비기한 관리" })).toHaveCount(0);
   expect(api.attempts).toHaveLength(0);

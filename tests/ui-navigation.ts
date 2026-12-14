@@ -38,7 +38,8 @@ export async function revealAccount(page: Page) {
 }
 export async function chooseProject(page: Page, id: string) {
   const previous = new URL(page.url()).searchParams.get("view");
-  await revealAccount(page);
+  // The account panel briefly unmounts during sign-in and session restoration.
+  if (previous !== "account") await revealAccount(page);
   await page.getByLabel("프로젝트 선택").selectOption(id);
   // Project data and account-entry authorization load independently. The
   // account workspace rejects Back while its authorization check is busy.

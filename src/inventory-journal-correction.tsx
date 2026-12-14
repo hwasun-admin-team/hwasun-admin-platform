@@ -62,7 +62,7 @@ export function inspectCorrection(s: InventorySnapshot, tx: InventoryTransaction
   else if (!Number.isSafeInteger(amount)) problem = "정정 금액이 원장에서 처리할 수 있는 범위를 초과합니다.";
   else if (linkedOrder && quantity > previous.quantity && inventoryOrderRows(s).some(row => row.order.id === linkedOrder.order.id && row.received - previous.quantity + quantity > row.order.quantity))
     problem = "연결된 발주의 주문 수량보다 입고 수량이 많아집니다.";
-  else if (stock.some(line => line.after < 0)) problem = "정정 후 재고가 음수가 되는 물품이 있습니다.";
+  else if (stock.some(line => line.after < 0)) problem = "정정 후 보유 수량이 음수가 되는 물품이 있습니다.";
   else if (tx.entity === "movement" && tx.record.data.kind !== "adjust" && draft.extended) {
     const kind = tx.record.data.kind;
     const oldLearner = previous.learnerId;
@@ -108,7 +108,7 @@ export function JournalCorrectionDialog({ snapshot, transaction, draft, readReci
   const number = (n: number) => n.toLocaleString("ko-KR");
   return <InventoryDialog title={draft.extended ? "전표 내용 정정" : "전표 수량 정정"} wide closeDisabled={locked} onClose={onClose}>
     {stale || !previous ? <p role="alert">전표가 변경됐습니다. 최신 내역을 다시 열어 주세요.</p> : !permitted ? <p role="alert">현재 이 전표를 정정할 권한이 없습니다.</p> : <>
-      <p>{transaction.record.data.date} · {purchase ? "입고 " + ((draft.lineIndex ?? 0) + 1) + "행" : ({ issue: "배부·대여", return: "반납", adjust: "재고 정정" })[transaction.record.data.kind]} · 버전 {draft.revision}</p>
+      <p>{transaction.record.data.date} · {purchase ? "입고 " + ((draft.lineIndex ?? 0) + 1) + "행" : ({ issue: "배부·대여", return: "반납", adjust: "수량 정정" })[transaction.record.data.kind]} · 버전 {draft.revision}</p>
       <form onSubmit={e => { e.preventDefault(); if (!locked && view.command) onSubmit(); }}>
         <fieldset className="si-journal-editor" disabled={locked}>
           <div className="si-form-grid">
@@ -126,14 +126,14 @@ export function JournalCorrectionDialog({ snapshot, transaction, draft, readReci
                 {recipients.map(row => <option key={row.id} value={row.id}>{[row.name, row.institutionNumber].filter(Boolean).join(" · ")}</option>)}</select>
               <small>기존 수령인 · {previous.learnerId ? recipients.find(row => row.id === previous.learnerId)?.name ?? "기존 수령인" : "미지정"}</small></label>}
           </div>
-          <section className="si-correction-impact" aria-label="정정 후 재고"><h3>현재 재고 → 정정 후</h3>
+          <section className="si-correction-impact" aria-label="정정 후 보유 수량"><h3>보유 수량 → 정정 후</h3>
             {view.stock.map(row => <p key={row.id}><strong>{row.name}</strong><span>{number(row.before)} → {number(row.after)} {row.unit}</span></p>)}
           </section>
           <label className="si-field"><span>정정 사유</span><input required maxLength={1000} value={draft.reason} onChange={e => onChange({ reason: e.target.value })}/></label>
           {view.problem && <p role="alert" className="si-error">{view.problem}</p>}
           {message && <p role="alert">{message}</p>}
           <div className="si-actions"><button type="button" onClick={onClose}>닫기</button><button className="si-primary" type="submit" disabled={!view.command}>
-            {draft.extended ? "정정 저장" : "수량 수정·재고 재계산"}</button></div>
+            {draft.extended ? "정정 저장" : "수량 수정·보유 수량 재계산"}</button></div>
         </fieldset>
       </form>
     </>}

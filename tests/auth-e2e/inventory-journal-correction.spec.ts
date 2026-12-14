@@ -71,7 +71,7 @@ test("a receipt correction selects the exact line, previews both item balances a
   await edit.getByLabel("정정할 물품").selectOption(reviewItems[2]);
   await edit.getByLabel("수정 수량").fill("4");
   await edit.getByLabel("수정 단가(원)").fill("");
-  const impact = edit.getByRole("region", { name: "정정 후 재고" });
+  const impact = edit.getByRole("region", { name: "정정 후 보유 수량" });
   await expect(impact).toContainText("8 → 0 개");
   await expect(impact).toContainText("0 → 4 개");
   await expect(edit.getByRole("button", { name: "정정 저장" })).toBeDisabled();
@@ -101,11 +101,11 @@ test("an issue correction changes the recipient and item while guarding the dest
   await edit.getByLabel("정정할 수령인").selectOption(recipients[1]);
   await edit.getByLabel("정정할 물품").selectOption(reviewItems[2]);
   await edit.getByLabel("정정 사유").fill("합성 배부 대조");
-  await expect(edit.getByRole("alert")).toContainText("재고가 음수");
+  await expect(edit.getByRole("alert")).toContainText("보유 수량이 음수");
   await expect(edit.getByRole("button", { name: "정정 저장" })).toBeDisabled();
   await edit.getByLabel("정정할 물품").selectOption(reviewItems[1]);
-  await expect(edit.getByRole("region", { name: "정정 후 재고" })).toContainText("3 → 5 개");
-  await expect(edit.getByRole("region", { name: "정정 후 재고" })).toContainText("8 → 6 개");
+  await expect(edit.getByRole("region", { name: "정정 후 보유 수량" })).toContainText("3 → 5 개");
+  await expect(edit.getByRole("region", { name: "정정 후 보유 수량" })).toContainText("8 → 6 개");
   await edit.getByRole("button", { name: "정정 저장" }).click();
   await expect(page.getByRole("row").filter({ hasText: "합성 수령 2" })).toContainText(reviewNames[1]);
   expect(commands).toEqual([{ type: "correctTransactionLine", entity: "movement", id: movementId, expectedRevision: 1, lineIndex: null, itemId: reviewItems[1], learnerId: recipients[1], quantity: 2, reason: "합성 배부 대조" }]);

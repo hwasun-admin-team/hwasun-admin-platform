@@ -139,7 +139,7 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
 export const stockSortOptions = {
   registered: "등록순", name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
   "price-desc": "단가 높은순", "price-asc": "단가 낮은순",
-  "stock-desc": "재고 많은순", "stock-asc": "재고 적은순",
+  "stock-desc": "수량 많은순", "stock-asc": "수량 적은순",
 } as const;
 export type StockSort = keyof typeof stockSortOptions;
 const collator = new Intl.Collator("ko", { numeric: true });

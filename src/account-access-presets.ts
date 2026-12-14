@@ -27,7 +27,7 @@ export const accessPermissionPresets: readonly AccessPermissionPreset[] = Object
     summary: "교육과정·교육생·수강배정 작성",
     scopeNote: "강사·교육자료는 열람합니다. 명부 삭제와 물품관리 권한은 필요한 경우 별도로 선택하세요.",
     receiving: Object.freeze({
-      summary: "교육과정·교육생·수강배정 작성과 재고 등록·입고 확정",
+      summary: "교육과정·교육생·수강배정 작성과 물품 등록·입고 확정",
       scopeNote: "강사·교육자료는 열람합니다. 재고 권한은 증빙 검수와 입고 확정까지 적용됩니다.",
     }),
   }),
@@ -38,7 +38,7 @@ export const accessPermissionPresets: readonly AccessPermissionPreset[] = Object
     summary: "물품관리 작성과 강사·교육자료 열람",
     scopeNote: "교육생 전체 명부·수강배정·명부 삭제 권한은 포함하지 않습니다. 예산·회계나 결재 권한과는 별개입니다.",
     receiving: Object.freeze({
-      summary: "재고 등록·입고 확정과 강사·교육자료 열람",
+      summary: "물품 등록·입고 확정과 강사·교육자료 열람",
       scopeNote: "증빙을 검수하고 입고를 확정할 수 있습니다. 예산·회계나 결재 권한과는 별개입니다.",
     }),
   }),

@@ -29,7 +29,7 @@ test("deleting the last manually pasted line blocks confirmation and undo restor
 test("inline receipt stages retain the selected evidence and edited package quantity up to one confirmed receipt", async ({ page }) => {
   await openInventoryEvidence(page);
   const upload = page.locator(".si-receive[data-intake-stage=upload]");
-  const steps = page.getByRole("list", { name: "재고 등록 흐름" });
+  const steps = page.getByRole("list", { name: "물품 등록 흐름" });
   const reviewStep = steps.getByRole("button", { name: "2단계 품목 검수", exact: true });
   const confirmStep = steps.getByRole("button", { name: "3단계 입고 확정", exact: true });
   await expect(reviewStep).toBeDisabled();

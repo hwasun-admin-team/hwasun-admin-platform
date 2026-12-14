@@ -13,7 +13,7 @@ export const intakeStageTitles: Record<IntakeStage, string> = {
 export function IntakeSteps({ stage, blockStage, onSelect }: {
   stage: IntakeStage; blockStage: (stage: IntakeStage) => string; onSelect: (stage: IntakeStage) => void;
 }) {
-  return <ol className="si-intake-stages" aria-label="재고 등록 흐름">
+  return <ol className="si-intake-stages" aria-label="물품 등록 흐름">
     {(["upload", "review", "confirm"] as const).map((name, index) => {
       const id = "si-intake-step-" + name, reason = blockStage(name);
       return <li key={name}>
