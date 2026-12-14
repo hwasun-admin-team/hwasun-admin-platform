@@ -821,8 +821,16 @@ test("anonymous inventory entry never requests or displays private stock or reci
   const api = await mockInventory(page);
   await page.goto("/?view=operations-inventory");
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\?view=account&inventory=home$/);
   await expect(page.locator("#operations-inventory")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
+  for (const tab of ["stock", "receive"]) {
+    await page.goto("/?view=operations-inventory&inventory=" + tab);
+    await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("inventory")).toBe(tab);
+    await expect(page.locator("#operations-inventory")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
+  }
   await page.goto("/?view=operations-inventory&inventory=scan");
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   await expect(page.locator("#si-tab-scan")).toHaveCount(0);

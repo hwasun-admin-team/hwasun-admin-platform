@@ -1172,7 +1172,8 @@ function render() {
   scheduleFocusedAccessCheck();
   dismissSignupValidation();
   const observer = requiresObserver(cloudMode, authUserId, connected, authInitializing);
-  const inventoryLaunch = cloudMode && tab === "구매·물품" && requestedInventoryTab(window.location.search);
+  // The inventory home bookmark intentionally omits the inventory parameter.
+  const inventoryLaunch = cloudMode && tab === "구매·물품" && (requestedInventoryTab(window.location.search) ?? "home");
   const libraryLaunch = cloudMode && tab === libraryPage;
   const chooseScanProject = !!authUserId && !connected && !loadingData && !!cloud && cloud.projects.length > 1 && !cloud.projectId;
   if ((inventoryLaunch || libraryLaunch) && !authInitializing && (!authUserId || chooseScanProject) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
