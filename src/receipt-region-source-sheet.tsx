@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { InventoryEvidenceTableRow } from "./inventory-evidence-parser";
 import type { InventoryReceiptLine, InventoryReceiptPreview } from "./inventory-receipt";
+import { suggestedRegionSelection } from "./receipt-source-selection";
 import { receiptItemTable } from "./receipt-layout-table";
 import { ReceiptSourceGrid, type ReceiptSourceGridDraft } from "./receipt-source-review";
 
@@ -28,7 +29,10 @@ export function regionReviewTables(preview: InventoryReceiptPreview) {
   const tables = preview.sourceTables ?? [];
   // A POS receipt can print the title, code and figures on separate lines.
   // Expose the already paired values for selection, and keep the raw grid available.
-  if (tables.length === 1 && preview.lines.some(line => line.quantity != null && line.unitPrice != null) &&
+  // Keep the original table first if it identifies additional titles, even
+  // when a missing quantity prevented the POS parser from pairing one of them.
+  if (tables.length === 1 && suggestedRegionSelection(tables[0]).indices.length <= preview.lines.length &&
+      preview.lines.some(line => line.quantity != null && line.unitPrice != null) &&
       preview.lines.every(line => line.evidence && !line.evidence.source.sheet && line.name && line.evidence.source.row > 0)) {
     const rows: InventoryEvidenceTableRow[] = preview.lines.map(line => {
       const { row, page, region, printedNumber } = line.evidence!.source;

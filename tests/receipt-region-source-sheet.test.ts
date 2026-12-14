@@ -49,6 +49,9 @@ describe("선택 영역 표시용 원문 표", () => {
     const [sheet, original] = regionReviewTables({ ...preview, sourceTables: [raw] });
     expect(applied(sheet)[0]).toMatchObject({ name: "종이컵", quantity: 4, unitPrice: 800, evidence: { lineAmount: 3200 } });
     expect(original).toBe(raw);
+    const more = { ...table, rows: [...table.rows, { row: 3, page: 1, cells: ["종이접시", "", "500", ""] }] };
+    const [withGap] = regionReviewTables({ ...preview, sourceTables: [more] });
+    expect(applied(withGap).map(line => line.name)).toEqual(["종이컵", "종이접시"]);
   });
 
   it("keeps 23 distinct item locations across two panels with overlapping row numbers", () => {
