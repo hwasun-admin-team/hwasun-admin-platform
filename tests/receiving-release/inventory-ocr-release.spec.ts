@@ -72,6 +72,34 @@ async function readPanel(page: Page, bounds: readonly [number, number, number, n
   return page.getByRole("region", { name: "영역 판독 결과", exact: true });
 }
 
+test("an attached PDF accepts a GPT table and opens the same original without starting OCR or posting", async ({ page }) => {
+  const receipt = await openReceiving(page);
+  const file = await syntheticReleaseStatement();
+  await page.locator("#si-gpt-file").setInputFiles(file);
+  await page.locator("#si-gpt-open").click();
+  await expect(page.locator("#si-gpt-source")).toContainText(file.name);
+  await page.locator("#si-gpt-result").fill([
+    "|물품명|규격|수량|단위|단가|금액|", "|---|---|---|---|---|---|",
+    "|검정 볼펜|12개입|2|세트|1000|2000|", "|색연필|12색||세트|1100|3300|",
+  ].join("\n"));
+  await page.locator("#si-gpt-apply").click();
+  await expect(receipt.names).toHaveCount(2);
+  await expect(receipt.names.first()).toHaveValue("검정 볼펜");
+  await expect(page.locator(".si-receipt-line").first().getByRole("textbox", { name: "규격(선택)", exact: true })).toHaveValue("12개입");
+  const second = page.locator(".si-receipt-line").last();
+  await expect(second.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
+  await expect(second.locator(".si-row-warning")).toBeVisible();
+  await page.locator(".si-gpt-source-tools summary").click();
+  const original = page.locator(".si-gpt-source-tools");
+  await expect(original.locator("figcaption")).toContainText(file.name);
+  await expect(original.locator("canvas")).toBeVisible({ timeout: 15000 });
+  await original.locator("summary").click();
+  await second.getByRole("spinbutton", { name: "수량", exact: true }).fill("3");
+  await expect(receipt.status).toContainText("GPT 판독 결과");
+  expect(receipt.assets.size).toBe(0);
+  expect(receipt.writeAttempts).toEqual([]);
+});
+
 test("the built Site reads every item and number in a 13-row Korean PDF statement", async ({ page }) => {
   const receipt = await openReceiving(page);
   await receipt.input.setInputFiles(await syntheticReleaseStatement());
