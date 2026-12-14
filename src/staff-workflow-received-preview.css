@@ -1,0 +1,104 @@
+.received-preview {
+  width: min(1060px, calc(100vw - 32px));
+  height: min(920px, calc(100dvh - 32px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1px solid #b6c7d3;
+  border-radius: 12px;
+  color: #1b384c;
+  background: white;
+  box-shadow: 0 16px 48px #112a4033;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.received-preview::backdrop { background-color: #102a4266; }
+.received-preview[open] { display: flex; flex-direction: column; }
+.received-preview > header,
+.received-preview > footer,
+.received-discard,
+.received-rotation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.received-preview > header,
+.received-preview > footer,
+.received-discard { padding: 12px 16px; }
+.received-preview > header { border-bottom: 1px solid #cddae6; }
+.received-preview > header > div,
+.received-discard > strong { display: grid; gap: 2px; flex: 1 1 10rem; min-width: 0; }
+.received-preview > header strong { max-height: 4.5em; overflow: auto; }
+.received-preview small { font-size: .85rem; color: #445e74; }
+.received-discard { background: #fff2d6; }
+.received-preview button:focus-visible,
+.received-preview textarea:focus-visible,
+.received-table:focus-visible { outline: 3px solid #24669d; outline-offset: 2px; }
+.received-preview > header button,
+.received-preview > footer button,
+.received-discard button,
+.received-rotation button {
+  min-height: 44px;
+  width: auto;
+  border-radius: 7px;
+  padding: 6px 12px;
+  color: #1c4665;
+  border: 1px solid #aec2d3;
+  background: white;
+  cursor: pointer;
+}
+.received-preview > footer .received-apply { background: #1f5d92; color: white; font-weight: 700; border-color: #1f5d92; }
+.received-preview button:disabled { opacity: .55; cursor: default; }
+.received-preview > footer { border-top: 1px solid #cddae6; }
+.received-preview > footer:empty { display: none; }
+.received-preview > footer [role="alert"] { flex-basis: 100%; color: #942f1c; }
+.received-upload { flex: 1 1 14rem; min-width: 0; }
+.received-upload [role="status"] { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .9rem; }
+.received-upload [role="status"] button { flex: none; }
+.received-upload .workflow-file-drop { padding: 8px 12px; }
+.received-upload .workflow-upload-picker { display: flex; align-items: center; gap: 8px; }
+.received-upload .workflow-upload-picker span { flex: 1 1 6rem; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.received-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+  flex: 1 1 auto;
+  gap: 9px;
+  padding: 12px 16px;
+  background: #f5f8fb;
+}
+.received-view[inert] { opacity: .65; }
+.received-view > textarea {
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  resize: none;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #afc5d8;
+  border-radius: 6px;
+  color: #162e42;
+  font: 1rem/1.6 ui-monospace, monospace;
+  background: white;
+}
+.received-table { overflow: auto; min-height: 0; flex: 1; background: white; }
+.received-table table { width: max-content; min-width: 100%; border-spacing: 0; text-align: start; font-size: .88rem; }
+.received-table th, .received-table td { min-width: 5em; max-width: 24em; padding: 6px 8px; border: 1px solid #d9e3ec; text-align: start; white-space: pre-wrap; }
+.received-table th { position: sticky; top: 0; background: #e9f2f9; }
+.received-document, .received-image { min-height: 0; min-width: 0; flex: 1 1 0; overflow: hidden; }
+.received-preview .received-document > iframe,
+.received-preview .received-document > .document-pdf-editor { width: 100%; height: 100%; min-height: 0; border: 0; }
+.received-image:not([hidden]) { display: grid; place-items: center; container-type: size; }
+.received-image img { display: block; object-fit: contain; width: 100cqw; height: 100cqh; max-width: none; max-height: none; }
+.received-image img[data-side="true"] { width: 100cqh; height: 100cqw; }
+@media (max-width: 640px), (max-height: 500px) {
+  .received-preview { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+  .received-preview > header, .received-preview > footer, .received-view, .received-discard { padding: 8px; gap: 6px; }
+  .received-preview > header > div { flex-basis: 100%; }
+  .received-preview > footer .received-apply { flex-grow: 1; }
+  .received-view:has(.received-document:not([hidden])) { min-height: 400px; }
+}

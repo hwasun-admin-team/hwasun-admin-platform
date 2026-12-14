@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { calendarSharedDuties } from "../src/shared-duty-calendar-summary";
+import { calendarSharedDuties, calendarSharedSources, receivedCalendarRows } from "../src/shared-duty-calendar-summary";
+import { noSignalFilters } from "../src/shared-duty-calendar-signals";
 import type { SharedDuty } from "../src/shared-staff-duty-api";
 
 const me = "staff";
@@ -26,4 +27,22 @@ it("keeps the manager's assignee filter and never infers sharing from a request"
   expect(ids()).toEqual(["own", "peer", "co", "out", "out-co", "missing"]);
   expect(ids(me)).toEqual(["own", "co", "out-co"]);
   expect(ids("peer")).toEqual(["peer", "co"]);
+});
+it("includes explicitly co-assigned private work, groups once per duty and keeps only open incoming records", () => {
+  const teamRows = calendarSharedDuties(rows, me, false, team, people);
+  const sources = calendarSharedSources([...rows,
+    task("direct", "other", { coAssignees: [{ id: me, name: "본인" }], visibility: "private", dueOn: null }),
+    task("done", "peer", { coAssignees: [{ id: me, name: "본인" }], completedAt: "2026-12-10T09:00:00Z" }),
+  ], teamRows, me);
+  const listed = receivedCalendarRows(sources, me, "2026-12-10", "2026-12-11", noSignalFilters);
+  expect(listed.map(row => row.entry.task.id)).toEqual(["co", "out-co", "direct", "peer"]);
+  expect(receivedCalendarRows(sources, me, "2026-12-10", "2026-12-11", { ...noSignalFilters, help: "received" })).toEqual([]);
+  expect(receivedCalendarRows(sources, me, "2026-12-10", "2026-12-11", noSignalFilters, () => false)).toEqual([]);
+});
+it("opens recurring work on the chosen occurrence or the next visible day and skips date exclusions", () => {
+  const recurring = task("repeat", "peer", { calendar: { startOn: null, recurring: true, repeat: "weekly", importance: "normal", color: null },
+    datePresence: [{ date: "2026-12-17", visible: false, childIndex: null }] });
+  const forDay = (date: string) => receivedCalendarRows([recurring], me, "2026-12-11", date, noSignalFilters)[0].interval;
+  expect(forDay("2026-12-31")).toEqual({ dueOn: "2026-12-31", occurrenceOn: "2026-12-31" });
+  expect(forDay("2026-12-17")).toEqual({ dueOn: "2026-12-24", occurrenceOn: "2026-12-24" });
 });

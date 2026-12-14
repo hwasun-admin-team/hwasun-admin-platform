@@ -29,7 +29,7 @@ type DetailProps = {
   sections: readonly string[];
   shareTeam?: string | null;
   shareAction?: ReactNode;
-  initialAction?: "edit" | "schedule" | "delete";
+  initialAction?: "edit" | "schedule" | "delete" | "stage";
   initialDate?: string;
   returnFocus?: number | "edit-parent";
   blocked: boolean;
@@ -202,6 +202,15 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
   const [deleteCheck, setDeleteCheck] = useState<{ hasCollaboration: boolean; error?: string } | null>(null);
   const [stageSummary, setStageSummary] = useState<DutyStageSnapshot>();
   const stageJump = useRef<((target: DutyStageTarget) => void) | null>(null);
+  const jumpRequested = useRef(initialAction === "stage");
+  useEffect(() => {
+    if (!jumpRequested.current || !workflow || !stageJump.current || stageSummary?.state !== "ready" ||
+      stageSummary.id !== workflow.id || stageSummary.dutyId !== task.id || stageSummary.dotDate !== (workflow.dotOccurrenceOn ?? undefined) ||
+      !stageSummary.unitProgress || blocked || action) return;
+    // Use the authorized, occurrence-specific projection. Do not jump again after a save.
+    jumpRequested.current = false;
+    if (stageSummary.currentKey) stageJump.current({ stepKey: stageSummary.currentKey });
+  }, [stageSummary, workflow, task.id, blocked, action]);
   const [companion, setCompanion] = useState<Companion | null>(null);
   const [companionTarget, setCompanionTarget] = useState<HTMLDivElement | null>(null);
   const [progressTarget, setProgressTarget] = useState<HTMLDivElement | null>(null);
