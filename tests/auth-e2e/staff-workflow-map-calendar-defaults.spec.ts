@@ -6,7 +6,7 @@ import type { WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
 import { scenario } from "./staff-workflow-fixture";
-import { call, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
+import { call, installMapRegistration, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 test("a published map plan and selected original reach an independently editable calendar registration", async ({ page }) => {
@@ -17,12 +17,7 @@ test("a published map plan and selected original reach an independently editable
   const instanceTitle = "이번 달 정산 확인";
   try {
     const { extra } = await seedMap();
-    for (const migration of ["20261204025721_staff_workflow_map_defaults", "20261204025747_staff_workflow_map_reference_files",
-      "20261204030731_staff_workflow_map_source_procedure", "20261207092100_staff_duty_create_link",
-      "20261207092200_staff_duty_add_reference_files", "20261207110000_staff_duty_reopen",
-      "20261207111000_staff_duty_metadata", "20261210103300_staff_duty_band_scope"]) {
-      await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
-    }
+    await installMapRegistration();
     await db.query("insert into auth.users values ($1)", [ids.operator]);
     await db.query("insert into public.portal_memberships values ($1,$2,'coordinator')", [ids.project,ids.operator]);
     await db.query("insert into public.portal_foundation_operators values ($1,$2,true)", [ids.project,ids.operator]);

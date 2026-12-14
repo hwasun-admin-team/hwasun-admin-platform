@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inventoryAddress, inventoryOrders, purchaseCalendarHref, purchaseInventoryRoute } from "../src/inventory-navigation";
 import { purchaseEvidenceTargets } from "../src/inventory-purchase-workflow";
+import { purchaseFinanceTask } from "../src/staff-purchase-execution-panel";
 import { purchasePlanForDraft } from "../src/staff-workflow-purchase-preset";
 import type { WorkflowStep } from "../src/staff-workflow-model";
 
@@ -9,6 +10,18 @@ const stage = (fields: Pick<WorkflowStep, "key" | "title"> & Partial<WorkflowSte
   ({ status: "pending", requirement: "required", note: "", followUpOn: null, ...fields });
 
 describe("구입신청서 원본과 업무 단계 연결", () => {
+  it("offers only the finance action authorized for the current purchase state", () => {
+    const row = { caseId, caseTitle: "합성 구매", requestId: orderId, state: "requested" as const, canPay: false, canReview: false };
+    expect(purchaseFinanceTask(row)).toBeNull();
+    expect(purchaseFinanceTask({ ...row, canReview: true })).toBeNull();
+    expect(purchaseFinanceTask({ ...row, canPay: true })?.title).toBe("카드결제일 기록");
+    expect(purchaseFinanceTask({ ...row, state: "submitted", canPay: true })).toBeNull();
+    expect(purchaseFinanceTask({ ...row, state: "submitted", canReview: true })?.title).toBe("지출 증빙 검토");
+    for (const state of ["approved", "paid", "returned", "cancelled"] as const) {
+      expect(purchaseFinanceTask({ ...row, state, canPay: true, canReview: true })).toBeNull();
+    }
+  });
+
   it("preserves the exact case and order across a trip to the journal or QR labels", () => {
     const inventory = new URL(inventoryOrders(caseId, orderId), "https://example.test/");
     expect(inventory.searchParams.get("inventory")).toBe("orders");

@@ -121,7 +121,7 @@ import { budgetWorkspaceView, bindBudgetWorkspace } from "./budget-workspace-ui"
 import { timetableView, bindTimetable, hasUnsavedTimetable } from "./timetable-ui";
 import { curriculumView, bindCurriculum, hasUnsavedCurriculum } from "./curriculum-ui";
 import { releaseInspectorView, bindReleaseInspector } from "./release-inspector";
-import { privacyFooterView, signupPrivacyNoticeView } from "./privacy-notice";
+import { bindPrivacyNotice, privacyFooterView, signupPrivacyNoticeView } from "./privacy-notice";
 import { authCallbackContext, callbackFailureMessage } from "./auth-callback";
 import { inboxGuidance, resendGuidance, resendPanel, secondsBeforeResend, signupRedirect, updateResendTimer, waitBeforeResend } from "./signup-confirmation";
 import { logoutInterrupted, logoutScreen, markLogoutInterrupted } from "./logout-screen";
@@ -1824,6 +1824,7 @@ function bindOperationsNavigation(host: HTMLElement) {
   });
 }
 function bind() {
+  bindPrivacyNotice(app);
   if (requiresObserver(cloudMode, authUserId, connected, authInitializing) && !isAccountEntryPage(tab)) {
     // Bind only safe account/overview navigation: no business workspace may mount.
     app.querySelectorAll<HTMLElement>("[data-go]").forEach(link => {

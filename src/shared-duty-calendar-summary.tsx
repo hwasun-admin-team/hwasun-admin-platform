@@ -72,8 +72,13 @@ export function CalendarSharedSummary({ date, today, rows, received, actorId, ca
   const [expanded, setExpanded] = useState(false);
   const [inbox, setInbox] = useState(false);
   const [query, setQuery] = useState("");
+  const [role, setRole] = useState("all");
+  const assignedCount = received.filter(row => isDutyAssignedTo(row.entry.task, actorId)).length;
+  const mixed = assignedCount > 0 && assignedCount < received.length;
   const match = inbox && createDutySearch(query);
-  const visible = !inbox ? rows : match ? received.filter(({entry}) => match(entry.title, dutyAssigneeLabel(entry.task))) : received;
+  const visible = !inbox ? rows : received.filter(({entry}) =>
+    (!mixed || role === "all" || isDutyAssignedTo(entry.task, actorId) === (role === "assigned")) &&
+    (!match || match(entry.title, dutyAssigneeLabel(entry.task))));
   const heading = <><WorkflowActionIcon icon="share" /><span>공유 업무</span>
     <span className="calendar-shared-count">{visible.length}건</span>
     {inbox ? <span className="calendar-shared-range">모든 날짜</span> : <time dateTime={date}>{day.format(new Date(date))}</time>}</>;
@@ -81,10 +86,21 @@ export function CalendarSharedSummary({ date, today, rows, received, actorId, ca
     <h4>{compact ? <button type="button" className="calendar-shared-toggle" aria-controls={list}
       aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{heading}</button> : heading}</h4>
     <div id={list} hidden={compact && !expanded}>
+      <p className="calendar-shared-purpose">일정과 진행 상황을 함께 봅니다.</p>
       <div className="calendar-shared-scopes" role="group" aria-label="공유 업무 범위">
         <button type="button" aria-pressed={!inbox} onClick={() => setInbox(false)}>선택일</button>
         <button type="button" aria-pressed={inbox} onClick={() => setInbox(true)}>받은 업무 <span>{received.length}</span></button>
       </div>
+      {inbox && (onHandoffs || onRequests) && <div className="calendar-shared-links">
+        {onHandoffs && <button type="button" onClick={onHandoffs}>단계 인계<small>접수·전달</small></button>}
+        {onRequests && <button type="button" onClick={onRequests}>협조 요청<small>답변·제출</small></button>}
+      </div>}
+      {inbox && mixed && <select className="calendar-shared-search" aria-label="공유 유형" value={role}
+        onChange={event => setRole(event.currentTarget.value)}>
+        <option value="all">받은 업무 전체 ({received.length})</option>
+        <option value="assigned">공동 담당 ({assignedCount})</option>
+        <option value="team">팀 공유 ({received.length - assignedCount})</option>
+      </select>}
       {inbox && (received.length > 4 || query) && <input className="calendar-shared-search" aria-label="받은 업무 검색"
         type="search" placeholder="업무명 또는 담당자" maxLength={160} value={query} onChange={event => setQuery(event.currentTarget.value)} />}
       {visible.length ? <ul key={inbox ? "inbox" : date} className="shared-calendar-sidebar-list">
@@ -111,10 +127,6 @@ export function CalendarSharedSummary({ date, today, rows, received, actorId, ca
           </li>;
         })}
       </ul> : <p>{!inbox ? "선택한 날에 진행 중인 공유 업무가 없습니다." : match ? "검색 결과가 없습니다." : "진행 중인 받은 업무가 없습니다."}</p>}
-      {inbox && (onHandoffs || onRequests) && <div className="calendar-shared-links">
-        {onHandoffs && <button type="button" onClick={onHandoffs}>단계 인계</button>}
-        {onRequests && <button type="button" onClick={onRequests}>협조 요청</button>}
-      </div>}
     </div>
   </section>;
 }

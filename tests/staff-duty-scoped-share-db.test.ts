@@ -37,6 +37,38 @@ it("lets a current manager share another owner's whole duty without granting man
   await expect(share(manager, { ...command, recipientId: dotHelperC }, request)).rejects.toMatchObject({ code: "40001" });
 });
 
+it("independent recipients retain read access and cannot re-share after a failed participant or duplicate request", async () => {
+  const dutyId = await createDotCase();
+  const whole = (person:typeof colleague) => ({ ...base(dutyId, person), scope: "whole", note:"" });
+  await share(manager, whole(colleague));
+  await expect(share(manager, whole(owner))).rejects.toMatchObject({ code:"42501" });
+  await expect(share(manager, whole(manager))).rejects.toMatchObject({ code:"42501" });
+  await expect(share(manager, whole(randomUUID()))).rejects.toMatchObject({ code:"42501" });
+  await share(manager, whole(dotHelperC));
+  await share(manager, whole(colleague));
+  for (const recipient of [colleague, dotHelperC]) {
+    await expect(caseDetail(recipient, dutyId)).resolves.toMatchObject({ case:{id:dutyId}, canEdit:false });
+    await expect(share(recipient, whole(manager))).rejects.toMatchObject({code:"42501"});
+  }
+  const rows = await db.query("select user_id from portal_private.staff_duty_coassignees where project_id=$1 and duty_id=$2", [project, dutyId]);
+  expect(rows.rows).toHaveLength(2);
+});
+
+it("the same stage can be sent to two recipients without assigning a dot or duplicating a pending handoff", async () => {
+  const dutyId = await createDotCase();
+  const command = { ...base(dutyId), scope:"stages", workflowRevision:1, stageKeys:[sourceStep], assignUnowned:false, occurrenceOn:null };
+  const request = randomUUID();
+  await share(manager, command, request);
+  await share(manager, { ...command, recipientId:dotHelperC });
+  await share(manager, command, request);
+  await expect(share(manager, command)).rejects.toMatchObject({code:"40001"});
+  for (const recipient of [colleague,dotHelperC]) {
+    expect((await inbox(recipient)).handoffs.filter(row => row.caseId === dutyId)).toMatchObject([{stepKey:sourceStep}]);
+    expect((await plans(recipient)).rows.filter(row => row.caseId === dutyId)).toEqual([]);
+    await expect(caseDetail(recipient,dutyId)).rejects.toMatchObject({code:"42501"});
+  }
+});
+
 it("delivers only selected stages and optionally assigns their unassigned work to the same recipient", async () => {
   const dutyId = await createDotCase();
   const existing = await changeDotPlan(owner, saveDotPlan(dutyId, { stepKey: nextStep, assigneeId: dotHelperC, note: "합성 기존 담당" }));

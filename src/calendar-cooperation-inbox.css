@@ -7,15 +7,38 @@
   background: #fff;
   color: var(--shared-duty-ink, #203447);
 }
+.calendar-cooperation-inbox { border-block-start: 3px solid #b77525; }
+.calendar-cooperation-content .calendar-cooperation-purpose {
+  margin: 0;
+  color: #854304;
+  font-size: .78rem;
+  line-height: 1.45;
+  word-break: keep-all;
+}
 .calendar-cooperation-inbox > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   min-height: 44px;
-  padding: 6px 8px;
+  padding: 6px;
   align-content: center;
   cursor: pointer;
   color: var(--shared-duty-ink, #203447);
   font-size: .88rem;
   font-weight: 750;
 }
+.calendar-cooperation-inbox > summary::-webkit-details-marker { display: none; }
+.calendar-cooperation-inbox > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.calendar-cooperation-inbox[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .calendar-cooperation-count {
   display: inline-block;
   padding: 2px 5px;

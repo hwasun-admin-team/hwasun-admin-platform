@@ -10,7 +10,7 @@ beforeAll(async () => {
     "20261207111900_staff_duty_original_attachments", "20261207112100_staff_workflow_dot_plan_files",
     "20261207130000_staff_stage_help_targets", "20261207130001_staff_stage_help_original_scope",
     "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall",
-    "20261214032016_staff_workflow_stage_references",
+    "20261214034413_staff_workflow_stage_references",
   ]) await db.exec(readFileSync("supabase/migrations/" + name + ".sql", "utf8"));
 }, 90000);
 afterAll(() => db.close());

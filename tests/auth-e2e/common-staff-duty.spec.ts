@@ -157,7 +157,7 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
           if (command.childIndex === null) {
             const { dueOn, ...calendar } = command.schedule;
             task.dueOn = dueOn;
-            task.calendar = { ...defaultSharedDutyCalendar, ...task.calendar, ...calendar };
+            task.calendar = { ...defaultSharedDutyCalendar, ...task.calendar, repeat: undefined, ...calendar };
           } else {
             task.structure!.checklist[command.childIndex].schedule = command.schedule;
           }
@@ -1271,6 +1271,94 @@ test("the right repeat rail and left role rail toggle only the selected day and 
   expect(fixture.tasks.filter(task => task.title === quickRepeat)).toHaveLength(1);
 });
 
+test("repeat shortcut saves an undated child without changing its parent, and finished sources stay reusable", async ({page}) => {
+  const today = seoulToday();
+  const parent = "합성 상위 일정", child = "합성 날짜 없는 점 업무", done = "합성 완료된 반복 업무";
+  const base:SharedDuty = {
+    id:taskId, title:parent, dueOn:today, assignedAt:today + "T09:00:00+09:00", assigneeId:ids.staff,
+    assigneeName:staffName, assignedByName:managerName, revision:1, visibility:"private", completedAt:null, completedByName:null,
+    structure:{section:"교육운영", workType:"primary", checklist:[{title:child,workType:"secondary",childKind:"dot"}]},
+    calendar:{...defaultSharedDutyCalendar, importance:"high"},
+  };
+  const fixture = sharedDutiesFixture([base, {...base,id:"98000000-0000-4000-8000-000000000421",title:done,
+    completedAt:today + "T10:00:00+09:00", completedByName:staffName, structure:null,
+    calendar:{...defaultSharedDutyCalendar, importance:"low", recurring:true}}]);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page,false);
+  await loginAccessActor(page,"staff");
+  await goTo(page,staffDutyPage);
+  const workCalendar = calendar(page.locator(".common-duty-shared"));
+  const repeats = workCalendar.getByRole("complementary",{name:"반복 업무",exact:true});
+  const search = workCalendar.getByRole("region",{name:"캘린더 업무 검색"});
+  const input = search.getByRole("searchbox",{name:"업무 검색",exact:true});
+  await input.fill(child);
+  await search.getByRole("button",{name:"업무 상세 보기 · " + child,exact:true}).click();
+  const detail = page.getByRole("dialog",{name:child,exact:true});
+  await detail.getByRole("button",{name:"반복 업무로 지정"}).click();
+  await expect(detail.getByRole("button",{name:"반복 업무 해제"})).toBeVisible();
+  await detail.getByRole("button",{name:"닫기",exact:true}).click();
+  await input.clear();
+  await expect(repeats.getByRole("button",{name:today + "에 추가 · " + child})).toBeVisible();
+  expect(fixture.commands).toEqual([{op:"setSchedule", id:taskId, childIndex:0, expectedRevision:1,
+    schedule:{startOn:null,dueOn:null,recurring:true}}]);
+  expect(fixture.tasks[0]).toMatchObject({dueOn:today,calendar:{recurring:false}});
+  await repeats.getByText("완료한 반복 업무 1건",{exact:true}).click();
+  await expect(repeats.getByRole("button",{name:today + "에 추가 · " + done})).toHaveCount(0);
+  await repeats.getByRole("button",{name:"수정 후 사용 · " + done}).click();
+  await expect(page.getByRole("dialog",{name:"새 업무",exact:true}).getByRole("textbox",{name:"업무 명",exact:true})).toHaveValue(done);
+  expect(fixture.commands).toHaveLength(1);
+});
+
+for (const importance of ["low","high"] as const) {
+  test("repeat shortcut keeps the " + importance + " source intact while customizing a separate dated task", async ({page}) => {
+    const today = seoulToday(), selected = dutyDateAdd(today, today.endsWith("-01") ? 1 : -1);
+    const startOn = importance === "low" ? null : dutyDateAdd(today,-2);
+    const title = "합성 반복 지정 " + (importance === "low" ? "점" : "띠");
+    const sourceId = "98000000-0000-4000-8000-000000000419";
+    const source: SharedDuty = {
+      id:sourceId, title, dueOn:today, assignedAt:today + "T09:00:00+09:00", assigneeId:ids.staff,
+      assigneeName:staffName, assignedByName:managerName, revision:1, visibility:"private", completedAt:null, completedByName:null,
+      structure:{section:"행정", workType:"primary", checklist:[]},
+      calendar:{...defaultSharedDutyCalendar, startOn, importance, startTime:"08:15", endTime:"15:30", color:"#314d9b"},
+      metadata:{leadTeam:null, expenditure:true, budgetSource:"교육청", paymentMethod:"카드", amount:5000, memo:"합성 메모"},
+    };
+    const fixture = sharedDutiesFixture([source]);
+    await rolePageRouteService().attach(page);
+    await fixture.attach(page,false);
+    await loginAccessActor(page,"staff");
+    await goTo(page,staffDutyPage);
+    const workCalendar = calendar(page.locator(".common-duty-shared"));
+    const repeats = workCalendar.getByRole("complementary",{name:"반복 업무",exact:true});
+    const detail = page.getByRole("dialog",{name:title,exact:true});
+    await page.locator(".shared-duty-calendar-agenda").getByRole("button",{name:"업무 상세 보기 · " + title,exact:true}).click();
+    await detail.getByRole("button",{name:"반복 업무로 지정"}).click();
+    await expect(detail.getByRole("button",{name:"반복 업무 해제"})).toHaveAttribute("aria-pressed","true");
+    await detail.getByRole("button",{name:"닫기",exact:true}).click();
+    await expect(repeats.getByText(title,{exact:true})).toBeVisible();
+    expect(fixture.commands).toEqual([{op:"setSchedule",id:sourceId,childIndex:null,expectedRevision:1,
+      schedule:{startOn,dueOn:today,recurring:true}}]);
+    await workCalendar.locator('[data-shared-calendar-date="' + selected + '"]').click();
+    await repeats.getByRole("button",{name:"수정 후 사용 · " + title}).click();
+    const form = page.getByRole("dialog",{name:"새 업무",exact:true});
+    await expect(form.getByRole("textbox",{name:"업무 명",exact:true})).toHaveValue(title);
+    await expect(form).toContainText("원본은 유지");
+    await form.getByRole("textbox",{name:"업무 명",exact:true}).fill(title + " 사본");
+    expect(fixture.commands).toHaveLength(1);
+    await form.getByRole("button",{name:"저장",exact:true}).click();
+    await expect(form).toHaveCount(0);
+    expect(fixture.commands[1]).toMatchObject({ op:"create", title:title + " 사본", dueOn:selected, visibility:"private",
+      metadata:{memo:"합성 메모", amount:null, expenditure:null}, structure:{section:"행정", workType:"primary"},
+      calendar:{ importance, startOn:startOn ? dutyDateAdd(selected,-2) : null, recurring:false, startTime:"08:15", endTime:"15:30", color:"#314d9b" } });
+    expect(fixture.tasks.find(task => task.id === sourceId)).toMatchObject({title,dueOn:today,calendar:{startOn,recurring:true},metadata:{amount:5000}});
+    await repeats.locator(".shared-calendar-quick-item").filter({hasText:title}).click();
+    await detail.getByRole("button",{name:"반복 업무 해제"}).click();
+    await expect(detail.getByRole("button",{name:"반복 업무로 지정"})).toBeVisible();
+    await detail.getByRole("button",{name:"닫기",exact:true}).click();
+    await expect(repeats.getByText(title,{exact:true})).toHaveCount(0);
+    expect(fixture.commands[2]).toMatchObject({ op:"setSchedule",id:sourceId,expectedRevision:2,schedule:{startOn,dueOn:today,recurring:false}});
+  });
+}
+
 test("repeat rail stores ribbons and adds a single date by drag without moving the weekly schedule", async ({ page }) => {
   await page.setViewportSize({ width: 1149, height: 909 });
   const today = seoulToday();
@@ -1301,6 +1389,9 @@ test("repeat rail stores ribbons and adds a single date by drag without moving t
   const source = repeats.locator(".shared-calendar-quick-item").filter({ hasText: title });
   await expect(source).toContainText("띠 · 매주");
   const target = workCalendar.locator(`[data-shared-calendar-date="${adjacent}"]`);
+  // Keep both endpoints in view before pressing. Otherwise Playwright scrolls
+  // under the sticky month heading before Chromium can initiate native drag.
+  await target.evaluate(node => node.scrollIntoView({ block:"center" }));
   await source.dragTo(target);
   await expect(repeats.getByRole("button", { name: adjacent + " 업무 열기 · " + title })).toBeVisible();
   expect(fixture.commands.at(-1)).toMatchObject({ op: "setDatePresence", date: adjacent, visible: true });
@@ -1315,6 +1406,17 @@ test("repeat rail stores ribbons and adds a single date by drag without moving t
   await expect(schedule.getByLabel("마감일", { exact: true })).toHaveValue(today);
   await expect(schedule.getByLabel("반복 주기")).toHaveValue("weekly");
   expect(fixture.commands).toHaveLength(2);
+  await page.getByRole("dialog").getByRole("button",{name:"닫기",exact:true}).click();
+  await source.click();
+  const details = page.getByRole("dialog",{name:title,exact:true});
+  await details.getByRole("button",{name:"반복 업무 해제"}).click();
+  await details.getByRole("button",{name:"유지",exact:true}).click();
+  expect(fixture.commands).toHaveLength(2);
+  await details.getByRole("button",{name:"반복 업무 해제"}).click();
+  await details.getByRole("button",{name:"자동 반복 해제",exact:true}).click();
+  await expect(details.getByRole("button",{name:"반복 업무로 지정"})).toBeVisible();
+  expect(fixture.commands.at(-1)).toMatchObject({op:"setSchedule", schedule:{recurring:false,dueOn:today}});
+  expect(fixture.tasks[0].datePresence).toContainEqual({date:adjacent, childIndex:null, visible:true});
 });
 
 test("a mobile daily DOT stays available when another date is selected", async ({ page }) => {

@@ -93,7 +93,7 @@ type Props = {
   recurringQuickCategories?: readonly CalendarQuickCategory[];
   canEditQuick?: (task: CalendarQuickTask) => boolean;
   canReuseQuick?: (task: CalendarQuickTask) => boolean;
-  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement) => void;
+  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize?: boolean) => void;
   onEditQuick?: (task: CalendarQuickTask, opener: HTMLElement) => void;
   canToggleQuickDate?: (task: CalendarQuickTask) => boolean;
   onToggleQuickDate?: (task: CalendarQuickTask, date: string, present: boolean) => void;
@@ -1094,7 +1094,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const railActions = {
     selectedDate: date, busy, query: search, onClearQuery: () => { setSearch(""); searchInput.current?.focus(); },
     canEdit: canEditQuick, onEdit: onEditQuick, selectedDateTaskIds,
-    canReuse: canReuseQuick, onReuse: onReuseQuick && ((task: CalendarQuickTask, opener: HTMLButtonElement) => onReuseQuick(task, date, opener)),
+    canReuse: canReuseQuick, onReuse: onReuseQuick && ((task: CalendarQuickTask, opener: HTMLButtonElement, customize?: boolean) => onReuseQuick(task, date, opener, customize)),
     canToggleDate: canToggleQuickDate ? (task: CalendarQuickTask) => canToggleQuickDate(dateTarget(task)) : undefined,
     onToggleDate: onToggleQuickDate
       ? (task: CalendarQuickTask) => onToggleQuickDate(dateTarget(task), date, selectedDateTaskIds.has(task.id)) : undefined,
@@ -1441,7 +1441,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         recurring: recurringQuickCategories ? <>
           <CalendarQuickRail rail="recurring" categories={recurringQuickCategories} {...railActions} onCreateRecurring={onCreateRecurring} />
           {recurringQuickCategories.some(group => group.tasks.length > 0) && <p className="shared-calendar-sidebar-hint">
-            다른 날짜로 끌어 놓아도 기존 일정은 유지됩니다.
+            끌어 놓으면 날짜만 추가됩니다. ‘수정 후 사용’은 원본을 유지하고 새 업무를 만듭니다.
           </p>}
         </> : undefined,
       }} />}

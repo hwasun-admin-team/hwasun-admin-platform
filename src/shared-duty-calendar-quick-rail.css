@@ -266,9 +266,23 @@
   background: #e6f3ed;
   border-color: transparent;
 }
+.shared-duty-calendar .shared-calendar-repeat-date:has(+ .shared-calendar-repeat-copy) { margin-block-end: 4px; }
+.shared-duty-calendar .shared-calendar-repeat-copy {
+  grid-column: 1 / -1;
+  min-height: 38px;
+  margin: 0 3px 8px;
+  padding: 4px;
+  border: 1px solid #aec4d8;
+  background: white;
+  color: var(--shared-duty-accent, #245b88);
+  font-size: .82rem;
+  font-weight: 600;
+}
 .shared-duty-calendar .shared-calendar-repeat-date:hover,
 .shared-duty-calendar .shared-calendar-isolated button:hover { border-color: currentColor; }
 .shared-calendar-isolated { border-top: 1px solid var(--shared-duty-line); margin-block-start: 6px; }
+.shared-calendar-repeat-done summary { cursor: pointer; padding-block: 12px; font-size: .85rem; font-weight: 650; }
+.shared-calendar-repeat-done p { color: var(--shared-duty-muted); font-size: .8rem; line-height: 1.45; }
 .shared-calendar-isolated summary { padding-block: 10px; }
 .shared-calendar-isolated p { word-break: keep-all; overflow-wrap: anywhere; }
 .shared-calendar-isolated summary:focus-visible { outline: 2px solid var(--shared-duty-accent); outline-offset: -2px; }
@@ -299,5 +313,6 @@
   .shared-calendar-quick-tools { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); }
   .shared-duty-calendar .shared-calendar-quick-rail-header > .shared-calendar-quick-add-recurring { min-width: 44px; min-height: 44px; }
   .shared-duty-calendar .shared-calendar-repeat-date,
+  .shared-duty-calendar .shared-calendar-repeat-copy,
   .shared-duty-calendar .shared-calendar-isolated button { min-height: 44px; }
 }

@@ -2,7 +2,7 @@ import { openDotMaterials } from "./staff-workflow-fixture";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { db } from "../staff-workflow-db-fixture";
-import { call, connect, createCase, day, editPanel, focusPanel, linkedTo, names, node, seedMap, step } from "./staff-workflow-map-fixture";
+import { call, connect, createCase, day, editPanel, focusPanel, installMapRegistration, linkedTo, names, node, seedMap, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 test("expense, ledger and recurring DOTs stay connected when a worker opens the calendar, adds, moves and removes a recorded connection", async ({ page }) => {
@@ -10,6 +10,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
   await page.setViewportSize({ width: 1109, height: 901 });
   const data = await seedMap();
   try {
+    await installMapRegistration();
     const map = await connect(page, "staff", workflowSqlService());
     await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
     const goal = node(map, data.expense), ledger = node(map, data.ledger), daily = node(map, data.daily);
