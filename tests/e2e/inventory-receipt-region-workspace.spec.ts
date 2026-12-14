@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { ReceiptRegion } from "../../src/receipt-region-editor";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openEvidenceFileManager, openInventoryEvidence, openReceiptSourceTools } from "../document-support/open-inventory-evidence";
+import { nameOnlyItems as printedNames, syntheticNameOnlyPdf } from "../document-support/receiving-release-fixtures";
+import { openEvidenceFileManager, openInventoryEvidence, openReceiptSourceTools, openReceiptWarning } from "../document-support/open-inventory-evidence";
 
 type RegionWindow = EvidenceWindow & {
   regionProbe: {
@@ -65,8 +66,7 @@ const read = (page: Page) => page.getByRole("button", { name: "선택 영역 다
 const regionEditor = (page: Page) => page.getByRole("region", { name: "품목 영역 선택", exact: true });
 
 async function openRegion(page: Page) {
-  await openReceiptSourceTools(page);
-  await page.locator("#si-region-open").click();
+  await page.locator("#si-read-table").click();
   await expect(regionEditor(page).locator("canvas")).toBeVisible();
 }
 
@@ -174,6 +174,100 @@ test("a failed automatic read of a two-page PDF can be recovered from a chosen p
   await expect(progress).toContainText("검수표 1품목");
   await expect(regionEditor(page)).toHaveCount(0);
 });
+
+for (const { nameOnlyItems, wide } of [
+  { nameOnlyItems: printedNames, wide: false },
+  { nameOnlyItems: printedNames.map(name => name.replace(/ /gu, "")), wide: false },
+  { nameOnlyItems: printedNames, wide: true },
+]) {
+  test(`a Korean PDF crop (${wide ? "including order number and total" : nameOnlyItems[0]}) fills the review grid once, then posts only the corrected rows`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await openInventoryEvidence(page);
+    await page.evaluate(async () => {
+      const { BrowserReceiptOCR } = await import("/src/receipt-ocr.ts" as string);
+      const { createInventoryEvidenceReader, createInventoryRegionReader } = await import("/src/inventory-evidence-reader.ts" as string);
+      const { options } = (window as unknown as EvidenceWindow).evidenceHarness.workspace;
+      const ocr = new BrowserReceiptOCR();
+      options.readEvidence = createInventoryEvidenceReader(ocr);
+      options.readEvidenceRegion = createInventoryRegionReader(ocr);
+    });
+    await page.locator("#oi-receipt-file").setInputFiles(await syntheticNameOnlyPdf(nameOnlyItems));
+    await page.locator("#si-read-table").click();
+    const editor = regionEditor(page);
+    await expect(editor.locator("canvas")).toBeVisible();
+    await editor.getByRole("button", { name: "전체 영역 선택" }).click();
+    await editor.locator(".rre-coordinates summary").click();
+    // Only name cells are required. A wider crop must exclude order and total rows automatically.
+    const bounds = wide ? [1, 18, 65, 82] : [8, 35, 55, 72];
+    for (const [index, edge] of ["왼쪽", "위쪽", "오른쪽", "아래쪽"].entries()) {
+      await editor.getByRole("spinbutton", { name: edge, exact: true }).fill(String(bounds[index]));
+    }
+    await read(page).click();
+    const panel = result(page);
+    const source = panel.getByRole("region", { name: "선택 영역 원문 셀" });
+    await expect(source.getByLabel("A열 항목")).toHaveValue("name", { timeout: 15000 });
+    await expect(source.getByRole("checkbox", { checked: true })).toHaveCount(4);
+    for (const name of nameOnlyItems) {
+      await expect(source.getByRole("row").filter({ hasText: name }).getByRole("checkbox")).toBeChecked();
+    }
+    const firstNeedsReview = await source.getByRole("row").filter({ hasText: nameOnlyItems[0] })
+      .filter({ hasText: "인식 불확실" }).isVisible();
+    await source.getByRole("row").filter({ hasText: nameOnlyItems[3] }).getByRole("checkbox").uncheck();
+    const apply = panel.getByRole("button", { name: "선택한 3행 임시 품목표에 적용", exact: true });
+    await apply.click();
+    await expect(panel).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(3);
+    for (const [i, name] of nameOnlyItems.slice(0, 3).entries()) {
+      await expect(itemNames(page).nth(i)).toHaveValue(name);
+      await expect(rows(page).nth(i).getByLabel("수량", { exact: true })).toHaveValue("");
+      await expect(rows(page).nth(i).getByLabel("단가(선택)", { exact: true })).toHaveValue("");
+    }
+    const warning = rows(page).first().locator('[data-field="category"]').getByRole("button", { name: "1행 원본 확인" });
+    await expect(warning).toHaveText("!");
+    const check = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u });
+    await expect(check).toHaveCount(0);
+    await warning.press("Enter");
+    await expect(check).toBeVisible();
+    await check.check();
+    await rows(page).nth(1).getByRole("button", { name: "2행 삭제", exact: true }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(itemNames(page).nth(1)).toHaveValue(nameOnlyItems[2]);
+    await page.getByRole("button", { name: "삭제 취소", exact: true }).click();
+    await expect(rows(page)).toHaveCount(3);
+    await expect(itemNames(page).nth(1)).toHaveValue(nameOnlyItems[1]);
+    await expect(itemNames(page).nth(2)).toHaveValue(nameOnlyItems[2]);
+    await rows(page).nth(1).getByRole("button", { name: "2행 삭제", exact: true }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await itemNames(page).nth(1).fill("갈색 종이 봉투");
+    await rows(page).nth(1).getByRole("button", { name: "2행 원본 확인" }).click();
+    await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
+    await rows(page).first().getByLabel("수량", { exact: true }).fill("2");
+    await rows(page).nth(1).getByLabel("수량", { exact: true }).fill("5");
+    await page.locator("#oi-purchase-date").fill("2031-04-09");
+    const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+    if (firstNeedsReview) {
+      await expect(next).toBeDisabled();
+      await openReceiptWarning(page, 1);
+      const review = page.getByRole("region", { name: "원본 대조가 필요한 셀" }).getByRole("listitem").filter({ hasText: "1행 물품명" });
+      await expect(review).toContainText(nameOnlyItems[0]);
+      await review.getByRole("button", { name: "원본과 일치", exact: true }).click();
+    }
+    await next.click();
+    const acknowledged = page.locator("#oi-purchase-confirm");
+    await expect(acknowledged).toBeDisabled();
+    const common = page.locator("#si-actual-unit-all");
+    await common.getByRole("button", { name: "개", exact: true }).click();
+    await common.getByRole("button", { name: /2행 실수령 단위/u }).click();
+    await acknowledged.check();
+    const writes = () => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.map(({ command }) => command));
+    expect(await writes()).toEqual([]);
+    await page.getByRole("button", { name: "라벨 없이 입고 확정", exact: true }).click();
+    await expect.poll(writes).toMatchObject([{ type: "receive", lines: [
+      { item: { name: nameOnlyItems[0], unit: "개" }, quantity: 2, unitPrice: null },
+      { item: { name: "갈색 종이 봉투", unit: "개" }, quantity: 5, unitPrice: null },
+    ] }]);
+  });
+}
 
 test("a document read successfully without an item table directs staff to order details", async ({ page }) => {
   await mount(page, "empty");
@@ -429,7 +523,7 @@ test.describe("touch camera intake", () => {
   });
 });
 
-test("keeps unmapped crop cells, exports only that crop and stages corrections before adding to the receipt", async ({ page }) => {
+test("keeps unmapped crop cells, exports only that crop and adds corrected values in one action", async ({ page }) => {
   await mount(page);
   await page.locator("#oi-receipt-file").setInputFiles([
     await receiptImage(page), await receiptImage(page, "another.png"),
@@ -452,7 +546,7 @@ test("keeps unmapped crop cells, exports only that crop and stages corrections b
   const panel = result(page);
   const raw = panel.getByRole("region", { name: "선택 영역 원문 셀" });
   await expect(raw).toContainText("교육용 연필");
-  await expect(panel.locator("#si-region-append")).toBeDisabled();
+  await expect(panel.locator("#si-region-append")).toHaveCount(0);
   for (const [letter, field] of [["A", "name"], ["B", "quantity"], ["C", "unitPrice"], ["D", "amount"], ["E", "spec"]]) {
     await raw.getByLabel(letter + "열 항목").selectOption(field);
   }
@@ -466,7 +560,7 @@ test("keeps unmapped crop cells, exports only that crop and stages corrections b
   await page.getByRole("button", { name: "receipt-region.png 문서 선택", exact: true }).click();
   await openReceiptSourceTools(page);
   await expect(raw.getByLabel("1쪽 4행 D열 수정")).toHaveValue("2000");
-  await expect(panel.locator("#si-region-append")).toBeDisabled();
+  await expect(itemNames(page)).toHaveValue("첫 판독 품목");
   const download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "이 영역 표 CSV 받기" }).click();
   const stream = await (await download).createReadStream();
@@ -476,14 +570,11 @@ test("keeps unmapped crop cells, exports only that crop and stages corrections b
   expect(csv).toContain('"교육용 연필","4","500","2000","8개","\'=TEST()"');
   expect(csv).not.toContain("첫 판독 품목");
   await panel.getByRole("button", { name: "선택한 1행 임시 품목표에 적용" }).click();
-  await expect(panel.getByRole("spinbutton", { name: "1행 수량", exact: true })).toHaveValue("4");
-  await expect(itemNames(page)).toHaveValue("첫 판독 품목");
-  await expect(panel.locator("#si-region-append")).toBeEnabled();
-  await raw.getByLabel("1쪽 4행 B열 수정").fill("6");
-  await expect(panel.locator("#si-region-append")).toBeDisabled();
-  await panel.getByRole("button", { name: "원문 표 수정 취소" }).click();
-  await expect(panel.getByRole("spinbutton", { name: "1행 수량", exact: true })).toHaveValue("4");
-  await panel.locator("#si-region-append").click();
+  await expect(panel).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1).getByLabel("수량", { exact: true })).toHaveValue("4");
+  await expect(rows(page).nth(1).getByLabel("단가(선택)", { exact: true })).toHaveValue("500");
   await expect(itemNames(page).nth(0)).toHaveValue("첫 판독 품목");
   await expect(itemNames(page).nth(1)).toHaveValue("교육용 연필 8개입");
+  expect(await page.evaluate(() => (window as unknown as RegionWindow).evidenceHarness.calls)).toEqual([]);
 });

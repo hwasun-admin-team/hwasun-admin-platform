@@ -11,10 +11,10 @@ export const statementItems = [
   "지우개", "수첩", "서류봉투", "풀", "그림붓", "종이컵",
 ].map((name, index) => ({ name, quantity: 2 + index % 3, unitPrice: 1_000 + index * 100 }));
 
-async function koreanTextPdf() {
+async function koreanTextPdf(subset = true) {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
-  const font = await document.embedFont(await readFile(fontPath), { subset: true });
+  const font = await document.embedFont(await readFile(fontPath), { subset });
   const paper = document.addPage([700, 690]);
   const put = (text: string, x: number, y: number, size = 12) => paper.drawText(text, { x, y, size, font });
   return { document, put };
@@ -50,6 +50,21 @@ export async function syntheticReleaseCardSlip() {
     "공급가액 18,091", "부가세 1,809", "승인번호 SYNTHETIC-CARD-TEST", "승인 구분 국내 카드 일시불",
   ].forEach((line, index) => put(line, 45, 632 - index * 37));
   return { name: "synthetic-card-slip.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()) };
+}
+
+export const nameOnlyItems = ["흰색 복사지", "수성 사인펜", "종이 봉투", "파란 색연필"];
+export async function syntheticNameOnlyPdf(names = nameOnlyItems) {
+  // Include the complete print font. Subsetting this font drops strokes when the page is rasterized.
+  const { document, put } = await koreanTextPdf(false);
+  put("합성 교육용품 배송 안내서", 42, 643, 20);
+  put("거래일자 2031-04-09", 42, 602);
+  put("상호 합성 교육용품 상점", 42, 570);
+  put("주문번호 TEST-ORDER-001", 42, 538);
+  put("제품명", 100, 470, 16);
+  names.forEach((name, index) => put(name, 100, 412 - index * 60, 18));
+  put("합계", 100, 154);
+  put("15,000", 360, 154);
+  return { name: "synthetic-item-names.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()) };
 }
 
 export const scanPanels = [

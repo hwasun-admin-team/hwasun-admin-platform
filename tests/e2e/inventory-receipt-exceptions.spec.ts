@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { syntheticStatementPdf } from "../document-support/inventory-evidence-fixtures";
-import { openInventoryEvidence, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, openReceiptWarning, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
 
 function ledger(page: Page) {
   return page.evaluate(() => {
@@ -34,6 +34,8 @@ test("keeps title and printed SKU separate, preserves code-only rows for repair,
   await expect(rows.nth(2)).toContainText("QZ-007");
   await expect(rows.nth(2).getByLabel("수량", { exact: true })).toHaveValue("1");
   const review = page.getByRole("region", { name: "원본 대조가 필요한 셀" });
+  await expect(review).toHaveCount(0);
+  await openReceiptWarning(page, 3);
   await expect(review).toContainText("3행 물품명");
   await expect(review.getByRole("button", { name: "원본과 일치" })).toHaveCount(0);
   await review.getByRole("button", { name: "직접 수정", exact: true }).click();
@@ -63,8 +65,11 @@ test("requires separate cell confirmation even when swapped quantity and price g
   ].join("\n"));
   const fields = page.locator(".si-receipt-line");
   const queue = page.getByRole("region", { name: "원본 대조가 필요한 셀" });
+  await openReceiptWarning(page, 1);
   await expect(queue).toContainText("1행 물품명");
-  await expect(queue).toContainText("2행 수량·단가");
+  await expect(queue).not.toContainText("2행 수량·단가");
+  await expect(fields.nth(1).getByRole("button", { name: "2행 원본 확인" })).toBeVisible();
+  await expect(fields.nth(2).getByRole("button", { name: "3행 원본 확인" })).toHaveCount(0);
   await expect(queue).not.toContainText("2행 물품명");
   await expect(queue).not.toContainText("3행 물품명");
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
@@ -73,7 +78,9 @@ test("requires separate cell confirmation even when swapped quantity and price g
   const price = fields.nth(1).getByLabel("단가(선택)", { exact: true });
   await expect(qty).toHaveValue("52600");
   await expect(price).toHaveValue("3");
-  await queue.getByRole("button", { name: "원본과 일치", exact: true }).first().click();
+  await queue.getByRole("button", { name: "원본과 일치", exact: true }).click();
+  await expect(fields.first().getByRole("button", { name: "1행 원본 확인" })).toHaveCount(0);
+  await openReceiptWarning(page, 2);
   await expect(queue).not.toContainText("1행 물품명");
   await expect(queue).toContainText("2행 수량·단가");
   await queue.getByRole("button", { name: "원본과 일치", exact: true }).click();
@@ -82,6 +89,7 @@ test("requires separate cell confirmation even when swapped quantity and price g
   await expect(price).toHaveValue("3");
   await qty.fill("52601");
   await qty.press("Tab");
+  await openReceiptWarning(page, 2);
   await expect(queue).toContainText("2행 수량·단가");
   await queue.getByRole("button", { name: "직접 수정", exact: true }).click();
   await expect(qty).toBeFocused();
@@ -92,6 +100,7 @@ test("requires separate cell confirmation even when swapped quantity and price g
   const name = fields.first().getByLabel("물품명", { exact: true });
   await name.fill("00981111");
   await name.press("Tab");
+  await openReceiptWarning(page, 1);
   await expect(queue).toContainText("1행 물품명");
   await expect(register).not.toBeVisible();
   await name.fill("합성 클립");
@@ -125,6 +134,7 @@ test("opens the source PDF on the flagged price and applies only its selected pr
     name: "합성-단가-원본.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()),
   });
   const queue = page.getByRole("region", { name: "원본 대조가 필요한 셀" });
+  await openReceiptWarning(page, 1);
   const original = queue.locator(".si-row-source").first();
   await original.locator("summary").click();
   await expect(original.locator("canvas")).toBeVisible();

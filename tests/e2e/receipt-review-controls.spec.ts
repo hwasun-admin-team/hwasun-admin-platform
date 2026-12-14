@@ -28,7 +28,7 @@ test("one set of receipt tools survives recognition progress and edits beside th
   await page.locator("#oi-receipt-file").setInputFiles({ name: "합성.png", mimeType: "image/png", buffer: image });
   const pdf = page.locator("button").filter({ hasText: /^영수증 사진 PDF 저장$/ });
   const metadata = page.locator("#si-metadata-open");
-  const region = page.getByRole("button", { name: "원본에서 품목 영역 선택" });
+  const region = page.locator("#si-read-table");
   const source = page.getByText("영수증 원문 표 · 열 직접 지정", { exact: true });
   for (const percent of [25, 75]) {
     await expect(page.getByRole("status").filter({ hasText: "합성 판독" })).toContainText(percent + "%");
@@ -89,7 +89,7 @@ test("replacing the original rows with a crop clears the previous source grid's 
   await expect(item).toHaveValue("기존 표에서 수정한 이름");
 
   await openReceiptSourceTools(page);
-  await page.getByRole("button", { name: "원본에서 품목 영역 선택" }).click();
+  await page.locator("#si-read-table").click();
   const region = page.getByRole("region", { name: "품목 영역 선택", exact: true });
   await region.locator(".rre-coordinates summary").click();
   for (const [edge, value] of [["왼쪽", "13"], ["위쪽", "15"], ["오른쪽", "63"], ["아래쪽", "55"]]) {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { OpsSnapshot } from "../../src/operations-types";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
-import { openReceiptSourceTools } from "../document-support/open-inventory-evidence";
+import { openReceiptSourceTools, showOriginalComparison } from "../document-support/open-inventory-evidence";
 import { goTo } from "../ui-navigation";
 import { fadingTitles, multipageTitles, scanBounds, scanPanels, statementItems, syntheticNumberedPages,
   syntheticReleaseCardSlip, syntheticReleaseStatement, syntheticReleaseTwoPanelScan, syntheticThermalTable, wrappedTitles } from "../document-support/receiving-release-fixtures";
@@ -60,8 +60,7 @@ async function openReceiving(page: Page, throughMenu = false) {
 }
 
 async function readPanel(page: Page, bounds: readonly [number, number, number, number]) {
-  await openReceiptSourceTools(page);
-  await page.locator("#si-region-open").click();
+  await page.locator("#si-read-table").click();
   const editor = page.getByRole("region", { name: "품목 영역 선택", exact: true });
   await expect(editor.locator("canvas")).toBeVisible();
   await editor.getByRole("button", { name: "전체 영역 선택" }).click();
@@ -125,8 +124,9 @@ test("mobile compares both panels in one selection and keeps a hidden quantity o
   const comparison = page.locator("#si-region-result");
   await expect(comparison.getByRole("heading").first()).toContainText("23행", { timeout: 45000 });
   await expect(comparison).toContainText("겹침 가능 23행 · 새 위치 0행");
-  await expect(page.locator("#si-region-append")).toBeDisabled();
+  await expect(page.locator("#si-region-append")).toHaveCount(0);
   await page.locator("#si-region-merge").click();
+  await showOriginalComparison(page);
   await expect(guide).toContainText("13행 수량");
   await expect(guide.getByRole("figure")).toBeVisible();
   await expect(guide).toContainText("판독 불가", { timeout: 25000 });
@@ -134,6 +134,7 @@ test("mobile compares both panels in one selection and keeps a hidden quantity o
   await guide.getByRole("button", { name: "후보 제외 · 보류" }).click();
   await expect(page.locator("#si-intake-step-confirm")).toHaveAttribute("aria-disabled", "true");
   await expect(guide).toHaveAttribute("data-held", "1");
+  await openReceiptSourceTools(page);
   await page.getByRole("button", { name: "검수표 미리보기", exact: true }).click();
   const sheet = page.locator(".receipt-review-preview");
   await expect(sheet).toContainText("보류 1행 포함");
@@ -166,22 +167,19 @@ test("the built Site reads both raster panels and leaves the unclear quantity fo
   await expect(left).toContainText("읽은 품목 12행", { timeout: 30000 });
   await left.getByRole("button", { name: "품목 행 교체", exact: true }).click();
   const right = await readPanel(page, scanBounds[1]);
-  await expect(right).toContainText("읽은 품목 10행", { timeout: 30000 });
-  // The OCR keeps the legible name in the source grid. Selecting that row
-  // preserves the item without silently guessing its obscured quantity.
+  // The name is selected even if its quantity cannot be read. The only
+  // application button sends the selected rows to the editable draft.
   const original = right.getByRole("region", { name: "선택 영역 원문 셀", exact: true });
   const originalRow = original.getByRole("row", { name: /PAINT/u });
-  await expect(originalRow).toContainText("적용 제외");
-  await originalRow.getByRole("checkbox").check();
+  await expect(originalRow.getByRole("checkbox")).toBeChecked({ timeout: 30000 });
   await right.getByRole("button", { name: "선택한 11행 임시 품목표에 적용", exact: true }).click();
-  await expect(right).toContainText("읽은 품목 11행", { timeout: 30000 });
-  await expect(right.getByRole("table", { name: "임시 품목표" }).getByRole("row", { name: /PAINT/u })).toContainText("미확인");
-  await right.getByRole("button", { name: "품목 행 추가", exact: true }).click();
+  await expect(right).toHaveCount(0);
   await expect(receipt.status).toContainText("검수표 23품목");
   expect(await receipt.names.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).toEqual(scanPanels.flat());
   const unclear = page.locator(".si-receipt-line").nth(12);
   await expect(unclear.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
-  await expect(page.locator(".si-receive")).toContainText("수량을 원본에서 확인");
+  await unclear.getByRole("button", { name: "13행 원본 확인", exact: true }).click();
+  await expect(unclear).toContainText("수량을 원본에서 확인");
   expect(receipt.assets.get("/receipt-ocr/worker.min.js")).toBe(200);
   expect(receipt.assets.get("/receipt-ocr/lang/kor.traineddata.gz")).toBe(200);
   expect(receipt.assets.get("/receipt-ocr/lang/eng.traineddata.gz")).toBe(200);
@@ -248,6 +246,7 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(page.locator("#si-region-result")).toContainText("겹침 가능 6행 · 새 위치 0행", { timeout: 45000 });
     await page.locator("#si-region-merge").click();
     await expect(guide).toBeVisible();
+    await showOriginalComparison(page);
     // Depending on rasterization the last title may already be correct,
     // with a weak printed heading left to check. Compare each actual prompt
     // with the fixture; a heading must never stand in for a name or amount.
@@ -305,6 +304,7 @@ test.describe("receiving from the purchasing menu", () => {
     const ordinals = page.locator(".si-receipt-line .si-sheet-source-number");
     const printed = [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n);
     await expect(ordinals).toHaveText(printed);
+    await showOriginalComparison(page);
     const preload = guide.getByRole("button", { name: "남은 칸만 먼저 대조", exact: true });
     if (await preload.isVisible()) await preload.click();
     const batch = guide.locator("details").filter({ hasText: /일치한 글자 \d+칸 함께 확인/u });
@@ -345,6 +345,7 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(guide).toContainText("원문 연번 3 누락 가능");
     await expect(receipt.names).toHaveCount(6);
     const before = await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value));
+    await showOriginalComparison(page);
     const checked = new Set<number>();
     for (let i = 0; i < 6 && await guide.getAttribute("data-pending") !== "0"; i++) {
       const pair = guide.locator(".si-ocr-pair");

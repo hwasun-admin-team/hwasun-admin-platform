@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { goToReceiptConfirmation, openEvidenceFileManager, openInventoryEvidence as setup, openReceiptSourceTools, pasteInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openEvidenceFileManager, openInventoryEvidence as setup, openReceiptSourceTools, openReceiptWarning, pasteInventoryEvidence } from "../document-support/open-inventory-evidence";
 import { syntheticStatementPdf, syntheticStatementXlsx } from "../document-support/inventory-evidence-fixtures";
 
 const project = "b1000000-0000-4000-8000-000000000001";
@@ -85,8 +85,8 @@ test("correcting a package specification updates the reviewed name and blocks co
   const spec = rows.first().getByRole("textbox", { name: "규격(선택)", exact: true });
   const submit = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
   await expect(name).toHaveValue("합성 커피 280개입");
-  await expect(page.locator(".si-review-next")).toContainText("2행");
-  await expect(page.locator(".si-review-next")).toContainText("포장 수 또는 용량");
+  await expect(page.locator(".si-block-reason")).toContainText("2행");
+  await expect(page.locator(".si-block-reason")).toContainText("포장 수 또는 용량");
   await expect(page.getByRole("button", { name: "입고 확정 단계로", exact: true })).toBeDisabled();
   await spec.fill("100개");
   await expect(name).toHaveValue("합성 커피 280개입");
@@ -99,7 +99,7 @@ test("correcting a package specification updates the reviewed name and blocks co
   await spec.press("Tab");
   await name.fill("합성 커피 200개입");
   await name.press("Tab");
-  await expect(page.locator(".si-review-next")).toContainText("1행");
+  await expect(page.locator(".si-block-reason")).toContainText("1행");
   await expect(name).toHaveValue("합성 커피 200개입");
   await expect(page.getByRole("button", { name: "입고 확정 단계로", exact: true })).toBeDisabled();
   await name.fill("합성 커피");
@@ -141,8 +141,7 @@ test("automatic preparation proposes editable categories and units while missing
   await waitForEvidence(page);
   const rows = page.locator(".si-receipt-line");
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).getByLabel("구분(분류)", { exact: true })).toHaveCount(0);
-  await page.locator("#si-receipt-columns").click();
+  await expect(rows.nth(0).getByLabel("구분(분류)", { exact: true })).toBeVisible();
   await expect(rows.nth(0).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("위생·청소용품");
   await rows.nth(1).locator(".si-receipt-toggle").click();
   await expect(rows.nth(1).getByRole("textbox", { name: "구분(분류)", exact: true })).toHaveValue("기타");
@@ -299,10 +298,10 @@ test("editable receipt cells compare against the original line amount before sto
   await waitForEvidence(page);
   const row = page.locator(".si-receipt-summary-row").first();
   const headers = page.locator(".si-receipt-summary-table thead th");
-  await expect(headers).toHaveText(["연번", "물품명", "규격", "수량", "단가", "금액"]);
+  await expect(headers).toHaveText(["연번", "물품명", "규격", "수량", "단가", "금액", "구분(물품분류)", "관리"]);
   await expect(row.locator('[data-field="serial"]')).toContainText("등록 시 부여");
   await page.locator("#si-receipt-columns").click();
-  await expect(headers).toHaveText(["연번", "고유번호", "물품명", "규격", "수량", "단가", "금액", "보관 위치", "구분(물품분류)"]);
+  await expect(headers).toHaveText(["연번", "고유번호", "물품명", "규격", "수량", "단가", "금액", "보관 위치", "구분(물품분류)", "관리"]);
   await expect(row.locator('[data-field="productCode"]')).toHaveText("등록 시 부여");
   await page.locator("#si-receipt-columns").click();
   await expect(page.locator(".si-receipt-expanded-row")).toHaveCount(0);
@@ -327,7 +326,7 @@ test("editable receipt cells compare against the original line amount before sto
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 });
 
-test("validation opens the missing category in the correct collapsed row", async ({ page }) => {
+test("validation focuses the missing category in the visible row even with extra columns collapsed", async ({ page }) => {
   await setup(page);
   await pasteInventoryEvidence(page, "물품명\t수량\n합성 검수 품목\t1");
   await page.getByLabel("수량", { exact: true }).fill("");
@@ -343,7 +342,7 @@ test("validation opens the missing category in the correct collapsed row", async
   await expect(category).toHaveValue("기타");
   await category.fill("");
   await columns.click();
-  await expect(category).toHaveCount(0);
+  await expect(category).toBeVisible();
   await page.getByRole("button", { name: "확인할 칸으로" }).click();
   await expect(category).toBeFocused();
   await line.getByRole("textbox", { name: "구분(분류)", exact: true }).fill("교구");
@@ -436,6 +435,8 @@ test("a scanned receipt can keep the amount unknown after explicit confirmation 
   const missingSpec = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
   const advance = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
   await expect(advance).toBeDisabled();
+  await expect(missingSpec).toHaveCount(0);
+  await openReceiptWarning(page, 1);
   await missingSpec.check();
   await expect(advance).toBeEnabled();
   await goToReceiptConfirmation(page);
@@ -443,6 +444,7 @@ test("a scanned receipt can keep the amount unknown after explicit confirmation 
   await confirm.check();
   await expect(register).toBeEnabled();
   await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
+  await openReceiptWarning(page, 1);
   await page.getByRole("button", { name: "단가 입력", exact: true }).click();
   await expect(price).toBeFocused();
   await price.fill("0");

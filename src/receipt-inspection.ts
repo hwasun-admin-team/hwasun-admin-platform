@@ -132,6 +132,9 @@ export function inspectReceipt(lines: readonly InspectionLine[],
       if (!badGlyph && !exception && !held && original !== undefined && original !== value) continue;
       let reason = exception;
       if (!reason && cell?.ambiguous && cell.raw) reason = "열 경계나 제목이 불명확합니다.";
+      if (!reason && field === "name" && value && line.evidence?.unconfirmedFields?.includes("name")) {
+        reason = "흐리게 읽힌 물품명입니다. 원본과 대조하세요.";
+      }
       if (!reason && cell?.weak && cell.raw) reason = "이 칸이 흐리게 읽혔습니다.";
       if (!reason && cell && !value && (field === "name" || field === "quantity" || cell.raw)) {
         reason = "해당 칸의 값을 판독하지 못했습니다.";

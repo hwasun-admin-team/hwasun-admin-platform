@@ -24,6 +24,7 @@ function realDate(year: string, month: string, day: string) {
 }
 function metaLine(line: string) {
   return isPosFooter(line) || /^(?:total|subtotal|tax|vat|payment|cash|card|change|merchant|vendor|supplier|receipt|invoice)(?:\s|[:=]|\d|$)/i.test(line)
+    || /^(?:주문|문서|증빙)\s*번호(?:\s|[:：=#]|\d|$)/u.test(line)
     || /^(?:합계(?:\s*금액)?|총액|총\s*합계|총\s*금액|공급가액|공급대가|부가세|부가가치세|과세|면세|세액|결제(?:\s*금액)?|카드(?:\s*승인)?|현금(?:\s*영수증)?|승인(?:\s*번호)?|거스름|받은금액|할인금액|적립|포인트|사업자|등록번호|전화|연락처|주소|대표자|상호|판매자|거래처|거래일|거래일자|발행일|일자|일시|영수증\s*번호|전표\s*번호|거래\s*번호)(?:\s|[:：=]|\d|$)/u.test(line)
     || /^\d{3}-\d{2}-\d{5}(?:\s|$)/.test(line)
     || /^\d{4}[./-]\d{1,2}[./-]\d{1,2}(?:\s|$)/.test(line)

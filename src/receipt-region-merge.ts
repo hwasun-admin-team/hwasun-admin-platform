@@ -25,7 +25,14 @@ export function receiptMergePlan(current: readonly InspectionLine[], proposed: r
   const overlapsFound: { next: number; previous: number[]; changed: (typeof fields)[number][]; repeated: boolean }[] = [];
   for (const [next, line] of proposed.entries()) {
     const previous = current.flatMap((old, index) => overlaps(old, line) ? [index] : []);
-    const repeated = proposed.slice(0, next).some(other => overlaps(other, line));
+    const repeated = proposed.slice(0, next).some(other => {
+      const a = other.evidence?.source, b = line.evidence?.source;
+      // Rows from this one selection share the same frame of reference.
+      // Identical titles can be different purchases even without coordinates.
+      if (a?.sheet && a.sheet === b?.sheet && a.page === b.page && a.row !== b.row &&
+          !(a.printedNumber && b.printedNumber) && !(a.region && b.region)) return false;
+      return overlaps(other, line);
+    });
     if (!previous.length && !repeated) { additions.push(next); continue; }
     const changed = fields.filter(field => previous.some(i => {
       const a = String(current[i][field] ?? ""), b = String(line[field] ?? "");
