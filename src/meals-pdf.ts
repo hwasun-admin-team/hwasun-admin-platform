@@ -11,7 +11,7 @@ import {
   rgb,
   type PDFPage,
 } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
+import { createPrintDocument } from "./print-pdf-document";
 import fontURL from "./assets/inventory/NotoSansKR-Regular.ttf?url";
 import { strToU8, strFromU8 } from "fflate";
 import {
@@ -29,9 +29,7 @@ export async function mealsPDF(
   archive?: object,
 ) {
   parseMealState(state);
-  const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
-  const response = await fetch(fontURL);
+  const [doc, response] = await Promise.all([createPrintDocument(), fetch(fontURL)]);
   if (!response.ok) throw Error("출력 글꼴을 불러오지 못했습니다.");
   const font = await doc.embedFont(await response.arrayBuffer(), {
     subset: false,
