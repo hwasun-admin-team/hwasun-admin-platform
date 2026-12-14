@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, openReceiptCellScan, useEntireReceiptPage, pasteInventoryEvidence, goToReceiptConfirmation } from "../document-support/open-inventory-evidence";
 
 async function sourceReceipt() {
   const pdf = await PDFDocument.create();
@@ -13,8 +13,7 @@ async function sourceReceipt() {
 }
 
 async function readCell(page: Page, label: string, range: [number, number, number, number]) {
-  const trigger = page.getByRole("button", { name: label + " 스캔", exact: true });
-  await trigger.click();
+  const trigger = await openReceiptCellScan(page.locator(".si-receipt-line"), label);
   if (await page.getByRole("region", { name: "표 범위 지정", exact: true }).count()) await useEntireReceiptPage(page);
   await expect(trigger).toHaveAttribute("aria-pressed", "true");
   const editor = page.getByRole("region", { name: "표 셀 원본 스캔" });

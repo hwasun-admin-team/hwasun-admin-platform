@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, openReceiptSourceTools } from "../document-support/open-inventory-evidence";
 
 test("the reviewed receipt prints edits and original amounts across A4 pages without registering stock", async ({ page }) => {
   await openInventoryEvidence(page);
@@ -13,6 +13,7 @@ test("the reviewed receipt prints edits and original amounts across A4 pages wit
   await expect(rows).toHaveCount(80);
   await page.locator("#oi-purchase-vendor").fill("연습문구상사");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await openReceiptSourceTools(page);
   const toggle = page.getByRole("button", { name: "검수표 미리보기", exact: true });
   await toggle.focus();
   await toggle.press("Enter");

@@ -4,6 +4,28 @@ import type { EvidenceWindow } from "../document-support/inventory-evidence-harn
 import { encodeInventoryOrder } from "../../src/inventory-orders";
 import { at, itemRecord, itemId } from "../smart-inventory-fixtures";
 
+test("deleting the last manually pasted line blocks confirmation and undo restores its edited values", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await pasteInventoryEvidence(page, "분류\t물품명\t규격\t단위\t수량\t단가\t취득일\t거래처\n문구\t합성 연필\tHB\t자루\t3\t500\t2031-04-09\t합성 문구점");
+  const row = page.locator(".si-receipt-line");
+  const name = row.getByRole("textbox", { name: "물품명", exact: true });
+  const quantity = row.getByRole("spinbutton", { name: "수량", exact: true });
+  await quantity.fill("5");
+  await row.getByRole("button", { name: "1행 삭제", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator("#oi-purchase-lines")).toBeFocused();
+  const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+  await expect(next).toBeDisabled();
+  const undo = page.getByRole("button", { name: "삭제 취소", exact: true });
+  await undo.click();
+  await expect(undo).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("합성 연필");
+  await expect(quantity).toHaveValue("5");
+  await expect(next).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toHaveLength(0);
+});
+
 test("inline receipt stages retain the selected evidence and edited package quantity up to one confirmed receipt", async ({ page }) => {
   await openInventoryEvidence(page);
   const upload = page.locator(".si-receive[data-intake-stage=upload]");
@@ -116,6 +138,7 @@ test("an inspector can link an order inside review and keep its item when adjust
   const reviewBalance = review.locator(".si-order-quantities dl");
   await expect(reviewBalance).toHaveText("발주 수량5 켤레누적 입고0 켤레이번 입고5 켤레입고 후 남을 수량0 켤레");
   await expect(review.getByRole("button", { name: "＋ 행 추가" })).toBeDisabled();
+  await expect(review.getByRole("button", { name: "1행 삭제", exact: true })).toBeDisabled();
   const quantity = review.getByRole("spinbutton", { name: "수량", exact: true });
   await expect(quantity).toHaveValue("5");
   await quantity.fill("2");
@@ -133,6 +156,7 @@ test("an inspector can link an order inside review and keep its item when adjust
   await expect(review.locator('[data-field="name"] .si-sheet-linked-name')).toHaveText(item.data.name);
   await expect(quantity).toHaveValue("2");
   await expect(review.getByRole("button", { name: "＋ 행 추가" })).toBeEnabled();
+  await expect(review.getByRole("button", { name: "1행 삭제", exact: true })).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toHaveLength(0);
 });
 

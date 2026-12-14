@@ -1,7 +1,7 @@
 import { increasePaperContrast, numberedTableSignal, preferNumberedTable } from "./receipt-numbered-contrast";
-import { receiptProbeLimit, type ReceiptProbe, type ReceiptProbeReading } from "./receipt-inspection";
+import { receiptProbeLimit, unsupportedGlyph, type ReceiptProbe, type ReceiptProbeReading } from "./receipt-inspection";
 import { extractReceiptMetadata, extractSelectedReceiptMetadata, type ReceiptMetadata } from "./receipt-metadata";
-import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
+import { pdfReceiptLayoutPage, selectedPdfLayout } from "./receipt-pdf-layout";
 import { clearReceiptCell, numberedReceiptFigures, numberedReceiptTitleRegions, preservesTitleAnchors, receiptDescriptionWords } from "./receipt-layout-table";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptLayoutToken, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { alignReceiptText } from "./receipt-text-rotation";
@@ -423,13 +423,25 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
           if (region) {
             // Empty fields can produce a spurious single letter in line OCR.
             // Test the selected pixels before passing them to either reading.
-            const pixels = primary.getContext("2d")!.getImageData(0, 0, primary.width, primary.height).data;
+            const image = primary.getContext("2d")!.getImageData(0, 0, primary.width, primary.height);
+            const pixels = image.data;
             let dark = 255, light = 0;
             for (let i = 0; i < pixels.length && light - dark < 6; i += 4) {
               const gray = (pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4;
               dark = Math.min(dark, gray); light = Math.max(light, gray);
             }
             if (light - dark < 6) return { page: pageNumber, width: primary.width, height: primary.height, text: "", tokens: [] };
+            if (purpose === "items" && primary === canvas && "getTextContent" in page) {
+              try {
+                const content = await pending(page.getTextContent(), lifetime);
+                const native = pdfReceiptLayoutPage(content.items, page.getViewport({ scale: 1 }), pageNumber);
+                const selection = selectedPdfLayout(native, region, image);
+                if (selection && !unsupportedGlyph(selection.text)) return selection;
+              } catch {
+                // A damaged or oversized text layer can still have readable pixels.
+                check(lifetime);
+              }
+            }
           }
           if (!worker) {
             const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;

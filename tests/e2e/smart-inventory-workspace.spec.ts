@@ -118,7 +118,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");
   await expect(page.locator("#si-tab-home")).toBeFocused();
-  await page.screenshot({ path: "/tmp/smart-inventory-" + test.info().project.name + ".png", fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("smart-inventory-" + test.info().project.name + ".png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

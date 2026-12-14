@@ -194,6 +194,12 @@ describe("same-file table recovery", () => {
     expect(mergeReceiptRows(original, [lines[1]]).map(x => x.name)).toEqual(["검수한 이름", "풀", "색연필", "물감"]);
     expect(original.map(x => x.name)).toEqual(["검수한 이름", "색연필", "물감"]);
     expect(receiptMergePlan([], [proposed[0], proposed[0]]).overlaps[0].repeated).toBe(true);
+    const copies = [structuredClone(proposed[0]), structuredClone(proposed[0])];
+    copies.forEach((copy, i) => {
+      copy.evidence!.source = { page: 1, row: i + 1, sheet: "1쪽" };
+    });
+    expect(receiptMergePlan([], copies).additions).toEqual([0, 1]);
+    expect(receiptMergePlan([], [...copies, copies[1]]).overlaps[0].repeated).toBe(true);
     const another = structuredClone(proposed[0]);
     another.evidence!.source.page = 2;
     expect(receiptMergePlan(original, [another]).additions).toEqual([0]);
