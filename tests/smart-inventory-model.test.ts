@@ -13,6 +13,16 @@ it("accepts opaque project-bound QR codes and scopes old item labels without acc
   for (const invalid of [itemId, `https://example.test/${itemId}`, `hwasun:item:${itemId}:extra`, "x".repeat(257)]) expect(() => parseInventoryQR(invalid, projectId)).toThrow();
 });
 
+it("accepts only bounded batches of distinct movements for named roster recipients", () => {
+  const line = { id: movementId, itemId, expectedItemRevision: 1, recipientId: learnerId, quantity: 2 };
+  const batch = { type: "dispatchBatch", id: purchaseId, date: "2026-12-14", reason: "대장 배부", lines: [line] };
+  expect(parseInventoryCommand(batch)).toEqual(batch);
+  for (const lines of [[], [line, line], [{...line,recipientToken:token}], [{...line,quantity:0}],
+    [{...line,expectedItemRevision:0}], [{...line,recipientId:""}], Array.from({length:101}, (_,i) => ({
+      ...line,id:`a8000000-0000-4000-8000-${String(i).padStart(12,"0")}`,
+    }))]) expect(() => parseInventoryCommand({...batch,lines})).toThrow();
+});
+
 it("clones exact commands, rejects authority injection and unsafe quantities, and preserves unknown prices separately from zero", () => {
   const original = command(); const parsed = parseInventoryCommand(original);
   if (original.type === "saveItem") original.data.name = "mutated after click";

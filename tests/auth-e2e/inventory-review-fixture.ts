@@ -215,6 +215,6 @@ export async function openInventoryWorkbench(page: Page, account: "a" | "b" = "a
 
 export async function openInventoryReview(page: Page, account: "a" | "b" = "a") {
   await openInventoryWorkbench(page, account);
-  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
   await expect(page.locator(".si-stock-browser")).toBeVisible();
 }

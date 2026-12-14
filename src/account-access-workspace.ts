@@ -395,7 +395,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     const help: Partial<Record<AccessCategory, string>> = {
       programs: "교육과정과 시간표의 프로그램 자료에 함께 적용됩니다.",
       enrollments: teacher ? "담당 프로그램 조회도 필요합니다." : "교육과정과 교육생 조회가 함께 필요합니다.",
-      inventory: "물품관리 조회·수정은 재고 원장과 도서대장에 함께 적용됩니다. 교육생 대상 QR 배부·도서 대여에는 교육생 조회도 필요합니다.",
+      inventory: "물품관리 조회·수정은 물품 대장과 도서대장에 함께 적용됩니다. 교육생에게 물품을 배부하거나 도서를 대여하려면 교육생 조회 권한도 필요합니다.",
       documents: teacher ? "담당 프로그램에 공유된 자료를 조회합니다." : "기초자료와 교육일지 등 허용된 자료의 조회 범위입니다.",
     };
     return `<fieldset class="aa-permission-fieldset"><legend>업무 자료 권한</legend><p class="aa-help">${teacher ? "연결된 담당 프로그램과 공유 자료를 조회할 수 있습니다." : "페이지 역할에서 메뉴를 열 수 있게 한 뒤 자료별 조회·수정·삭제 범위를 지정합니다."}</p>${categoryGroups.map(group => {

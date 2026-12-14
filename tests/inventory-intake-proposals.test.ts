@@ -16,6 +16,7 @@ describe("editable intake defaults", () => {
 
   it.each([
     ["합성 볼펜", "문구·사무용품"], ["합성 생수", "식품·급간식"], ["합성 색종이", "교육·미술재료"],
+    ["합성 인생수업 1~3권 세트", "도서"], ["합성 인생수업", "기타"], ["합성 생수500ml", "식품·급간식"],
     ["합성 종이컵", "생활·주방용품"], ["합성 공구함", "시설·공구"], ["합성 의자", "비품·가구"],
   ])("proposes a reviewable category for %s", (name, category) => {
     const result = prepareInventoryIntakePreview(preview(line({ name, unit: "묶음" })));
