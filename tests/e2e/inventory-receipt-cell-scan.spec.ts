@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import type { ReceiptRegion } from "../../src/receipt-region-editor";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { goToReceiptConfirmation, openInventoryEvidence, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openInventoryEvidence, openReceiptCellScan, openReceiptSourceTools, openReceiptWarning, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type ScanProbe = {
   outcome: "read" | "fail" | "hold";
@@ -110,6 +110,7 @@ test.describe("multi-item box gestures", () => {
     await mount(page);
     await page.locator("#oi-receipt-file").setInputFiles([await receiptPdf("layout.pdf"), await receiptPdf("other.pdf")]);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();
+    await openReceiptSourceTools(page);
     await page.locator("#si-open-cell-regions").click();
     await useEntireReceiptPage(page);
     const panel = editor(page);
@@ -187,7 +188,7 @@ test.describe("multi-item box gestures", () => {
     await expect(row(page, 2).getByRole("button", { name: "3번 물품명 스캔" })).toHaveAttribute("aria-pressed", "true");
     await expect(panel.locator("[data-region-key]")).toHaveCount(3);
 
-    await row(page, 1).getByRole("button", { name: "2번 수량 스캔" }).click();
+    await openReceiptCellScan(row(page, 1), "2번 수량");
     await expect(regionFor(panel, "2번 수량")).toHaveAttribute("data-active", "true");
     await setCoordinates(panel, [74, 48, 92, 60]);
     const quantityBounds = await geometry(regionFor(panel, "2번 수량"));
@@ -197,12 +198,13 @@ test.describe("multi-item box gestures", () => {
     expect(await page.evaluate(() => (window as unknown as CellWindow).cellProbe.calls)).toEqual([]);
 
     await page.getByRole("button", { name: "other.pdf 문서 선택" }).click();
+    await openReceiptSourceTools(page);
     await page.locator("#si-open-cell-regions").click();
     await useEntireReceiptPage(page);
     await expect(page.locator(".si-receipt-line")).toHaveCount(2);
     await expect(panel.locator("[data-region-key]")).toHaveCount(1);
     await page.getByRole("button", { name: "layout.pdf 문서 선택" }).click();
-    await row(page, 1).getByRole("button", { name: "2번 수량 스캔" }).click();
+    await openReceiptCellScan(row(page, 1), "2번 수량");
     await expect(panel.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
     await expect(panel.locator("[data-region-key]")).toHaveCount(4);
     expect(await geometry(regionFor(panel, "2번 수량"))).toEqual(quantityBounds);
@@ -217,7 +219,7 @@ test("two crops on a PDF retain their distinct line and field and change the dra
   await mount(page);
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("two-items.pdf"));
   const first = row(page, 0), second = row(page, 1);
-  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(first, "1번 물품명");
   await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await expect(editor(page).locator(".rre-cell-selection .rre-caption")).toHaveText("1번 물품명");
@@ -250,6 +252,7 @@ test("two crops on a PDF retain their distinct line and field and change the dra
   await editor(page).getByRole("button", { name: "셀 스캔 닫기" }).click();
   for (const [sourceRow, expectedRatio] of [[first, .54 / .12], [second, .18 / .12]] as const) {
     const original = sourceRow.locator(".si-row-source");
+    if (!await original.count()) await sourceRow.getByRole("button", { name: /행 상세 보기$/u }).click();
     if (!await original.evaluate(node => (node as HTMLDetailsElement).open)) await original.locator("summary").click();
     const crop = original.getByRole("figure", { name: "2쪽에서 선택한 원본 영역" }).locator("canvas");
     await expect(crop).toBeVisible();
@@ -270,7 +273,7 @@ test("compares the crop to the initial receipt value even after a reviewer edite
   const line = row(page, 1), quantity = quantityIn(line);
   await expect(quantity).toHaveValue("3");
   await quantity.fill("5");
-  await line.getByRole("button", { name: "2번 수량 스캔" }).click();
+  await openReceiptCellScan(line, "2번 수량");
   await useEntireReceiptPage(page);
   await selectRegion(page, [74, 48, 92, 60]);
   const comparison = editor(page).getByLabel("자동 추출값 대조");
@@ -297,7 +300,7 @@ test("failed and late field reads cannot overwrite reviewed values or cross to a
   await page.getByRole("button", { name: "first.pdf 문서 선택" }).click();
   const firstName = nameIn(row(page, 0));
   await firstName.fill("먼저 검수한 품목");
-  await row(page, 0).getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(row(page, 0), "1번 물품명");
   await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await page.evaluate(() => { (window as unknown as CellWindow).cellProbe.outcome = "fail"; });
@@ -377,6 +380,7 @@ test("a corrected linked name splits only the approved receipt row and preserves
   }
   const first = row(page, 0), second = row(page, 1);
   const linkedName = (line: Locator) => line.locator('[data-field="name"]').getByText("원장 연필", { exact: true });
+  await openReceiptSourceTools(page);
   await page.locator("#si-open-cell-regions").click();
   await useEntireReceiptPage(page);
   await expect(first.getByRole("button", { name: "1번 물품명 스캔" })).toHaveAttribute("aria-pressed", "true");
@@ -428,7 +432,9 @@ test("deleting the row being scanned releases registration and discards its late
   const confirmed = page.locator("#oi-purchase-confirm");
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
   await expect(nameIn(first)).toHaveValue("remove-row.pdf 첫 품목");
+  await openReceiptWarning(page, 1);
   await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).check();
+  await openReceiptWarning(page, 2);
   await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
   await goToReceiptConfirmation(page);
   await expect(confirmed).toBeDisabled();
@@ -440,7 +446,7 @@ test("deleting the row being scanned releases registration and discards its late
   await confirmed.check();
   await expect(register).toBeEnabled();
   await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
-  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(first, "1번 물품명");
   await useEntireReceiptPage(page);
   await selectRegion(page, [8, 20, 62, 32]);
   await page.evaluate(() => {
@@ -451,7 +457,6 @@ test("deleting the row being scanned releases registration and discards its late
   await readButton(page).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as CellWindow).cellProbe.release)).toBe(true);
   await expect(page.getByRole("button", { name: "입고 확정 단계로", exact: true })).toBeDisabled();
-  await first.getByRole("button", { name: "1행 상세 보기" }).click();
   await page.getByRole("button", { name: "1행 삭제", exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
   await expect(page.locator(".si-receipt-line")).toHaveCount(1);
@@ -505,6 +510,7 @@ for (const format of ["png", "pdf"] as const) test(`two named boxes read the cor
   }
   await page.locator("#oi-receipt-file").setInputFiles({ name, mimeType: format === "pdf" ? "application/pdf" : "image/png", buffer });
   const first = row(page, 0);
+  await openReceiptSourceTools(page);
   await page.locator("#si-open-cell-regions").click();
   await useEntireReceiptPage(page);
   const panel = editor(page);
@@ -552,7 +558,7 @@ test("the second PDF page yields the printed quantity without the adjacent numbe
   await useLocalOcr(page);
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("printed-quantities.pdf"));
   const second = row(page, 1);
-  await second.getByRole("button", { name: "2번 수량 스캔" }).click();
+  await openReceiptCellScan(second, "2번 수량");
   await useEntireReceiptPage(page);
   await selectRegion(page, [74, 48, 92, 60]);
   await readButton(page).click();
@@ -629,7 +635,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
     const source = await offCenterReceipt(page);
     await page.locator("#oi-receipt-file").setInputFiles(source);
     const first = row(page, 0), second = row(page, 1);
-    await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+    await openReceiptCellScan(first, "1번 물품명");
     const panel = editor(page), outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
     await expect(outer.locator(".rre-surface canvas")).toBeVisible();
     await expect(readButton(page)).toHaveCount(0);
@@ -678,7 +684,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
     await candidate.fill("BLUE PEN (검수)");
     await expect(nameIn(first)).toHaveValue(source.name + " 첫 품목");
 
-    await first.getByRole("button", { name: "1번 수량 스캔" }).click();
+    await openReceiptCellScan(first, "1번 수량");
     await panel.getByRole("button", { name: "원본 확대" }).click();
     await drawOnReceipt(page, panel, tablePoint(.88, .668), tablePoint(.929, .722));
     await read.click();
@@ -693,7 +699,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
 
     await expect(quantityIn(first)).toHaveValue("2");
     await panel.getByRole("button", { name: "셀 스캔 닫기" }).click();
-    await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+    await openReceiptCellScan(first, "1번 물품명");
     await expect(candidate).toHaveValue("BLUE PEN (검수)");
     const pending = panel.getByRole("table", { name: "판독 대기 셀", exact: true });
     const bufferedName = pending.getByRole("row", { name: /1번 물품명/ });
@@ -708,7 +714,7 @@ test.describe("printed table boundaries and pending cell readings", () => {
     await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
     await expect(nameIn(first)).toHaveValue("BLUE PEN (검수)");
     await expect(quantityIn(first)).toHaveValue("2");
-    await first.getByRole("button", { name: "1번 수량 스캔" }).click();
+    await openReceiptCellScan(first, "1번 수량");
     await expect(candidate).toHaveValue("18");
     await panel.getByRole("button", { name: "표에 반영", exact: true }).click();
     await expect(quantityIn(first)).toHaveValue("18");
@@ -737,7 +743,7 @@ test("a suggested cell starts on the verified printed row in the selected table"
     };
   });
   await page.locator("#oi-receipt-file").setInputFiles(await receiptPdf("matched-row.pdf"));
-  await row(page, 1).getByRole("button", { name: "2번 물품명 스캔" }).click();
+  await openReceiptCellScan(row(page, 1), "2번 물품명");
   const outer = page.getByRole("region", { name: "표 범위 지정", exact: true });
   await expect(outer.getByRole("combobox", { name: "문서 페이지" })).toHaveValue("2", { timeout: 20000 });
   await setCoordinates(outer, [5, 30, 95, 80]);
@@ -756,12 +762,12 @@ test("narrowing a table discards only outside pending cells after approval and k
   const chooseDocument = (name: string) => page.getByRole("button", { name: name + " 문서 선택" });
   await chooseDocument("review.pdf").click();
   const first = row(page, 0), second = row(page, 1), panel = editor(page);
-  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(first, "1번 물품명");
   await useEntireReceiptPage(page);
   await setCoordinates(panel, [10, 15, 50, 27]);
   await readButton(page).click();
   await panel.getByLabel("판독값 수정").fill("첫 표 보류값");
-  await second.getByRole("button", { name: "2번 물품명 스캔" }).click();
+  await openReceiptCellScan(second, "2번 물품명");
   await setCoordinates(panel, [10, 60, 50, 72]);
   await readButton(page).click();
   await panel.getByLabel("판독값 수정").fill("둘째 표 보류값");
@@ -769,11 +775,11 @@ test("narrowing a table discards only outside pending cells after approval and k
   const firstValue = pending.getByLabel("1번 물품명 대기값"), secondValue = pending.getByLabel("2번 물품명 대기값");
 
   await chooseDocument("another.pdf").click();
-  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(first, "1번 물품명");
   await useEntireReceiptPage(page);
   await expect(pending).toHaveCount(0);
   await chooseDocument("review.pdf").click();
-  await first.getByRole("button", { name: "1번 물품명 스캔" }).click();
+  await openReceiptCellScan(first, "1번 물품명");
   await expect(firstValue).toHaveValue("첫 표 보류값");
   await expect(secondValue).toHaveValue("둘째 표 보류값");
 

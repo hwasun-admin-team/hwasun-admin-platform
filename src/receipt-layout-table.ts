@@ -41,15 +41,20 @@ function joined(words: readonly Word[]) {
   }, "");
 }
 
-function observedCells(words: Word[]): string[] {
+function observedGroups(words: Word[], region = false) {
   const groups: Word[][] = [];
   for (const word of words) {
     const group = groups.at(-1), prior = group?.at(-1);
-    if (!group || !prior || word.x - end(prior) > Math.max(3, Math.min(height(word), height(prior)) * 1.15)) {
+    // Korean typefaces can leave a full character space between title words.
+    // Keep the narrower column split for headings, units and numeric fields.
+    const phrase = region && prior && /[가-힣]$/u.test(prior.text) && /^[가-힣]/u.test(word.text) &&
+      !inventoryEvidenceColumn(prior.text) && !inventoryEvidenceColumn(word.text) &&
+      !/^(?:개|장|병|팩|봉|권|매|대|통|세트|박스)$/u.test(word.text);
+    if (!group || !prior || word.x - end(prior) > Math.max(3, Math.min(height(word), height(prior)) * (phrase ? 1.6 : 1.15))) {
       groups.push([word]);
     } else group.push(word);
   }
-  return groups.map(joined);
+  return groups;
 }
 
 /** Derive column boundaries from the printed header. A missing cell stays in its
@@ -132,10 +137,11 @@ export function receiptTablePanels(page: ReceiptLayoutPage): ReceiptLayoutPage[]
 /** Column evidence is transient. No guessed column width for an unheaded receipt. */
 export function receiptColumns(page: ReceiptLayoutPage) {
   let anchors: Word[] | null = null;
+  const printed = page.text?.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
   return receiptVisualRows(page.tokens).map((words, index) => {
     const header = heading(words);
     if (header) anchors = header;
-    else if (endsItemSection(observedCells(words))) anchors = null;
+    else if (endsItemSection(observedGroups(words).map(joined))) anchors = null;
     const cells = !header && anchors ? alignedGroups(words, anchors).map((tokens, column) => {
       const label = anchors![column];
       const field = inventoryEvidenceColumn(label.text);
@@ -146,6 +152,8 @@ export function receiptColumns(page: ReceiptLayoutPage) {
       const unclearHeader = label.confidence !== undefined && label.confidence <= 80;
       return { field, label, tokens, left, right, weak, unclearHeader, raw: joined(tokens) };
     }) : [];
+    const values = printedSpacing(cells.map(cell => cell.raw), printed?.[index]);
+    cells.forEach((cell, i) => { if (cell.field === "name" || cell.field === "spec") cell.raw = values[i]; });
     return { page, row: index + 1, words, cells };
   });
 }
@@ -277,13 +285,27 @@ export function withReceiptHeader(table: InventoryEvidenceTable): InventoryEvide
   return header ? { ...table, headerRow: header.row } : table;
 }
 
-export function receiptTextTable(text: string, page = 1): InventoryEvidenceTable {
+export function receiptTextTable(text: string, page = 1, region = false): InventoryEvidenceTable {
   const rows = text.split(/\r?\n/u).map((line, index) => {
     const cells = line.includes("\t") ? line.split("\t") : line.trim().split(/ {2,}/u);
     return { page, row: index + 1, cells: cells.map(value => value.trim()) };
   }).filter(row => row.cells.some(Boolean));
   const table = withReceiptHeader({ sheet: `${page}쪽`, rows });
   if (table.headerRow !== undefined) return table;
+  // A crop can be a list of titles with spaces inside each product name.
+  // Keep the words together unless the print suggests separate numeric cells.
+  if (region) {
+    if (rows.some(row => row.cells.length > 1 || inventoryEvidenceColumn(row.cells[0]) === "name")) return table;
+    const values = rows.map(row => row.cells[0]);
+    const names = values.filter(value => /\p{L}/u.test(value) && !/^[A-Z\d._/-]*\d[A-Z\d._/-]*$/iu.test(value));
+    const listing = names.length >= 2 && !values.some(value => /\s+\d[\d,]*$/u.test(value) ||
+      value.split(/\s+/u).some(label => inventoryEvidenceColumn(label) === "quantity"));
+    if (listing) {
+      const labels = values.map(value => /^(\d{1,8}[.)]?)\s+(.+)$/u.exec(value));
+      if (labels.every(Boolean)) rows.forEach((row, i) => { row.cells = labels[i]!.slice(1); });
+      return table;
+    }
+  }
   // With no stable columns, expose individual OCR words for manual mapping.
   // Leave headerRow unset so the text parser can handle wrapped POS lines.
   for (const row of rows) {
@@ -301,8 +323,8 @@ function endsItemSection(cells: string[]) {
   return isEvidenceFooterLabel(first) || !totalInNameOnly && isPosFooter(text) || /^(?:카드번호|승인번호|수령인|구매자|주소|사업자등록번호)[:：]/u.test(compact(text));
 }
 
-function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): InventoryEvidenceTable {
-  if (!page.tokens.length) return receiptTextTable(page.text ?? "", page.page);
+function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[], region = false): InventoryEvidenceTable {
+  if (!page.tokens.length) return receiptTextTable(page.text ?? "", page.page, region);
   const printed = page.text?.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
   let anchors: Word[] | null = null;
   let headerRow: number | undefined, inItems = false;
@@ -316,22 +338,26 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
       headerRow ??= row;
       return { row, page: page.page, cells: detected.map(word => word.text) };
     }
-    const groups = anchors ? alignedGroups(words, anchors) : undefined;
-    const cells = printedSpacing(groups ? groups.map(joined) : observedCells(words), printed?.[index]);
+    const groups = anchors ? alignedGroups(words, anchors) : observedGroups(words, region);
+    const cells = printedSpacing(groups.map(joined), printed?.[index]);
     const total = printedReceiptTotal(cells);
     if (total ? total.key !== "section" : endsItemSection(cells)) inItems = false;
     const rereadCells: Record<number, string> = {};
     const nameOnly = !!cells[fields.indexOf("name")] && cells.filter(Boolean).length === 1;
     const numbered = /^\d{1,8}[.)]?$/u.test(cells[fields.indexOf("ordinal")] ?? "");
-    if (inItems && groups && (nameOnly || numbered || cells[fields.indexOf("quantity")]?.match(/\d/u))) {
+    if (inItems && anchors && (nameOnly || numbered || cells[fields.indexOf("quantity")]?.match(/\d/u))) {
       for (const [index, group] of groups.entries()) {
         if (fields[index] !== "name" && fields[index] !== "spec") continue;
         descriptionWords?.push(...group);
-        if (group.some(word => word.reread)) rereadCells[index] = joined(group.map(word => ({ ...word, text: word.reread ?? word.text })));
+        if (group.some(word => word.reread)) {
+          const verified = joined(group.map(word => ({ ...word, text: word.reread ?? word.text })));
+          // A corroborated word must not reflow its neighbours using box gaps.
+          rereadCells[index] = compact(verified) === compact(cells[index]) ? cells[index] : verified;
+        }
       }
     }
     const uncertainCells: number[] = [], verifiedRereads: number[] = [];
-    groups?.forEach((group, i) => {
+    if (anchors || region) groups.forEach((group, i) => {
       const weak = group.filter(word => word.otherReading || word.confidence !== undefined && (word.confidence < 70 ||
         word.confidence <= 80 && ["quantity", "unitPrice", "amount", "unit", "ordinal", "supply", "tax"].includes(fields[i] ?? "") ||
         fields[i] === "spec" && word.confidence < 85 && /^[a-z]{1,3}$/iu.test(word.text) ||
@@ -345,6 +371,10 @@ function layoutTable(page: ReceiptLayoutPage, descriptionWords?: Word[]): Invent
       ...(uncertainCells.length ? { uncertainCells } : {}), ...(verifiedRereads.length ? { verifiedRereads } : {}) };
   });
   return { sheet: receiptSheetName(page), rows, headerRow };
+}
+
+export function selectedReceiptTable(page: ReceiptLayoutPage): InventoryEvidenceTable {
+  return layoutTable(page, undefined, true);
 }
 
 export function positionedReceiptTable(page: ReceiptLayoutPage): InventoryEvidenceTable {

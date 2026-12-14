@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, openReceiptCellScan } from "../document-support/open-inventory-evidence";
 
 test.use({ hasTouch: true });
 
@@ -127,7 +127,7 @@ test("a portrait phone receipt keeps the selected table, visible word, OCR and a
   });
   await page.locator("#oi-receipt-file").setInputFiles(await phoneReceipt(page));
   const reviewRow = page.locator(".si-receipt-line").nth(1);
-  await reviewRow.getByRole("button", { name: "2번 물품명 스캔" }).click();
+  await openReceiptCellScan(reviewRow, "2번 물품명");
   const table = page.getByRole("region", { name: "표 범위 지정", exact: true });
   const firstImage = table.locator(".rre-view canvas");
   await expect(firstImage).toBeVisible();

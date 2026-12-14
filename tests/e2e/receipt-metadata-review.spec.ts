@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
-import { openInventoryEvidence } from "../document-support/open-inventory-evidence";
+import { openInventoryEvidence, openReceiptSourceTools } from "../document-support/open-inventory-evidence";
 
 async function receiptPages() {
   const doc = await PDFDocument.create();
@@ -70,6 +70,7 @@ test("metadata review applies selected fields to one receipt while preserving it
     const w = (window as unknown as EvidenceWindow).evidenceHarness.workspace;
     return structuredClone(w.ui.receive.lines);
   });
+  await openReceiptSourceTools(page);
   await page.locator("#si-metadata-open").click();
   await page.getByRole("region", { name: "거래일·거래처 영역 선택" }).getByRole("button", { name: "선택 영역 다시 읽기" }).click();
   const panel = page.locator("#si-metadata-result");

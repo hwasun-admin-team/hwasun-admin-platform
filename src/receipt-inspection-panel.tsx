@@ -9,6 +9,7 @@ type Decision = { target: ReviewTarget; action: "choose" | "keep" | "hold" | "re
 type Props = {
   file: File; disabled: boolean; report: ReturnType<typeof inspectReceipt>; names: readonly string[];
   read?: ReceiptProbeReader; afterTable: boolean; saved: boolean; firstFailed: boolean;
+  request?: { id: string };
   onTable?: () => void; onDecide: (decisions: readonly Decision[]) => void; onSave: () => void; onRestore: () => void;
 };
 export type ReceiptDecision = Decision;
@@ -16,7 +17,7 @@ type ReadState = { stamp: string; result?: ReceiptProbeReading; failed?: boolean
 const label = (target: ReviewTarget) => target.heading ? target.region?.page + "쪽 · " + probeLabels[target.field] + " 열" : (target.row + 1) + "행 " + probeLabels[target.field];
 
 export function ReceiptInspectionPanel({ file, disabled, report, names, read, afterTable, saved, firstFailed,
-  onTable, onDecide, onSave, onRestore }: Props) {
+  onTable, onDecide, onSave, onRestore, request }: Props) {
   const { targets, notices, needTable, count } = report;
   const [cache, setCache] = useState<Record<string, ReadState>>({});
   const [forced, setForced] = useState(false);
@@ -35,6 +36,14 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const [progress, setProgress] = useState("");
   const [selected, select] = useState("");
   const [page, setPage] = useState(1);
+  const [showChecks, setShowChecks] = useState(() => targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
+  useEffect(() => {
+    if (!request) return;
+    select(request.id);
+    setShowChecks(true);
+    const frame = requestAnimationFrame(() => document.getElementById("si-receipt-probes")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [request]);
   const controller = useRef<AbortController | null>(null);
   const active = targets.filter(t => !t.held);
   const held = targets.filter(t => t.held);
@@ -46,7 +55,7 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     : cache[item.id]?.stamp === item.stamp ? cache[item.id] : undefined;
   const next = eligible.slice(0, page * receiptProbeLimit).filter(t => !lookup(t)).slice(0, receiptProbeLimit);
   const waitForTable = !!onTable && needTable && !afterTable && !forced;
-  const waiting = !!read && !paused && !waitForTable && !disabled && !!next.length;
+  const waiting = showChecks && !!read && !paused && !waitForTable && !disabled && !!next.length;
   const requestKey = waiting ? JSON.stringify(next.map(({ id, stamp, region }) => ({ id, stamp, region }))) : "";
   useEffect(() => {
     if (!requestKey || !read) { setProgress(""); return; }
@@ -93,17 +102,20 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   return <section id="si-receipt-probes" tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
     data-issues={count} data-pending={active.length} data-held={held.length}>
     <div className="si-ocr-step">
-      <div><strong>{afterTable ? "2차 표 대조" : "1차 전체 판독"}</strong>
-        <p>{!names.length || firstFailed ? "품목을 확인하지 못했습니다. 결제 전표에 품목이 없으면 거래명세서나 주문 상세를 사용하세요." :
-          `품목 ${names.length}행 · 물품명 ${names.filter(n => n.trim()).length}개 · 판독 확인 필요 ${count}행${report.headingCount ? " · 열 제목 " + report.headingCount + "개" : ""}`}</p>
-        {onTable && needTable && !afterTable && <p>상품명과 연번, 수량이 보이게 품목표 한 곳을 크게 선택하세요.</p>}
-      </div>
+      {(!names.length || firstFailed) && <span>품목이 보이는 영역을 선택하거나 직접 입력하세요.</span>}
       {onTable && <button type="button" id="si-read-table" className={needTable ? "si-primary" : undefined}
-        disabled={disabled} onClick={onTable}>2차 · 품목표 한 번에 읽기</button>}
+        disabled={disabled} onClick={onTable}>2차 · 선택 영역 재판독</button>}
+      {target && <button type="button" aria-expanded={showChecks} onClick={() => setShowChecks(value => !value)}>
+        {showChecks ? "대조 접기" : "원본 대조 " + targets.length + "건"}{held.length ? " · 보류 " + held.length : ""}
+      </button>}
+      <div className="si-ocr-stash">
+        <button type="button" id="si-stash" disabled={disabled || !names.some(n => n.trim())} onClick={onSave}>이 창에 초안 저장</button>
+        {saved && <button type="button" id="si-restore" disabled={disabled} onClick={onRestore}>저장한 초안 복원</button>}
+      </div>
     </div>
     {!!notices.length && <ul className="si-ocr-notices">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
-    {target && <section className="si-ocr-recheck" aria-label="3차 원본 대조" aria-busy={waiting}>
-      <div className="si-ocr-step"><strong>3차 · 한 번 확인해 주세요</strong>
+    {target && showChecks && <section className="si-ocr-recheck" aria-label="3차 원본 대조" aria-busy={waiting}>
+      <div className="si-ocr-step"><strong>원본 대조</strong>
         <span>확인 {active.length}건 · 보류 {held.length}건</span></div>
       <div role="status">{waiting && (progress || "원본 대조 준비 중")}
         {waiting && <button type="button" onClick={() => { controller.current?.abort(); setPaused(true); }}>재판독 멈추기</button>}
@@ -158,10 +170,5 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
           onClick={() => onDecide(group)}>일치한 글자 {group.length}칸 함께 확인</button>
       </details>}
     </section>}
-    <div className="si-ocr-stash">
-      <button type="button" id="si-stash" disabled={disabled || !names.some(n => n.trim())} onClick={onSave}>이 창에 초안 저장</button>
-      {saved && <button type="button" id="si-restore" disabled={disabled} onClick={onRestore}>저장한 초안 복원</button>}
-      <small>창을 닫거나 새로고침하면 사라집니다. 재고는 바뀌지 않습니다.</small>
-    </div>
   </section>;
 }
