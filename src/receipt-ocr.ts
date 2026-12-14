@@ -1,3 +1,5 @@
+import { statementGrid } from "./receipt-ruled-grid";
+import { readRuledStatement } from "./receipt-ruled-statement";
 import { increasePaperContrast, numberedTableSignal, preferNumberedTable } from "./receipt-numbered-contrast";
 import { receiptProbeLimit, unsupportedGlyph, type ReceiptProbe, type ReceiptProbeReading } from "./receipt-inspection";
 import { extractReceiptMetadata, extractSelectedReceiptMetadata, type ReceiptMetadata } from "./receipt-metadata";
@@ -60,8 +62,8 @@ class LocalReceiptWorker {
     await this.run("initialize", { langs: "kor+eng", oem: 1, config: {} });
     await this.run("setParameters", { params: { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", user_defined_dpi: "200" } });
   }
-  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number, compareItems = false): Promise<PageReading> {
-    await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation } });
+  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number, compareItems = false, digits = false): Promise<PageReading> {
+    await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation, tessedit_char_whitelist: digits ? "0123456789,.-+" : "" } });
     const blob = await pending(new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(friendly()), "image/png")), this.signal);
     const image = new Uint8Array(await pending(blob.arrayBuffer(), this.signal));
     const result = await this.run("recognize", { image, options: {}, output: { text: true, tsv: true } });
@@ -410,7 +412,8 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
         let primary = canvas;
         let contrast: HTMLCanvasElement | undefined;
         try {
-          rectified = purpose === "cell" ? null : deskewReceiptPhoto(canvas);
+          const grid = !region && total === 1 && purpose === "items" && "getViewport" in page ? statementGrid(canvas) : null;
+          rectified = purpose === "cell" || grid ? null : deskewReceiptPhoto(canvas);
           if (rectified) {
             primary = normalizeReceiptPhoto(rectified);
             rectified.width = rectified.height = 0;
@@ -467,6 +470,11 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
             // remain blank, including when only the second pass found a label.
             const second = await worker.recognize(primary, "3", pageNumber);
             return { ...first, text: first.text + "\n---\n" + second.text };
+          }
+          if (grid) {
+            const result = await readRuledStatement(canvas, grid, pageNumber, sourceRegion, async (crop, digits) =>
+              (await worker!.recognize(crop, digits ? "7" : "6", pageNumber, false, digits)).text);
+            if (result) return result;
           }
           const readItems = async (pixels: HTMLCanvasElement, segmentation: "3" | "6") => {
             const reading = await worker!.recognize(pixels, segmentation, pageNumber, true);
