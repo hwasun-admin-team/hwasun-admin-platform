@@ -3,7 +3,7 @@ import { SmartInventoryController } from "../src/smart-inventory-controller";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "../src/smart-inventory-model";
 import { InventoryCloudError } from "../src/smart-inventory-repository";
 import type { InventoryCommand, InventoryRepository, InventorySnapshot } from "../src/smart-inventory-types";
-import { actor, command, deferred, dispatch, itemId, itemResolution, projectId, purchaseId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
+import { actor, command, deferred, dispatch, itemId, itemResolution, learnerId, movementId, projectId, purchaseId, receipt, requestId, scope, snapshot, token, itemRecord } from "./smart-inventory-fixtures";
 
 const controllers: SmartInventoryController[] = [];
 afterEach(() => { for (const controller of controllers.splice(0)) controller.disconnect(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -66,6 +66,34 @@ it("enforces receipt revocation for a general writer while permitting existing i
   expect(await f.controller.command({ ...newItem, expectedRevision: 1 })).toBe(true);
   expect(await f.controller.command(dispatch())).toBe(true);
   expect(f.commandRpc).toHaveBeenCalledTimes(2);
+});
+
+it("gates ledger dispatch on server support and recipient access, retrying only the original batch", async () => {
+  const f = fixture();
+  const batch: InventoryCommand = {
+    type: "dispatchBatch", id: purchaseId, date: "2026-12-14", reason: "대장 배부",
+    lines: [{ id: movementId, itemId, expectedItemRevision: 1, recipientId: learnerId, quantity: 1 }],
+  };
+  await ready(f);
+  expect(await f.controller.command(batch)).toBe(false);
+  const result: InventorySnapshot = { ...snapshot(), dispatchBatch: true };
+  result.permissions.recipients = false;
+  f.read.mockResolvedValue(result);
+  await f.controller.refresh();
+  expect(await f.controller.command(batch)).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  result.permissions.recipients = true;
+  result.permissions.receive = false;
+  await f.controller.refresh();
+  f.commandRpc.mockRejectedValueOnce(new InventoryCloudError("indeterminate", "uncertain", true));
+  f.commandRpc.mockResolvedValueOnce({...receipt(batch),entity:"dispatchBatch",movementIds:[movementId]});
+  expect(await f.controller.command(batch,requestId)).toBe(false);
+  batch.lines[0].quantity = 2;
+  expect(await f.controller.command(batch,requestId)).toBe(false);
+  expect(f.commandRpc).toHaveBeenCalledOnce();
+  expect(await f.controller.retry()).toBe(true);
+  expect(f.commandRpc.mock.calls[1]).toEqual([scope,requestId,{...batch,lines:[{...batch.lines[0],quantity:1}]}]);
+  expect(f.controller.state().lastReceipt).toMatchObject({entity:"dispatchBatch",movementIds:[movementId]});
 });
 
 it("freezes an uncertain two-scan dispatch and retries the exact request without generating another UUID", async () => {

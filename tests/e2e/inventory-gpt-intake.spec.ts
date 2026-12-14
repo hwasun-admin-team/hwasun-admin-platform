@@ -306,9 +306,12 @@ test.describe("GPT clipboard review", () => {
       });
       await expect.poll(() => clipboard(page)).toMatchObject({ queries: 1, reads: permission === "granted" ? 1 : 0 });
       if (mode === "matching") {
+        await expect(page.locator("#si-gpt-return-hint")).toHaveCount(0);
         await expect(item(page)).toHaveValue("공책");
         await checkDraft(page, id);
       } else {
+        await expect(page.locator("#si-gpt-return-hint")).toContainText(
+          mode === "denied" ? "직접 붙여넣기" : "결과 가져오기");
         await expect(rows(page)).toHaveCount(0);
         await put(page, reply(token));
         await page.locator("#si-gpt-open").click();
