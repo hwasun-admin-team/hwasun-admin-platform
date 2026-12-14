@@ -721,7 +721,7 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.getByRole("region", { name: "작업 바로가기", exact: true })).toBeInViewport();
   if (withStock) {
     await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
-    await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "전체 목록", exact: true })).toHaveAttribute("aria-pressed", "true");
   }
   await page.locator("#si-tab-items").click();
   await expect(page.locator("#oi-search")).toBeVisible();
@@ -820,7 +820,9 @@ test("anonymous inventory entry never requests or displays private stock or reci
 }) => {
   const api = await mockInventory(page);
   await page.goto("/?view=operations-inventory");
-  await expect(page.locator("#operations-inventory")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+  await expect(page.locator("#operations-inventory")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
   await page.goto("/?view=operations-inventory&inventory=scan");
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   await expect(page.locator("#si-tab-scan")).toHaveCount(0);
@@ -912,6 +914,7 @@ for (const mobile of [false, true]) {
     await page.locator("#si-items-columns").click();
     await expect(row.locator('[data-sheet-column="category"]')).toHaveText("운영 > 사무 > 문구");
     await page.locator("#si-tab-stock").click();
+    await page.getByRole("button", { name: "지출분류별", exact: true }).click();
     const gwan = page.locator(".si-stock-gwan > summary").filter({ hasText: "운영" });
     const hang = page.locator(".si-stock-hang > summary").filter({ hasText: "사무" });
     const itemSummaries = page.locator(".si-stock-item > summary");
@@ -1184,7 +1187,7 @@ for (const mobile of [false, true]) {
       { kind: "rack", items: 1 }, { kind: "product", items: 1 },
     ]);
     await page.screenshot({
-      path: `/tmp/smart-inventory-route-${viewport}.png`,
+      path: test.info().outputPath(`smart-inventory-route-${viewport}.png`),
       fullPage: true,
     });
     expect(downloads).toHaveLength(2);
@@ -1203,7 +1206,7 @@ for (const mobile of [false, true]) {
       .getByLabel("정정 사유", { exact: true })
       .fill("SYNTHETIC_COUNT_CORRECTION");
     await page
-      .getByRole("button", { name: "수량 수정·재고 재계산", exact: true })
+      .getByRole("button", { name: "수량 수정·보유 수량 재계산", exact: true })
       .click();
     await expect(history).toContainText("버전 2");
     expect(api.attempts[1].command).toMatchObject({
@@ -1313,7 +1316,7 @@ for (const mobile of [false, true]) {
     await quantityDialog.getByLabel("배부할 수량").fill("6");
     await expect(quantityDialog.getByRole("button", { name: "수령인 스캔으로 배부 확정" })).toBeDisabled();
     await quantityDialog.getByLabel("배부할 수량").fill("2");
-    await expect(quantityDialog).toContainText("배부 후 예상 재고 3 개");
+    await expect(quantityDialog).toContainText("배부 후 예상 수량 3 개");
     await page
       .getByRole("button", { name: "수령인 스캔으로 배부 확정", exact: true })
       .click();
@@ -1363,11 +1366,11 @@ for (const mobile of [false, true]) {
       page.getByRole("button", { name: "배부 확정", exact: true }),
     ).toHaveCount(0);
     await page
-      .getByRole("button", { name: "방금 배부 취소·재고 원복", exact: true })
+      .getByRole("button", { name: "방금 배부 취소·수량 복원", exact: true })
       .click();
     await expect(
       page.getByRole("heading", {
-        name: "배부 취소·재고 원복 완료",
+        name: "배부 취소·수량 복원 완료",
         exact: true,
       }),
     ).toBeVisible();
@@ -1379,7 +1382,7 @@ for (const mobile of [false, true]) {
     });
     await expect(
       page.getByRole("button", {
-        name: "방금 배부 취소·재고 원복",
+        name: "방금 배부 취소·수량 복원",
         exact: true,
       }),
     ).toHaveCount(0);
@@ -1503,7 +1506,9 @@ for (const mobile of [false, true]) {
       page.getByRole("button", { name: "로그인", exact: true }),
     ).toBeVisible();
     await page.goto("/?view=operations-inventory");
-    await expect(page.locator("#operations-inventory")).not.toContainText(
+    await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+    await expect(page.locator("#operations-inventory")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(
       "SYNTHETIC_PRIVATE",
     );
     await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
@@ -1609,7 +1614,7 @@ for (const width of [1440, 390]) {
       ["사무용품", name, "A4", "개", quantity, 1200, "2026-11-19", vendor].join(",")].join("\n");
     if (width === 1440) {
       await page.locator("#si-tab-receive").click();
-      const previousReview = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
+      const previousReview = page.getByRole("tabpanel", { name: "물품 등록", exact: true });
       await previousReview.locator("#oi-receipt-file").setInputFiles({ name: previousFile, mimeType: "text/csv", buffer: Buffer.from(statement(2)) });
       await expect(previousReview.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
       const evidenceTools = previousReview.locator(".si-evidence-manager");
@@ -1624,7 +1629,7 @@ for (const width of [1440, 390]) {
     await expect(delivered).toHaveValue("");
     await expect(balance).toContainText("검수 시작 시 잔량 4 개");
     await receipt.getByRole("button", { name: "증빙 파일로 검수", exact: true }).click();
-    const intake = page.getByRole("tabpanel", { name: "재고 등록", exact: true });
+    const intake = page.getByRole("tabpanel", { name: "물품 등록", exact: true });
     const suggestion = intake.getByRole("region", { name: "발주 연결 안내", exact: true });
     const connect = suggestion.getByRole("button", { name: "이 발주 연결", exact: true });
     await expect(intake.locator(".si-receive")).toHaveAttribute("data-intake-stage", "upload");
@@ -1681,7 +1686,7 @@ for (const width of [1440, 390]) {
     await expect(page.locator(".si-live-stock strong")).toHaveText("11개");
     await page.locator("#si-dispatch-quantity").fill("2");
     const quantityDialog = page.getByRole("dialog", { name: "불출 수량 확인", exact: true });
-    await expect(quantityDialog).toContainText("배부 후 예상 재고 9 개");
+    await expect(quantityDialog).toContainText("배부 후 예상 수량 9 개");
     expect(api.attempts.filter(write => write.command.type === "dispatch")).toHaveLength(0);
     await quantityDialog.getByRole("button", { name: "수령인 스캔으로 배부 확정", exact: true }).click();
     await manualScan(page, recipientQr(), "recipient");
@@ -1923,7 +1928,7 @@ test("배부 탭에서 카메라 없이 물품 대장으로 이동해 일괄 배
   await expect(page.locator("#smart-inventory-camera")).toBeHidden();
   await page.getByRole("button", { name: "물품 대장에서 선택", exact: true }).click();
   await expect(page.getByRole("tab", { name: "물품 대장", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("button", { name: "배부할 물품 선택", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#si-panel-stock").getByRole("button", { name: "배부 선택 취소", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
   await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
   await page.getByRole("button", { name: "수령인 선택", exact: true }).click();
@@ -1969,7 +1974,7 @@ test("물품 대장에서 선택한 여러 물품을 QR 없이 배부하고 같�
 
   await openInventory(page, false);
   await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
-  await page.getByRole("button", { name: "배부할 물품 선택", exact: true }).click();
+  await page.locator("#si-panel-stock").getByRole("button", { name: "배부", exact: true }).click();
   await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
   await page.getByRole("checkbox", { name: /합성 추가 물품.*배부 선택$/ }).check();
   await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
@@ -1996,7 +2001,7 @@ test("물품 대장에서 선택한 여러 물품을 QR 없이 배부하고 같�
   expect(stock(state, secondItem.id)).toBe(2);
 
   await page.getByRole("button", { name: "물품 대장으로", exact: true }).click();
-  await page.getByRole("button", { name: "배부할 물품 선택", exact: true }).click();
+  await page.locator("#si-panel-stock").getByRole("button", { name: "배부", exact: true }).click();
   await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
   await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
   await page.getByRole("radio", { name: "품목별로 배정", exact: true }).check();
@@ -2005,7 +2010,7 @@ test("물품 대장에서 선택한 여러 물품을 QR 없이 배부하고 같�
   await choose(/SYNTHETIC_PRIVATE_FIRST_ITEM.*수령인 2 선택$/, /SYN-22/);
   const secondQuantity = page.getByRole("spinbutton", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 수량 2$/ });
   await secondQuantity.fill("4");
-  await expect(page.getByText("이 물품의 배부 수량 합계가 현재 재고보다 많습니다.").first()).toBeVisible();
+  await expect(page.getByText("이 물품의 배부 수량 합계가 보유 수량보다 많습니다.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "배부 내용 확인", exact: true })).toBeDisabled();
   await secondQuantity.fill("2");
   await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();

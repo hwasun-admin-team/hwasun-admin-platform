@@ -57,7 +57,7 @@ async function mockExpiryWrites(page: Page, state: InventorySnapshot) {
 
 async function showExpiryEditor(page: Page, itemId: string) {
   await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
-  await page.locator("#si-edit-stock").click();
+  await page.getByRole("button", { name: "정보 수정", exact: true }).click();
   await page.getByRole("button", { name: "전체 목록", exact: true }).click();
   const row = page.locator('tbody.si-stock-row[data-item-id="' + itemId + '"]');
   if (await row.locator("details").getAttribute("open") === null) await row.locator("summary").click();
@@ -77,7 +77,7 @@ for (const [name, width] of [["desktop", 1440], ["mobile", 390]] as const) test.
     await openInventoryWorkbench(page);
     const reminders = page.getByRole("region", { name: "소비기한 임박", exact: true });
     await expect(reminders.locator("time")).toHaveText(["2026-11-22"]);
-    await page.getByRole("tab", { name: "재고 등록", exact: true }).click();
+    await page.getByRole("tab", { name: "물품 등록", exact: true }).click();
     await pasteInventoryEvidence(page, data);
     await page.getByRole("button", { name: "1행 상세 보기" }).click();
     await page.getByLabel("소비기한(선택)", { exact: true }).fill("2026-11-29");
@@ -128,7 +128,7 @@ test("an older inventory read can still register ordinary receipts without showi
   expect(api.data.get(projects.first)?.stockExpiries).toBeUndefined();
   await openInventoryWorkbench(page);
   await expect(page.getByRole("region", { name: "소비기한 임박", exact: true })).toContainText("소비기한 정보를 확인할 수 없습니다.");
-  await page.getByRole("tab", { name: "재고 등록", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 등록", exact: true }).click();
   await pasteInventoryEvidence(page, data);
   await page.getByRole("button", { name: "1행 상세 보기" }).click();
   await expect(page.getByLabel("소비기한(선택)", { exact: true })).toHaveCount(0);

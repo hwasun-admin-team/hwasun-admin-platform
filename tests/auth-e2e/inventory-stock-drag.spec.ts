@@ -5,7 +5,8 @@ test("the move handle supports keyboard choice and dragging selected items to a 
   const fixture = await mockInventoryReview(page);
   await openInventoryReview(page);
   const stock = page.locator(".si-stock-browser");
-  await stock.getByRole("tab", { name: "수정", exact: true }).click();
+  await stock.getByRole("button", { name: "정보 수정", exact: true }).click();
+  await stock.getByRole("button", { name: "지출분류별", exact: true }).click();
   const grip = stock.getByRole("button", { name: reviewNames[0] + " 이동", exact: true });
   await grip.focus();
   await page.keyboard.press("Enter");
@@ -36,7 +37,7 @@ test.describe("touch inventory moves", () => {
     const fixture = await mockInventoryReview(page);
     await openInventoryReview(page);
     const stock = page.locator(".si-stock-browser");
-    await stock.getByRole("tab", { name: "수정", exact: true }).click();
+    await stock.getByRole("button", { name: "정보 수정", exact: true }).click();
     await stock.getByRole("button", { name: "보관 위치별", exact: true }).click();
     const grip = stock.getByRole("button", { name: reviewNames[0] + " 이동", exact: true });
     const target = stock.locator(".si-stock-location").filter({ has: page.locator(":scope > summary strong", { hasText: "합성 새 선반" }) });

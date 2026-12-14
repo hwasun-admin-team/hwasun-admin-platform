@@ -276,7 +276,7 @@ function itemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInput, top:
     textBox(page, font, "물품 QR · 두 장 모두 동일", mm(142), top - mm(88), mm(54), mm(6), 8.5, 8, muted);
     textBox(page, font, `물품 번호\n${item.itemId.slice(0, 18)}\n${item.itemId.slice(18)}`, mm(143), top - mm(96), mm(52), mm(13), 7.5, 7, muted);
   }
-  const quantityLabel = item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량";
+  const quantityLabel = item.quantityType === "stock" ? "인쇄 시 보유 수량" : "확정 입고 수량";
   textBox(page, font, `${quantityLabel}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, mm(15), top - mm(105), mm(90), mm(12), 12, 8.5);
   textBox(page, font, `취득일  ${actualDate(item.acquiredOn)}`, mm(112), top - mm(105), mm(83), mm(12), 12, 8.5);
   textBox(page, font, `보관 위치  ${item.location || "미지정"}`, mm(15), top - mm(119.5), mm(180), mm(7.5), 9, 7.5, muted, 1.15);
@@ -290,7 +290,7 @@ function barcodeItemBlock(page: PDFPage, font: PDFFont, item: InventoryLabelInpu
   textBox(page, font, `구분  ${item.category}`, mm(15), top - mm(28), mm(180), mm(9), 11, 8);
   textBox(page, font, item.name, mm(15), top - mm(39), mm(180), mm(18), 16, 8.5);
   textBox(page, font, `규격  ${item.spec || "미기재"}`, mm(15), top - mm(59), mm(180), mm(14), 11, 8);
-  const quantityLabel = item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량";
+  const quantityLabel = item.quantityType === "stock" ? "인쇄 시 보유 수량" : "확정 입고 수량";
   textBox(page, font, `${quantityLabel}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, mm(15), top - mm(75), mm(90), mm(9), 11, 8);
   textBox(page, font, `취득일  ${actualDate(item.acquiredOn)}`, mm(112), top - mm(75), mm(83), mm(9), 11, 8);
   textBox(page, font, `보관 위치  ${item.location || "미지정"}`, mm(15), top - mm(86), mm(180), mm(6.5), 8.5, 7, muted, 1.15);
@@ -433,7 +433,7 @@ function itemTableRow(item: InventoryLabelInput, qr: Awaited<ReturnType<typeof q
   return {
     serial: String(item.serial ?? "미확인"), productCode: item.productCode ?? "미확인", qrCode: item.qrCode, category: item.category,
     details: [{ text: item.name, size: 9 }, { text: `고유번호  ${item.productCode ?? "미확인"}`, size: 7, color: muted }, { text: `규격  ${item.spec || "미기재"} · 보관 위치  ${item.location || "미지정"}`, size: 8, color: muted }],
-    quantity: `${item.quantity.toLocaleString("ko-KR")} ${item.unit}\n${item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량"}`,
+    quantity: `${item.quantity.toLocaleString("ko-KR")} ${item.unit}\n${item.quantityType === "stock" ? "인쇄 시 보유 수량" : "확정 입고 수량"}`,
     acquiredOn: actualDate(item.acquiredOn), qr,
   };
 }
@@ -464,7 +464,7 @@ const productCells = (item: InventoryLabelInput | null): QrTableCell[] => item ?
   { text: item.name, size: inventoryProductLabelLayout.fontSizesPt[1] },
   { text: `규격  ${item.spec || "미기재"}`, size: inventoryProductLabelLayout.fontSizesPt[2], color: muted },
   { text: `보관 위치  ${item.location || "미지정"}`, size: inventoryProductLabelLayout.fontSizesPt[3], color: muted },
-  { text: `${item.quantityType === "stock" ? "인쇄 시 재고" : "확정 입고 수량"}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, size: inventoryProductLabelLayout.fontSizesPt[4] },
+  { text: `${item.quantityType === "stock" ? "인쇄 시 보유 수량" : "확정 입고 수량"}  ${item.quantity.toLocaleString("ko-KR")} ${item.unit}`, size: inventoryProductLabelLayout.fontSizesPt[4] },
   { text: `취득일  ${actualDate(item.acquiredOn)}`, size: inventoryProductLabelLayout.fontSizesPt[5] },
 ] : [
   { text: "[구분]", size: inventoryProductLabelLayout.fontSizesPt[0], color: muted }, { text: "[물품명]", size: inventoryProductLabelLayout.fontSizesPt[1] },

@@ -327,7 +327,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
   const mismatch = arithmeticMismatch || originalItems !== null && itemAmount !== null && originalItems !== itemAmount || documentAmount !== null && expected !== null && documentAmount !== expected;
   const reconciliation = mismatch ? "mismatch" : documentAmount !== null && expected !== null && !Object.values(totals).some(v => v.size > 1) ? "matched" : "unavailable";
   if (mismatch) warnings.add("품목 거래액과 문서 합계가 일치하지 않습니다. 배송비·할인·세액과 빠진 행을 검수하세요.");
-  if (shipping !== null || discount !== null) warnings.add("배송비·할인은 문서 금액 대조에만 사용하며 재고 품목이나 임의 단가로 배분하지 않습니다.");
+  if (shipping !== null || discount !== null) warnings.add("배송비·할인은 문서 금액 대조에만 사용하며 입고 품목으로 추가하거나 단가에 임의로 반영하지 않습니다.");
   const evidence: InventoryDocumentEvidence = { format, documentAmount, itemAmount, taxAmount: tax, shippingAmount: shipping, discountAmount: discount, reconciliation, warnings: [...warnings] };
   const vendor = distinctValue(vendors) ?? "", reference = distinctValue(references) ?? "";
   const rawText = [documentDate && `거래일자\t${documentDate}`, vendor && `거래처\t${vendor}`, reference && `증빙번호\t${reference}`, ...output.map(line => line.raw)].filter(Boolean).join("\n");

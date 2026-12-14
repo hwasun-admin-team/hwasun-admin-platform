@@ -29,7 +29,7 @@ export function LedgerDispatchPanel({ workspace: w, snapshot, draft, locked }: {
     work(draft);
     w.notify();
   }
-  if (posting) return <p role="status" className="si-posting">배부 전표와 재고 차감 결과를 확인하고 있습니다.</p>;
+  if (posting) return <p role="status" className="si-posting">배부 전표와 수량 차감 결과를 확인하고 있습니다.</p>;
   if (done) return <div className="si-done">
     <h3>배부 완료</h3><p>{draft.confirmedMovementIds?.length ?? 0}건의 출고 전표를 확인했습니다.</p>
     <div className="si-actions">
@@ -56,7 +56,7 @@ export function LedgerDispatchPanel({ workspace: w, snapshot, draft, locked }: {
     {rows.length > limit && <p className="si-ledger-dispatch-issue" role="alert">한 번에 {limit}건까지 배부할 수 있습니다. 배부 행을 줄여 주세요.</p>}
     {!rows.length && <p className="si-empty">물품 대장에서 배부할 물품을 선택하세요.</p>}
     {!!rows.length && <ol className="si-ledger-dispatch-lines" data-mode={review ? "review" : draft.assignment}>{rows.map((row, index) => <li key={row.id}>
-      <div><strong>{row.name}</strong>{row.item && <small>현재 재고 {row.stock.toLocaleString("ko-KR")} {row.item.data.unit}</small>}</div>
+      <div><strong>{row.name}</strong>{row.item && <small>보유 수량 {row.stock.toLocaleString("ko-KR")} {row.item.data.unit}</small>}</div>
       {review ? <div><strong>{row.quantity} {row.item?.data.unit}</strong>
         {row.recipient && <small>{row.recipient.name} · 기관번호 {row.recipient.institutionNumber}</small>}</div> :
         <label className="si-field"><span>배부 수량</span>

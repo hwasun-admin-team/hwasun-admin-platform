@@ -46,7 +46,7 @@ export function InventoryAuditReport({ snapshot, canExport, rows, history, curre
 
   const metadata = [["검수 보고서", title], ["검수 대상", summary], ["조회 조건", filters], ["검색 결과", rows.length + "종"]];
   return <div className="si-audit-report-actions">
-    <button type="button" disabled={!rows.length} onClick={() => { if (canExport()) downloadInventoryCsv(title + ".csv", [...metadata, fields, ...rows.map(csvRow)]); }}>검색 결과 CSV</button>
+    <button type="button" disabled={!rows.length} onClick={() => { if (canExport()) downloadInventoryCsv(title + ".csv", [...metadata, fields, ...rows.map(csvRow)]); }}>엑셀용 검색 결과 내려받기</button>
     <button type="button" disabled={!rows.length} onClick={() => {
       if (!canExport()) return;
       flushSync(() => setPrinting(true));

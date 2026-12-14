@@ -198,7 +198,7 @@ test("preserves an earlier count, distinguishes zero from presence and exports t
   await expect(progress).toContainText("현재 사용 중 43종");
   await expect(panel.locator("[data-quarterly-item]")).toHaveCount(40);
   const got = page.waitForEvent("download");
-  await panel.getByRole("button", { name: "검색 결과 CSV" }).click();
+  await panel.getByRole("button", { name: "엑셀용 검색 결과 내려받기" }).click();
   const csv = await readFile((await (await got).path())!, "utf8");
   expect(csv).toContain("현재 사용 중 43종"); expect(csv).toContain("합성 검수자"); expect(csv).toContain("실사 당시 장부");
   expect(csv.split("\r\n").length).toBe(48);

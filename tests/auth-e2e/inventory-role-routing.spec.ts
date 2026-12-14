@@ -92,9 +92,10 @@ test("education inventory read-only bookmark survives login and opens the curren
   await expect(inventory.getByRole("tab", { name: "물품 대장", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(url => url.searchParams.get("view") === inventoryView && url.searchParams.get("inventory") === "stock");
   await expect(inventory.getByRole("tabpanel", { name: "물품 대장", exact: true })).toContainText(stockItem);
+  await page.locator("#si-panel-stock").getByRole("button", { name: "더보기", exact: true }).click();
   await expect(inventory.locator("#si-stock-lookup-open")).toBeEnabled();
 
-  await inventory.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
+  await inventory.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
   await expect(inventory.getByRole("button", { name: "물품 등록", exact: true })).toBeDisabled();
   await expect(inventory.getByRole("button", { name: "간편 실물 확인", exact: true })).toBeDisabled();
   await inventory.getByRole("tab", { name: "배부", exact: true }).click();
@@ -113,7 +114,7 @@ test("education inventory read and write open the same current tools from the wo
 
   const inventory = liveInventory(page);
   await expect(inventory.getByRole("tab", { name: "작업 홈", exact: true })).toHaveAttribute("aria-selected", "true");
-  await inventory.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
+  await inventory.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
   await expect(inventory.getByRole("button", { name: "간편 실물 확인", exact: true })).toBeEnabled();
   await inventory.getByRole("button", { name: "물품 등록", exact: true }).click();
   const editor = inventory.getByRole("dialog", { name: "새 물품 등록", exact: true });

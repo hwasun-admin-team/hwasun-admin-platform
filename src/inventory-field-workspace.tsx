@@ -94,7 +94,7 @@ export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventor
       w.closeFieldPanel();
       w.tab("quarterly");
       requestAnimationFrame(() => document.getElementById("si-tab-quarterly")?.focus());
-    }}>연간·수시 재고 검수 열기</button>
+    }}>연간·수시 물품 검수 열기</button>
     <FieldCamera w={w} mode="inspect" /><CodeInput w={w} mode="inspect" />
     <div className="si-check-summary"><strong>이번에 확인한 품목 {f.checked.length}종</strong><span>스캔 횟수는 물리적인 물품 개수가 아닙니다.</span></div>
     {!!f.checked.length && <ul className="si-inspection-list">{f.checked.map(row => <li key={row.itemId}><strong>{row.name}</strong><span>검수일 {inspectionDate(row.checkedAt)}</span></li>)}</ul>}

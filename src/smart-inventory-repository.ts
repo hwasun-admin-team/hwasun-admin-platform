@@ -20,7 +20,7 @@ const inventoryErrors = new Map<string, string>([
   ["23514:inventory roster recipient unavailable", "수령인 명단이 변경됐습니다. 원장을 새로고침하고 현재 명단에서 수령인을 다시 선택하세요."],
   ["23514:correction item unavailable", "정정할 물품이 보관 처리되었거나 이 원장에 없습니다. 사용 중인 물품을 선택하세요."],
   ["22023:inventory correction has no changes", "기존 전표와 변경 내용이 같습니다. 물품·수량·단가 또는 수령인을 확인하세요."],
-  ["23514:invalid stock or loan balance", "변경 후 재고가 음수가 되거나 해당 수령인의 대여·반납 수량이 맞지 않습니다. 연결된 입출고 기록을 확인하세요."],
+  ["23514:invalid stock or loan balance", "변경 후 보유 수량이 음수가 되거나 해당 수령인의 대여·반납 수량이 맞지 않습니다. 연결된 입출고 기록을 확인하세요."],
   ["23514:inventory order receipt exceeds ordered quantity", "입고 수량이 발주 잔량을 초과합니다. 발주 상세에서 입고 내역과 남은 수량을 확인하세요."],
   ["23514:inventory order packaging or unit mismatch", "현재 물품의 포장 규격이나 단위가 발주 당시와 다릅니다. 발주 상세에서 규격과 단위를 대조하세요."],
   ["23514:inventory order receipt identity or item mismatch", "입고 전표와 발주 물품이 일치하지 않습니다. 발주 상세에서 입고할 물품을 다시 선택하세요."],
@@ -99,10 +99,10 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     if (detailMessage) throw new InventoryCloudError(code === "40001" ? "conflict" : "invalid", prefix + detailMessage);
     if (["40001", "23505", "409"].includes(code)) throw new InventoryCloudError("conflict", prefix + "다른 작업자가 변경했습니다. 최신 수량과 처리 이력을 확인한 뒤 다시 진행하세요.");
     if (["22023", "22007", "22P02", "23514", "23503", "23502", "P0002"].includes(code)) {
-      if (batchLine) throw new InventoryCloudError("invalid", prefix + "배부 수량과 남은 재고, 수령인 상태를 확인하세요. 이번 배부는 모두 취소됐습니다.");
-      throw new InventoryCloudError("invalid", "입력값·재고·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
+      if (batchLine) throw new InventoryCloudError("invalid", prefix + "배부 수량과 보유 수량, 수령인 상태를 확인하세요. 이번 배부는 모두 취소됐습니다.");
+      throw new InventoryCloudError("invalid", "입력값·보유 수량·수령인 상태와 QR을 확인하세요. 이미 취소됐거나 사용할 수 없는 자료일 수 있습니다.");
     }
-    throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "공동 재고 원장을 불러오지 못했습니다. 연결을 확인한 뒤 다시 조회하세요.", mutation);
+    throw new InventoryCloudError(mutation ? "indeterminate" : "unavailable", mutation ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 처리 여부를 다시 확인하세요." : "공동 물품 대장을 불러오지 못했습니다. 연결을 확인한 뒤 다시 조회하세요.", mutation);
   }
   private async rpc(context: Context, name: string, extra: Record<string, unknown>, mutation = false): Promise<unknown> {
     this.current(context);
@@ -144,7 +144,7 @@ export class SupabaseSmartInventoryRepository implements InventoryRepository {
     const context = await this.context({ ...input });
     const result = await this.rpc(context, "portal_inventory_field_read_v1", { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true });
     try { return parseInventoryFieldSnapshot(result, context); }
-    catch { throw new InventoryCloudError("unavailable", "공동 재고 원장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
+    catch { throw new InventoryCloudError("unavailable", "공동 물품 대장의 응답을 확인하지 못했습니다. 다시 조회하세요."); }
   }
   async lookupDispatch(input: InventoryScope, requestId: string) {
     if (!opsUUID(requestId)) throw new InventoryCloudError("invalid", "배부 요청 번호를 확인하세요.");
