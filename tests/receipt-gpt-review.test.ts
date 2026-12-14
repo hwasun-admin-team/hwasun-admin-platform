@@ -3,10 +3,76 @@ import { gptChecks, gptDifference, gptPriceProposal, readGptTable } from "../src
 import { parseGptReceipt } from "../src/receipt-gpt-import";
 import { parseInventoryEvidenceTables } from "../src/inventory-evidence-parser";
 
-const table = "물품명\t규격\t수량\t단위\t단가\t금액\n미술 준비물 3개 만들기\t2개입, 1세트\t4\t미확인\t미확인\t10000";
+const table = "물품명\t규격\t수량\t단위\t단가\t금액\n미술 준비물 3개 만들기\t2개입, 1세트\t4\t미확인\t미기재\t10000";
 const footer = "#대조 원본=1 미판독=0 상품합계=10,000 배송비=800 할인=300 결제=10500";
 
 describe("GPT 대조와 검수 단가", () => {
+  it.each(["미확인", "확인 필요", "미확인/확인 필요", "판독불가", "?", "", "3?00"])(
+    "keeps an uncertain price (%s) distinct from one explicitly absent, even with identical arithmetic", price => {
+      const { preview } = readGptTable([
+        "물품명\t규격\t수량\t단위\t단가\t금액",
+        "공책\tA5\t2\t개\t미기재\t6,000", "연필\tHB\t2\t개\t" + price + "\t6,000",
+        "#대조 원본=2 상품합계=12000 결제=12000 운임포함=아니오",
+      ].join("\n"));
+      expect(preview.lines[0]).toMatchObject({ quantity: 2, unitPrice: 3000, evidence: { lineAmount: 6000, unitPriceSource: "derived" } });
+      expect(preview.lines[0].raw).not.toContain("3000");
+      expect(preview.lines[1]).toMatchObject({ quantity: 2, unitPrice: null, evidence: {
+        lineAmount: 6000, unitPriceSource: "missing", unconfirmedFields: expect.arrayContaining(["unitPrice"]),
+      } });
+      expect(preview.gptNotices).toEqual([{ row: 2, fields: ["unitPrice"], text: expect.stringMatching(/단가/u) }]);
+      expect(gptPriceProposal({ fromGpt: true, quantity: "2", unitPrice: "", evidence: preview.lines[1].evidence,
+        reviewOriginal: { quantity: "2", unitPrice: "", amount: "6000" } })).toBeNull();
+    },
+  );
+
+  it("keeps a conflicting price note separate from an adjacent held cell", () => {
+    const text = "1행 단가가 흐려서 확인 필요";
+    const { preview } = readGptTable(["품명\t수량\t단가\t금액", "공책\t2\t미기재\t6000",
+      "연필\t2\t미확인\t6000", text, "#대조 운임포함=아니오"].join("\n"));
+    expect(preview.lines.map(row => row.unitPrice)).toEqual([null, null]);
+    expect(preview.gptNotices).toEqual(expect.arrayContaining([
+      { text, row: 1, fields: ["unitPrice"] }, { text: expect.stringContaining("미확인"), row: 2, fields: ["unitPrice"] },
+    ]));
+  });
+
+
+  it.each([
+    '- 1행: "수량"과 "단가"가 불명확합니다.', "1행 ‘수량’과 ‘단가’는 흐려서 재확인이 필요합니다.",
+    "확인 필요 | 1행 | 수량·단가 | 원본 2쪽 4행 좌측 번짐",
+  ])("preserves a warning and its target independently of an arithmetically valid summary (%#)", text => {
+    const source = table.replace("미확인\t미기재", "세트\t2500");
+    for (const tail of [[text, footer], [footer, "\x60\x60\x60", text]]) {
+      const { preview, summary } = readGptTable([source, ...tail].join("\n"));
+      expect(preview.gptNotices).toEqual([{ text, row: 1, fields: ["quantity", "unitPrice"] }]);
+      expect(preview.lines[0]).toMatchObject({ unit: "세트", quantity: null, unitPrice: null, evidence: { lineAmount: 10000 } });
+      expect(summary).toMatchObject({ rows: 1, payment: 10500, items: 10000 });
+      expect(JSON.stringify([preview.rawText, preview.lines, preview.evidence, summary])).not.toContain(text);
+    }
+  });
+
+  it("does not make a warning a separator that permits a second document or item table", () => {
+    const notes = [table, "확인 필요 | 1행 | 단가 | 인쇄 흐림", footer];
+    expect(() => readGptTable([...notes, table].join("\n"))).toThrow(/한 건/u);
+    expect(() => readGptTable(["주문번호: A1", ...notes, "주문번호: A2"].join("\n"))).toThrow(/한 건/u);
+  });
+
+  it.each(["", "미확인", "2500"])("never backfills an explicitly disputed price from a matching extended amount (%#)", price => {
+    const row = table.replace("미확인\t미기재", "세트\t" + price);
+    const text = "확인 필요 | 1행 | 단가 | 원본 하단 번짐";
+    const { preview, summary } = readGptTable(["#증빙 거래일=2031-04-09 공급처=합성 공급상점", row, "", text,
+      footer + " 운임포함=아니오 요청=11223344"].join("\n"));
+    expect(preview.lines[0]).toMatchObject({ quantity: 4, unitPrice: null, evidence: { lineAmount: 10000, unitPriceSource: "missing" } });
+    expect(preview.gptNotices).toEqual([{ text, row: 1, fields: ["unitPrice"] }]);
+    expect(summary).toMatchObject({ rows: 1, items: 10000, requestId: "11223344" });
+    expect(preview.rawText).not.toContain("2500");
+  });
+
+  it("withholds derived prices if a warning cannot be assigned to one row", () => {
+    const text = "※ 일부 단가가 불확실합니다.";
+    const { preview } = readGptTable([table, footer, "", text].join("\n"));
+    expect(preview.lines[0]).toMatchObject({ quantity: 4, unitPrice: null });
+    expect(preview.gptNotices).toEqual([{ text, row: null, fields: [] }]);
+  });
   it("reads a printed trading date and supplier, without treating them as stock or accepting invalid values", () => {
     const meta = "#증빙 거래일=2031-04-09 공급처=합성 공급상점";
     const { preview } = readGptTable([meta, table, footer].join("\n"));
@@ -60,7 +126,7 @@ describe("GPT 대조와 검수 단가", () => {
       "컵\t미확인\t미확인\t3000", "거울\t3\t미확인\t미확인", "수첩\t2\t미확인\t0", "달력\t2\t3?00\t6000",
       "가위\t1.5\t미확인\t3000", "색종이\t2\t판독불가\t600", "자\t2원\t미확인\t800", "#대조 결제=56000 요청=01234567",
     ].join("\n"));
-    expect(preview.lines.map(line => line.unitPrice)).toEqual([500, 500, 700, 0, null, null, null, null, null, null, null]);
+    expect(preview.lines.map(line => line.unitPrice)).toEqual([null, null, 700, 0, null, null, null, null, null, null, null]);
     expect(preview.lines[2].evidence?.unitPriceSource).toBe("explicit");
     expect(preview.lines[2].evidence?.warnings.join()).toContain("단가×수량");
     expect(preview.lines[7].evidence?.unconfirmedFields).toContain("unitPrice");
@@ -102,6 +168,7 @@ describe("GPT 대조와 검수 단가", () => {
     const line = { fromGpt: true, quantity: "4", unitPrice: "", evidence: preview.lines[0].evidence!,
       reviewOriginal: { quantity: "4", unitPrice: "", amount: "10000" } };
     expect(gptPriceProposal(line)).toBe(2500);
+    expect(gptPriceProposal({ ...line, gptCaution: true })).toBeNull();
     expect(gptPriceProposal({ ...line, quantity: "2" })).toBeNull();
     expect(gptPriceProposal({ ...line, fromGpt: false })).toBeNull();
     expect(gptPriceProposal({ ...line, unitPrice: "2000" })).toBeNull();

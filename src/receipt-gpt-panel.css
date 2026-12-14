@@ -129,3 +129,36 @@
   .smart-inventory .si-original-drop { flex-direction: column; align-items: stretch; }
   .smart-inventory #si-gpt-choose { justify-content: center; }
 }
+
+.smart-inventory .si-gpt-notices {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: .8rem 1rem;
+  border: 1px solid #e0c189;
+  border-radius: .65rem;
+  background: #fff9ed;
+  color: #5f410d;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-gpt-notices ul {
+  padding: 0;
+  margin: .5rem 0 0;
+  list-style: none;
+}
+.smart-inventory .si-gpt-notices li {
+  padding-block: .4rem;
+  border-top: 1px solid #eadab9;
+}
+.smart-inventory .si-gpt-notices bdi { display: block; white-space: pre-wrap; }
+.smart-inventory .si-gpt-notices label.si-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .6rem;
+  min-height: 44px;
+}
+.smart-inventory .si-gpt-notices .si-check input[type="checkbox"] { flex: none; width: 1.2rem; height: 1.2rem; }
+.smart-inventory .si-gpt-notices p { margin: 0; font-size: .875rem; }
+.smart-inventory .si-gpt-start > strong { color: var(--si-muted); font-size: .9rem; }

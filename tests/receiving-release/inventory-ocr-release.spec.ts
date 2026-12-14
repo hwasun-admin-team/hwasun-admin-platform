@@ -100,6 +100,38 @@ test("an attached PDF accepts a GPT table and opens the same original without st
   expect(receipt.writeAttempts).toEqual([]);
 });
 
+test("only the unprinted unit price can be derived on the built Site", async ({ page }) => {
+  const receipt = await openReceiving(page);
+  const file = await syntheticReleaseStatement();
+  await page.locator("#si-gpt-file").setInputFiles(file);
+  await page.locator("#si-gpt-open").click();
+  await expect(page.locator("#si-gpt-source")).toContainText(file.name);
+  await page.locator("#si-gpt-result").fill([
+    "물품명\t규격\t수량\t단위\t단가\t금액",
+    "공책\tA5\t2\t개\t미기재\t6000", "연필\tHB\t2\t개\t미확인\t6000",
+    "#대조 원본=2 상품합계=12000 결제=12000 운임포함=아니오",
+  ].join("\n"));
+  await page.locator("#si-gpt-apply").click();
+  await expect(receipt.names).toHaveCount(2);
+  const rows = page.locator(".si-receipt-line");
+  const price = rows.getByRole("spinbutton", { name: "단가(선택)", exact: true });
+  await expect(price.first()).toHaveValue("3000");
+  await expect(rows.first().getByText("계산 단가")).toBeVisible();
+  await expect(price.last()).toHaveValue("");
+  await expect(rows.last().locator(".si-row-warning")).toBeVisible();
+  await expect(page.locator(".si-gpt-notices")).toContainText("미확인");
+  await expect(price.last()).toHaveAccessibleDescription("GPT 단가 확인 필요");
+  await expect(page.locator("#si-gpt-reviewed")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  await openReceiptSourceTools(page);
+  await page.getByRole("button", { name: "검수표 미리보기", exact: true }).click();
+  const preview = page.locator(".receipt-review-preview");
+  await expect(preview.locator('td[data-field="단가"]')).toHaveText(["3,000 (계산)", "확인 필요"]);
+  await expect(preview.locator('td[data-field="수량×단가"]')).toHaveText(["6,000", "확인 전"]);
+  expect(receipt.assets.size).toBe(0);
+  expect(receipt.writeAttempts).toEqual([]);
+});
+
 for (const source of ["PDF", "scan"] as const) {
   test(`GPT review matches the ${source} reader on every name, quantity, unit price and total without posting`, async ({ page }) => {
     test.setTimeout(90_000);
@@ -124,7 +156,7 @@ for (const source of ["PDF", "scan"] as const) {
       ...(statement ? ["#증빙 거래일=2031-04-09 공급처=합성공급상점"] : []),
       "물품명\t규격\t수량\t단위\t단가\t금액",
       ...expected.map(item => [item.name, "미확인", item.quantity, statement ? "미확인" : "개",
-        statement ? "미확인" : item.unitPrice, item.quantity * item.unitPrice].join("\t")),
+        statement ? "미기재" : item.unitPrice, item.quantity * item.unitPrice].join("\t")),
       `#대조 원본=${expected.length} 미판독=0 상품합계=${total} 결제=${total} 운임포함=아니오`,
     ].join("\n");
     await page.evaluate(text => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
