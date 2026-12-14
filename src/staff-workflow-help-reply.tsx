@@ -131,7 +131,7 @@ export function StageHelpReply({ row, reply, locked }: { row: StageHelpRequest; 
           event.preventDefault(); event.dataTransfer.dropEffect = locked || reply.stale ? "none" : "copy"; setDragging(!locked && !reply.stale);
         }} onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
         onDrop={dropFiles}>
-        <WorkflowFilePicker label="응답 자료 파일" selected={reply.file?.name ?? null} disabled={locked || reply.stale}
+        <WorkflowFilePicker externalDrop label="응답 자료 파일" selected={reply.file?.name ?? null} disabled={locked || reply.stale}
           onChange={selectFile} />
         {reply.file ? <WorkflowActionButton icon="remove" label="선택한 파일 해제" onClick={reply.detach} /> : <small>또는 여기로 끌어놓기</small>}
       </div>}

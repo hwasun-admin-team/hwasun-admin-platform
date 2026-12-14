@@ -4,7 +4,7 @@ import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calend
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
 import { workflowSourceRecords, workflowSourceKey, type WorkflowSourceRecord as Dot } from "./staff-workflow-source-records";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
@@ -575,6 +575,15 @@ export function StaffWorkflowInbox(props: Common & {
 }) {
   const { api, fileApi, actorId } = props;
   const [open, setOpen] = useState<boolean | null>(null);
+  const calendar = useContext(InboxCalendarContext);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(calendar?.showHandoffs, () => () => {
+    setOpen(true);
+    requestAnimationFrame(() => {
+      toggle.current?.focus({ preventScroll: true });
+      toggle.current?.scrollIntoView({ block: "start" });
+    });
+  });
   const actions = useActions({ ...props, onChanged: () => { setOpen(true); props.onChanged?.(); } });
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => api.flow(null), [api]);
@@ -588,7 +597,7 @@ export function StaffWorkflowInbox(props: Common & {
   else content = <p className="workflow-subtle">받은 인계가 없습니다.</p>;
   const expanded = open ?? !!waiting;
   return <section className="workflow-flow workflow-flow-inbox" aria-label="받은 업무 인계">
-    <button type="button" className="workflow-flow-inbox-toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
+    <button ref={toggle} type="button" className="workflow-flow-inbox-toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
       <strong>받은 업무 인계</strong>{!!waiting && <span>접수 대기 {waiting}건</span>}
     </button>
     {expanded && content}<Feedback actions={actions} />

@@ -44,8 +44,7 @@ function readLayout(key?: string): SidebarLayout {
 }
 
 export function calendarSharedInboxRequested(search: string): boolean {
-  const params = new URLSearchParams(search);
-  return params.get("stageInbox") === "1" || !!params.get("stageHelp") || !!params.get("purchaseExecution");
+  return calendarCooperationInboxRequested(search);
 }
 
 export function calendarCooperationInboxRequested(search: string): boolean {
@@ -54,7 +53,7 @@ export function calendarCooperationInboxRequested(search: string): boolean {
 }
 
 export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCooperation = false, summary, compactHost }: {
-  summary?: (compact: boolean) => ReactNode;
+  summary?: (compact: boolean, cooperationVisible: boolean) => ReactNode;
   compactHost?: RefObject<HTMLDivElement | null>;
   dateStorageKey?: string;
   panels: Partial<Record<PanelId, ReactNode>>;
@@ -65,6 +64,7 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
   const [record, setRecord] = useState(() => ({ key, layout: readLayout(key), failed: false }));
   const layout = record.key === key ? record.layout : readLayout(key);
   const visibleIds = layout.order.filter(id => panels[id] != null);
+  const cooperationVisible = visibleIds.includes("cooperation") && (forceCooperation || !layout.hidden.includes("cooperation"));
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const target = compactHost?.current;
@@ -126,7 +126,8 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
       const hidden = layout.hidden.includes(id) && !forced;
       return <div className="shared-calendar-sidebar-slot" key={id} data-calendar-sidebar-widget={id}
         hidden={hidden}>
-        {id === "shared" && !layout.hidden.includes(id) && summary && (host ? createPortal(summary(true), host) : summary(false))}
+        {id === "shared" && !layout.hidden.includes(id) && summary &&
+          (host ? createPortal(summary(true, cooperationVisible), host) : summary(false, cooperationVisible))}
         {id === "cooperation" && hidden ? null : panels[id]}
       </div>;
     })}

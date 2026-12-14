@@ -103,6 +103,9 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     switch (rpc) {
       case "portal_staff_workflow_map_v2":
         return route.fulfill({ json: { cases: [], links: [] } });
+      case "portal_staff_workflow_map_files_v1":
+        if (body.p_context?.referencesOnly) return route.fulfill({ json: { items: [], hasMore: false } });
+        return route.fallback();
       case "portal_staff_workflow_material_library_v1":
         return route.fulfill({ json: { sections: [], items: [], hasMore: false } });
       case "portal_staff_workflow_stage_memos_v1":

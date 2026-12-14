@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { calendarCooperation, isDotCooperation } from "./shared-duty-calendar-signals";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
@@ -162,6 +162,15 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
     catch { /* Keep the in-memory selection. */ }
     setLimit(pageSize);
   }
+
+  useImperativeHandle(calendar?.showReceived, () => () => {
+    setOpen(true);
+    showRequests("received", "open");
+    requestAnimationFrame(() => {
+      summary.current?.focus({ preventScroll: true });
+      summary.current?.scrollIntoView({ block: "start" });
+    });
+  });
 
   function focusRow(index: number) {
     requestAnimationFrame(() => requestList.current?.children[index]?.querySelector("button")?.focus());

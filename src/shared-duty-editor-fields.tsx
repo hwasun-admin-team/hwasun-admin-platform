@@ -1,12 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { DutyRecurrenceFields, dutyRepeatLabels } from "./shared-duty-calendar-settings";
 import { DutyBudgetAmount } from "./shared-duty-budget-amount";
-import { dutyBandPalette } from "./shared-duty-calendar-colors";
+import { dutyBandPalette, dutyBandScopeForTeam } from "./shared-duty-calendar-colors";
 import { SharedDutyDateFields } from "./shared-duty-date-picker";
 import { dutyDateSummary } from "./shared-duty-editor";
 import type { DutyMetadata } from "./shared-duty-metadata";
 import { opsDate } from "./operations-model";
-import { dutyBandScopes, isDutyBandScope, validSharedDutyColor, type DutyBandScope, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
+import { defaultDutyTimes, isDutyBandScope, validSharedDutyColor, type DutyBandScope, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
 export function DutyExpenditureField({ value, onChange }: { value: boolean | null; onChange: (value: boolean) => void }) {
@@ -36,44 +36,76 @@ export function DutyBudgetFields({value,onChange,expenditureLocked = false}: Met
     </>}
   </>;
 }
-export function DutyOwnerField({ value, legacyScope, onChange }: {
+export function DutyOwnerField({ value, team, onChange, preference }: {
   value?: DutyBandScope | null;
-  legacyScope?: DutyBandScope;
+  team?: string | null;
   onChange: (value: DutyBandScope) => void;
+  preference?: { initial: DutyBandScope; remember: boolean; onRemember: (remember: boolean) => void };
 }) {
   const name = useId();
-  const selected = value ?? legacyScope;
-  return <fieldset className="duty-editor-choices">
-    <legend>주관</legend>
-    {dutyBandScopes.map(scope => <label key={scope}>
-      <input type="radio" name={name} checked={selected === scope}
-        onChange={() => onChange(scope)} onClick={() => { if (selected === scope) onChange(scope); }} />
-      <span className="duty-owner-swatch" aria-hidden="true" style={{ backgroundColor: dutyBandPalette[scope].color }} />
-      {dutyBandPalette[scope].label}
-    </label>)}
-  </fieldset>;
+  const isTeam = !!value && value !== "personal";
+  const [lastTeam, setLastTeam] = useState(isTeam ? value : dutyBandScopeForTeam(team) ?? "institution");
+  return <div className="duty-owner">
+    <fieldset className="duty-editor-choices duty-owner-mode" aria-describedby={name + "-hint"}>
+      <legend>주관</legend>
+      <label><input type="radio" name={name} checked={value === "personal"} onChange={() => onChange("personal")} />내 업무</label>
+      <label><input type="radio" name={name} checked={isTeam} onChange={() => onChange(lastTeam)} />팀 업무</label>
+    </fieldset>
+    {isTeam && <fieldset className="duty-editor-choices duty-owner-team">
+      <legend>주관 팀</legend>
+      {(["administration", "education", "institution"] as const).map(scope => <label key={scope}>
+        <input type="radio" name={name + "-team"} checked={value === scope}
+          onChange={() => { setLastTeam(scope); onChange(scope); }} />
+        <span className="duty-owner-swatch" aria-hidden="true" style={{ backgroundColor: dutyBandPalette[scope].color }} />
+        {dutyBandPalette[scope].label}
+      </label>)}
+    </fieldset>}
+    <small id={name + "-hint"}>공유 범위는 ‘담당·협조·공유’에서 따로 정합니다.</small>
+    {preference && (value === preference.initial
+      ? <small>이 브라우저의 기본값 · {dutyBandPalette[preference.initial].label}</small>
+      : <label className="duty-owner-remember"><input type="checkbox" checked={preference.remember}
+          onChange={event => preference.onRemember(event.currentTarget.checked)} />
+        이 브라우저에서 새 업무 기본값으로 사용</label>)}
+  </div>;
 }
 export function DutyNotesField({value,onChange,children}: MetadataFieldProps & {children?:ReactNode}) {
   return <><label>업무 메모<textarea rows={4} maxLength={2000} value={value.memo}
     onChange={event => onChange({...value,memo:event.target.value})} /></label>{children}</>;
 }
-export function calendarSummary(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
-  return [dutyDateSummary(calendar.startOn,dueOn), [calendar.startTime, calendar.endTime].filter(Boolean).join("–"),
+export function calendarSummary(calendar: SharedDutyCalendarSettings, dueOn: string | null, allowTimes = true) {
+  const {startTime, endTime} = calendar;
+  const times = startTime && endTime ? startTime + "–" + endTime : startTime ? "시작 " + startTime
+    : endTime ? (dueOn ? "마감 " : "종료 ") + endTime : "시간 없음";
+  return [allowTimes && (calendar.startOn || dueOn) ? times : dutyDateSummary(calendar.startOn,dueOn),
     calendar.recurring ? calendar.repeat ? dutyRepeatLabels[calendar.repeat] : "반복" : "반복 안 함"].filter(Boolean).join(" · ");
 }
-export function DutyScheduleFields({calendar,dueOn,singleDay,onChange,disabled,dueLabel,allowTimes=true}: {
+export function DutyScheduleFields({calendar,dueOn,singleDay,onChange,disabled,dueLabel,allowTimes=true,newDuty=false}: {
   calendar: SharedDutyCalendarSettings; dueOn:string|null; singleDay:boolean;
-  onChange:(calendar:SharedDutyCalendarSettings,dueOn:string|null)=>void; disabled?:boolean; dueLabel?:string; allowTimes?:boolean;
+  onChange:(calendar:SharedDutyCalendarSettings,dueOn:string|null)=>void; disabled?:boolean; dueLabel?:string; allowTimes?:boolean; newDuty?:boolean;
 }) {
   const dated=!!(calendar.startOn || dueOn);
+  const { startTime, endTime } = calendar;
+  function setTimes(startTime: string | null, endTime: string | null) {
+    onChange({ ...calendar, startTime, endTime }, dueOn);
+  }
   return <>
     <SharedDutyDateFields startOn={calendar.startOn} dueOn={dueOn} singleDay={singleDay} dueLabel={dueLabel} disabled={disabled}
       onChange={({startOn,dueOn:end}) => onChange({...calendar,startOn,
-        ...(!startOn && !end ? {repeat:undefined,startTime:null,endTime:null} : {})},end)} />
-    {dated && allowTimes && <div className="duty-editor-times">
-      <label>시작 시간<input type="time" value={calendar.startTime ?? ""} onChange={e => onChange({...calendar,startTime:e.target.value || null},dueOn)} /></label>
-      <label>종료 시간<input type="time" value={calendar.endTime ?? ""} onChange={e => onChange({...calendar,endTime:e.target.value || null},dueOn)} /></label>
-    </div>}
+        ...(!startOn && !end ? {repeat:undefined,startTime:null,endTime:null} : newDuty && !dated ? defaultDutyTimes : {})},end)} />
+    {dated && allowTimes && <fieldset className="duty-editor-times" disabled={disabled}>
+      <legend>시간 <small>(선택)</small></legend>
+      <label>시작 시간<input type="time" value={startTime ?? ""} onChange={e => setTimes(e.target.value || null, endTime ?? null)} /></label>
+      <label>종료 시간<input type="time" value={endTime ?? ""} onChange={e => setTimes(startTime ?? null, e.target.value || null)} /></label>
+      <div className="duty-time-presets">
+        <button type="button" aria-pressed={startTime === defaultDutyTimes.startTime && endTime === defaultDutyTimes.endTime}
+          onClick={() => setTimes(defaultDutyTimes.startTime, defaultDutyTimes.endTime)}>{defaultDutyTimes.startTime}–{defaultDutyTimes.endTime}</button>
+        <button type="button" aria-pressed={!startTime && !!endTime}
+          onClick={() => setTimes(null, endTime || defaultDutyTimes.endTime)}>{dueOn ? "마감만" : "종료만"}</button>
+        <button type="button" aria-pressed={!startTime && !endTime} onClick={() => setTimes(null, null)}>시간 없음</button>
+      </div>
+      {calendar.startOn && dueOn && calendar.startOn < dueOn &&
+        <small>종료 시간은 마감일({dutyDateSummary(null, dueOn)})에 적용됩니다.</small>}
+    </fieldset>}
     <DutyRecurrenceFields value={calendar} dueOn={dueOn} onChange={next => onChange(next,dueOn)} />
   </>;
 }

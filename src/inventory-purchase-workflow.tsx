@@ -8,6 +8,7 @@ import { staffWorkflowFileAccept, type createStaffWorkflowFilesApi } from "./sta
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "./staff-workflow-model";
 import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import "./inventory-purchase-workflow.css";
+import { WorkflowFilePicker } from "./staff-workflow-file-picker";
 
 export type InventoryWorkflowServices = {
   execution: StaffPurchaseApi;
@@ -79,9 +80,10 @@ function PurchaseEvidence({ caseId, services, hasReceipt, active, disabled, onSa
           setChoice(e.currentTarget.value); setFile(null); setInputKey(value => value + 1);
           request.current = ""; setError(""); setSaved("");
         }}><option value="">선택</option>{targets.map(item => <option key={targetKey(item)} value={targetKey(item)}>{item.label}</option>)}</select></label>
-        {chosen && <><label className="si-field"><span>{chosen.hint || "제출 파일"}</span>
-          <input key={inputKey} type="file" accept={chosen.photo ? ".jpg,.jpeg,.png,.webp" : staffWorkflowFileAccept}
-            onChange={e => { setFile(e.currentTarget.files?.[0] ?? null); request.current = ""; setError(""); setSaved(""); }} /></label>
+        {chosen && <><span>{chosen.hint || "제출 파일"}</span>
+          <WorkflowFilePicker key={inputKey} label={chosen.hint || "제출 파일"} selected={file?.name ?? null} disabled={disabled || busy}
+            accept={chosen.photo ? ".jpg,.jpeg,.png,.webp" : staffWorkflowFileAccept}
+            onChange={next => { setFile(next); request.current = ""; setError(""); setSaved(""); }} />
           <button type="button" disabled={!file} onClick={() => void upload()}>선택한 곳에 자료 저장</button></>}
       </fieldset> : <p>캘린더에서 구매 절차의 자료 제출 DOT를 추가하거나 기존 단계에 자료를 연결하세요.</p>
         : <p>이 업무의 진행 담당자가 자료를 제출할 수 있습니다.</p>) : !error && <p role="status">업무 단계를 확인하고 있습니다.</p>}

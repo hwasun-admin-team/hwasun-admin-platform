@@ -4,7 +4,7 @@ import { WorkflowActionIcon } from "./workflow-action-button";
 import "./shared-duty-editor.css";
 
 export const editorLabels = {
-  schedule: "일정·반복", people: "담당·협조·공유", stages: "진행 단계·점 업무", parent: "상위 업무·연결 단계",
+  schedule: "일정·반복", people: "담당·협조·공유", stages: "이전 업무·단계 설계", parent: "상위 업무·연결 단계",
   budget: "지출·예산", classification: "분류·주관 팀·색상", notes: "메모·첨부",
 } as const;
 const icons = { schedule:"calendar", people:"help", stages:"checklist", parent:"parent", budget:"archive", classification:"settings", notes:"attach" } as const;
@@ -28,6 +28,7 @@ export function SharedDutyEditor(props: Props) {
   const originalScroll = useRef(0);
   const composing = useRef(false);
   const row = props.rows.find(item => item.key === active);
+  const label = (key: DutyEditorRow["key"]) => key === "stages" && props.title === "업무 수정" ? "진행 단계·점 업무" : editorLabels[key];
   const request = props.requested;
   function open(section: DutyEditorRow["key"], button?: HTMLButtonElement | null) {
     restore.current = props.onRestore();
@@ -48,8 +49,13 @@ export function SharedDutyEditor(props: Props) {
       opener.current = null;
     }
   }, [active]);
+  function validSettings() {
+    const pending = form.current?.querySelector<HTMLButtonElement>("[data-editor-pending] button");
+    if (pending) { pending.focus(); return false; }
+    return !row?.error && form.current?.reportValidity();
+  }
   function finish(accept: boolean) {
-    if (accept && (row?.error || !form.current?.reportValidity())) return;
+    if (accept && !validSettings()) return;
     if (!accept) restore.current?.();
     restore.current = undefined;
     setActive(undefined);
@@ -60,7 +66,7 @@ export function SharedDutyEditor(props: Props) {
     else props.onClose();
   }
   function saveDraft() {
-    if (composing.current || props.busy || props.confirmation || !props.canSave || row?.error || !form.current?.reportValidity()) return;
+    if (composing.current || props.busy || props.confirmation || !props.canSave || !validSettings()) return;
     props.onSave();
   }
   const contents = <form ref={form} id={id} className="shared-duty-form duty-editor-form"
@@ -91,13 +97,13 @@ export function SharedDutyEditor(props: Props) {
           <WorkflowActionIcon icon="calendar" />{props.dates}</button>}
         {props.shapeField}
         <div className="duty-editor-rows">{props.rows.map(item => <button type="button" key={item.key}
-          data-editor-row={item.key} aria-label={editorLabels[item.key]} aria-describedby={id + "-" + item.key} aria-expanded={false}
+          data-editor-row={item.key} aria-label={label(item.key)} aria-describedby={id + "-" + item.key} aria-expanded={false}
           onClick={e => open(item.key,e.currentTarget)}>
-          <WorkflowActionIcon icon={icons[item.key]} /><span>{editorLabels[item.key]}</span><small id={id + "-" + item.key} title={item.summary}>{item.summary}</small><WorkflowActionIcon icon="expand" />
+          <WorkflowActionIcon icon={icons[item.key]} /><span>{label(item.key)}</span><small id={id + "-" + item.key} title={item.summary}>{item.summary}</small><WorkflowActionIcon icon="expand" />
         </button>)}</div>
       </div>
-      {row && <section className="duty-editor-section" aria-label={editorLabels[row.key] + " 설정"}>
-        <h3 tabIndex={-1} ref={heading}>{editorLabels[row.key]}</h3>
+      {row && <section className="duty-editor-section" aria-label={label(row.key) + " 설정"}>
+        <h3 tabIndex={-1} ref={heading}>{label(row.key)}</h3>
         {row.fields}
         {row.error && <p role="alert">{row.error}</p>}
         <div className="duty-editor-section-actions"><button type="button" onClick={() => finish(false)}>취소</button>

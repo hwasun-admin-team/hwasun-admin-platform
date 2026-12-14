@@ -25,7 +25,7 @@ it("only hides the cooperation panel when explicitly chosen in current settings"
 it("recognizes direct work inbox links independently of saved sidebar visibility", () => {
   expect(calendarSharedInboxRequested("?stageInbox=1")).toBe(true);
   expect(calendarSharedInboxRequested("?stageHelp=example")).toBe(true);
-  expect(calendarSharedInboxRequested("?purchaseExecution=example")).toBe(true);
+  expect(calendarSharedInboxRequested("?purchaseExecution=example")).toBe(false);
   expect(calendarSharedInboxRequested("?stageInbox=0")).toBe(false);
   expect(calendarSharedInboxRequested("?view=common-staff-duties")).toBe(false);
   expect(calendarCooperationInboxRequested("?stageInbox=1")).toBe(true);

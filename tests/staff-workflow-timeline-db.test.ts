@@ -64,6 +64,18 @@ it("starts new general plans and unattached calendar duties with the same three 
   expect(stepsFromWorkflowCase("general", saved)[1].title).toBe("현장 점검");
 });
 
+it("reuses renamed inspection stages without restoring removed nonmandatory steps", async () => {
+  const inspection = workflowProcedures.inspection;
+  const steps = inspection.steps.filter(step => step.key !== "exceptions").map(step =>
+    step.key === "inspect" ? { ...step, title: "전자 교구 수량 확인" } : step);
+  const { id } = await create(steps, { category: "inspection", basisVersion: inspection.version });
+  const source = (await detail(id)).case;
+  const copy = stepsFromWorkflowCase("inspection", source);
+  expect(copy.map(step => step.title)).toEqual(steps.map(step => step.title));
+  expect(stepsFromWorkflowCase("inspection", { ...source, steps: source.steps.slice(1) }).map(step => step.key))
+    .toEqual(["inspect", "evidence", "prepare"]);
+});
+
 it("edits and removes unused stages as the assignee, preserving order, revision, audit and retired keys", async () => {
   const {id} = await create([...general.steps, {key: "middle", title: "임시 단계", requirement: "conditional"},
     {key: "last", title: "마지막 단계", requirement: "optional"}]);
