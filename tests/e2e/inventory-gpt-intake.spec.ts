@@ -24,6 +24,12 @@ async function activity(page: Page) {
 }
 const idle = { reads: [], ocr: [], uploads: 0, commands: 0, purchases: 0 };
 
+async function checkDraft(page: Page, id: string | null) {
+  await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+  expect(await activeId(page)).toBe(id);
+  expect(await activity(page)).toEqual(idle);
+}
+
 async function openResult(page: Page, filename: string) {
   if (!await result(page).isVisible()) await page.locator("#si-gpt-open").click();
   await expect(result(page)).toBeEditable();
@@ -52,17 +58,11 @@ test.describe("GPT review only", () => {
     return id;
   }
 
-  async function checkDraft(page: Page, id: string | null) {
-    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
-    expect(await activeId(page)).toBe(id);
-    expect(await activity(page)).toEqual(idle);
-  }
-
-  test("previews totals and fills missing prices only on request, then preserves manual edits on undo", async ({ page }) => {
+  test("fills exact missing prices on import and preserves manual edits on undo and reapply", async ({ page }) => {
     const id = await prepare(page);
     await result(page).fill([
       heading, "검정 볼펜\t가는촉\t2\t개\t미확인\t2000", "색연필\t12색\t2\t세트\t미확인\t3000",
-      "#대조 원본=2 미판독=0 상품합계=5000 배송비=500 할인=100 결제=5400",
+      "#대조 원본=2 미판독=0 상품합계=5000 배송비=500 할인=100 결제=5400 운임포함=아니오",
     ].join("\n"));
     await expect(page.locator("#si-gpt-preview")).toContainText("품목 2행");
     await expect(rows(page)).toHaveCount(0);
@@ -71,20 +71,10 @@ test.describe("GPT review only", () => {
     const totals = page.locator("#si-gpt-totals");
     await expect(totals).toContainText("5,000원");
     await expect(totals).toContainText("5,400원");
-    await expect(totals).toContainText("2행 제외");
-    for (const i of [0, 1]) {
-      await expect(warning(page, i)).toHaveText("!");
-      await expect(price(page, i)).toHaveValue("");
-    }
-    await page.locator("#si-gpt-price-preview").click();
-    const fill = page.locator("#si-gpt-price-fill");
-    await expect(fill).toBeEnabled();
-    await expect(price(page, 0)).toHaveValue("");
-    await expect(price(page, 1)).toHaveValue("");
-    await fill.click();
+    await expect(totals).toContainText("단가 자동 계산 2행");
     await expect(price(page, 0)).toHaveValue("1000");
     await expect(price(page, 1)).toHaveValue("1500");
-    await expect(totals).not.toContainText("2행 제외");
+    await expect(totals).not.toContainText("행 제외");
 
     await price(page, 0).fill("1200");
     await expect(rows(page).first().locator('[data-field="amount"]')).toContainText("차이 400원");
@@ -92,7 +82,29 @@ test.describe("GPT review only", () => {
     await page.locator("#si-gpt-price-undo").click();
     await expect(price(page, 0)).toHaveValue("1200");
     await expect(price(page, 1)).toHaveValue("");
+    await expect(warning(page, 1)).toHaveText("!");
     await expect(totals).toContainText("1행 제외");
+    await page.locator("#si-gpt-price-preview").click();
+    await expect(price(page, 1)).toHaveValue("");
+    await page.locator("#si-gpt-price-fill").click();
+    await expect(price(page, 0)).toHaveValue("1200");
+    await expect(price(page, 1)).toHaveValue("1500");
+    await expect(totals).toContainText("단가 자동 계산 1행");
+    await expect(totals).not.toContainText("행 제외");
+    await checkDraft(page, id);
+  });
+
+  test("withholds exact division when the line amount includes freight", async ({ page }) => {
+    const id = await prepare(page);
+    await result(page).fill([
+      heading, "공책\tA5\t2\t권\t미확인\t2500",
+      "#대조 원본=1 미판독=0 상품합계=2000 배송비=500 할인=0 결제=2500 운임포함=예",
+    ].join("\n"));
+    await apply(page).click();
+    await expect(price(page, 0)).toHaveValue("");
+    await expect(warning(page, 0)).toHaveText("!");
+    await expect(page.locator("#si-gpt-totals")).toContainText("단가 계산을 보류");
+    await expect(page.locator("#si-gpt-price-preview, #si-gpt-price-undo")).toHaveCount(0);
     await checkDraft(page, id);
   });
 
@@ -108,9 +120,7 @@ test.describe("GPT review only", () => {
     ].join("\n"));
     await apply(page).click();
     await expect(rows(page)).toHaveCount(4);
-    for (const i of [0, 1, 2, 3]) await expect(warning(page, i)).toHaveText("!");
-    await page.locator("#si-gpt-price-preview").click();
-    await page.locator("#si-gpt-price-fill").click();
+    for (const i of [0, 1, 2]) await expect(warning(page, i)).toHaveText("!");
     await expect(price(page, 0)).toHaveValue("");
     await expect(price(page, 1)).toHaveValue("500");
     await expect(price(page, 2)).toHaveValue("500");
@@ -157,6 +167,163 @@ test.describe("GPT review only", () => {
     }
     await checkDraft(page, id);
   });
+});
+
+test.describe("GPT clipboard review", () => {
+  test.use({ serviceWorkers: "block" });
+
+  type Probe = { text: string; writes: number; reads: number; queries: number; permission: PermissionState };
+  type ClipboardWindow = Window & { probe: Probe };
+  const clipboard = (page: Page) => page.evaluate(() => (window as unknown as ClipboardWindow).probe);
+  const put = (page: Page, text: string, permission: PermissionState = "granted") =>
+    page.evaluate(data => { Object.assign((window as unknown as ClipboardWindow).probe, data); }, { text, permission });
+  const requestId = (text: string) => text.match(/^#대조[^\r\n]*\s요청=([a-f0-9]{8,16})(?=\s|$)/mu)?.[1];
+  const reply = (id: string) => secondTable + "\n#대조 원본=1 미판독=0 상품합계=4800 배송비=0 할인=0 결제=4800 운임포함=아니오 요청=" + id;
+
+  test.beforeEach(async ({ context, page }) => {
+    // Popup navigation belongs to the browser context, not the opener's page routes.
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/i, route => route.abort());
+    await context.route("https://chatgpt.com/**", route => {
+      const request = route.request();
+      if (!request.isNavigationRequest() || request.method() !== "GET" || request.postData()) return route.abort();
+      return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Offline GPT stub</title>" });
+    });
+    await page.addInitScript(() => {
+      const probe: Probe = { text: "", writes: 0, reads: 0, queries: 0, permission: "prompt" };
+      (window as unknown as ClipboardWindow).probe = probe;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        async writeText(text: string) { probe.writes++; probe.text = text; },
+        async readText() { probe.reads++; return probe.text; },
+      } });
+      Object.defineProperty(navigator, "permissions", { configurable: true, value: {
+        async query({ name }: { name: string }) {
+          if (name !== "clipboard-read") return { state: "prompt" };
+          probe.queries++;
+          return { state: probe.permission };
+        },
+      } });
+    });
+    await openInventoryEvidence(page);
+  });
+
+  async function attach(page: Page) {
+    const file = await syntheticReleaseStatement();
+    await page.locator("#si-gpt-file").setInputFiles(file);
+    await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.file?.name)).toBe(file.name);
+    const id = await activeId(page);
+    expect(id).toBeTruthy();
+    return { id, name: file.name };
+  }
+
+  test("opens a generic ChatGPT request and copies the same request number without sharing evidence", async ({ page, context }) => {
+    const { id, name } = await attach(page);
+    await openResult(page, name);
+    await result(page).fill("합성-비공개-입력");
+    const opened = context.waitForEvent("page");
+    await page.locator("#si-gpt-request-open").click();
+    const popup = await opened;
+    await expect(popup).toHaveTitle("Offline GPT stub");
+    expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+    const url = new URL(popup.url());
+    expect(url.origin + url.pathname).toBe("https://chatgpt.com/");
+    expect(Array.from(url.searchParams.keys())).toEqual(["q"]);
+    expect(url.hash).toBe("");
+    const prompt = url.searchParams.get("q")!;
+    const copied = await clipboard(page);
+    expect(copied.writes).toBe(1);
+    expect(requestId(copied.text)).toBeTruthy();
+    expect(requestId(prompt)).toBe(requestId(copied.text));
+    for (const text of [prompt, copied.text]) {
+      expect(text).toContain(heading);
+      for (const privateValue of [name, id!, "합성공급상점", "2031-04-09", "합성-비공개-입력", "검정 볼펜"]) {
+        expect(text).not.toContain(privateValue);
+      }
+    }
+    await popup.close();
+    await expect(result(page)).toHaveValue("합성-비공개-입력");
+    expect((await clipboard(page)).reads).toBe(0);
+    expect(await activity(page)).toEqual(idle);
+  });
+
+  test("fetches an unnumbered reply directly into the attached PDF review", async ({ page }) => {
+    const { id } = await attach(page);
+    await put(page, secondTable);
+    await page.locator("#si-gpt-fetch").click();
+    await expect(item(page)).toHaveValue("공책");
+    await expect(quantity(page)).toHaveValue("4");
+    expect((await clipboard(page)).reads).toBe(1);
+    await checkDraft(page, id);
+  });
+
+  test("fetches a provisional review before attachment and retains edits when the PDF arrives", async ({ page }) => {
+    await put(page, secondTable);
+    await page.locator("#si-gpt-fetch").click();
+    await expect(item(page)).toHaveValue("공책");
+    await checkDraft(page, null);
+    await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+    await item(page).fill("검수한 공책");
+    await quantity(page).fill("7");
+    const { id } = await attach(page);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(item(page)).toHaveValue("검수한 공책");
+    await expect(quantity(page)).toHaveValue("7");
+    expect((await clipboard(page)).reads).toBe(1);
+    await checkDraft(page, id);
+  });
+
+  test("offers manual paste into a provisional review if clipboard reading is blocked", async ({ page }) => {
+    await page.evaluate(() => {
+      navigator.clipboard.readText = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
+    });
+    await page.locator("#si-gpt-fetch").click();
+    await expect(page.locator("#si-gpt-error")).toContainText("클립보드");
+    await expect(result(page)).toHaveValue("");
+    await result(page).fill(secondTable);
+    await apply(page).click();
+    await expect(item(page)).toHaveValue("공책");
+    await checkDraft(page, null);
+  });
+
+  for (const mode of ["prompt", "denied", "unrelated", "unnumbered", "matching"] as const) {
+    test("checks clipboard permission and request number once on return: " + mode, async ({ page }) => {
+      const { id } = await attach(page);
+      // Control blur/focus explicitly so opening a native tab cannot race the listener.
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hasFocus", { value: () => true });
+        Object.defineProperty(window, "open", { value: () => ({ opener: window, location: { replace() {} } }) });
+      });
+      await page.locator("#si-gpt-request-open").click();
+      const token = requestId((await clipboard(page)).text)!;
+      expect(token).toBeTruthy();
+      const other = (token[0] === "0" ? "1" : "0") + token.slice(1);
+      const permission = mode === "prompt" || mode === "denied" ? mode : "granted";
+      await put(page, mode === "unnumbered" ? secondTable : reply(mode === "unrelated" ? other : token), permission);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      expect(await clipboard(page)).toMatchObject({ queries: 0, reads: 0 });
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("blur"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect.poll(() => clipboard(page)).toMatchObject({ queries: 1, reads: permission === "granted" ? 1 : 0 });
+      if (mode === "matching") {
+        await expect(item(page)).toHaveValue("공책");
+        await checkDraft(page, id);
+      } else {
+        await expect(rows(page)).toHaveCount(0);
+        await put(page, reply(token));
+        await page.locator("#si-gpt-open").click();
+        await page.locator("#si-gpt-open").click();
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event("blur"));
+          window.dispatchEvent(new Event("focus"));
+        });
+        expect((await clipboard(page)).queries).toBe(1);
+        await expect(rows(page)).toHaveCount(0);
+        expect(await activeId(page)).toBe(id);
+        expect(await activity(page)).toEqual(idle);
+      }
+    });
+  }
 });
 
 test("a pasted GPT table stays with its original PDF through review and one idempotent receipt", async ({ page }) => {
@@ -336,7 +503,7 @@ test("a table entered first cannot post without evidence and a page paste cannot
   await openInventoryEvidence(page);
   await page.locator("#si-gpt-open").click();
   await result(page).fill(firstTable);
-  await expect(apply(page)).toBeDisabled();
+  await expect(apply(page)).toBeEnabled();
   const file = await syntheticReleaseStatement();
   await page.locator("#si-gpt-file").setInputFiles(file);
   const id = await activeId(page);
