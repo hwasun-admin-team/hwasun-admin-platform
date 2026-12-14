@@ -129,6 +129,11 @@ function GroupName({ name, level, edit }: { name: string; level: string; edit?: 
 }
 
 type StockView = DestinationKind | "all";
+export type DispatchSourceView = {
+  search: string; order: StockSort; view: StockView; showFilters: boolean; missing: DestinationKind | "";
+  includeInactive: boolean; quickOnly: boolean; scope: StockScope; locationFilter: string | null;
+  extraColumns: boolean; focusId: string;
+};
 const views = { all: "전체 목록", category: "지출분류별", purpose: "용도분류별", location: "보관 위치별" };
 const missingFields = { category: "지출분류", purpose: "용도분류", location: "보관 위치" };
 function missingFrom(row: StockItem, field: DestinationKind) {
@@ -175,24 +180,44 @@ function StockMore({ children }: { children: ReactNode }) {
 }
 const availableForDispatch = (row?: StockItem) => !!row && row.item.data.active && row.stock > 0;
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, initialDispatch, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onDispatch, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, initialDispatch, resume, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onDispatch, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
   lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive?: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
-  onDispatch?: (itemIds: string[]) => void;
+  onDispatch?: (itemIds: string[], source: DispatchSourceView) => void;
+  resume?: { source: DispatchSourceView; lines: number; ids: ReadonlySet<string>; onContinue: () => void };
   initialDispatch?: boolean;
   onViewHistory: (from: string, to: string) => void;
   canExport: () => boolean;
 } & StockActions) {
+  const source = resume?.source;
   const [focusedItemId, setFocusedItemId] = useState(initialItemId);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const panel = document.getElementById("si-panel-stock");
+      if (!source) {
+        // Reveal the first result only on a fresh phone entry, keeping the work tabs in reach.
+        const first = panel?.querySelector(".si-stock-item > summary");
+        if (!initialItemId && first && window.innerWidth <= 640 && first.getBoundingClientRect().bottom > window.innerHeight - 68) {
+          panel?.closest(".si-desk-layout")?.querySelector(".si-tabs")?.scrollIntoView({ block: "start" });
+        }
+        return;
+      }
+      const row = document.querySelector<HTMLElement>(`#si-panel-stock tbody[data-item-id="${CSS.escape(source.focusId)}"] .si-stock-item > summary`);
+      const target = row || document.getElementById("si-stock-search");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [source, initialItemId]);
   useEffect(() => {
     if (!focusedItemId) return;
     document.getElementById("si-stock-opened-item")?.focus();
     setFocusedItemId(undefined);
   }, [focusedItemId]);
-  const [extraColumns, setExtraColumns] = useState(false);
+  const [extraColumns, setExtraColumns] = useState(source?.extraColumns ?? false);
   const [selectionMode, setSelectionMode] = useState<"label" | "dispatch" | null>(initialDispatch && onDispatch ? "dispatch" : null);
   const [dispatchIds, setDispatchIds] = useState<Set<string>>(() => new Set());
   const [dispatchMessage, setDispatchMessage] = useState("");
@@ -200,19 +225,22 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const selectingDispatch = selectionMode === "dispatch" && !editing && !!onDispatch;
   const dispatchLimit = snapshot.dispatchBatch ? maxLedgerDispatchLines : 1;
   const columns = extraColumns ? detailedColumns : basicColumns;
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(source?.search ?? "");
   const closedLeaves = useRef(new Set<string>());
-  const [order, setOrder] = useState<StockSort>("registered");
+  const [order, setOrder] = useState<StockSort>(source?.order ?? "registered");
   const viewKey = "hwasun.stock.view." + snapshot.projectId + "." + snapshot.actorId;
   const hasPurposes = !!snapshot.purposeGroups && !!snapshot.itemPurposes;
-  const [view, setView] = useState<StockView>(() => initialItemId || initialDispatch ? "all" : savedView(viewKey, hasPurposes));
-  const [showFilters, setShowFilters] = useState(false);
-  const [missing, setMissing] = useState<DestinationKind | "">("");
-  const [includeInactive, setIncludeInactive] = useState(false);
-  const [quickOnly, setQuickOnly] = useState(false);
+  const [view, setView] = useState<StockView>(() => {
+    if (source) return source.view === "purpose" && !hasPurposes ? "all" : source.view;
+    return initialItemId || initialDispatch ? "all" : savedView(viewKey, hasPurposes);
+  });
+  const [showFilters, setShowFilters] = useState(source?.showFilters ?? false);
+  const [missing, setMissing] = useState<DestinationKind | "">(source?.missing ?? "");
+  const [includeInactive, setIncludeInactive] = useState(source?.includeInactive ?? false);
+  const [quickOnly, setQuickOnly] = useState(source?.quickOnly ?? false);
   const [purposeEditor, setPurposeEditor] = useState<StockPurposeTarget | null>(null);
-  const [scope, setScope] = useState<StockScope>("all");
-  const [locationFilter, setLocationFilter] = useState<string | null>(null);
+  const [scope, setScope] = useState<StockScope>(source?.scope ?? "all");
+  const [locationFilter, setLocationFilter] = useState<string | null>(source?.locationFilter ?? null);
   const [report, setReport] = useState<"locations" | "activity" | "lookup" | null>(null);
   const scoped = scope !== "all" || locationFilter !== null || quickOnly || !!missing;
   const filterCount = Number(quickOnly) + Number(includeInactive) + Number(scope === "shortage");
@@ -234,8 +262,15 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     return Array.from(dispatchIds, id => ({ id, row: selected.get(id) }));
   }, [dispatchIds, rows]);
   const canSelectDispatch = !!onDispatch && canEdit && !busy;
+  const remaining = dispatchLimit - (resume?.lines ?? 0);
+  function openDispatch(ids: string[]) {
+    const focusId = ids.at(-1);
+    if (!focusId || !canSelectDispatch) return;
+    onDispatch?.(ids, { search, order, view, showFilters, missing, includeInactive, quickOnly, scope,
+      locationFilter, extraColumns, focusId });
+  }
   const hasUnavailableDispatch = dispatchRows.some(({ row }) => !availableForDispatch(row));
-  const canStartDispatch = canSelectDispatch && dispatchRows.length > 0 && dispatchRows.length <= dispatchLimit && !hasUnavailableDispatch;
+  const canStartDispatch = canSelectDispatch && dispatchRows.length > 0 && dispatchRows.length <= remaining && !hasUnavailableDispatch;
   const openOrders = useMemo(() => new Set(inventoryOrderRows(snapshot)
     .filter(row => row.current && row.remaining > 0).map(row => row.order.itemId)), [snapshot]);
   const query = search.trim().toLocaleLowerCase("ko-KR");
@@ -308,13 +343,12 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   function chooseSelectionMode(mode: "label" | "dispatch") {
     clearDispatchSelection();
     setSelectionMode(selectionMode === mode ? null : mode);
-    if (mode === "dispatch" && !selectingDispatch) chooseView("all");
   }
   function toggleDispatchRow(id: string) {
-    if (!canSelectDispatch) return;
+    if (!canSelectDispatch || resume?.ids.has(id)) return;
     const next = new Set(dispatchIds);
     if (!next.delete(id)) {
-      if (next.size >= dispatchLimit) {
+      if (next.size >= remaining) {
         setDispatchMessage(dispatchLimit === 1 ? "한 번에 한 품목씩 배부하세요. 선택한 물품을 해제하면 다른 물품을 고를 수 있습니다." : `한 번에 최대 ${dispatchLimit}종까지 선택할 수 있습니다.`);
         return;
       }
@@ -393,7 +427,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   }
   const rowList = (items: StockItem[], group: string = inventoryTabNames.stock) => <InventoryLedgerPage
     key={JSON.stringify([query, order, view, scope, missing, locationFilter, includeInactive, quickOnly, revealed?.id])}
-    title={group} items={items} focusItem={focusedItemId} movedItems={revealed?.movedItems} expanded={extraColumns}
+    title={group} items={items} focusItem={focusedItemId ?? source?.focusId} movedItems={revealed?.movedItems} expanded={extraColumns}
     headings={<>
       {(selectingLabels || selectingDispatch || editing && supported && snapshot.permissions.write) && <th scope="col">{selectingDispatch ? "배부 선택" : "선택"}</th>}
       <StockLedgerHeadings columns={columns} />
@@ -407,13 +441,13 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     onFormalize={row.quick && writable && hasPurposes ? () => setPurposeEditor({ action: "formalize", revision: snapshot.revision, row }) : undefined}
     openOrder={openOrders.has(row.item.id)}
     onOrder={!editing && !selectingDispatch && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
-    onDispatch={!editing && !selectionMode && canSelectDispatch && availableForDispatch(row) ? () => onDispatch?.([row.item.id]) : undefined}
+    onDispatch={!editing && !selectionMode && canSelectDispatch && availableForDispatch(row) ? () => openDispatch([row.item.id]) : undefined}
     select={selectingDispatch ? () => toggleDispatchRow(row.item.id) : selectingLabels ? () => onSelectLabel(row.item.id, !labelIds.has(row.item.id)) :
       editing && supported && snapshot.permissions.write ? () => select(row) : undefined}
     selectionLabel={selectingDispatch ? row.displayName + " 배부 선택" : undefined}
-    selectionDisabled={selectingDispatch ? !canSelectDispatch || !availableForDispatch(row) && !dispatchIds.has(row.item.id)
+    selectionDisabled={selectingDispatch ? !canSelectDispatch || !!resume?.ids.has(row.item.id) || remaining <= 0 || !availableForDispatch(row) && !dispatchIds.has(row.item.id)
       : selectingLabels ? !onLabels : !writable || busy || stale}
-    checked={selectingDispatch ? dispatchIds.has(row.item.id) : selectingLabels ? labelIds.has(row.item.id) : editing && (selection?.items.has(row.item.id) ?? false)}
+    checked={selectingDispatch ? dispatchIds.has(row.item.id) || !!resume?.ids.has(row.item.id) : selectingLabels ? labelIds.has(row.item.id) : editing && (selection?.items.has(row.item.id) ?? false)}
     drag={drag.rowProps(row)} grip={drag.grip(row, chooseMove)} arrived={!!revealed?.movedItems?.has(row.item.id)} />} />;
   function categoryName(path: InventoryCategoryPath, level: CategoryLevel) {
     const label = levelLabels[level];
@@ -434,7 +468,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
             count: rows.filter(row => belongsToCategory(row.category, path, level)).length });
         }}>상위 변경</button>}</>;
   }
-  const revealedPath = revealed?.kind === "category" ? parseInventoryCategory(revealed.value) : null;
+  const anchor = source && filtered.find(row => row.item.id === source.focusId);
+  const revealedPath = revealed?.kind === "category" ? parseInventoryCategory(revealed.value) : anchor?.category;
   const hasGroups = Boolean(categoryTree?.size || locations.length || purposeGroups.length);
   const groupPageKey = JSON.stringify([query, scope, missing, quickOnly, locationFilter, revealed?.id]);
   const smallResult = filtered.length <= 100;
@@ -447,26 +482,30 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     else if (view === "purpose") items = purposeGroups.flatMap(([, group]) => group.items);
     downloadInventoryCsv(inventoryTabNames.stock + "_" + stockDate.format(new Date()) + ".csv", stockExportRows(items, hasPurposes));
   }
+  const chooseLabels = <button type="button" disabled={!onLabels} onClick={() => chooseSelectionMode("label")}>
+    라벨 선택
+  </button>;
   return <section className="si-stock-browser" aria-labelledby="si-stock-title" data-selecting-dispatch={selectingDispatch || undefined}>
     <header className="si-stock-heading"><h2 id="si-stock-title" tabIndex={-1}>{inventoryTabNames.stock}{editing && " 수정"}</h2><span role="status">{filtered.length.toLocaleString("ko-KR")}종</span>
       <div className="si-stock-group-actions">
         {!editing && !selectingLabels && onDispatch && <button type="button" className="si-primary" aria-pressed={selectingDispatch}
           aria-controls={selectingDispatch ? "si-stock-dispatch-selection" : undefined} disabled={!canSelectDispatch}
-          onClick={() => chooseSelectionMode("dispatch")}>{selectingDispatch ? "배부 선택 취소" : "배부"}</button>}
+          onClick={() => chooseSelectionMode("dispatch")}>{selectingDispatch ? resume ? "추가 선택 닫기" : "배부 선택 취소" : "배부 선택"}</button>}
+        {!editing && !selectionMode && chooseLabels}
         {!selectionMode && snapshot.permissions.write && <button type="button" id="si-edit-stock"
           aria-pressed={editing} aria-controls="si-stock-mode-panel" disabled={busy || !canEdit}
           onClick={() => changeScreen(!editing)}>{editing ? "수정 마치기" : "정보 수정"}</button>}
         {!editing && !selectionMode && <StockMore>
           <button type="button" disabled={!filtered.length} onClick={exportStock}>엑셀용 목록 내려받기</button>
-          <button type="button" disabled={!onLabels} onClick={() => chooseSelectionMode("label")}>인쇄할 라벨 선택</button>
           {snapshot.permissions.read && <button id="si-stock-lookup-open" type="button"
             aria-haspopup="dialog" onClick={() => setReport("lookup")}>QR·바코드 확인</button>}
           <button type="button" aria-haspopup="dialog" onClick={() => setReport("locations")}>위치별 품목 수 보기</button>
           <button type="button" aria-haspopup="dialog" onClick={() => setReport("activity")}>입출고 내역 그래프</button>
         </StockMore>}
         {selectingLabels && <>
-          <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size}
-            onClick={onPrintSelection}>선택 {labelIds.size}종 인쇄</button>
+          {!labelIds.size && <span className="si-guide" role="status">라벨을 출력할 물품을 선택하세요.</span>}
+          <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size} aria-haspopup="dialog"
+            onClick={onPrintSelection}>출력 대상 확인 · {labelIds.size}종</button>
           <button type="button" onClick={() => chooseSelectionMode("label")}>라벨 선택 마치기</button>
         </>}
         {editing && supported && snapshot.permissions.write && <StockMore>
@@ -573,7 +612,9 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         return true;
       }} />}
     {selectingDispatch && <section id="si-stock-dispatch-selection" className="si-stock-bulk si-stock-dispatch-selection" aria-label="배부할 물품">
-      {!dispatchIds.size ? <span role="status">{dispatchLimit === 1 ? "보유 수량이 있는 물품을 한 종류씩 선택하세요." : "보유 수량이 있는 물품을 선택하세요."}</span> : <>
+      {resume && <span role="status">입력 중 {resume.ids.size}종 · 제외는 배부 입력에서</span>}
+      {!dispatchIds.size && resume ? <button type="button" className="si-primary" disabled={!canSelectDispatch}
+        onClick={resume.onContinue}>배부 입력 계속</button> : !dispatchIds.size ? <span role="status">{dispatchLimit === 1 ? "보유 수량이 있는 물품을 한 종류씩 선택하세요." : "보유 수량이 있는 물품을 선택하세요."}</span> : <>
         <details open={hasUnavailableDispatch || undefined}>
           <summary><span role="status">배부 선택 {dispatchIds.size}종</span></summary>
           <ul>{dispatchRows.map(({ id, row }) => <li key={id}>
@@ -584,7 +625,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
           {dispatchIds.size > 1 && <button type="button" disabled={!canSelectDispatch} onClick={clearDispatchSelection}>배부 선택 해제</button>}
         </details>
         <button type="button" className="si-primary" disabled={!canStartDispatch}
-          onClick={() => { if (canStartDispatch) onDispatch?.([...dispatchIds]); }}>선택 물품 배부</button>
+          onClick={() => { if (canStartDispatch) openDispatch([...dispatchIds]); }}>배부 내용 입력</button>
         {hasUnavailableDispatch && <p role="alert">배부할 수 없는 물품을 선택 목록에서 제거하세요.</p>}
       </>}
       {dispatchMessage && <p role="status">{dispatchMessage}</p>}
@@ -610,16 +651,16 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     {(hasGroups || filtered.length > 0) && <div className="si-stock-list" {...drag.listProps}>
 
       {view === "all" && rowList(filtered)}
-      {view === "purpose" && <InventoryGroupPage key={groupPageKey} groups={purposeGroups} title="용도분류" reveal={revealed?.kind === "purpose" ? revealed.value : undefined}>
+      {view === "purpose" && <InventoryGroupPage key={groupPageKey} groups={purposeGroups} title="용도분류" reveal={revealed?.kind === "purpose" ? revealed.value : anchor?.purposeId ?? undefined}>
         {([id, group], index) => <StockDisclosure key={JSON.stringify([query, id])} className="si-stock-location si-stock-purpose"
           reveal={revealed?.kind === "purpose" && revealed.value === id ? revealed.id : undefined}
-          containerProps={dropProps("purpose", id)} initialOpen={expandMatches || id === firstPurposeId || index === 0 && !!group.items.length}
+          containerProps={dropProps("purpose", id)} initialOpen={expandMatches || anchor?.purposeId === id || id === firstPurposeId || index === 0 && !!group.items.length}
           summary={<><strong>{group.name}</strong><span>{group.items.length}종</span></>}>
           {() => group.items.length ? rowList(group.items, group.name) : <p className="si-stock-empty-group">이 용도로 지정한 물품이 없습니다.</p>}
         </StockDisclosure>}</InventoryGroupPage>}
-      {view === "location" && <InventoryGroupPage key={groupPageKey} groups={locations} title="보관 위치" reveal={revealed?.kind === "location" ? revealed.value : undefined}>
+      {view === "location" && <InventoryGroupPage key={groupPageKey} groups={locations} title="보관 위치" reveal={revealed?.kind === "location" ? revealed.value : anchor?.item.data.location.trim()}>
         {([name, items], index) => <StockDisclosure key={JSON.stringify([query, name])}
-        className="si-stock-location" reveal={revealed?.kind === "location" && revealed.value === name ? revealed.id : undefined} containerProps={dropProps("location", name)} initialOpen={expandMatches || index === 0}
+        className="si-stock-location" reveal={revealed?.kind === "location" && revealed.value === name ? revealed.id : undefined} containerProps={dropProps("location", name)} initialOpen={expandMatches || index === 0 || anchor?.item.data.location.trim() === name}
         summary={<><small>위치</small><GroupName level="위치" name={name || "기타 위치"} edit={writable ? () => setEditor({
           action: "rename", kind: "location", value: name, revision: snapshot.revision,
           count: rows.filter(row => row.item.data.location.trim() === name).length,
@@ -628,12 +669,12 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
       </StockDisclosure>}</InventoryGroupPage>}
       {categoryTree && <InventoryGroupPage key={groupPageKey} groups={sortGroups(categoryTree)} title="관" reveal={revealedPath?.gwan}>
         {([gwan, g], index) =>
-        <StockDisclosure className="si-stock-gwan" reveal={revealedPath?.gwan === gwan ? revealed?.id : undefined} key={JSON.stringify([query, gwan])} containerProps={dropProps("category", categoryForSave({ gwan, hang: "", mok: "" }))} initialOpen={expandMatches || index === 0}
+        <StockDisclosure className="si-stock-gwan" reveal={revealedPath?.gwan === gwan ? revealed?.id : undefined} key={JSON.stringify([query, gwan])} containerProps={dropProps("category", categoryForSave({ gwan, hang: "", mok: "" }))} initialOpen={expandMatches || index === 0 || anchor?.category.gwan === gwan}
           summary={<><small>관</small>{categoryName({ ...emptyCategory(), gwan }, "gwan")}<span>{g.count}종</span></>}>
           {() => !g.children.size ? <p className="si-stock-empty-group">분류된 물품이 없습니다.</p> :
           <InventoryGroupPage groups={sortGroups(g.children)} title={(gwan || "관 미지정") + " 하위 항"} reveal={revealedPath?.gwan === gwan ? revealedPath.hang : undefined}>
           {([hang, h], index) =>
-            <StockDisclosure className="si-stock-hang" reveal={revealedPath?.gwan === gwan && revealedPath.hang === hang ? revealed?.id : undefined} key={hang} containerProps={dropProps("category", categoryForSave({ gwan, hang, mok: "" }))} initialOpen={expandMatches || index === 0}
+            <StockDisclosure className="si-stock-hang" reveal={revealedPath?.gwan === gwan && revealedPath.hang === hang ? revealed?.id : undefined} key={hang} containerProps={dropProps("category", categoryForSave({ gwan, hang, mok: "" }))} initialOpen={expandMatches || index === 0 || anchor?.category.gwan === gwan && anchor.category.hang === hang}
               summary={<><small>항</small>{categoryName({ gwan, hang, mok: "" }, "hang")}<span>{h.count}종</span></>}>
               {() => !h.children.size ? <p className="si-stock-empty-group">분류된 물품이 없습니다.</p> :
               <InventoryGroupPage groups={sortGroups(h.children)} title={(hang || "항 미지정") + " 하위 목"} reveal={revealedPath?.gwan === gwan && revealedPath.hang === hang ? revealedPath.mok : undefined}>
@@ -641,7 +682,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
                 const path = { gwan, hang, mok };
                 const value = categoryForSave(path);
                 const showDestination = revealed?.kind === "category" && revealed.value === value;
-                return <StockDisclosure key={mok} className="si-stock-leaf" initialOpen={expandMatches || !closedLeaves.current.has(value) && (smallResult || index === 0)}
+                return <StockDisclosure key={mok} className="si-stock-leaf" initialOpen={expandMatches || !!anchor && categoryForSave(anchor.category) === value || !closedLeaves.current.has(value) && (smallResult || index === 0)}
                   reveal={showDestination ? revealed.id : undefined} containerProps={dropProps("category", value)}
                   onOpenChange={open => {
                     if (query) return;

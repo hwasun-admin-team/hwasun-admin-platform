@@ -48,10 +48,15 @@ export const inspectionDate = (value?: string) => {
 };
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="si-field"><span>{label}</span>{children}</label>;
 
-export function ProductLabelOption({ w, id }: { w: SmartInventoryWorkspace; id: string }) {
+export function ProductLabelOption({ w, id, local }: {
+  w: SmartInventoryWorkspace; id: string; local?: { checked: boolean; onChange: (checked: boolean) => void };
+}) {
   return <label className="admin-check-action">
-    <input id={id} type="checkbox" disabled={w.locked()} checked={w.ui.includeProductLabels}
-      onChange={event => { w.ui.includeProductLabels = event.target.checked; w.notify(); }} />
+    <input id={id} type="checkbox" disabled={w.locked()} checked={local?.checked ?? w.ui.includeProductLabels}
+      onChange={event => {
+        if (local) local.onChange(event.target.checked);
+        else { w.ui.includeProductLabels = event.target.checked; w.notify(); }
+      }} />
     제품 부착용 라벨도 인쇄
   </label>;
 }
@@ -98,7 +103,7 @@ export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventor
     <FieldCamera w={w} mode="inspect" /><CodeInput w={w} mode="inspect" />
     <div className="si-check-summary"><strong>이번에 확인한 품목 {f.checked.length}종</strong><span>스캔 횟수는 물리적인 물품 개수가 아닙니다.</span></div>
     {!!f.checked.length && <ul className="si-inspection-list">{f.checked.map(row => <li key={row.itemId}><strong>{row.name}</strong><span>검수일 {inspectionDate(row.checkedAt)}</span></li>)}</ul>}
-    <p className="si-help">등록되지 않은 코드는 검수 완료로 처리하지 않습니다. 신규 물품은 입고 검수의 간단추가에서 확인하세요.</p>
+    <p className="si-help">등록되지 않은 코드는 검수 완료로 처리하지 않습니다. 신규 물품은 물품 등록에서 확인하세요.</p>
   </section>;
   const d = f.label, labels = (s.labels ?? []).filter(row => row.itemId === d.itemId);
   const selected = labels.find(row => row.id === d.id);
@@ -120,12 +125,13 @@ export function InventoryFieldPanel({ workspace: w }: { workspace: SmartInventor
 
 export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventoryWorkspace }) {
   const q = w.ui.field.quick, state = w.viewState();
+  const saving = state.busy && !!state.pendingRequestId;
   const draftLocked = w.draftLocked(state) || !w.canWrite();
   const locked = draftLocked || !!state.resolving || !!q.pendingCode;
   const tracksExpiry = Array.isArray(w.snapshot()?.stockExpiries);
   const edit = (line: QuickInventoryLine, key: "spec" | "unit" | "category" | "location" | "unitPrice", label: string, type = "text") => <Field label={label}><input type={type} value={line[key]} readOnly={!!line.itemId && ["spec", "unit", "location"].includes(key)} min={key === "unitPrice" ? 0 : undefined} step={type === "number" ? 1 : undefined} maxLength={key === "category" ? 80 : 200} placeholder={key === "category" ? "관 > 항 > 목 또는 목 이름" : undefined} data-quick-category={key === "category" ? line.key : undefined} onChange={event => { line[key] = event.target.value; w.notify(); }} /></Field>;
   return <section className="si-quick" aria-label="스캔 간단 입고">
-    <div className="si-panel-heading"><h2>신규상품 간단추가</h2><button type="button" disabled={locked} onClick={() => w.closeQuickReceive()}>증빙 입고로 돌아가기</button></div>
+    <div className="si-panel-heading"><h2>간편 물품 등록</h2><button type="button" disabled={locked} onClick={() => w.closeQuickReceive()}>증빙 입고로 돌아가기</button></div>
     <div className="si-quick-toolbar">
       <label className="admin-switch-action">
         <span>연속 스캔</span><strong aria-hidden="true">{q.eachCategory ? "꺼짐" : "켜짐"}</strong>
@@ -170,6 +176,7 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
       const nameId = "si-quick-name-" + line.key;
       const quantityId = nameId + "-quantity";
       const quantity = line.quantity || "미입력";
+      const unit = line.unit.trim() || "단위 미입력";
       return <article className="si-receipt-line si-quick-line" key={line.key} data-quick-code={line.code} data-awaiting-category={line.key === q.waitingKey}>
         <header className={line.manual ? "si-manual-header" : undefined}>
           <strong>{index + 1}행</strong>
@@ -206,11 +213,11 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
               }} />
             {line.manual.error && <small className="si-quick-field-error" id={nameId + "-code-error"}>{line.manual.error}</small>}
           </div>}
-          <button type="button" className="si-quick-quantity" aria-label={`${index + 1}행 입고 수량 ${quantity} 수정`}
+          <button type="button" className="si-quick-quantity" aria-label={`${index + 1}행 입고 수량 ${quantity} ${unit} 수정`}
             aria-controls={quantityId} aria-describedby={line.quantityInvalid ? quantityId + "-error" : undefined}
             disabled={locked} data-invalid={line.quantityInvalid || undefined}
             onClick={() => w.focusQuickQuantity(line)}>
-            <span>수량</span><span className="si-quick-quantity-value">{quantity}</span>
+            <span>수량</span><span className="si-quick-quantity-value">{quantity} {unit}</span>
             {line.quantityInvalid && <span aria-hidden="true">!</span>}
           </button>
           <button type="button" className="si-quick-details-toggle" aria-expanded={!!line.expanded}
@@ -233,6 +240,7 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
           </div>
           <div className="si-line-grid">
             {edit(line, "category", "구분(분류)")}{edit(line, "spec", "규격(미기재 가능)")}
+            <span className="si-quick-item-context" aria-hidden="true">{line.name.trim() || "물품명 미입력"}</span>
             <div className="si-field si-quick-quantity-field">
               <label htmlFor={quantityId}>입고 수량</label>
               <input id={quantityId} type="number" inputMode="numeric" required min={1} max={1_000_000} step={1} value={line.quantity}
@@ -256,16 +264,18 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
       </article>;
     })}</div>
     {q.lines.length >= 100 && <p className="si-help">100품목까지 추가했습니다. 입고를 확정한 뒤 이어서 등록하세요.</p>}
-    <div className="si-form-grid si-receive-meta"><Field label="간단추가 입고일"><input id="si-quick-date" type="date" value={q.date} onChange={event => { q.date = event.target.value; w.notify(); }} /></Field><Field label="간단추가 메모"><input id="si-quick-notes" maxLength={1000} value={q.notes} onChange={event => { q.notes = event.target.value; w.notify(); }} /></Field></div>
+    <div className="si-form-grid si-receive-meta"><Field label="입고일"><input id="si-quick-date" type="date" value={q.date} onChange={event => { q.date = event.target.value; w.notify(); }} /></Field><Field label="입고 메모"><input id="si-quick-notes" maxLength={1000} value={q.notes} onChange={event => { q.notes = event.target.value; w.notify(); }} /></Field></div>
     <div className="si-quick-confirmation">
       <label className="admin-check-action">
         <input id="si-quick-product-option" type="checkbox" checked={q.printProducts} disabled={locked}
           onChange={event => { q.printProducts = event.target.checked; w.notify(); }} />
         제품 부착용 라벨도 인쇄
       </label>
-      <button id="si-quick-save" className="si-primary si-large" type="button"
+      {!q.lines.length && <span className="si-guide">스캔하거나 ‘입력해서 추가’로 물품을 넣으세요.</span>}
+      <button id="si-quick-save" className="si-primary si-large" type="button" aria-busy={saving || undefined}
         disabled={locked || !q.lines.length || !!q.voiceRow} onClick={() => void w.saveQuickReceive()}>
-        꼭! 입고확정 누르기.
+        {saving ? "입고 저장 중…"
+          : q.printProducts ? "입고 확정 · 인쇄 창 열기" : "입고 확정 · 라벨 PDF 받기"}
       </button>
     </div>
     </fieldset>
