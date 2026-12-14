@@ -14,7 +14,13 @@ export function referenceId(ref: WorkflowFileReference) { return ref.sourceCaseI
 // Collect only this case's materials, linked work and explicit references. A category
 // query can include unrelated cases with the same step titles.
 async function collectPriorFiles(source: Source, api: FilesApi, flow: Flow) {
-  const [files, links, references] = await Promise.all([api.list(source.id), flow(source.id), api.listReferenceFiles(source.dutyId)]);
+  const [files, links, references, stageReferences] = await Promise.all([
+    api.list(source.id), flow(source.id), api.listReferenceFiles(source.dutyId),
+    api.stageReferences(source.id).catch(problem => {
+      if (problem instanceof SharedDutyError && problem.code === "access") throw problem;
+      return undefined;
+    }),
+  ]);
   const rows = new Map<string, PriorFile>();
   function add(file: StaffWorkflowFile, path: string, reference = false) {
     const key = staffWorkflowOriginalKey(file);
@@ -35,7 +41,11 @@ async function collectPriorFiles(source: Source, api: FilesApi, flow: Flow) {
     }
   }
   for (const row of references) add(row.file, "참고 자료 · " + row.sourceTitle, true);
-  return [...rows.values()];
+  for (const row of stageReferences?.items ?? []) {
+    const stage = source.steps.find(step => step.key === row.stepKey);
+    if (stage) add(row.file, stage.title + " › 참고 자료 · " + row.sourceTitle);
+  }
+  return { items: [...rows.values()], partial: !stageReferences };
 }
 
 export function PriorWorkflowFiles({ source, api, flow, selected, existing, change, children }: {
@@ -45,6 +55,7 @@ export function PriorWorkflowFiles({ source, api, flow, selected, existing, chan
   const [rows, setRows] = useState<PriorFile[]>();
   const [error, setError] = useState("");
   const [removed, setRemoved] = useState(false);
+  const [partial, setPartial] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
@@ -60,8 +71,11 @@ export function PriorWorkflowFiles({ source, api, flow, selected, existing, chan
   useEffect(() => {
     const seq = ++generation.current;
     setError(""); setRows(undefined); setBusy(false); setRemoved(false);
-    void collectPriorFiles(source, api, flow).then(items => {
-      if (generation.current === seq) setRows(items);
+    setPartial(false);
+    void collectPriorFiles(source, api, flow).then(({ items, partial }) => {
+      if (generation.current !== seq) return;
+      setPartial(partial);
+      setRows(items);
     }).catch(problem => { if (generation.current === seq) fail(problem); });
     return () => { generation.current++; };
   }, [source, api, flow, retry]);
@@ -80,19 +94,21 @@ export function PriorWorkflowFiles({ source, api, flow, selected, existing, chan
   const options = rows?.filter(row => !manual.has(staffWorkflowOriginalKey(row.file))) ?? [];
   const all = options.map(({ file }) => ({ sourceCaseId: file.originalCaseId ?? file.caseId, fileId: file.originalFileId ?? file.id }));
   useEffect(() => {
-    if (!rows || !selected.length) return;
+    if (!rows || partial || !selected.length) return;
     const available = new Set(rows.map(row => staffWorkflowOriginalKey(row.file)));
     const retained = selected.filter(ref => available.has(referenceId(ref)));
     if (retained.length !== selected.length) {
       update.current(retained);
       setRemoved(true);
     }
-  }, [rows, selected]);
+  }, [rows, selected, partial]);
   return <section className="sw-prior-files" aria-label="이전 자료 연결">
     <div className="sw-composer-heading"><h4>참고 자료 연결</h4>
       <span role="status">{rows ? rows.length + "개 중 " : ""}{selected.length}개 선택</span></div>
     {!rows && !error && <p role="status">연결할 수 있는 자료를 확인하고 있습니다.</p>}
-    {rows?.length === 0 && <p>이 업무에서 연결할 수 있는 자료가 없습니다.</p>}
+    {rows?.length === 0 && !partial && <p>이 업무에서 연결할 수 있는 자료가 없습니다.</p>}
+    {partial && <p role="status">단계에 연결된 자료를 불러오지 못했습니다. <button type="button"
+      onClick={() => setRetry(n => n + 1)}>단계 자료 다시 조회</button></p>}
     {!!rows?.length && <p>선택한 원본만 참고 자료로 연결합니다. 열람 권한은 그대로 유지됩니다.</p>}
     {error && <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>다시 조회</button></p>}
     {removed && <p role="alert">이전 업무에서 더 이상 확인되지 않는 자료를 선택에서 제외했습니다.</p>}

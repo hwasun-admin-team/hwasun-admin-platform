@@ -108,6 +108,9 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         return route.fallback();
       case "portal_staff_workflow_material_library_v1":
         return route.fulfill({ json: { sections: [], items: [], hasMore: false } });
+      case "portal_staff_workflow_stage_references_v1":
+        if(body.p_command.op!=="list")throw new Error("Unexpected stage reference command");
+        return route.fulfill({json:{items:[],canEdit:owner||manager}});
       case "portal_staff_workflow_stage_memos_v1":
         return route.fulfill({ json: { memos: [] } });
       case "portal_staff_workflow_help_history_v1":

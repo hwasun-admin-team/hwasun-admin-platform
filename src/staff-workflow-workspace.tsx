@@ -5,6 +5,7 @@ import { WorkflowArchiveMaterials } from "./workflow-archive-materials";
 import { seoulToday } from "./directory-presentation";
 import { CaseFiles, StageMaterialShelf } from "./workflow-stage-material-shelf";
 import { CalendarDrawerDraftContext, type CalendarDraftRef, useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
+import { SavedStageReferences, useSavedStageReferences } from "./staff-workflow-saved-references";
 import { stageMaterials } from "./workflow-stage-materials";
 import { DutyStageProgressSummary, dutyStageSnapshot, type DutyDotTarget, type DutyStageSnapshot, type DutyStageTarget } from "./shared-duty-detail-overview";
 import { CalendarTimelineMaterials, type CalendarTimelineCompanion } from "./calendar-timeline-companion";
@@ -623,6 +624,8 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, dutyAtta
 
   const fileQuery = useRef(0);
   const [fileRevision, setFileRevision] = useState(0);
+  const references = useSavedStageReferences(fileApi,id,fileRevision,!!details && !readError);
+  const receivedServices = useMemo(()=>({files:fileApi,workflow:api,actorId:scope.userId}),[fileApi,api,scope.userId]);
   const refreshFiles = useCallback(() => {
     const revision = ++fileQuery.current;
     void fileApi.list(id).then(rows => {
@@ -1423,6 +1426,7 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, dutyAtta
                   onOpen={companion ? opener => { expandStage(step.key); companion.select({ stepKey: step.key }, opener, true); } : undefined}
                   onEdit={canEditStep(step) ? opener => openTimelineEditor({ kind: "editStep", step }, opener) : undefined} />
                 {stageBadges(step)}
+                {references.data?.items.some(row=>row.stepKey===step.key) && <small>참고 자료 {references.data.items.filter(row=>row.stepKey===step.key).length}건</small>}
                 {(receivedStage || (!expanded && step.subtasks?.some(dot => receivedDotKeys.has(dot.key)))) &&
                   <small className="workflow-help-direction">{receivedStage ? "받은 요청" : "점 업무 받은 요청"}</small>}
                 {calendarDrawer && <div className="workflow-stage-summary-extras">
@@ -1440,6 +1444,10 @@ function WorkflowCaseDetail({ id, cases, tasks, allCases, api, fileApi, dutyAtta
                 </div>}
               </div>}
               <div id={panelId} className="workflow-stage-content" hidden={!expanded}>{expanded && <>
+              <CalendarDrawerDraftContext.Provider value={registerDotDraft}>
+                <SavedStageReferences services={receivedServices} record={snapshot} step={step} refs={references}
+                  locked={locked} onChanged={()=>{refreshFiles();onChanged();}} />
+              </CalendarDrawerDraftContext.Provider>
               {calendarDrawer && showStageFiles && <section id={uploaderId} className="workflow-calendar-uploader" aria-label={step.title + " 단계 자료함"}>
                 <header className="workflow-stage-shelf-heading">
                   <h5 tabIndex={-1} ref={shelfHeading}>단계 자료함</h5>
