@@ -58,10 +58,72 @@ test.describe("GPT review only", () => {
     return id;
   }
 
+
+  for (const marker of ["미확인", "확인 필요"]) test("distinguishes a held cell from an unprinted price: " + marker, async ({ page }) => {
+    const id = await prepare(page);
+    await result(page).fill([
+      heading, "공책\tA5\t2\t개\t미기재\t6000", "연필\tHB\t2\t개\t" + marker + "\t6000",
+      "#대조 원본=2 상품합계=12000 결제=12000 운임포함=아니오",
+    ].join("\n"));
+    await apply(page).click();
+    const totals = page.locator("#si-gpt-totals");
+    const check = page.locator("#si-gpt-reviewed");
+    const held = async () => {
+      await expect(price(page, 1)).toHaveValue("");
+      await expect(quantity(page, 1)).toHaveValue("2");
+      await expect(warning(page, 1)).toHaveText("!");
+      await expect(rows(page).nth(1).getByText("계산 단가")).toHaveCount(0);
+      await expect(price(page, 1)).toHaveAttribute("placeholder", "미확인");
+      await expect(price(page, 1)).toHaveAttribute("aria-invalid", "true");
+      await expect(price(page, 1)).toHaveAccessibleDescription("GPT 단가 확인 필요");
+      await expect(page.locator(".si-gpt-notices")).toContainText(marker);
+      await expect(check).not.toBeChecked();
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+    };
+    await expect(price(page, 0)).toHaveValue("3000");
+    await expect(rows(page).first().getByText("계산 단가")).toBeVisible();
+    await expect(totals).toContainText("단가 자동 계산 1행");
+    await held();
+    await page.locator("#si-gpt-price-undo").click();
+    await expect(price(page, 0)).toHaveValue("");
+    await held();
+    await page.locator("#si-gpt-price-preview").click();
+    await page.locator("#si-gpt-price-fill").click();
+    await expect(price(page, 0)).toHaveValue("3000");
+    await held();
+    await check.check();
+    await expect(price(page, 1)).toHaveValue("");
+    await expect(warning(page, 1)).toHaveText("!");
+    await checkDraft(page, id);
+  });
+
+  test("excludes the disputed price from automatic calculations, undo and reapplication", async ({ page }) => {
+    const id = await prepare(page);
+    const text = "확인 필요 | 1행 | 단가 | 2쪽 하단이 흐립니다.";
+    await result(page).fill([
+      heading, "검정 볼펜\t가는촉\t2\t개\t1000\t2000", "색연필\t12색\t2\t세트\t미기재\t3000",
+      "", text, "#대조 원본=2 미판독=0 상품합계=5000 배송비=500 할인=100 결제=5400 운임포함=아니오",
+    ].join("\n"));
+    await expect(page.locator("#si-gpt-preview")).toContainText("주의 1건");
+    await apply(page).click();
+    await expect(page.locator(".si-gpt-notices")).toContainText(text);
+    await expect(page.locator("#si-gpt-totals")).toContainText("5,400원");
+    await expect(price(page, 0)).toHaveValue("");
+    await expect(price(page, 1)).toHaveValue("1500");
+    await page.locator("#si-gpt-price-undo").click();
+    await expect(price(page, 1)).toHaveValue("");
+    await page.locator("#si-gpt-price-preview").click();
+    await page.locator("#si-gpt-price-fill").click();
+    await expect(price(page, 0)).toHaveValue("");
+    await expect(price(page, 1)).toHaveValue("1500");
+    await expect(page.locator("#si-gpt-reviewed")).not.toBeChecked();
+    await checkDraft(page, id);
+  });
+
   test("fills exact missing prices on import and preserves manual edits on undo and reapply", async ({ page }) => {
     const id = await prepare(page);
     await result(page).fill([
-      heading, "검정 볼펜\t가는촉\t2\t개\t미확인\t2000", "색연필\t12색\t2\t세트\t미확인\t3000",
+      heading, "검정 볼펜\t가는촉\t2\t개\t미기재\t2000", "색연필\t12색\t2\t세트\t미기재\t3000",
       "#대조 원본=2 미판독=0 상품합계=5000 배송비=500 할인=100 결제=5400 운임포함=아니오",
     ].join("\n"));
     await expect(page.locator("#si-gpt-preview")).toContainText("품목 2행");
@@ -97,7 +159,7 @@ test.describe("GPT review only", () => {
   test("withholds exact division when the line amount includes freight", async ({ page }) => {
     const id = await prepare(page);
     await result(page).fill([
-      heading, "공책\tA5\t2\t권\t미확인\t2500",
+      heading, "공책\tA5\t2\t권\t미기재\t2500",
       "#대조 원본=1 미판독=0 상품합계=2000 배송비=500 할인=0 결제=2500 운임포함=예",
     ].join("\n"));
     await apply(page).click();
@@ -112,10 +174,10 @@ test.describe("GPT review only", () => {
     const id = await prepare(page);
     await result(page).fill([
       heading,
-      "공책\tA5\t3\t권\t미확인\t1000",
+      "공책\tA5\t3\t권\t미기재\t1000",
       "수첩\tA6\t미확인\t권\t500\t1000",
       "지우개\t대형\t2\t미확인\t500\t1000",
-      "볼펜\t검정\t2\t개\t미확인\t2000",
+      "볼펜\t검정\t2\t개\t미기재\t2000",
       "#대조 원본=4 미판독=0 상품합계=5000 배송비=미확인 할인=미확인 결제=미확인",
     ].join("\n"));
     await apply(page).click();
@@ -235,6 +297,9 @@ test.describe("GPT clipboard review", () => {
     expect(requestId(prompt)).toBe(requestId(copied.text));
     for (const text of [prompt, copied.text]) {
       expect(text).toContain(heading);
+      expect(text).toContain("불확실한 숫자 칸은 반드시 비워");
+      expect(text).toContain("확인 필요 | 1행 | 수량·단가 |");
+      expect(text).toContain("단가가 원본에 없을 때만 ‘미기재’");
       for (const privateValue of [name, id!, "합성공급상점", "2031-04-09", "합성-비공개-입력", "검정 볼펜"]) {
         expect(text).not.toContain(privateValue);
       }
@@ -243,6 +308,24 @@ test.describe("GPT clipboard review", () => {
     await expect(result(page)).toHaveValue("합성-비공개-입력");
     expect((await clipboard(page)).reads).toBe(0);
     expect(await activity(page)).toEqual(idle);
+  });
+
+  test("retains a free-text warning on clipboard import and asks for the original before acknowledgement", async ({ page }) => {
+    const warning = "1행 수량과 단가가 불확실합니다.";
+    await put(page, [secondTable, "#대조 상품합계=4800 운임포함=아니오", "", warning].join("\n"));
+    await page.locator("#si-gpt-fetch").click();
+    await expect(item(page)).toHaveValue("공책");
+    await expect(quantity(page)).toHaveValue("");
+    await expect(page.locator(".si-gpt-notices")).toContainText(warning);
+    const ack = page.locator("#si-gpt-reviewed");
+    await expect(ack).toBeDisabled();
+    const { id } = await attach(page);
+    await expect(ack).toBeEnabled();
+    await expect(ack).not.toBeChecked();
+    await expect(page.locator(".si-gpt-notices")).toContainText(warning);
+    await expect(quantity(page)).toHaveValue("");
+    await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+    await checkDraft(page, id);
   });
 
   test("fetches an unnumbered reply directly into the attached PDF review", async ({ page }) => {
@@ -575,5 +658,75 @@ test("blocked clipboard access offers a manual request and switching institution
   await expect(apply(page)).toBeDisabled();
   await expect(page.locator("body")).not.toContainText(file.name);
   expect(await activeId(page)).toBeNull();
+  expect(await activity(page)).toEqual(idle);
+});
+
+test("a disputed quantity and price leave the review empty even if they add up, and review never confirms receipt", async ({ page }) => {
+  await openInventoryEvidence(page);
+  const file = await syntheticReleaseStatement();
+  const primary = await page.locator("#si-evidence-heading").boundingBox();
+  const optional = await page.locator("#si-gpt-choose").boundingBox();
+  expect(primary && optional && primary.y < optional.y).toBe(true);
+  await page.locator("#si-gpt-file").setInputFiles(file);
+  await openResult(page, file.name);
+  const text = "1행 수량과 단가가 불확실합니다.";
+  await result(page).fill(secondTable + "\n\n" + text);
+  await apply(page).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(quantity(page)).toHaveValue("");
+  await expect(rows(page).first().getByLabel("단가(선택)", { exact: true })).toHaveValue("");
+  const notice = page.locator(".si-gpt-notices");
+  await expect(notice).toContainText(text);
+  await expect(notice).toContainText("1행 · 수량·단가 비워 둠");
+  const check = notice.getByRole("checkbox");
+  const advance = page.getByRole("button", { name: "입고 확정 단계로" });
+  await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await page.locator("#oi-purchase-vendor").fill("합성공급상점");
+  await quantity(page).fill("2");
+  await expect(advance).toBeDisabled();
+  await check.check();
+  await expect(advance).toBeEnabled();
+  await quantity(page).fill("3");
+  await expect(check).not.toBeChecked();
+  await expect(advance).toBeDisabled();
+  await check.check();
+  await advance.click();
+  await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "라벨 없이 입고 확정", exact: true })).toBeDisabled();
+  expect(await activity(page)).toEqual(idle);
+});
+
+test("free notes added to the same sheet cannot be silently treated as a duplicate or follow another original", async ({ page }) => {
+  await openInventoryEvidence(page);
+  const file = await syntheticReleaseStatement();
+  const next = { ...file, name: "두번째-증빙.pdf" };
+  await page.locator("#si-gpt-file").setInputFiles([file, next]);
+  await selectDocument(page, file.name);
+  await openResult(page, file.name);
+  await result(page).fill(secondTable);
+  await apply(page).click();
+  const text = "※ 일부 수량의 확인이 필요합니다. <strong>검수</strong>";
+  const notice = page.locator(".si-gpt-notices");
+  await openResult(page, file.name);
+  await result(page).fill(secondTable + "\n\n" + text);
+  page.once("dialog", dialog => dialog.accept());
+  await apply(page).click();
+  await expect(notice).toContainText(text);
+  await expect(notice).toContainText("대상 미지정");
+  await expect(quantity(page)).toHaveValue("4");
+  await page.locator("#oi-purchase-date").fill("2031-04-09");
+  await page.locator("#oi-purchase-vendor").fill("합성공급상점");
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  await selectDocument(page, next.name);
+  await expect(notice).toHaveCount(0);
+  await selectDocument(page, file.name);
+  await expect(notice).toContainText(text);
+  await expect(notice.getByRole("checkbox")).not.toBeChecked();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#si-restore").click();
+  await expect(notice).toHaveCount(0);
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#si-restore").click();
+  await expect(notice).toContainText(text);
   expect(await activity(page)).toEqual(idle);
 });

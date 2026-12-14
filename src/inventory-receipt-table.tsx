@@ -9,6 +9,7 @@ import "./inventory-receipt-table.css";
 type ReceiptRow = {
   fromGpt?: boolean;
   gptCalculated?: string;
+  gptCaution?: boolean;
   key: string; itemId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string;
   location: string; category: string; unitSuggested?: boolean; specNotPrinted?: boolean; evidence?: InventoryLineEvidence;
 };
@@ -72,7 +73,7 @@ function RowAmount({ line }: { line: ReceiptRow }) {
     <strong>{total !== null ? won(total) : product === null ? "계산 대기" : "계산 확인"}</strong>
     {original !== null ? <small>{line.fromGpt ? "GPT" : "원문"} {won(original)}</small>
       : receiptValueUnread(line.evidence, "lineAmount", original) &&
-        <small className="si-receipt-unread">{line.fromGpt ? "GPT 금액 미기재" : "원문 금액을 읽지 못함"}</small>}
+        <small className="si-receipt-unread">{line.fromGpt ? line.gptCaution ? "GPT 금액 확인 필요" : "GPT 금액 미기재" : "원문 금액을 읽지 못함"}</small>}
     {differs && <small className={matchesSupply ? undefined : "si-sheet-difference"}>
       {matchesSupply ? "공급가액 일치" : "차이 " + won(Math.abs(total - original))}
     </small>}
@@ -149,7 +150,10 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
             const unread = (field === "name" || field === "spec" || numeric) &&
               (field !== "spec" || !line.specNotPrinted) && receiptValueUnread(line.evidence, field, line[field]);
             const unreadId = prefix + field + "-unread";
-            const unreadLabel = line.fromGpt ? "GPT " + inventorySheetLabels[field] + " 미기재" : "원문에서 읽지 못함";
+            const disputed = line.fromGpt && line.gptCaution && numeric;
+            const unreadLabel = line.fromGpt
+              ? "GPT " + inventorySheetLabels[field] + (disputed ? " 확인 필요" : " 미기재")
+              : "원문에서 읽지 못함";
             // Replenishments keep the existing identity, specification and storage location.
             if (line.itemId && (field === "spec" || field === "location")) {
               return <><span className="si-sheet-linked-name">{line[field] || "미기재"}</span>
@@ -168,7 +172,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   aria-describedby={unread ? unreadId : pending && warning ? prefix + "warning" : undefined}
                   data-review={pending || undefined}
                   required={field === "name" || field === "category"}
-                  disabled={locked} placeholder={fieldPlaceholders[field]} value={line[field]}
+                  disabled={locked} placeholder={disputed && field === "unitPrice" ? "미확인" : fieldPlaceholders[field]} value={line[field]}
                   onBlur={field === "name" || field === "spec" ? () => onFinishIdentity(line.key) : undefined}
                   onChange={event => onEdit(line.key, field, event.target.value)} />;
             return <>
@@ -191,7 +195,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                 {line.unitSuggested && <small>단위 제안</small>}
               </> : line.unit ? <small>{line.unit}{line.unitSuggested && " · 제안"}</small> :
                 receiptValueUnread(line.evidence, "unit", line.unit) &&
-                  <small className="si-receipt-unread">{line.fromGpt ? "GPT 단위 미기재" : "단위를 읽지 못함"}</small>)}
+                  <small className="si-receipt-unread">{line.fromGpt ? line.gptCaution ? "GPT 단위 확인 필요" : "GPT 단위 미기재" : "단위를 읽지 못함"}</small>)}
               {(expanded || activeScan) && !scanDisabledReason && onScanCell && <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
                 aria-controls="si-receipt-region-workspace" aria-pressed={activeScan?.lineKey === line.key && activeScan.field === field}
                 title={scanLabel}
