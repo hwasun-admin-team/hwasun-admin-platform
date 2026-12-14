@@ -22,6 +22,24 @@ function target(): ReviewTarget {
 }
 
 describe("read-only receiving review sheet", () => {
+  it("prints calculated and unresolved GPT prices separately without the reader's free text", () => {
+    const draft = source();
+    const row = { ...line(), fromGpt: true };
+    const priced = { ...row, gptCalculated: "3000", unitPrice: "3000",
+      evidence: { ...row.evidence!, lineAmount: 6000, unitPriceSource: "derived" as const } };
+    const held = { ...row, gptCaution: true, unitPrice: "",
+      evidence: { ...row.evidence!, lineAmount: 6000, unitPriceSource: "missing" as const } };
+    draft.lines = [priced, held, { ...row, unitPrice: "" }];
+    const before = structuredClone(draft);
+    const result = receiptReviewSheet(draft);
+    expect(result.rows[0]).toMatchObject({ price: "3,000 (계산)", total: "6,000", original: "6,000" });
+    expect(result.rows[1]).toMatchObject({ price: "확인 필요", total: "확인 전", original: "6,000", check: ["단가 확인"] });
+    expect(result.rows[2].price).toBe("미기재");
+    expect(result.flagged).toBe(1);
+    expect(JSON.stringify(result)).not.toMatch(/private-source-message|private-source-name/u);
+    expect(draft).toEqual(before);
+  });
+
   it("keeps order, original row, printed serial and amount separate from edits without a second read", () => {
     const draft = source();
     draft.lines = [{ ...line(), name: "색종이 묶음", unitPrice: "1100", acquisitionDate: "2030-04-01" }, line()];
