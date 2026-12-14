@@ -102,5 +102,28 @@ test("draws personal teaching ink across cards and empty space, reloads it, and 
     await search.fill("");
     await expect(strokes).toHaveCount(2);
     expect(writes).toEqual([]);
+
+    // Returning from the top layer must not steal a new search selection.
+    await search.fill("합성 빈 강의판 507");
+    await expect(strokes).toHaveCount(1); // The stroke just drawn on this filtered board.
+    await map.getByRole("button", { name: "전체보기", exact: true }).click();
+    await expect(full.locator("g[data-stroke-id]")).toHaveCount(1);
+    await full.evaluate(root => {
+      const observer = new MutationObserver(() => {
+        if (root.hasAttribute("data-full-view")) return;
+        observer.disconnect();
+        const input = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+        input.focus();
+        input.select();
+      });
+      observer.observe(root, { attributes: true, attributeFilter: ["data-full-view"] });
+    });
+    await full.getByRole("button", { name: "전체보기 종료", exact: true }).click();
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(search).toHaveValue("");
+    await expect(strokes).toHaveCount(2);
+    expect(writes).toEqual([]);
   } finally { await db.close(); }
 });
