@@ -37,6 +37,128 @@ async function selectDocument(page: Page, filename: string) {
   await expect.poll(() => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.workspace.ui.file?.name)).toBe(filename);
 }
 
+test.describe("GPT review only", () => {
+  const price = (page: Page, index: number) => rows(page).nth(index).getByLabel("단가(선택)", { exact: true });
+  const warning = (page: Page, index: number) => rows(page).nth(index).locator('[data-field="category"]')
+    .getByRole("button", { name: (index + 1) + "행 원본 확인", exact: true });
+
+  async function prepare(page: Page) {
+    await openInventoryEvidence(page);
+    const file = await syntheticReleaseStatement();
+    await page.locator("#si-gpt-file").setInputFiles(file);
+    await openResult(page, file.name);
+    const id = await activeId(page);
+    expect(id).toBeTruthy();
+    return id;
+  }
+
+  async function checkDraft(page: Page, id: string | null) {
+    await expect(page.locator(".si-receive")).toHaveAttribute("data-intake-stage", "review");
+    expect(await activeId(page)).toBe(id);
+    expect(await activity(page)).toEqual(idle);
+  }
+
+  test("previews totals and fills missing prices only on request, then preserves manual edits on undo", async ({ page }) => {
+    const id = await prepare(page);
+    await result(page).fill([
+      heading, "검정 볼펜\t가는촉\t2\t개\t미확인\t2000", "색연필\t12색\t2\t세트\t미확인\t3000",
+      "#대조 원본=2 미판독=0 상품합계=5000 배송비=500 할인=100 결제=5400",
+    ].join("\n"));
+    await expect(page.locator("#si-gpt-preview")).toContainText("품목 2행");
+    await expect(rows(page)).toHaveCount(0);
+    await apply(page).click();
+    await expect(rows(page)).toHaveCount(2);
+    const totals = page.locator("#si-gpt-totals");
+    await expect(totals).toContainText("5,000원");
+    await expect(totals).toContainText("5,400원");
+    await expect(totals).toContainText("2행 제외");
+    for (const i of [0, 1]) {
+      await expect(warning(page, i)).toHaveText("!");
+      await expect(price(page, i)).toHaveValue("");
+    }
+    await page.locator("#si-gpt-price-preview").click();
+    const fill = page.locator("#si-gpt-price-fill");
+    await expect(fill).toBeEnabled();
+    await expect(price(page, 0)).toHaveValue("");
+    await expect(price(page, 1)).toHaveValue("");
+    await fill.click();
+    await expect(price(page, 0)).toHaveValue("1000");
+    await expect(price(page, 1)).toHaveValue("1500");
+    await expect(totals).not.toContainText("2행 제외");
+
+    await price(page, 0).fill("1200");
+    await expect(rows(page).first().locator('[data-field="amount"]')).toContainText("차이 400원");
+    await expect(warning(page, 0)).toHaveText("!");
+    await page.locator("#si-gpt-price-undo").click();
+    await expect(price(page, 0)).toHaveValue("1200");
+    await expect(price(page, 1)).toHaveValue("");
+    await expect(totals).toContainText("1행 제외");
+    await checkDraft(page, id);
+  });
+
+  test("skips fractional prices and flags missing quantities and units for inline correction", async ({ page }) => {
+    const id = await prepare(page);
+    await result(page).fill([
+      heading,
+      "공책\tA5\t3\t권\t미확인\t1000",
+      "수첩\tA6\t미확인\t권\t500\t1000",
+      "지우개\t대형\t2\t미확인\t500\t1000",
+      "볼펜\t검정\t2\t개\t미확인\t2000",
+      "#대조 원본=4 미판독=0 상품합계=5000 배송비=미확인 할인=미확인 결제=미확인",
+    ].join("\n"));
+    await apply(page).click();
+    await expect(rows(page)).toHaveCount(4);
+    for (const i of [0, 1, 2, 3]) await expect(warning(page, i)).toHaveText("!");
+    await page.locator("#si-gpt-price-preview").click();
+    await page.locator("#si-gpt-price-fill").click();
+    await expect(price(page, 0)).toHaveValue("");
+    await expect(price(page, 1)).toHaveValue("500");
+    await expect(price(page, 2)).toHaveValue("500");
+    await expect(price(page, 3)).toHaveValue("1000");
+    await expect(quantity(page, 1)).toHaveValue("");
+    await quantity(page, 1).fill("2");
+    const unit = rows(page).nth(2).locator('[data-field="quantity"]').getByLabel("단위", { exact: true });
+    await expect(unit).toBeEditable();
+    await unit.fill("갑");
+    await expect(unit).toHaveValue("갑");
+    await expect(quantity(page, 2)).toHaveValue("2");
+    await expect(warning(page, 0)).toHaveText("!");
+    await checkDraft(page, id);
+  });
+
+  test("rejects malformed rows and wraps long names and specifications without losing text", async ({ page }) => {
+    const id = await prepare(page);
+    const malformed = heading + "\n공책\tA5\t3";
+    await result(page).fill(malformed);
+    await apply(page).click();
+    await expect(page.locator("#si-gpt-error")).toBeVisible();
+    await expect(result(page)).toHaveValue(malformed);
+    await expect(rows(page)).toHaveCount(0);
+    const name = "합성 교육용 색상별 양면 종이접기 활동 교재와 작품 보관용 투명 파일 묶음";
+    const spec = "대형 가로형 투명 표지와 손잡이 내부 칸막이 및 이름표 보관 주머니 포함";
+    await result(page).fill([heading, [name, spec, 2, "묶음", 1000, 2000].join("\t"), "색연필\t12색\t2\t세트\t1500\t3000"].join("\n"));
+    await expect(page.locator("#si-gpt-preview")).toContainText("2행");
+    await expect(page.locator("#si-gpt-error")).toHaveCount(0);
+    await apply(page).click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(item(page)).toHaveValue(name);
+    await expect(rows(page).first().getByLabel("규격(선택)", { exact: true })).toHaveValue(spec);
+    await price(page, 0).focus();
+    for (const [field, value] of [["name", name], ["spec", spec]]) {
+      const text = rows(page).first().locator('[data-field="' + field + '"] .si-sheet-wrapped > span');
+      await expect(text).toBeVisible();
+      await expect(text).toHaveText(value);
+      const lines = await text.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
+      });
+      expect(lines).toBeGreaterThan(1);
+    }
+    await checkDraft(page, id);
+  });
+});
+
 test("a pasted GPT table stays with its original PDF through review and one idempotent receipt", async ({ page }) => {
   await openInventoryEvidence(page);
   const file = await syntheticReleaseStatement();
