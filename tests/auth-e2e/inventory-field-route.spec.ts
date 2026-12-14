@@ -706,7 +706,14 @@ test.describe("field controls", () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.locator(".si-quick-details-toggle").tap();
     await expect(quantity).toBeHidden();
-    await expect(page.getByRole("button", { name: "1행 입고 수량 2 BOX 수정" })).toHaveText("수량2 BOX");
+    const collapsed = page.getByRole("button", { name: "1행 입고 수량 2 BOX 수정" });
+    await expect(collapsed).toHaveText("수량2 BOX");
+    await expect.poll(() => page.locator("#si-quick-save").evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return [rect.top + 2, rect.bottom - 2].every(y => button.contains(document.elementFromPoint(rect.left + rect.width / 2, y)));
+    })).toBe(true);
+    await expect(collapsed).toBeInViewport({ ratio: 1 });
+    await expect(name).toBeInViewport({ ratio: 1 });
     expect(api.attempts).toEqual([]);
     api.noUnexpected();
   });

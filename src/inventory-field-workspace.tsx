@@ -129,6 +129,19 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
   const draftLocked = w.draftLocked(state) || !w.canWrite();
   const locked = draftLocked || !!state.resolving || !!q.pendingCode;
   const tracksExpiry = Array.isArray(w.snapshot()?.stockExpiries);
+  function toggleDetails(line: QuickInventoryLine, button: HTMLButtonElement) {
+    line.expanded = !line.expanded;
+    w.notify();
+    if (line.expanded || line !== q.lines.at(-1) || !window.matchMedia("(max-width: 640px)").matches) return;
+    requestAnimationFrame(() => {
+      const save = button.closest(".si-quick")?.querySelector("#si-quick-save");
+      const bar = document.querySelector(".admin-mobile-nav")?.getBoundingClientRect();
+      if (!save?.isConnected || line.expanded || !bar?.height) return;
+      const { top, bottom } = save.getBoundingClientRect();
+      // Only reveal the covered edge. Keep focus on the row the user just folded.
+      if (top < bar.top && bottom > bar.top) window.scrollBy(0, bottom - bar.top + 8);
+    });
+  }
   const edit = (line: QuickInventoryLine, key: "spec" | "unit" | "category" | "location" | "unitPrice", label: string, type = "text") => <Field label={label}><input type={type} value={line[key]} readOnly={!!line.itemId && ["spec", "unit", "location"].includes(key)} min={key === "unitPrice" ? 0 : undefined} step={type === "number" ? 1 : undefined} maxLength={key === "category" ? 80 : 200} placeholder={key === "category" ? "관 > 항 > 목 또는 목 이름" : undefined} data-quick-category={key === "category" ? line.key : undefined} onChange={event => { line[key] = event.target.value; w.notify(); }} /></Field>;
   return <section className="si-quick" aria-label="스캔 간단 입고">
     <div className="si-panel-heading"><h2>간편 물품 등록</h2><button type="button" disabled={locked} onClick={() => w.closeQuickReceive()}>증빙 입고로 돌아가기</button></div>
@@ -222,7 +235,7 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
           </button>
           <button type="button" className="si-quick-details-toggle" aria-expanded={!!line.expanded}
             aria-controls={nameId + "-details"} aria-label={`${index + 1}행 세부정보`}
-            onClick={() => { line.expanded = !line.expanded; w.notify(); }}>
+            onClick={event => toggleDetails(line, event.currentTarget)}>
             {line.expanded ? "접기" : "상세"}
           </button>
           <button type="button" disabled={locked} aria-label={String(index + 1) + "행 간단추가 삭제"} onClick={() => {
