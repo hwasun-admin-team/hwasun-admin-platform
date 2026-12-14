@@ -1,3 +1,4 @@
+import { evaluationTransfer, encodeTerm, decodeTerm, EvaluationStorageError, type EvaluationConnection } from "./evaluation-storage";
 import { studentComments } from "./evaluation-student-comments";
 import {
   evaluationDonut,
@@ -24,7 +25,7 @@ import {
 } from "./evaluation-results";
 import type { OpsProgram } from "./operations-types";
 import "./evaluation-workspace.css";
-type Term = {
+export type Term = {
   start: string;
   end: string;
   satisfaction: EvaluationData | null;
@@ -40,6 +41,7 @@ type Term = {
 };
 type Context = {
   key: string;
+  storage?: EvaluationConnection | null;
   programs: { id: string; data: OpsProgram }[] | null;
   enrollments?: { data: {programId: string; learnerId: string; status: string} }[] | null;
   engagement: ReadonlyMap<string, string> | null;
@@ -61,6 +63,40 @@ export class EvaluationWorkspace {
 
   private generation = 0;
   private dirty = false;
+  private revisions = new Map<string, number>();
+  private changedTerms = new Set<string>();
+  private busy = false;
+  private pendingSave: {term: string; revision: number; requestId: string; data: Term} | null = null;
+  private changed() { this.changedTerms.add(this.term); this.dirty = true; }
+  private async transfer(save: boolean) {
+    const context = this.getContext(), connection = context.storage;
+    if (!connection || this.busy || (save && !connection.canWrite)) return;
+    if (!save && this.changedTerms.has(this.term) && !window.confirm("이 학기의 미저장 수정을 서버 저장본으로 바꿀까요? 필요하면 먼저 편집본을 내려받아 보관하세요.")) return;
+    if (save && !this.revisions.has(this.term) && !this.pendingSave) {
+      this.message = "먼저 이 학기 서버 자료를 불러온 뒤 수정·저장해 주세요."; this.render(); return;
+    }
+    const term = this.term, token = this.generation;
+    if (save && !this.pendingSave) {
+      try { this.pendingSave = {term, revision: this.revisions.get(term)!, requestId: crypto.randomUUID(), data: decodeTerm(encodeTerm(this.state()))}; }
+      catch (error) { this.message = error instanceof Error ? error.message : "입력을 확인해 주세요."; this.render(); return; }
+    }
+    this.busy = true; this.render();
+    try {
+      const result = await evaluationTransfer(connection, term, save ? this.pendingSave : null);
+      if (token !== this.generation || context.key !== this.getContext().key) return;
+      this.revisions.set(term, result.revision);
+      if (result.data) this.terms.set(term, result.data); else this.terms.delete(term);
+      this.changedTerms.delete(term); this.dirty = this.changedTerms.size > 0;
+      this.pendingSave = null;
+      this.message = save ? "학기별 서버 저장을 확인했습니다." : result.data ? "학기별 서버 자료를 불러왔습니다." : "이 학기의 저장 자료가 없습니다. 입력 후 저장할 수 있습니다.";
+    } catch (error) {
+      if (token !== this.generation || context.key !== this.getContext().key) return;
+      if (error instanceof EvaluationStorageError) this.pendingSave = null;
+      this.message = error instanceof Error ? error.message : "서버 연결을 확인해 주세요.";
+    } finally {
+      if (token === this.generation) { this.busy = false; this.render(); }
+    }
+  }
   constructor(private getContext: () => Context) {
     window.addEventListener(
       "afterprint",
@@ -68,10 +104,11 @@ export class EvaluationWorkspace {
     );
   }
   get hasPendingWork() {
-    return this.dirty;
+    return this.dirty || this.busy || !!this.pendingSave;
   }
   clear() {
     this.generation++;
+    this.revisions.clear(); this.changedTerms.clear(); this.busy = false; this.pendingSave = null;
     this.terms.clear();
     this.key = "";
     this.root = null;
@@ -113,11 +150,13 @@ export class EvaluationWorkspace {
     return '<section id="evaluation-workspace"></section>';
   }
   refreshContext() {
+    if (this.key && this.key !== this.getContext().key) { this.clear(); return; }
     if (this.root?.isConnected) this.render();
   }
   mount(root: HTMLElement) {
     this.root = root;
     this.render();
+    if (this.getContext().storage && !this.revisions.has(this.term) && !this.changedTerms.has(this.term)) void this.transfer(false);
   }
   private questions(kind: EvaluationKind, showSource = true) {
     const headers =
@@ -131,7 +170,7 @@ export class EvaluationWorkspace {
   }
   private importPanel(kind: EvaluationKind) {
     const data = this.state()[kind];
-    return `<div class="ew-card"><h2>${kind === "satisfaction" ? "만족도" : "중간 모니터링"} 결과 가져오기</h2><label>원본 결과 표 · CSV·TSV·TXT<input data-ew-import="${kind}" type="file" accept=".txt,.csv,.tsv"></label><p>원본의 문항·열 순서를 확인한 뒤 이 창에서 집계합니다. 따옴표 안 줄바꿈을 한 응답으로 읽으며 원본 응답을 중복 합산하지 않고 새 파일로 교체합니다.</p>${data ? `<p>${esc(data.sourceName)} · ${data.rows.length}응답${data.issues ? ` · 끝 빈 칸 보완 ${data.issues}행` : ""}</p>` : "<p>가져온 응답 없음 · 실제 응답 수·평균은 가져온 뒤 표시합니다.</p>"}</div>`;
+    return `<div class="ew-card"><h2>${kind === "satisfaction" ? "만족도" : "중간 모니터링"} 결과 가져오기</h2><label class="ew-drop" data-ew-drop="${kind}">파일을 여기에 끌어놓거나 선택하세요 · CSV·TSV·TXT<input data-ew-import="${kind}" type="file" accept=".txt,.csv,.tsv"></label><p>원본의 문항·열 순서를 확인한 뒤 이 창에서 집계합니다. 따옴표 안 줄바꿈을 한 응답으로 읽으며 원본 응답을 중복 합산하지 않고 새 파일로 교체합니다.</p>${data ? `<p>${esc(data.sourceName)} · ${data.rows.length}응답${data.issues ? ` · 끝 빈 칸 보완 ${data.issues}행` : ""}</p>` : "<p>가져온 응답 없음 · 실제 응답 수·평균은 가져온 뒤 표시합니다.</p>"}</div>`;
   }
   private report(kind: EvaluationKind) {
     const data = this.state()[kind];
@@ -426,12 +465,30 @@ export class EvaluationWorkspace {
   private render() {
     if (!this.root) return;
     const s = this.state();
-    this.root.innerHTML = `<header><p class="eyebrow">평가·성과</p><h1>만족도·모니터링</h1><p>학기별 문항·대상·기간·결과·개선과제를 연결합니다.</p></header><p class="ew-notice">구성 초안 · 파일과 설정은 현재 창에서만 유지됩니다. 함께배움 팝업·응시 강제·서버 저장은 아직 적용하지 않았습니다.</p><div class="ew-toolbar"><label>학년도<input id="ew-year" type="number" min="2020" max="2200" value="${this.term.split("-")[0]}"></label><label>학기<select id="ew-semester"><option value="1" ${this.term.endsWith("-1") ? "selected" : ""}>1학기</option><option value="2" ${this.term.endsWith("-2") ? "selected" : ""}>2학기</option></select></label><button data-ew-tab="satisfaction" aria-pressed="${this.tab === "satisfaction"}">만족도 조사</button><button data-ew-tab="monitoring" aria-pressed="${this.tab === "monitoring"}">중간 모니터링</button><button data-ew-tab="combined" aria-pressed="${this.tab === "combined"}">종합점수</button></div><p role="status">${esc(this.message)}</p>${this.reportView()}${this.tab === "satisfaction" ? `<section class="ew-card"><h2>응시 기간·필수 참여 안내</h2><div class="ew-grid"><label>시작일시(한국 시간)<input id="ew-start" type="datetime-local" value="${esc(s.start)}"></label><label>종료일시(한국 시간)<input id="ew-end" type="datetime-local" value="${esc(s.end)}"></label></div><p>대상은 학기의 확정 수강 교육생·과목입니다. 기간 중 함께배움 앱 접속 시 미응시 과목을 안내하고, 과목마다 한 번 응시하도록 구성합니다. 도움을 받아 응시할 수 있도록 지원 응시도 구분합니다.</p><p>응시 완료 여부와 익명 응답 내용은 분리 보관합니다. 관리자는 미응시 대상을 확인하되, 개인 이름으로 응답 내용을 찾는 기능은 제공하지 않는 구조입니다.</p><button id="ew-popup">함께배움 필수응시 팝업 미리보기</button><button disabled>기간 지정·필수응시 적용 · 함께배움 연동 준비</button><p>기존 익명 응답은 교육생 불변 ID가 없어 미응시자·중복 응시를 임의 추정하지 않습니다.</p></section>${this.questions("satisfaction")}${this.importPanel("satisfaction")}${this.populationLinks()}${this.report("satisfaction")}` : this.tab === "monitoring" ? this.monitoring() : ""}<div class="ew-print-output"></div>${this.popup ? `<div class="ew-overlay"><section role="dialog" aria-modal="true" aria-labelledby="ew-popup-title"><p>함께배움 안내 · 관리자 미리보기</p><h2 id="ew-popup-title">이번 학기 수업은 어땠나요?</h2><p>아직 참여하지 않은 수업 만족도 조사가 있어요.</p><p>${this.term.replace("-", "년 ")}학기 · ${esc(s.start || "시작일 미정")} ~ ${esc(s.end || "종료일 미정")}</p><p>수강 중인 과목별로 한 번씩 참여해 주세요. 응시가 어려우면 직원에게 도움을 요청할 수 있어요.</p><button disabled>내 미응시 과목 확인 · 연동 후 활성화</button><button id="ew-close">관리자 미리보기 닫기</button></section></div>` : ""}`;
+    this.root.innerHTML = `<header><p class="eyebrow">평가·성과</p><h1>만족도·모니터링</h1><p>학기별 문항·대상·기간·결과·개선과제를 연결합니다.</p></header><p class="ew-notice">파일·기간·과목 연결·개선과제를 학기별로 저장합니다. 서버 저장 완료 안내를 확인해 주세요. 함께배움 팝업·필수응시는 연동 준비 중입니다.</p><fieldset class="ew-edit" ${this.busy || this.pendingSave ? "disabled" : ""}><div class="ew-toolbar"><label>학년도<input id="ew-year" type="number" min="2020" max="2200" value="${this.term.split("-")[0]}"></label><label>학기<select id="ew-semester"><option value="1" ${this.term.endsWith("-1") ? "selected" : ""}>1학기</option><option value="2" ${this.term.endsWith("-2") ? "selected" : ""}>2학기</option></select></label><button data-ew-tab="satisfaction" aria-pressed="${this.tab === "satisfaction"}">만족도 조사</button><button data-ew-tab="monitoring" aria-pressed="${this.tab === "monitoring"}">중간 모니터링</button><button data-ew-tab="combined" aria-pressed="${this.tab === "combined"}">종합점수</button></div></fieldset><div class="ew-toolbar"><button id="ew-backup">학기 편집본 내려받기</button><button id="ew-load" ${!this.getContext().storage || this.busy || this.pendingSave ? "disabled" : ""}>학기 서버 자료 불러오기</button><button id="ew-save" ${!this.getContext().storage?.canWrite || this.busy ? "disabled" : ""}>${this.pendingSave ? "같은 저장 요청 재확인" : "학기 서버 저장"}</button></div><p role="status">${esc(this.message || (this.getContext().storage ? "학기 서버 자료를 먼저 불러온 뒤 수정하세요." : "로그인 후 기관의 평가 자료 저장 권한을 확인해 주세요."))}</p>${this.reportView()}${this.tab === "satisfaction" ? `<section class="ew-card"><h2>응시 기간·필수 참여 안내</h2><div class="ew-grid"><label>시작일<input id="ew-start" type="date" value="${esc(s.start)}"></label><label>종료일<input id="ew-end" type="date" value="${esc(s.end)}"></label></div><p>대상은 학기의 확정 수강 교육생·과목입니다. 기간 중 함께배움 앱 접속 시 미응시 과목을 안내하고, 과목마다 한 번 응시하도록 구성합니다. 도움을 받아 응시할 수 있도록 지원 응시도 구분합니다.</p><p>응시 완료 여부와 익명 응답 내용은 분리 보관합니다. 관리자는 미응시 대상을 확인하되, 개인 이름으로 응답 내용을 찾는 기능은 제공하지 않는 구조입니다.</p><button id="ew-popup">함께배움 필수응시 팝업 미리보기</button><button disabled>기간 지정·필수응시 적용 · 함께배움 연동 준비</button><p>기존 익명 응답은 교육생 불변 ID가 없어 미응시자·중복 응시를 임의 추정하지 않습니다.</p></section>${this.questions("satisfaction")}${this.importPanel("satisfaction")}${this.populationLinks()}${this.report("satisfaction")}` : this.tab === "monitoring" ? this.monitoring() : ""}<div class="ew-print-output"></div>${this.popup ? `<div class="ew-overlay"><section role="dialog" aria-modal="true" aria-labelledby="ew-popup-title"><p>함께배움 안내 · 관리자 미리보기</p><h2 id="ew-popup-title">이번 학기 수업은 어땠나요?</h2><p>아직 참여하지 않은 수업 만족도 조사가 있어요.</p><p>${this.term.replace("-", "년 ")}학기 · ${esc(s.start || "시작일 미정")} ~ ${esc(s.end || "종료일 미정")}</p><p>수강 중인 과목별로 한 번씩 참여해 주세요. 응시가 어려우면 직원에게 도움을 요청할 수 있어요.</p><button disabled>내 미응시 과목 확인 · 연동 후 활성화</button><button id="ew-close">관리자 미리보기 닫기</button></section></div>` : ""}`;
+    if (this.busy || this.pendingSave) this.root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea, button").forEach(el => { if (el.id !== "ew-save" && el.id !== "ew-backup") el.disabled = true; });
     this.bind();
     this.fitReports();
   }
   private bind() {
     const root = this.root!;
+    root.querySelector("#ew-backup")?.addEventListener("click", () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify({term:this.term,data:encodeTerm(this.state())})],{type:"application/json"}));
+      const a = document.createElement("a"); a.href=url; a.download=this.term+"_평가편집본.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+    root.querySelector("#ew-save")?.addEventListener("click", () => void this.transfer(true));
+    root.querySelector("#ew-load")?.addEventListener("click", () => void this.transfer(false));
+    root.querySelectorAll<HTMLElement>("[data-ew-drop]").forEach(zone => {
+      zone.ondragover = e => { e.preventDefault(); zone.classList.add("ew-dragging"); };
+      zone.ondragleave = () => zone.classList.remove("ew-dragging");
+      zone.ondrop = e => {
+        e.preventDefault(); zone.classList.remove("ew-dragging");
+        if (this.busy || this.pendingSave) return;
+        const files = e.dataTransfer?.files;
+        if (files?.length === 1) void this.import(files[0], zone.dataset.ewDrop as EvaluationKind);
+        else { this.message = "결과 파일은 한 번에 하나씩 첨부하세요."; this.render(); }
+      };
+    });
     if (!root.querySelector(".ew-print-output")) {
       const output = document.createElement("div");
       output.className = "ew-print-output";
@@ -446,7 +503,7 @@ export class EvaluationWorkspace {
         ?.addEventListener("input", (e) => {
           this.state()[key] = (e.target as HTMLTextAreaElement).value;
           if (key === "comments") this.state().commentsEdited = true;
-          this.dirty = true;
+          this.changed();
           root.querySelector(".ew-report-preview")!.innerHTML =
             this.reportPaper();
           this.fitReports();
@@ -460,7 +517,7 @@ export class EvaluationWorkspace {
             el.dataset.ewImprovementNote!,
             el.value,
           );
-          this.dirty = true;
+          this.changed();
           root.querySelector(".ew-report-preview")!.innerHTML =
             this.reportPaper();
           this.fitReports();
@@ -474,7 +531,7 @@ export class EvaluationWorkspace {
             el.dataset.ewImprovementMap!,
             el.value,
           );
-          this.dirty = true;
+          this.changed();
           root.querySelector(".ew-report-preview")!.innerHTML =
             this.reportPaper();
           this.fitReports();
@@ -495,6 +552,7 @@ export class EvaluationWorkspace {
         this.message =
           "학기를 변경했습니다. 가져온 결과는 학기별로 분리됩니다.";
         this.render();
+        if (this.getContext().storage && !this.changedTerms.has(this.term)) void this.transfer(false);
       };
     root.querySelectorAll<HTMLButtonElement>("[data-ew-tab]").forEach(
       (b) =>
@@ -513,13 +571,14 @@ export class EvaluationWorkspace {
       if (el)
         el.onchange = () => {
           this.state()[key] = el.value;
-          this.dirty = true;
+          const preview = root.querySelector(".ew-report-preview"); if (preview) { preview.innerHTML = this.reportPaper(); this.fitReports(); }
+          this.changed();
           if (
             this.state().start &&
             this.state().end &&
-            this.state().start >= this.state().end
+            this.state().start > this.state().end
           ) {
-            this.message = "종료일시는 시작일시보다 늦어야 합니다.";
+            this.message = "종료일은 시작일과 같거나 이후여야 합니다.";
             this.render();
           }
         };
@@ -543,7 +602,7 @@ export class EvaluationWorkspace {
         (el.onchange = () => {
           if (el.value) this.state().links.set(el.dataset.ewLink!, el.value);
           else this.state().links.delete(el.dataset.ewLink!);
-          this.dirty = true;
+          this.changed();
           this.render();
         }),
     );
@@ -583,6 +642,8 @@ export class EvaluationWorkspace {
       });
   }
   private async import(file: File, kind: EvaluationKind) {
+    if (this.busy || this.pendingSave) return;
+    if (!/\.(csv|tsv|txt)$/i.test(file.name)) { this.message = "CSV·TSV·TXT 결과 파일을 선택하세요."; this.render(); return; }
     if (file.size > 2 * 1024 * 1024) {
       this.message = "2MB 이내의 UTF-8 결과 표를 선택하세요.";
       this.render();
@@ -590,16 +651,17 @@ export class EvaluationWorkspace {
     }
     const token = this.generation,
       term = this.term;
+    this.busy = true; this.render();
     try {
       const data = parseEvaluation(await file.text(), kind, file.name);
       if (token !== this.generation) return;
       this.terms.get(term)![kind] = data;
-      this.dirty = true;
+      this.changedTerms.add(term); this.dirty = true;
       this.message = `${data.rows.length}응답을 이 창에서 읽었습니다. 기관 서버 저장 전입니다.`;
     } catch (e) {
       if (token === this.generation)
         this.message = e instanceof Error ? e.message : "결과 표 확인 필요";
     }
-    if (token === this.generation) this.render();
+    if (token === this.generation) { this.busy = false; this.render(); }
   }
 }

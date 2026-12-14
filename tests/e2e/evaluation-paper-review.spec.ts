@@ -7,8 +7,8 @@ test("three score sheets include charts and common tasks for twenty four courses
   page,
 }) => {
   await page.goto("/?view=evaluation-feedback", { waitUntil: "networkidle" });
-  await page.locator("#ew-start").fill("2026-10-12T09:00");
-  await page.locator("#ew-end").fill("2026-10-16T18:00");
+  await page.locator("#ew-start").fill("2026-10-12");
+  await page.locator("#ew-end").fill("2026-10-16");
   const courses = Array.from(
     { length: 24 },
     (_, i) => "SYNTHETIC COURSE " + (i + 1),

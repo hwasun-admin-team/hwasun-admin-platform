@@ -1,0 +1,30 @@
+import {it,expect} from 'vitest';
+import {decodeTerm,encodeTerm,evaluationTransfer,EvaluationStorageError} from '../src/evaluation-storage';
+import {parseEvaluation} from '../src/evaluation-results';
+import {satisfactionHeaders} from '../src/evaluation-schema';
+const blank=()=>({start:'2026-12-01',end:'2026-12-01',monitoringStart:'',monitoringEnd:'',satisfaction:null,monitoring:null,links:new Map([['synthetic course','synthetic id']]),comments:'합성 의견',commentsEdited:true,improvements:'합성 개선',improvementNotes:new Map([['교구','합성']]),improvementMappings:new Map([['합성 항목','교구']])});
+it('roundtrips anonymous response rows, mappings and Korean multiline comments',()=>{
+ const value={...blank(),satisfaction:parseEvaluation(satisfactionHeaders.join('\t')+'\n'+['time','SYNTHETIC COURSE','','',...Array(6).fill('5'),'','"합성\n의견"','그렇다'].join('\t'),'satisfaction','synthetic.tsv')};
+ expect(decodeTerm(JSON.parse(JSON.stringify(encodeTerm(value))))).toEqual(value);
+ expect(()=>decodeTerm({...encodeTerm(value),end:'2026-11-30'})).toThrow('종료일');
+ expect(()=>decodeTerm({...encodeTerm(value),links:[[1,2]]})).toThrow();
+});
+it('uses existing protected library and validates archive institution and semester',async()=>{
+ const {evaluationArchive,readEvaluationArchive}=await import('../src/evaluation-storage');
+ const {FoundationCloudError}=await import('../src/foundation-cloud-repository');
+ const archive=evaluationArchive('synthetic-project','2026-2',blank());
+ expect(readEvaluationArchive(archive,'synthetic-project','2026-2')).toEqual(blank());
+ expect(()=>readEvaluationArchive(archive,'other','2026-2')).toThrow('기관');
+ expect(()=>readEvaluationArchive(archive,'synthetic-project','2026-1')).toThrow('기관');
+ let actor='synthetic-user';let item:any=null;let stored='';let writes=0;
+ const repository:any={list:async()=>({items:item?[item]:[]}),download:async()=>({item,version:{id:item.currentVersionId},bytes:new TextEncoder().encode(stored)}),uploadNew:async(scope:any,file:File,metadata:any,id:string)=>{writes++;stored=await file.text();return item={id,projectId:scope.projectId,revision:1,currentVersionId:id,metadata};},uploadRevision:async(scope:any,id:string,revision:number,file:File,metadata:any,requestId:string)=>{if(item.revision!==revision)throw new FoundationCloudError('conflict','다른 저장본이 먼저 반영');writes++;stored=await file.text();return item={id,projectId:scope.projectId,revision:revision+1,currentVersionId:requestId,metadata};}};
+ const connection:any={userId:actor,projectId:'synthetic-project',canWrite:true,repository,client:{auth:{getUser:async()=>({data:{user:{id:actor}}})}}};
+ expect(await evaluationTransfer(connection,'2026-2',null)).toEqual({revision:0,data:null});
+ await evaluationTransfer(connection,'2026-2',{revision:0,requestId:crypto.randomUUID(),data:blank()});
+ expect((await evaluationTransfer(connection,'2026-2',null)).data).toEqual(blank());
+ await evaluationTransfer(connection,'2026-2',{revision:1,requestId:crypto.randomUUID(),data:{...blank(),comments:'수정'}});
+ expect(item.revision).toBe(2);expect(writes).toBe(2);
+ item.revision=3;
+ await expect(evaluationTransfer(connection,'2026-2',{revision:2,requestId:crypto.randomUUID(),data:blank()})).rejects.toBeInstanceOf(EvaluationStorageError);
+ actor='other';await expect(evaluationTransfer(connection,'2026-2',null)).rejects.toThrow('계정');
+});

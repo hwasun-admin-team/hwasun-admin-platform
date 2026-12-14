@@ -478,3 +478,4 @@
 .ew-combined-paper > .ew-paper-content > table th:nth-child(2) {width:29mm}
 .ew-combined-paper > .ew-paper-content > table th:last-child {width:22mm}
 .ew-combined-paper > .ew-paper-content > table th:nth-child(2){width:34mm}.ew-combined-paper > .ew-paper-content > table th:last-child{width:18mm}
+.ew-edit{border:0;padding:0;margin:0;min-width:0}.ew-drop{display:block;border:2px dashed #86aaa4;border-radius:8px;padding:18px;background:#f5faf9}.ew-drop.ew-dragging{background:#dcefe9;border-color:#176b5b}.ew-drop input{display:block;margin-top:10px}
