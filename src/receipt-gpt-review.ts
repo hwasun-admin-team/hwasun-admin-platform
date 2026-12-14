@@ -1,5 +1,5 @@
 import type { InventoryLineEvidence, InventoryReceiptPreview } from "./inventory-receipt";
-import { parseGptReceiptRows, type GptPreview } from "./receipt-gpt-import";
+import { hasFieldCaution, parseGptReceiptRows, type GptPreview } from "./receipt-gpt-import";
 import { assessReceiptPreview } from "./receipt-review-quality";
 
 // Optional figures copied by the reader, never PDF/OCR facts or ledger fields.
@@ -85,14 +85,22 @@ export function readGptTable(text: string) {
   const source = text.replace(/^[ \t]*#증빙(?=\s|$).*$/gmu, line => {
     if (metadata) throw new Error("증빙 정보가 여러 건입니다. 증빙 한 건씩 가져오세요.");
     metadata = true;
-    const match = /^#증빙\s+거래일=(\S+)\s+공급처=(.+)$/u.exec(line.trim());
-    if (!match) return "";
+    const value = line.trim();
+    const split = value.indexOf(" / ");
+    const after = split < 0 ? "" : value.slice(split + 3).trim();
+    const note = hasFieldCaution(after) ? after : "";
+    const meta = note ? value.slice(0, split).trim() : value;
+    const match = /^#증빙\s+거래일=(\S+)\s+공급처=(.+)$/u.exec(meta);
+    // A mixed suffix cannot introduce a second table or a priced item.
+    if (hasFieldCaution(match?.[2] ?? meta) || /[\t|]|,\s*\d/u.test(note))
+      throw new Error("증빙 정보와 주의가 섞여 있습니다. 주의는 별도 줄에 남겨 주세요.");
+    if (!match) return note;
     const [, day, store] = match;
     if (/^\d{4}-\d{2}-\d{2}$/u.test(day) && Number.isFinite(Date.parse(day)) &&
         new Date(day).toISOString().slice(0, 10) === day) date = day;
     if (store !== "미확인" && store.length <= 200 && !/^[=+@-]|[\t=<>]|\d{3}[- ]?\d{3,4}[- ]?\d{4}|@/u.test(store))
       vendor = store.trim();
-    return "";
+    return note;
   }).replace(/^[ \t]*#대조(?=\s|$).*$/gmu, line => {
     if (seen) throw new Error("대조 정보가 여러 건입니다. 증빙 한 건씩 붙여넣으세요.");
     seen = true;

@@ -97,6 +97,28 @@ test.describe("GPT review only", () => {
     await checkDraft(page, id);
   });
 
+  for (const text of ["영수증 1행의 단가 확인 필요", "거래일: 2031-01-07 / 1행 단가 불명"]) {
+    test("shows a document-level caution before confirmation: " + text, async ({ page }) => {
+      const id = await prepare(page);
+      const ambiguous = text.startsWith("영수증");
+      await result(page).fill([
+        heading, "공책\tA5\t2\t개\t3000\t6000", "연필\tHB\t2\t개\t미기재\t6000",
+        text, "#대조 원본=2 상품합계=12000 결제=12000 운임포함=아니오",
+      ].join("\n"));
+      await expect(page.locator("#si-gpt-preview")).toContainText("주의 1건");
+      await apply(page).click();
+      const review = page.locator(".si-gpt-notices");
+      await expect(review).toContainText(text);
+      await expect(review).toContainText(ambiguous ? "대상 미지정" : "1행 · 단가 비워 둠");
+      await expect(price(page, 0)).toHaveValue(ambiguous ? "3000" : "");
+      await expect(price(page, 1)).toHaveValue(ambiguous ? "" : "3000");
+      await expect(quantity(page)).toHaveValue("2");
+      await expect(review.getByRole("checkbox")).not.toBeChecked();
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      await checkDraft(page, id);
+    });
+  }
+
   test("excludes the disputed price from automatic calculations, undo and reapplication", async ({ page }) => {
     const id = await prepare(page);
     const text = "확인 필요 | 1행 | 단가 | 2쪽 하단이 흐립니다.";

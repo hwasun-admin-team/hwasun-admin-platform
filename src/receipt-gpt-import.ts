@@ -61,25 +61,59 @@ export type GptNotice = { text: string; row: number | null; fields: GptField[] }
 export type GptReview = { notices: GptNotice[]; checkedFor?: string };
 export type GptPreview = InventoryReceiptPreview & { gptNotices?: GptNotice[] };
 
-const caution = /불확실|확인\s*(?:이\s*)?필요|미확인|불명|불분명|불일치|흐리|흐림|흐립|흐릿|희미|애매|모호|의심|누락|추정|판독|읽기\s*어려|(?:정확|확실)하지|(?:안\s*보|보이지\s*않)|근거가?\s*없|경고|주의|재확인|검토|바뀌|확인해|확인하|다시\s*확인|[?？]/u;
+const caution = /불확실|확인\s*(?:이\s*)?필요|확인\s*(?:요망|부탁|바람)|모름|미상|미확인|불명|불분명|불일치|흐리|흐림|흐립|흐릿|희미|애매|모호|의심|누락|추정|판독|읽기\s*어려|(?:정확|확실)하지|(?:안\s*보|보이지\s*않)|근거가?\s*없|경고|주의|재확인|검토|바뀌|확인해|확인하|다시\s*확인|[?？]/u;
 const summaryOnly = /^[-*#>\s]*(?:\d+[.)]\s*)?(?:원본과\s*대조할\s*부분|원본\s*품목(?:\s*수)?\s*[:：]?\s*\d+\s*행?[\s,.]*)$/u;
 const marked = /^(?:[-*•※]\s*)?확인\s*필요\s*[|｜:：]/u;
 const itemNumber = /^(?:(?:표|품목)\s*)?([1-9]\d{0,2})\s*(?:(?:번(?:째)?\s*)?행|번\s*품목)(?:의|에서)?\s*[:：·-]?\s*/u;
 const amountNote = (text: string) => /^(?:총합계|총액|합계|소계|총계|결제\s*금액)/u.test(text) && caution.test(text);
 
+const disputedField = /수량|단위|단가|금액|가격/u;
+const rowReference = /\d\s*(?:번(?:째)?\s*)?행|\d\s*번\s*품목/u;
+export const hasFieldCaution = (text: string) => disputedField.test(text) && (caution.test(text) || rowReference.test(text));
+const personalLabel = /(?:카드\s*(?:번호|승인)|연락처|전화(?:번호)?|주소|수령인|담당자|구매자|대표자|주문자|수취인|이메일|사업자)(?:[\s:：=#]|$)/u;
+const privacyError = "개인정보와 주의 문구를 구분하기 어렵습니다. 개인정보를 지우고 주의는 별도 줄에 남겨 주세요.";
+
+// Identity and payment lines never become items. If they carry a field
+// warning, preserve the review separately without echoing private labels.
+function documentNote(text: string) {
+  if (!hasFieldCaution(text)) return false;
+  if (nonItem(text) && !/^(?:영수증|거래명세서|전표|거래일|발행일|구매일자|합계|총계|소계|총액|총합계|결제\s*금액)/u.test(text))
+    throw new Error(privacyError);
+  return true;
+}
+
+// Commas in a won amount or a row list, and bars around a field name,
+// can be prose. Do not accept an arbitrary short CSV row as a warning.
+function punctuatedNote(text: string) {
+  if (!hasFieldCaution(text)) return false;
+  return /^\d{1,3}행\s*\|\s*(?:단가|수량|금액|단위)\s*\|\s*확인\s*필요$/u.test(text) ||
+    /^(?:단가|수량|금액|단위)\s*주의\s*[:：]\s*\d{1,3}(?:,\s*\d{1,3})+행[^,|\t]*$/u.test(text) ||
+    itemNumber.test(text) && caution.test(text) && /,\s*\d{1,3}행/u.test(text) && !/[,|\t]/u.test(text.replace(/,\s*\d{1,3}행/gu, "")) ||
+    itemNumber.test(text) && /\d{1,3}(?:,\d{3})+원/u.test(text) && !/[,|\t]/u.test(text.replace(/\d{1,3}(?:,\d{3})+원/gu, ""));
+}
+
 // Only the unique item position in the pasted table can identify a row.
 // A page/line coordinate or a product name is not an item position.
 function noticeFor(text: string, count: number): GptNotice {
+  if (personalLabel.test(text) || /@|0\d{1,2}[- ]?\d{3,4}[- ]?\d{4}|(?:[\d*]{4}[- ]?){3}[\d*]{2,4}/u.test(text))
+    throw new Error(privacyError);
   const unknown: GptNotice = { text, row: null, fields: [] };
   const normal = text.normalize("NFKC").replace(/["'“”‘’]/gu, "")
-    .replace(/^[-*•※]\s*/u, "").replace(/^(?:확인\s*필요|주의|경고)\s*[:|]\s*/u, "");
+    .replace(/^[-*•※]\s*/u, "").replace(/^(?:확인\s*필요|주의|경고)\s*[:|]\s*/u, "")
+    .replace(/^거래일\s*:\s*\d{4}-\d{2}-\d{2}\s*\/\s*/u, "")
+    .replace(/^(\d{1,3}행)\s*\|\s*(단가|수량|금액|단위)\s*\|\s*확인\s*필요$/u, "$1 $2 확인 필요");
   const position = itemNumber.exec(normal);
   if (!position || Number(position[1]) > count || !caution.test(text)) return unknown;
   const rest = normal.slice(position[0].length);
   const framed = marked.test(text) && rest.startsWith("|");
-  const group = framed ? rest.split("|")[1].trim() : rest;
+  const parts = framed ? rest.split("|") : [];
+  const group = framed ? parts[1].trim() : rest;
+  const explanation = parts.slice(2).join("|");
+  if (framed && (rowReference.test(explanation) && disputedField.test(explanation) ||
+      /\d행\s*(?:도|역시)/u.test(explanation) ||
+      explanation.match(/수량|단위|단가|금액|가격/gu)?.some(label => !group.includes(label)))) return unknown;
   // Reject mixed clauses and ranges, even when their first item is recognizable.
-  if (/\d\s*(?:번(?:째)?\s*)?행|[~–]|(?:지만|반면|제외|확실하나)/u.test(group)) return unknown;
+  if (rowReference.test(group) || /[~–]|(?:지만|반면|제외|확실하나)/u.test(group)) return unknown;
   const list = /^(?:수량|단위|단가|금액)(?:\s*(?:과|와|및|[·,\/ㆍ])\s*(?:수량|단위|단가|금액)){0,3}/u.exec(group);
   if (!list) return unknown;
   const reason = group.slice(list[0].length);
@@ -156,16 +190,17 @@ export function parseGptReceiptRows(text: string) {
     const marker = /^(?:#+ *)?(증빙|영수증|전표|거래명세서|주문) *(?:번호 *)?(?:[:：#=]|[\t,])? *([A-Z0-9][\w.-]*)$/iu.exec(trimmed);
     if (marker) { track("reference", marker[2]); continue; }
     if (!table) {
-      if (caution.test(trimmed) && (!nonItem(trimmed) || amountNote(trimmed))) notes.push(trimmed);
+      if ((caution.test(trimmed) || hasFieldCaution(trimmed)) &&
+          (!nonItem(trimmed) || documentNote(trimmed) || amountNote(trimmed))) notes.push(trimmed);
       continue;
     }
     const { columns, separator } = table;
     // Keep scanning for another header or receipt ID even after the closing
     // fence. Outside the table, punctuation in review notes is not CSV data.
     const csvNote = separator === "," && itemNumber.test(trimmed) && caution.test(trimmed) && !/,\s*[\d"]/u.test(trimmed);
-    if (csvNote || !line.includes(separator) && (ended || prose.test(trimmed) || caution.test(trimmed)) ||
+    if (csvNote || punctuatedNote(trimmed) || !line.includes(separator) && (ended || prose.test(trimmed) || caution.test(trimmed) || hasFieldCaution(trimmed)) ||
         ended && (reviewNote.test(trimmed) || separator === "," && prose.test(trimmed))) {
-      if (!summaryOnly.test(trimmed) && (!nonItem(trimmed) || amountNote(trimmed) || itemNumber.test(trimmed))) notes.push(trimmed);
+      if (!summaryOnly.test(trimmed) && (!nonItem(trimmed) || documentNote(trimmed) || amountNote(trimmed) || itemNumber.test(trimmed))) notes.push(trimmed);
       if (rows.length > 1) ended = true;
       continue;
     }
@@ -180,11 +215,12 @@ export function parseGptReceiptRows(text: string) {
     const label = name || first;
     const key = inventoryEvidenceColumn(first.split(/[:：]/u)[0]);
     if (key && ["date", "vendor", "reference"].includes(key)) {
+      if (documentNote(trimmed)) notes.push(trimmed);
       track(key, first.split(/[:：]/u)[1] || cells[cells.indexOf(first) + 1] || "");
       continue;
     }
     if ((!addressLabel.test(label) && nonItem(label)) || printedReceiptTotal(cells)) {
-      if (amountNote(cells.filter(Boolean).join(" "))) notes.push(trimmed);
+      if (documentNote(trimmed) || amountNote(cells.filter(Boolean).join(" "))) notes.push(trimmed);
       if (/^(?:주소|수령인|연락처|담당자|대표자|구매자)\s+[\p{L}]/u.test(label) &&
           (["quantity", "unitPrice", "amount"] as const).some(field => /^\d[\d,]*$/u.test(cells[columns.indexOf(field)] ?? "")))
         throw problem(row, "개인정보와 물품명을 구분하기 어렵습니다. 개인정보를 지우고 물품명을 명확히 입력하세요.");
