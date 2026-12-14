@@ -1,0 +1,72 @@
+.smart-inventory #si-gpt-totals {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--si-ink);
+  background: #f5f9f7;
+  border: 1px solid #c8ddd4;
+  border-radius: .55rem;
+  margin: .5rem 0;
+  padding: .65rem .85rem;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.smart-inventory .si-amount-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1.35fr)) repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+.smart-inventory .si-amount-grid > div {
+  padding-inline: clamp(.4rem, 1.5cqi, 1rem);
+  min-width: 0;
+}
+.smart-inventory .si-amount-grid > div:first-child { padding-left: 0; color: var(--si-green); }
+.smart-inventory .si-amount-grid > div:last-child { padding-right: 0; }
+.smart-inventory .si-amount-grid > div + div { border-left: 1px solid #cfe0d8; }
+.smart-inventory .si-amount-grid dt { color: var(--si-muted); font-size: .82rem; font-weight: 600; }
+.smart-inventory .si-amount-grid dd { margin: 0; font-size: .98rem; font-weight: 650; line-height: 1.75rem; }
+.smart-inventory .si-amount-grid > div:nth-child(-n + 2) dd { font-size: clamp(1rem, 2.6cqi, 1.18rem); font-weight: 750; }
+.smart-inventory .si-amount-details,
+.smart-inventory #si-gpt-prices {
+  padding-top: .4rem;
+  margin-top: .45rem;
+  border-top: 1px solid #d5e5dd;
+}
+.smart-inventory .si-amount-details,
+.smart-inventory .si-amount-info,
+.smart-inventory #si-gpt-prices li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .3rem .6rem;
+  min-width: 0;
+}
+.smart-inventory .si-amount-info { flex: 1 1 14rem; color: var(--si-muted); }
+.smart-inventory .si-amount-info > span { min-width: 0; }
+.smart-inventory .si-amount-info .si-amount-notice { color: #884312; font-weight: 600; }
+.smart-inventory #si-gpt-totals button { padding: .35rem .65rem; min-height: 44px; max-width: 100%; font-size: .875rem; }
+.smart-inventory #si-gpt-prices ul {
+  max-height: 32vh;
+  margin: .5rem 0;
+  padding: 0 .65rem;
+  overflow: auto;
+  background: white;
+  border-radius: .35rem;
+}
+.smart-inventory #si-gpt-prices li { justify-content: space-between; padding: .4rem 0; }
+.smart-inventory #si-gpt-prices li + li { border-top: 1px solid #e0ebe5; }
+.smart-inventory #si-gpt-prices li span:first-child { flex: 1 1 17rem; min-width: 0; }
+.smart-inventory #si-gpt-prices li span:last-child { margin-left: auto; text-align: right; }
+.smart-inventory #si-gpt-price-fill { display: flex; margin-left: auto; }
+@container (max-width: 38rem) {
+  .smart-inventory .si-amount-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem 0; }
+  .smart-inventory .si-amount-grid > div { grid-column: span 2; }
+  .smart-inventory .si-amount-grid > div:nth-child(-n + 2) { grid-column: span 3; }
+  .smart-inventory .si-amount-grid > div:nth-child(3) { padding-left: 0; border-left: 0; }
+  .smart-inventory .si-amount-grid dd { font-size: .9rem; line-height: 1.4; }
+}
+@container (max-width: 26rem) {
+  .smart-inventory .si-amount-details button, .smart-inventory #si-gpt-price-fill { width: 100%; }
+}
