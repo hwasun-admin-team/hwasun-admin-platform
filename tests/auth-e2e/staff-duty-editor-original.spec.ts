@@ -76,7 +76,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     for (const width of [360,390,768,1109]) {
       await page.setViewportSize({width,height:width > 500 ? 900 : 820});
       await expect(editor.locator("[data-editor-row]")).toHaveText([
-        /일정·반복/,/담당·협조·공유/,/진행 단계·점 업무/,/지출·예산/,/분류·주관 팀·색상/,/메모·첨부/]);
+        /일정·반복/,/담당·협조·공유/,/이전 업무·단계 설계/,/지출·예산/,/분류·주관 팀·색상/,/메모·첨부/]);
       expect(await editor.evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
       const rows = editor.locator(".duty-editor-rows");
       expect(await rows.evaluate(el => el.getBoundingClientRect().width /
@@ -107,15 +107,35 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     await expect(bar).toHaveAttribute("aria-pressed", "false");
     await enterSetting(editor,"classification");
     const leads = editor.getByRole("group", { name: "주관", exact: true });
-    await expect(leads.getByRole("radio")).toHaveCount(4);
-    for (const label of ["교육원", "행정팀", "교육팀", "내 업무"]) {
-      await expect(leads.getByRole("radio", { name: label, exact: true })).toBeVisible();
+    await expect(leads.getByRole("radio", { name: "내 업무" })).toBeChecked();
+    await leads.getByRole("radio", { name: "팀 업무" }).check();
+    const teams = editor.getByRole("group", { name: "주관 팀", exact: true });
+    for (const label of ["교육원", "행정팀", "교육팀"]) {
+      await expect(teams.getByRole("radio", { name: label, exact: true })).toBeVisible();
     }
-    await leads.getByRole("radio", { name: "교육팀", exact: true }).check();
+    await teams.getByRole("radio", { name: "교육팀", exact: true }).check();
     await applySetting(editor);
-    await expect(bar).toHaveAttribute("aria-pressed", "true");
+    await expect(bar).toHaveAttribute("aria-pressed", "false");
+    await bar.click();
     await enterSetting(editor,"notes");
     const picker = editor.getByLabel("첨부 파일 선택");
+    const drop = editor.locator(".workflow-file-drop");
+    await drop.evaluate(el => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["synthetic"], "검증.exe"));
+      el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    });
+    await expect(editor.getByRole("alert")).toContainText("한글");
+    await drop.evaluate((el, bytes) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(bytes)], "검증.pdf", { type: "application/pdf" }));
+      dataTransfer.items.add(new File(["synthetic text"], "별도자료.txt", { type: "text/plain" }));
+      el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+      el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    }, Array.from(file.buffer));
+    await expect(editor.getByRole("alert")).toHaveCount(0);
+    await editor.getByRole("button",{name:"별도자료.txt 첨부 제외"}).click();
+    await editor.getByRole("button",{name:file.name + " 첨부 제외"}).click();
     await picker.setInputFiles(file);
     await expect(editor.getByRole("button",{name:file.name + " 첨부 제외"})).toBeVisible();
     await applySetting(editor);
@@ -130,7 +150,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     const rows = await db.query<{task:string; calendar:{bandScope:string}; metadata:{expenditure:boolean;budgetSource:null;paymentMethod:null;amount:null}; mime:string; sha256:string}>(
       "select t.id task,t.calendar,portal_private.staff_duty_metadata(t) metadata,o.mime,o.sha256 from portal_private.staff_duty_tasks t join portal_private.staff_duty_originals o on (o.project_id,o.duty_id)=(t.project_id,t.id) where t.project_id=$1 and t.title=$2 and o.committed_at is not null",
       [ids.project,title]);
-    expect(rows.rows).toMatchObject([{mime:file.mimeType,sha256:hash,calendar:{bandScope:"education"},metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:null,paymentMethod:null,amount:null}}]);
+    expect(rows.rows).toMatchObject([{mime:file.mimeType,sha256:hash,calendar:{bandScope:"education",startTime:"09:00",endTime:"17:00"},metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:null,paymentMethod:null,amount:null}}]);
     await page.reload();
     const detailButton = {name:"업무 상세 보기 · "+title,exact:true};
     const ribbon = page.locator('.shared-duty-calendar-segment[data-calendar-band-scope="education"]')

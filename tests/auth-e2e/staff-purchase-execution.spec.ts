@@ -31,7 +31,7 @@ async function createPurchaseGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
   await enterSetting(page,"stages");
-  await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+  await page.getByRole("button", { name: "새로 설계", exact: true }).click();
   await page.getByRole("button", { name: "물품 구매·지출", exact: true }).click();
   await page.getByRole("button", { name: "구매 절차 적용", exact: true }).click();
   await applySetting(page);
@@ -215,12 +215,17 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
     await scenario(finance, "operator", [current], options);
     async function openFinance(stateLabel: string) {
       await finance.goto("/?view=common-staff-duties");
+      await expect(finance.getByRole("region", { name: "업무 캘린더", exact: true })).toBeVisible();
+      await expect(finance.getByText("행정팀 구매 확인", { exact: true })).toHaveCount(0);
+      await finance.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
       await finance.getByText("행정팀 구매 확인", { exact: true }).click();
       await finance.getByRole("button", { name: title + " · " + stateLabel, exact: true }).click();
       return finance.getByRole("region", { name: "구매 처리 · " + title, exact: true });
     }
     let review = await openFinance("결제 대기");
     await expect(finance).toHaveURL(new RegExp("purchaseExecution=" + activeId));
+    await finance.goto("/?view=common-staff-duties&purchaseExecution=" + activeId);
+    await expect(review).toBeVisible();
     const width = await finance.getByRole("dialog", { name: "구매 처리 · " + title }).evaluate(node => node.getBoundingClientRect().width);
     expect(width).toBeGreaterThan(420);
     expect(await finance.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1110);

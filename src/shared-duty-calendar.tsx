@@ -21,13 +21,13 @@ import { institutionLogoUrl } from "./institution-brand";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
-import { CalendarSharedSummary } from "./shared-duty-calendar-summary";
+import { CalendarSharedSummary, calendarSharedSources, receivedCalendarRows } from "./shared-duty-calendar-summary";
 import { CalendarOverflowPopover } from "./shared-duty-calendar-overflow";
 import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type CalendarMemoScope } from "./shared-duty-calendar-memos";
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
 import { CalendarSidebar, calendarCooperationInboxRequested, calendarSharedInboxRequested } from "./shared-duty-calendar-sidebar";
 import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
-import type { FavoriteDutyShape } from "./shared-duty-personal-categories";
+import type { DutyHistoryIsolation, FavoriteDutyShape } from "./shared-duty-personal-categories";
 import { boardQuickId } from "./shared-duty-board-defaults";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
@@ -71,6 +71,7 @@ type Props = {
   handoffInbox?: ReactNode;
   cooperationInbox?: ReactNode;
   pinStorageKey?: string;
+  historyIsolation?: DutyHistoryIsolation;
   selectionStorageKey?: string;
   windowRange?: WindowCalendarRange;
   windowFilters?: CalendarWindowFilters;
@@ -98,9 +99,9 @@ type Props = {
   onToggleQuickDate?: (task: CalendarQuickTask, date: string, present: boolean) => void;
   canToggleQuickRecurring?: (task: CalendarQuickTask) => boolean;
   onToggleQuickRecurring?: (task: CalendarQuickTask) => void;
-  onCreateRecurring?: (opener: HTMLElement) => void;
+  onCreateRecurring?: (opener: HTMLElement, date: string) => void;
   onRegisterDate?: (date: string, shape?: "bar" | "dot", templateId?: string, opener?: HTMLElement) => void;
-  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string, action?: "delete") => void;
+  onOpenTask?: (taskId: string, childIndex: number | undefined, opener: HTMLElement, occurrenceOn?: string, action?: "delete" | "stage") => void;
   onPlaceExisting?: (taskId: string, childIndex: number | undefined, date: string, opener: HTMLElement) => void;
   onEditDetails?: (taskId: string, childIndex: number | undefined, opener: HTMLElement) => void;
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
@@ -398,7 +399,7 @@ function keepToolbarFocusVisible(target: HTMLElement) {
 
 export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
-  onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
+  onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, historyIsolation, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
   const [initialView] = useState(() => readCalendarView(window.location.href));
@@ -654,7 +655,6 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const cooperationCount = activeTasks.length - ordinaryTasks.length;
   const cooperationOpenCount = activeTasks.filter(({ entry }) => isDotCooperation(entry.plan) && !entry.done).length;
   const identity = (id: string, childIndex?: number) => id + ":" + (childIndex ?? "");
-  const activeIdentities = new Set(activeTasks.map(({ entry }) => identity(entry.task.id, entry.childIndex)));
   function selectedBoardSources(entries: readonly CalendarEntry[]) {
     const bySource = new Map<string, CalendarEntry | null>();
     for (const entry of entries) {
@@ -668,20 +668,35 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     }
     return bySource;
   }
-  const activeBoardSources = selectedBoardSources(activeTasks.map(({ entry }) => entry));
-  const removedBoardSources = selectedBoardSources(scopedEntries.filter(({ task, childIndex }) =>
-    task.datePresence?.some(change => change.date === date && !change.visible && change.childIndex === (childIndex ?? null))));
-  function dateTarget(task: CalendarQuickTask): CalendarQuickTask {
-    if (task.parentId && activeIdentities.has(identity(task.parentId, task.childIndex))) return task;
-    const entry = task.id === task.boardKey ? activeBoardSources.has(task.id)
-      ? activeBoardSources.get(task.id) : removedBoardSources.get(task.id) : undefined;
-    return entry ? { ...task, kind: "existing", parentId: entry.task.id, childIndex: entry.childIndex,
-      canPlace: !!canEditTask?.(entry.task, entry.childIndex) } : task;
+  // A filter can hide an existing occurrence. Resolve the actual placement before offering to add it.
+  const filtered = !!(filterTask || sectionFilter || signalFilters.team || signalFilters.help || signalFilters.deadline);
+  const railEntries = useMemo(() => filtered ? tasks.flatMap(task => calendarEntries(task, true)) : scopedEntries,
+    [filtered, tasks, scopedEntries]);
+  function railRows(day: string) {
+    const rows = filtered ? railEntries.flatMap(entry => projectEntry(entry, day, day, noSignalFilters, today, actorId)) : scheduled;
+    return entriesOnDate(rows, day);
   }
-  const selectedDateTaskIds = new Set([...quickById.values()].flatMap(task => {
-    const target = dateTarget(task);
-    return target.parentId && activeIdentities.has(identity(target.parentId, target.childIndex)) ? [task.id] : [];
-  }));
+  const selectedRailRows = useMemo(() => filtered ? railRows(date) : activeTasks, [railEntries, filtered, date, activeTasks, today, actorId]);
+  function placementsOn(day: string) {
+    const active = (day === date ? selectedRailRows : railRows(day)).map(({ entry }) => entry);
+    const activeIdentities = new Set(active.map(entry => identity(entry.task.id, entry.childIndex)));
+    const activeBoardSources = selectedBoardSources(active);
+    const removedBoardSources = selectedBoardSources(railEntries.filter(({ task, childIndex }) =>
+      task.datePresence?.some(change => change.date === day && !change.visible && change.childIndex === (childIndex ?? null))));
+    function present(task: CalendarQuickTask) {
+      return !!task.parentId && activeIdentities.has(identity(task.parentId, task.childIndex));
+    }
+    function target(task: CalendarQuickTask): CalendarQuickTask {
+      if (present(task)) return task;
+      const entry = task.id === task.boardKey ? activeBoardSources.has(task.id)
+        ? activeBoardSources.get(task.id) : removedBoardSources.get(task.id) : undefined;
+      return entry ? { ...task, kind: "existing", parentId: entry.task.id, childIndex: entry.childIndex,
+        canPlace: !!canEditTask?.(entry.task, entry.childIndex) } : task;
+    }
+    return { present, target };
+  }
+  const { present, target: dateTarget } = placementsOn(date);
+  const selectedDateTaskIds = new Set([...quickById.values()].flatMap(task => present(dateTarget(task)) ? [task.id] : []));
   const progressLabel = [
     (ordinaryTasks.length || !cooperationCount) && `진행 ${ordinaryTasks.length - completedCount}건 · 완료 ${completedCount}건`,
     cooperationOpenCount > 0 && `협조 진행 ${cooperationOpenCount}건`,
@@ -762,7 +777,14 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   function dropOnDate(value: string | undefined, id: string | null) {
     if (id && value && !busy) {
       const task = draggedTask(id);
-      if (task?.kind === "existing") placeExisting(task, value);
+      if (task?.recurring && onToggleQuickDate) {
+        const placement = placementsOn(value);
+        const target = placement.target(task);
+        if (canToggleQuickDate?.(target)) {
+          selectDate(value);
+          if (!placement.present(target)) onToggleQuickDate(target, value, false);
+        }
+      } else if (task?.kind === "existing") placeExisting(task, value);
       else if (task) register(value, task.shape, task.id);
     }
     startDrag(null);
@@ -1044,25 +1066,30 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   }
 
   const showRight = memo.enabled || recurringQuickCategories !== undefined || !!onOpenTask || !!handoffInbox || !!cooperationInbox;
-  const inboxCalendar: InboxCalendar = { target: inboxTarget, followUps, detailHost: cooperationDetailHost, followUpTarget(id, day) {
+  const showReceived = useRef<(() => void) | null>(null);
+  const showHandoffs = useRef<(() => void) | null>(null);
+  const inboxCalendar: InboxCalendar = { target: inboxTarget, followUps, showReceived, showHandoffs, detailHost: cooperationDetailHost, followUpTarget(id, day) {
     if (busy || !reminders.get(day)?.some(plan => plan.id === id)) return;
     return () => { selectDate(day); setSpotlight({ id: "followup:" + id, day, fallback: () => openDotAssignment(id) }); };
   } };
   const memoText = memo.ready ? memo.notes.get(date) : undefined;
+  const sharedSources = useMemo(() => calendarSharedSources(tasks,
+    sharedTasks ?? tasks.filter(task => task.visibility === "team"), actorId), [tasks, sharedTasks, actorId]);
+  const receivedRows = useMemo(() => receivedCalendarRows(sharedSources, actorId, today, date, signalFilters, filterTask),
+    [sharedSources, actorId, today, date, signalFilters, filterTask]);
   const sharedToday = useMemo(() => {
-    if (!sharedTasks) return activeTasks.filter(item => !item.done && !item.entry.plan && item.interval.shared);
-    const allowed = new Set(sharedTasks.map(task => task.id));
+    const allowed = new Set(sharedSources.map(task => task.id));
     const listed = new Set(tasks.map(task => task.id));
     // Reuse the main grid's dates and filters. Only project rows outside its range.
     // Cooperation plans belong to the inbox even when their parent is shared.
     const current = activeTasks.filter(({ entry }) => !entry.plan && allowed.has(entry.task.id));
-    const extra = sharedTasks.filter(task => !listed.has(task.id) && !task.completedAt)
+    const extra = sharedSources.filter(task => !listed.has(task.id) && !task.completedAt)
       .flatMap(task => calendarEntries(task, true))
       .filter(entry => !entry.done && (!filterTask || filterTask(entry.task, entry.childIndex)))
       .flatMap(entry => projectEntry(entry, date, date, signalFilters, today, actorId));
     const rows = extra.length ? entriesOnDate([...current, ...extra], date) : current;
-    return rows.filter(item => !item.done && item.interval.shared);
-  }, [activeTasks, sharedTasks, tasks, filterTask, date, signalFilters, today, actorId]);
+    return rows.filter(item => !item.done);
+  }, [activeTasks, sharedSources, tasks, filterTask, date, signalFilters, today, actorId]);
   const showRail = quickCategories !== undefined && (!!onRegisterDate || !!onOpenTask);
   const railActions = {
     selectedDate: date, busy, query: search, onClearQuery: () => { setSearch(""); searchInput.current?.focus(); },
@@ -1073,7 +1100,9 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       ? (task: CalendarQuickTask) => onToggleQuickDate(dateTarget(task), date, selectedDateTaskIds.has(task.id)) : undefined,
     canToggleRecurring: canToggleQuickRecurring, onToggleRecurring: onToggleQuickRecurring,
     onChoose: (task: CalendarQuickTask, opener: HTMLButtonElement) => {
-      if (task.kind === "existing" && task.parentId) onOpenTask?.(task.parentId, task.childIndex, opener);
+      const placed = task.recurring && selectedDateTaskIds.has(task.id);
+      const target = placed ? dateTarget(task) : task;
+      if (target.kind === "existing" && target.parentId) onOpenTask?.(target.parentId, target.childIndex, opener, placed ? date : undefined);
       else register(date, task.shape, task.id, opener);
     },
     onPlace: onPlaceExisting ? (task: CalendarQuickTask, opener: HTMLButtonElement) => placeExisting(task, date, opener) : undefined,
@@ -1194,7 +1223,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
           const value = dropDateAtPoint(event.clientX, event.clientY);
           if (!value) { setDropDate(null); return; }
           event.preventDefault();
-          event.dataTransfer.dropEffect = task.kind === "existing" ? "move" : "copy";
+          event.dataTransfer.dropEffect = task.kind === "existing" && !task.recurring ? "move" : "copy";
           setDropDate(value);
         }}
         onDragLeave={event => {
@@ -1371,7 +1400,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     </div>
     {(showRail || overdueTasks.length > 0) && <div className="shared-calendar-left-rail">
     {showRail && <CalendarQuickRail key={pinStorageKey ?? ""} pinStorageKey={pinStorageKey} categories={quickCategories}
-      {...railActions} filters={quickFilters} defaultShape={favoriteShape}
+      {...railActions} filters={quickFilters} defaultShape={favoriteShape} isolation={historyIsolation}
       onCreate={onRegisterDate ? opener => register(date, undefined, undefined, opener) : undefined}
     />}
     {overdueTasks.length > 0 && <details className="shared-calendar-sidebar-card shared-calendar-overdue-list" open>
@@ -1387,7 +1416,10 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     </details>}
     </div>}
     {showRight && <CalendarSidebar dateStorageKey={selectionStorageKey} compactHost={compactSummary}
-      summary={compact => <CalendarSharedSummary date={date} today={today} rows={sharedToday}
+      summary={(compact, cooperationVisible) => <CalendarSharedSummary date={date} today={today} rows={sharedToday}
+        received={receivedRows} actorId={actorId} cases={timeline?.cases}
+        onHandoffs={handoffInbox ? () => showHandoffs.current?.() : undefined}
+        onRequests={cooperationVisible ? () => showReceived.current?.() : undefined}
         compact={compact} busy={busy} open={onOpenTask} />}
       forceShared={calendarSharedInboxRequested(window.location.search)}
       forceCooperation={calendarCooperationInboxRequested(window.location.search)}
@@ -1409,7 +1441,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
         recurring: recurringQuickCategories ? <>
           <CalendarQuickRail rail="recurring" categories={recurringQuickCategories} {...railActions} onCreateRecurring={onCreateRecurring} />
           {recurringQuickCategories.some(group => group.tasks.length > 0) && <p className="shared-calendar-sidebar-hint">
-            날짜로 끌거나 업무 도구에서 선택일에 추가할 수 있습니다.
+            다른 날짜로 끌어 놓아도 기존 일정은 유지됩니다.
           </p>}
         </> : undefined,
       }} />}

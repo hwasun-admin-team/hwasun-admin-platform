@@ -22,7 +22,7 @@ async function registerGoal(page: Page, title: string) {
   await page.getByRole("button", { name: "이 날짜에 업무 등록" }).click();
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(title);
   await enterSetting(page,"stages");
-  await page.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+  await page.getByRole("button", { name: "새로 설계", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "업무 종류", exact: true })).toHaveValue("general");
   await applySetting(page);
   await page.getByRole("button", { name: "저장" }).click();
@@ -279,7 +279,7 @@ for (const selected of ["perform_dot", "review_material"] as const) {
   });
 }
 
-for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비슷한 업무에서 시작"], ["new", "새 업무로 시작"]] as const) {
+for (const [mode, label] of [["repeat", "그대로 반복"], ["adapt", "수정 후 사용"], ["new", "새로 설계"]] as const) {
   test(`staff create an independent ${mode} case from the mobile calendar`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { commands } = await scenario(page, "staff", [seedCase(true)]);
@@ -296,12 +296,12 @@ for (const [mode, label] of [["repeat", "같은 업무 반복"], ["adapt", "비�
     await page.getByRole("combobox", { name: "업무 종류", exact: true }).selectOption("inspection");
     await page.getByRole("spinbutton", { name: "보관 연도" }).fill("2027");
     const submit = page.getByRole("button", { name: "저장" });
-    const source = page.getByRole("combobox", { name: "지난 완료 사례" });
+    const source = page.getByRole("button", { name: new RegExp(earlierTitle) });
     if (mode === "new") {
       await expect(source).toHaveCount(0);
     } else {
       await expect(submit).toBeDisabled();
-      await source.selectOption(earlierId);
+      await source.click();
     }
     const sequence = page.getByRole("region", { name: "진행 순서" });
     await expect(sequence.getByText("수량·규격·상태 확인", { exact: true })).toBeVisible();
@@ -480,21 +480,15 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   await page.getByRole("textbox", { name: "업무 명", exact: true }).fill(activeTitle);
   await enterSetting(page,"stages");
   const modes = page.getByRole("group", { name: "업무 시작 방식" });
-  await modes.getByRole("button", { name: /같은 업무 반복/ }).click();
+  await modes.getByRole("button", { name: /그대로 반복/ }).click();
   const category = page.getByRole("combobox", { name: "업무 종류", exact: true });
   await category.selectOption("inspection");
   await page.getByRole("spinbutton", { name: "보관 연도" }).fill("2027");
-  await page.getByRole("combobox", { name: "지난 완료 사례" }).selectOption(earlierId);
+  await page.getByRole("button", { name: new RegExp(earlierTitle) }).click();
   await expect(page.getByRole("region", { name: "진행 순서" })).toBeVisible();
-  const textFits = await category.evaluate((select: HTMLSelectElement) => {
-    const style = getComputedStyle(select);
-    const meter = document.createElement("canvas").getContext("2d")!;
-    meter.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
-    const width = meter.measureText(select.selectedOptions[0].label).width;
-    const contentWidth = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    return width + 16 <= contentWidth; // Allow space for Chromium's native select arrow.
-  });
-  expect(textFits).toBe(true);
+  const lockedCategory = page.locator(".sw-composer-board-type strong");
+  await expect(lockedCategory).toHaveText("납품 물품검수");
+  expect(await lockedCategory.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await modes.scrollIntoViewIfNeeded();
   await screenshot(page, "staff-workflow-mobile-start.png");
   const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
@@ -524,7 +518,20 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   await expect(save).toBeDisabled();
   expect(files).toHaveLength(0);
 
-  await selectMaterial();
+  const drop = step.locator(".workflow-file-drop").filter({has:page.getByRole("button", {name:"진행 자료 파일 선택", exact:true})});
+  for (const count of [2, 1]) {
+    await drop.evaluate((el, { count, bytes, name }) => {
+      const dataTransfer = new DataTransfer();
+      for (let i = 0; i < count; i++) dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type:"text/plain" }));
+      el.dispatchEvent(new DragEvent("drop", { bubbles:true, cancelable:true, dataTransfer }));
+    }, { count, bytes:Array.from(material.buffer), name:material.name });
+    if (count === 2) {
+      await expect(drop.getByRole("alert")).toContainText("한 개씩");
+      await expect(save).toBeDisabled();
+    }
+  }
+  await expect(picker).toHaveAccessibleDescription(material.name);
+  expect(files).toHaveLength(0);
   await save.press("Enter");
   await expect(step.getByRole("button", { name: material.name + " 다운로드" })).toBeVisible();
   await expect(picker).toHaveAccessibleDescription("선택한 파일 없음");

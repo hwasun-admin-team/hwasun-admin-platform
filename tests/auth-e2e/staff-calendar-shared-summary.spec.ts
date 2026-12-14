@@ -10,6 +10,67 @@ const peer = { id: "91000000-0000-4000-8000-000000000010", name: "합성 교육�
 const external = { id: ids.applicant, name: "합성 타팀 동료", team: "행정팀" };
 const uuid = (n: number) => "98000000-0000-4000-8000-0000000000" + n;
 
+for (const width of [360, 1149]) {
+  test("받은 업무에서 날짜 미정 공동 담당 업무의 현재 단계, 인계, 협조로 바로 이동 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 840 });
+    const today = seoulToday();
+    const assigned = { ...seedCase(false), assigneeId: peer.id, assigneeName: peer.name, title: "공동 검토 자료",
+      assignmentRole: "coassignee" as const, coAssignees: [{ id: ids.staff, name: staffName }],
+      steps: [{ ...seedStep, title: "도착 확인", status: "done" as const },
+        { ...seedStep, key: "verify", title: "자료 대조", status: "active" as const }] };
+    const duty: SharedDuty = { ...assigned, visibility: "private", assignedAt: recordedAt, assignedByName: peer.name,
+      structure: null, completedAt: null, completedByName: null };
+    const others: SharedDuty[] = Array.from({ length: 5 }, (_, i) => ({ ...duty, id: uuid(i + 70),
+      visibility: "team", assignmentRole: "viewer", coAssignees: [], title: "팀 공동 자료 " + i, dueOn: dutyDateAdd(today, i + 1) }));
+    await page.route("**/rest/v1/rpc/portal_staff_duty_list_v1", route => route.fulfill({ json: {
+      canManage: false, actorName: staffName, actorTeam: peer.team, assignees: [peer], tasks: [...others, duty],
+    } }));
+    await page.route("**/rest/v1/rpc/portal_staff_workflow_get_v1", route => {
+      expect(route.request().postDataJSON().p_case_id).toBe(assigned.id);
+      return route.fulfill({ json: { case: assigned, history: [], canManage: false, canEdit: false, workCompletedAt: null } });
+    });
+    const { commands } = await scenario(page, "staff", [assigned], { browserContext: page.context(), staffRole: "education-lead" });
+    const card = page.locator(".calendar-shared-summary");
+    await expect(card).toBeVisible();
+    if (width < 720) await card.getByRole("button", { name: /^공유 업무/ }).click();
+    await expect(card).not.toContainText(duty.title);
+    const inbox = card.getByRole("button", { name: /받은 업무 6/ });
+    await inbox.click();
+    const search = card.getByRole("searchbox", { name: "받은 업무 검색" });
+    await expect(card.getByRole("listitem").first()).toContainText(duty.title);
+    await search.fill("미확인");
+    await expect(card).toContainText("검색 결과가 없습니다.");
+    await search.fill("ㄱㄷ ㄱㅌ");
+    await expect(card.getByRole("listitem")).toHaveCount(1);
+    const open = card.getByRole("button").filter({ hasText: duty.title });
+    await expect(open).toContainText("공동 담당");
+    await expect(open).toContainText("진행 단계");
+    expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await open.press("Enter");
+    const dialog = page.getByRole("dialog", { name: duty.title });
+    const stage = dialog.locator('[data-workflow-step="verify"] .workflow-stage-toggle');
+    await expect(stage).toBeFocused();
+    await expect(stage).toHaveAttribute("aria-expanded", "true");
+    await expect(stage).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "업무 상태 · 진행 중" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(open).toBeFocused();
+    await expect(inbox).toHaveAttribute("aria-pressed", "true");
+    await expect(search).toHaveValue("ㄱㄷ ㄱㅌ");
+    await card.getByRole("button", { name: "단계 인계" }).click();
+    const handoffs = page.locator(".workflow-flow-inbox-toggle");
+    await expect(handoffs).toBeFocused();
+    await expect(handoffs).toHaveAttribute("aria-expanded", "true");
+    await card.getByRole("button", { name: "협조 요청" }).click();
+    const cooperation = page.locator(".calendar-cooperation-inbox");
+    await expect(cooperation.locator("summary").first()).toBeFocused();
+    await expect(cooperation.getByRole("button", { name: "받은 요청", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(cooperation.getByRole("combobox")).toHaveValue("open");
+    await expect(page.locator('[data-shared-calendar-date="' + today + '"]')).toHaveAttribute("aria-pressed", "true");
+    expect(commands).toEqual([]);
+  });
+}
+
 for (const [width, actor, lead] of [
   [320, "staff", false], [360, "staff", true], [390, "operator", false],
   [720, "staff", true], [1440, "staff", true], [1280, "operator", false],

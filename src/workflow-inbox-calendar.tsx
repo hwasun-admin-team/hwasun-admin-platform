@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type RefObject } from "react";
 import { opsDate, opsUUID } from "./operations-model";
 import "./workflow-inbox-calendar.css";
 
@@ -44,6 +44,8 @@ export function useInboxFollowUps(scope?: string) {
 }
 
 export type InboxCalendar = {
+  showReceived?: RefObject<(() => void) | null>;
+  showHandoffs?: RefObject<(() => void) | null>;
   target: (kind: "dot" | "duty", id: string) => { date: string; reveal: (fallback?: () => void) => void } | undefined;
   followUpTarget: (id: string, date: string) => (() => void) | undefined;
   followUps: ReturnType<typeof useInboxFollowUps>;

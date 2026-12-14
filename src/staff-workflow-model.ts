@@ -1,6 +1,5 @@
 import type { DutyAssignment } from "./shared-duty-assignees";
 import type { WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
-import { purchasePhaseForStep } from "./staff-workflow-purchase-stages";
 import type { WorkflowArchiveClass } from "./staff-workflow-map";
 import { validSharedDutyColor, type SharedDutyCommand } from "./shared-staff-duty-api";
 import { parseWorkflowDotExpense, type WorkflowDotExpense } from "./staff-workflow-dot-expense";
@@ -200,22 +199,17 @@ export function workflowCaseProcedureLabel(entry: Pick<WorkflowCaseSummary, "mod
     ? `${entry.basisVersion === "map-v1" ? "공유 업무 지도" : "업무분장표"} ${entry.templateRevision}판` : workflowVersionLabel(entry.basisVersion);
 }
 
-/** Keep saved general stage titles and authored purchase phases when reusing a case. */
+/** Retain the authored order and titles. Only restore missing mandatory baseline stages. */
 export function stepsFromWorkflowCase(category: WorkflowCategory, source?: WorkflowDetails["case"]): WorkflowStepDefinition[] {
   const defaults = workflowProcedures[category].steps;
   if (!source) return defaults.map(step => ({ ...step }));
-  const definitions = new Map(defaults.map(step => [step.key, step]));
   const steps = source.steps.map(({ key, title, requirement, estimatedMinutes, subtasks }) => {
-    const current = definitions.get(key);
-    const keepTitle = category === "general" || purchasePhaseForStep({ key, subtasks });
-    const definition = current ? { ...current, ...(keepTitle ? { title } : {}), requirement }
-      : { key, title, requirement };
     return {
-      ...definition,
+      key, title, requirement,
       ...(estimatedMinutes === undefined ? {} : { estimatedMinutes }),
       ...(subtasks?.length ? { subtasks: subtasks.map(subtask => ({ ...subtask, done: false })) } : {}),
     };
   });
   const included = new Set(steps.map(step => step.key));
-  return [...steps, ...defaults.filter(step => !included.has(step.key))];
+  return [...steps, ...defaults.filter(step => step.requirement === "required" && !included.has(step.key))];
 }

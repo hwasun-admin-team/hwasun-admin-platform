@@ -15,6 +15,40 @@ export function dutyPersonalCategoryStorageKey(scope: DutyStorageScope): string 
   return dutyStorageKey(scope) + ":calendar-personal-categories";
 }
 
+function readIsolated(key: string) {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(value)) return new Set(value.filter((id): id is string => typeof id === "string"));
+  } catch { /* Personal organization still works within this tab. */ }
+  return new Set<string>();
+}
+
+/** Isolate only the selected history entry. Titles, schedules and shared duty records stay untouched. */
+export function useDutyHistoryIsolation(scope: DutyStorageScope) {
+  const key = dutyStorageKey(scope) + ":calendar-isolated-history";
+  const load = () => ({ key, ids: readIsolated(key), temporary: false });
+  const [stored, setStored] = useState(load);
+  const current = stored.key === key ? stored : load();
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) setStored(load());
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [key]);
+  function update(id: string, isolated: boolean) {
+    const ids = current.temporary ? new Set(current.ids) : readIsolated(key);
+    if (isolated) ids.add(id);
+    else ids.delete(id);
+    let temporary = false;
+    try { window.localStorage.setItem(key, JSON.stringify([...ids])); }
+    catch { temporary = true; }
+    setStored({ key, ids, temporary });
+  }
+  return { ids: current.ids, temporary: current.temporary, update };
+}
+export type DutyHistoryIsolation = ReturnType<typeof useDutyHistoryIsolation>;
+
 function readSelection(key: string): StoredSelection | null {
   try {
     const text = window.localStorage.getItem(key);

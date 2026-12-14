@@ -4,7 +4,7 @@ import { DutyBudgetFields, DutyNotesField, DutyOwnerField, DutyScheduleFields, c
 import { dutyColorLabel, SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
-import { dutyBandScopeForTeam, dutyDefaultColor, dutyLeadTeamForBandScope, dutyOwnerLabel } from "./shared-duty-calendar-colors";
+import { dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyDefaultColor, dutyLeadTeamForBandScope } from "./shared-duty-calendar-colors";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import { dutyStageSnapshot, type DutyStageSnapshot } from "./shared-duty-detail-overview";
 import type { WorkflowDetails, WorkflowCaseSummary } from "./staff-workflow-model";
@@ -88,15 +88,16 @@ export function SavedDutyEditor(p:Props) {
   const cases = liveStage ?? (fetched?.state === "ready" && p.calendarCase === fetched.id && task.id === fetched.dutyId ? fetched : undefined);
   const link = <button type="button" onClick={openRelations}>상세정보 연동</button>;
   const sectionOptions = [...new Set([...p.sections,initial.section].filter(Boolean))];
-  const ownerLabel = dutyOwnerLabel(draft);
-  const titles = [draft.section,ownerLabel,child ? "" : dutyColorLabel(draft.calendar)].filter(Boolean);
+  const owner = draft.calendar.bandScope ?? dutyBandScopeForTeam(draft.metadata.leadTeam) ?? dutyBandScope(task, p.shareTeam);
+  const ownerLabel = owner ? dutyBandPalette[owner].label : undefined;
+  const titles = [ownerLabel,draft.section,child ? "" : dutyColorLabel(draft.calendar)].filter(Boolean);
   const changeOwner = (bandScope: DutyBandScope) => setDraft(current => ({
     ...current,
     calendar: { ...current.calendar, bandScope },
     metadata: { ...current.metadata, leadTeam: dutyLeadTeamForBandScope(bandScope) },
   }));
   const rows:DutyEditorRow[] = [
-    ...(!done ? [{key:"schedule" as const,error:calendarSettingsError(draft.calendar,draft.dueOn),summary:calendarSummary(draft.calendar,draft.dueOn),
+    ...(!done ? [{key:"schedule" as const,error:calendarSettingsError(draft.calendar,draft.dueOn),summary:calendarSummary(draft.calendar,draft.dueOn,!child),
       fields:<DutyScheduleFields singleDay={selectedShape === "dot"} calendar={draft.calendar} dueOn={draft.dueOn}
         allowTimes={!child} onChange={setCalendar} />}] : []),
     {key:"people",summary:[task.assigneeId === p.actor ? "본인" : task.assigneeName,draft.visibility === "team" ? "팀 공유" : "비공개"].join(" · "),
@@ -112,7 +113,7 @@ export function SavedDutyEditor(p:Props) {
         {sectionOptions.map(section => <option key={section}>{section}</option>)}</select></label>
       {(task.structure || child) && <label>업무 구분<select value={draft.workType ?? ""} onChange={e=>setDraft({...draft,workType:e.target.value === "primary" ? "primary" : e.target.value === "secondary" ? "secondary" : null})}>
         <option value="">지정 안 함</option><option value="primary">주업무</option><option value="secondary">부업무</option></select></label>}
-      {!child && !done && <><DutyOwnerField value={draft.calendar.bandScope} legacyScope={dutyBandScopeForTeam(draft.metadata.leadTeam)} onChange={changeOwner} />
+      {!child && !done && <><DutyOwnerField value={owner} team={p.shareTeam} onChange={changeOwner} />
         <SharedDutyCalendarFields dutyId={task.id} value={draft.calendar} dueOn={draft.dueOn} recentColors={p.colors}
         showStart={false} showRecurrence={false} onChange={calendar=>setCalendar(calendar)} /></>}
       {!child && done && <p>{ownerLabel || "주관 미지정"} · {draft.calendar.color || draft.calendar.defaultColor || dutyDefaultColor(task.id)}</p>}
