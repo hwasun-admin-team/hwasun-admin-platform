@@ -26,6 +26,11 @@ test("moving a completed DOT carrying evidence between stages preserves the orig
     await expect(dot.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();
     const handle = dot.locator(".workflow-timeline-branch-label");
     const destination = target.getByRole("heading",{name:to.title,exact:true});
+    // Keep both stages on screen before pressing the handle so that scrolling
+    // past the stage references does not interrupt the native drag gesture.
+    await destination.scrollIntoViewIfNeeded();
+    await expect(handle).toBeInViewport();
+    await expect(destination).toBeInViewport();
     await handle.dragTo(destination);
     const moved = target.locator(row);
     await expect(moved.getByRole("button",{name:"점 업무 완료 취소 · " + names.dot,exact:true})).toBeEnabled();

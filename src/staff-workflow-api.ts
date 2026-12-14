@@ -166,6 +166,10 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      if (error.message === "staff_duty_share_recipient")
+        throw new SharedDutyError("access", "현재 공유할 수 없는 직원입니다. 소속과 재직 상태를 확인해 주세요.");
+      if (error.message === "staff_duty_share_unavailable")
+        throw new SharedDutyError("access", "업무가 삭제되었거나 공유 권한이 변경되었습니다. 업무를 다시 열어 주세요.");
       if (error.message === "staff_evidence_share_required") throw new SharedDutyError("invalid", "원본 자료의 공개 범위가 바뀌었습니다. 받는 담당자의 열람 권한을 확인해 주세요.");
       if (error.message === "staff_dot_plan_unavailable")
         throw new SharedDutyError("access", "협조 배정 또는 업무 권한이 변경되어 이 점 업무를 열 수 없습니다.");
@@ -234,9 +238,9 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       request.release();
       return { id };
     },
-    async shareDuty(command: DutyShareCommand) {
+    async shareDuty(command: DutyShareCommand, requestId?: string) {
       check();
-      const request = await reserveScopedDutyRequest(scope, "hwasun.staff-duty-share.v1.", command);
+      const request = await reserveScopedDutyRequest(scope, "hwasun.staff-duty-share.v1.", command, requestId);
       const receipt = await call("portal_staff_duty_share_v1", { p_request_id: request.id, p_command: command });
       if (uuid(receipt.id) !== command.dutyId) return malformed();
       request.release();

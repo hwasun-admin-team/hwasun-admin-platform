@@ -96,9 +96,9 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
       const shape = dutyChecklistShape(task,childIndex) ?? dutyCalendarInterval({ dueOn: schedule.dueOn ?? schedule.startOn ?? today, calendar, visibility: task.visibility })?.shape ?? "bar";
       const entry = add({
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
-        boardKey, assigned: ownSource?.assigned, recurring: (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
+        boardKey, assigned: ownSource?.assigned, recurring: schedule.repeat ? true : (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
         own: task.assigneeId === actorId,
-        personal, completed: !!completedAt,
+        personal, completed: !!completedAt || !!task.completedAt,
         activityAt: Number.isFinite(usedAt) && usedAt < until ? new Date(usedAt).toISOString() : undefined, repeat: schedule.repeat,
         title, category, workType, shape, color:resolveDutyCalendarColor(calendar,task.id) ?? undefined, canPlace: canPlace?.(task, childIndex) ?? false,
         ...(childIndex === undefined ? {} : { childIndex, parentTitle: task.title }),

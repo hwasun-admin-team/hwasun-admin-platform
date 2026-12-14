@@ -24,7 +24,7 @@ type Props = {
   canEdit?: (task: CalendarQuickTask) => boolean;
   onEdit?: (task: CalendarQuickTask, opener: HTMLButtonElement) => void;
   canReuse?: (task: CalendarQuickTask) => boolean;
-  onReuse?: (task: CalendarQuickTask, opener: HTMLButtonElement) => void;
+  onReuse?: (task: CalendarQuickTask, opener: HTMLButtonElement, customize?: boolean) => void;
   onCreate?: (opener: HTMLButtonElement) => void;
   onCreateRecurring?: (opener: HTMLButtonElement, date: string) => void;
   selectedDateTaskIds?: ReadonlySet<string>;
@@ -232,15 +232,14 @@ export function CalendarQuickRail({
       </div>}
       <span className="visually-hidden" role="status">{filtering ? `검색 결과 ${count}개` : ""}</span>
       <div className="shared-calendar-quick-groups" ref={results}>
-        {groups.map(group => <section key={group.key} data-calendar-pinned={group.key === "pins" || undefined}>
-          <h4>{group.category}</h4>
-          <ul>{group.tasks.map(task => {
+        {groups.map(group => {
+          const entries = <ul>{group.tasks.map(task => {
             const existing = task.kind === "existing";
             const placeable = (task.canPlace ?? !existing) && (!task.recurring || (canToggleDate?.(task) ?? true));
-            const editable = !!onEdit && (canEdit?.(task) ?? true);
+            const editable = !(recurring && task.completed) && !!onEdit && (canEdit?.(task) ?? true);
             const toggleDate = !!onToggleDate && (canToggleDate?.(task) ?? placeable);
             const toggleRecurring = !!onToggleRecurring && !!canToggleRecurring?.(task);
-            const reusable = existing && !!onReuse && !!canReuse?.(task);
+            const reusable = (existing || recurring) && !!onReuse && !!canReuse?.(task);
             const onSelectedDate = !!selectedDateTaskIds?.has(task.id);
             const canPin = !recurring && task.childIndex === undefined;
             const pinned = resolvedPins.includes(task.id);
@@ -288,7 +287,7 @@ export function CalendarQuickRail({
                 {recurring && <span className="shared-calendar-quick-meta">
                   {task.shape === "dot" ? "점" : "띠"} · {task.repeat ? dutyRepeatLabels[task.repeat] : "필요한 날"}
                 </span>}
-                {(group.key === "pins" || task.parentTitle) &&
+                {(group.key === "pins" || task.parentTitle || recurring && task.completed) &&
                   <span className="shared-calendar-quick-context">{context}</span>}
                 {task.workType && <span className="shared-calendar-quick-meta" data-quick-work-type={task.workType}>
                   {task.workType === "primary" ? "주업무" : "부업무"}
@@ -305,8 +304,11 @@ export function CalendarQuickRail({
                 <span aria-hidden="true">{onSelectedDate ? "✓" : "+"}</span>
                 <span>{dutyDateSummary(selectedDate)} {onSelectedDate ? "열기" : "추가"}</span>
               </button>}
+              {recurring && reusable && <button type="button" disabled={busy} className="shared-calendar-repeat-copy"
+                aria-label={"수정 후 사용 · " + task.title} title="원본을 유지하고 선택한 날짜에 새 업무로 등록합니다."
+                onClick={event => onReuse(task, event.currentTarget, true)}>수정 후 사용</button>}
               {hasTools && <div id={toolsId} className="shared-calendar-quick-tools" role="group" aria-label={name + " 도구"} hidden={!toolsOpen}>
-                {reusable && <button type="button" disabled={busy} onClick={event => onReuse(task, event.currentTarget)}>
+                {existing && reusable && <button type="button" disabled={busy} onClick={event => onReuse(task, event.currentTarget)}>
                   새 업무로 다시 등록
                 </button>}
                 {showDetail && <button type="button" disabled={busy} onClick={event => onChoose(task, event.currentTarget)}>
@@ -318,7 +320,7 @@ export function CalendarQuickRail({
                   {onSelectedDate ? "선택일에서 제거" : "선택일에 추가"}
                 </button>}
                 {editable && <button type="button" disabled={busy} onClick={event => onEdit(task, event.currentTarget)}>
-                  정보 수정
+                  {recurring ? (existing && !task.boardKey ? "원본 정보 수정" : "내 기본값 수정") : "정보 수정"}
                 </button>}
                 {toggleRecurring && !task.repeat && <button type="button" disabled={busy} aria-pressed={!!task.recurring} onClick={() => onToggleRecurring(task)}>
                   {task.recurring ? "반복 업무 해제" : "반복 업무로 지정"}
@@ -352,11 +354,19 @@ export function CalendarQuickRail({
                 </span>}
               </div>}
             </li>;
-          })}</ul>
-        </section>)}
+          })}</ul>;
+          if (recurring && group.key === "group:completed-repeats") return <details key={group.key} className="shared-calendar-repeat-done">
+            <summary>{group.category} {group.tasks.length}건</summary>
+            <p>완료 기록은 유지하고 새 업무로 사용합니다.</p>
+            {entries}
+          </details>;
+          return <section key={group.key} data-calendar-pinned={group.key === "pins" || undefined}>
+            <h4>{group.category}</h4>{entries}
+          </section>;
+        })}
         {!count && !isolated.length && <div className="shared-calendar-quick-empty">
           <p>{filtering ? "조건에 맞는 업무가 없습니다." : recurring && onCreateRecurring
-            ? "＋로 점·띠 업무를 보관하고 필요한 날에 추가하세요." : recurring ? "지정한 반복 업무가 없습니다." : "표시할 업무가 없습니다."}</p>
+            ? "업무 상세에서 ‘반복 지정’을 누르거나 ＋로 점·띠 업무를 추가하세요." : recurring ? "지정한 반복 업무가 없습니다." : "표시할 업무가 없습니다."}</p>
           {filtering && <button type="button" onClick={() => { setShape("all"); onClearQuery?.(); }}>검색 조건 초기화</button>}
           {!recurring && onCreate && <button type="button" disabled={busy} onClick={event => onCreate(event.currentTarget)}
             aria-label={selectedDate + "에 새 업무 등록"}>새 업무 등록</button>}

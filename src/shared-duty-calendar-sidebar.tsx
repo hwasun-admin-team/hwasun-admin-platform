@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { WorkflowActionIcon } from "./workflow-action-button";
 import "./shared-duty-calendar-sidebar.css";
 
 const legacyPanelIds = ["memo", "shared", "recurring"] as const;
@@ -104,9 +103,26 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
     update({ ...layout, order });
   }
 
+  function closeSettings(panel: HTMLDetailsElement | null) {
+    if (!panel) return;
+    panel.open = false;
+    panel.querySelector("summary")?.focus();
+  }
+
   return <aside className="shared-duty-calendar-right shared-calendar-sidebar" aria-label="캘린더 사이드바">
-    <details className="shared-calendar-sidebar-settings">
-      <summary><WorkflowActionIcon icon="settings" />사이드바 설정</summary>
+    <details className="shared-calendar-sidebar-settings" onKeyDown={event => {
+      if (event.key !== "Escape" || !event.currentTarget.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSettings(event.currentTarget);
+    }}>
+      <summary aria-label="사이드바 설정" title="사이드바 설정">
+        <span>사이드바 설정</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+          <path d="M10 2h4l.8 2.7 1.9 1.1 2.8-.6 2 3.5-2 2v2.6l2 2-2 3.5-2.8-.6-1.9 1.1L14 22h-4l-.8-2.7-1.9-1.1-2.8.6-2-3.5 2-2v-2.6l-2-2 2-3.5 2.8.6 1.9-1.1Z"/>
+          <circle cx="12" cy="12" r="3.4"/>
+        </svg>
+      </summary>
       <fieldset>
         <legend>카드 표시와 순서</legend>
         {visibleIds.map((id, index) => <div className="shared-calendar-sidebar-setting" key={id}>
@@ -119,6 +135,7 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
         </div>)}
       </fieldset>
       <button type="button" onClick={() => update(defaultLayout, true)}>사이드바 기본값 복원</button>
+      <button type="button" onClick={event => closeSettings(event.currentTarget.closest("details"))}>설정 닫기</button>
       {record.key === key && record.failed && <p role="status">이 브라우저에 사이드바 설정을 저장하지 못했습니다.</p>}
     </details>
     {visibleIds.map(id => {

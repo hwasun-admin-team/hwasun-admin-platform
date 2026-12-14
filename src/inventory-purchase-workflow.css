@@ -8,3 +8,22 @@
 
 .si-order-workflow > summary { cursor: pointer; font-weight: 650; }
 .si-purchase-association { display: grid; gap: .65rem; padding-top: .65rem; }
+.si-finance-action {
+  background: #eef6fb;
+  border-inline-start: 3px solid #216298;
+  display: grid;
+  gap: .2rem;
+  padding: .65rem .75rem;
+  overflow-wrap: anywhere;
+}
+.si-finance-action p { font-size: .875rem; line-height: 1.5; }
+.si-finance-action a {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  color: #165985;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

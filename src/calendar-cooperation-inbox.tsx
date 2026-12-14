@@ -157,6 +157,7 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
     ? [...byDirection.received, ...byDirection.sent].find(item => item.key === selection.key) : undefined;
 
   function showRequests(side: Direction, filter: string) {
+    if (side !== direction || filter !== state) setSelection(undefined);
     setView({ direction: side, state: filter });
     try { window.sessionStorage.setItem(viewKey, side + "/" + filter); }
     catch { /* Keep the in-memory selection. */ }
@@ -216,6 +217,8 @@ export function CalendarCooperationInbox({ dotApi, stageApi, actorId, projectId 
       <summary ref={summary}>협조함 {total !== undefined &&
         <span className="calendar-cooperation-count" data-has-pending={total > 0 || undefined}>처리 필요 {total}</span>}</summary>
       {open && <div className="calendar-cooperation-content">
+        <p className="calendar-cooperation-purpose">{direction === "received"
+          ? "요청에 답변하거나 자료를 제출합니다." : "보낸 요청의 답변과 제출 자료를 확인합니다."}</p>
         <div className="calendar-cooperation-directions" role="group" aria-label="요청 구분">
           {directions.map(side => <button key={side} type="button" aria-pressed={direction === side}
             aria-label={stageHelpDirections[side]} aria-description={counts && `처리 필요 ${counts[side]}건`}
