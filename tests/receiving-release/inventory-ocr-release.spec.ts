@@ -100,6 +100,51 @@ test("an attached PDF accepts a GPT table and opens the same original without st
   expect(receipt.writeAttempts).toEqual([]);
 });
 
+for (const source of ["PDF", "scan"] as const) {
+  test(`GPT review matches the ${source} reader on every name, quantity, unit price and total without posting`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const receipt = await openReceiving(page);
+    const statement = source === "PDF";
+    const file = statement ? await syntheticReleaseStatement() : await syntheticThermalTable(page, "wrapped");
+    const expected = statement ? statementItems : wrappedTitles.map(name => ({ name, quantity: 2, unitPrice: 500 }));
+    const total = expected.reduce((n, item) => n + item.quantity * item.unitPrice, 0);
+    await receipt.input.setInputFiles(file);
+    await expect(receipt.status).toContainText("검수표 " + expected.length + "품목", { timeout: 45_000 });
+    const rows = page.locator(".si-receipt-line");
+    const values = async () => Promise.all((await rows.all()).map(async row => ({
+      name: await row.getByRole("textbox", { name: "물품명", exact: true }).inputValue(),
+      quantity: Number(await row.getByRole("spinbutton", { name: "수량", exact: true }).inputValue()),
+      unitPrice: Number(await row.getByRole("spinbutton", { name: "단가(선택)", exact: true }).inputValue()),
+    })));
+    const automatic = await values();
+    expect(automatic).toEqual(expected);
+    const reviewTotal = page.locator("#si-gpt-totals .si-amount-grid > div").nth(1);
+    await expect(reviewTotal).toContainText(total.toLocaleString("ko-KR") + "원");
+    const response = [
+      ...(statement ? ["#증빙 거래일=2031-04-09 공급처=합성공급상점"] : []),
+      "물품명\t규격\t수량\t단위\t단가\t금액",
+      ...expected.map(item => [item.name, "미확인", item.quantity, statement ? "미확인" : "개",
+        statement ? "미확인" : item.unitPrice, item.quantity * item.unitPrice].join("\t")),
+      `#대조 원본=${expected.length} 미판독=0 상품합계=${total} 결제=${total} 운임포함=아니오`,
+    ].join("\n");
+    await page.evaluate(text => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      readText: async () => text,
+    } }) && undefined, response);
+    await page.locator("#si-gpt-open").click();
+    page.once("dialog", async dialog => {
+      expect(dialog.message()).toContain("기존 품목과 영역 표시를 GPT 표");
+      await dialog.accept();
+    });
+    await page.locator("#si-gpt-fetch").click();
+    await expect(receipt.status).toContainText("GPT 판독 결과");
+    expect(await values()).toEqual(automatic);
+    await expect(reviewTotal).toContainText(total.toLocaleString("ko-KR") + "원");
+    await expect(page.locator("#si-gpt-totals .si-amount-grid > div").first()).toContainText(total.toLocaleString("ko-KR") + "원");
+    if (statement) await expect(page.locator("#si-gpt-totals")).toContainText("단가 자동 계산 13행");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+}
+
 test("the built Site reads every item and number in a 13-row Korean PDF statement", async ({ page }) => {
   const receipt = await openReceiving(page);
   await receipt.input.setInputFiles(await syntheticReleaseStatement());
