@@ -104,7 +104,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "물품 업무", exact: true }).getByRole("tab")).toHaveText([
-    "작업 홈", "재고 등록", "재고대장(현황)", "재고 인쇄(라벨링)", "QR 배부", "최근 입출고", "재고 검수", "발주 관리",
+    "작업 홈", "재고 등록", "물품 대장", "재고 인쇄(라벨링)", "배부", "최근 입출고", "재고 검수", "발주 관리",
   ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
@@ -128,18 +128,18 @@ test("the workbench opens each named task and labels remain reachable from the s
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "작업 바로가기" });
   await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toHaveCount(0);
-  const shortcuts = ["재고 등록", "QR 배부", "재고대장(현황)", "재고 검수"];
+  const shortcuts = ["재고 등록", "배부", "물품 대장", "재고 검수"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");
   await expect(changes.getByRole("region", { name: "출고 요약" })).toContainText("출고 기록이 없습니다.");
   await expect(page.getByRole("region", { name: "재고 부족" })).toBeVisible();
   for (const name of shortcuts) {
-    await actions.getByRole("button", { name }).click();
+    await actions.getByRole("button", { name: new RegExp("^" + name + "(?: |$)") }).click();
     await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", "true");
     await home.click();
   }
-  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
   await expect(page.getByRole("tab", { name: "조회", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
   await expect(page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -319,6 +319,9 @@ test("item-to-recipient scan freezes one uncertain dispatch through recheck and 
 test("off-route permission refresh never resumes inventory and read-only permission disables writes", async ({ page }) => {
   await setup(page);
   await page.locator("#si-tab-scan").click();
+  await expect(page.locator("#smart-inventory-camera")).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.starts)).toBe(0);
+  await page.getByRole("button", { name: "카메라 열기", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as HarnessWindow).inventoryHarness.starts)).toBe(1);
   await page.getByRole("button", { name: "카메라 닫기", exact: true }).click();
   await page.evaluate(() => {
@@ -423,7 +426,7 @@ test("a refresh racing recipient resolution invites a rescan without an extra di
 
 test("restocking a saved item keeps the original item and never writes until confirmed", async ({ page }) => {
   await setup(page);
-  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
   const openItem = async () => {
     await page.getByRole("tab", { name: "수정", exact: true }).click();
     await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
@@ -539,7 +542,7 @@ test("restocking reuses a blank line in a draft with only its receipt date and v
 
 test("linked names are edited only after explicitly unlinking from the existing inventory item", async ({ page }) => {
   await setup(page);
-  await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
   await page.getByRole("tab", { name: "수정", exact: true }).click();
   await page.locator(".si-stock-item > summary").filter({ hasText: "SYNTHETIC_용지" }).click();
   await page.getByRole("button", { name: "이 물품 재입고", exact: true }).click();

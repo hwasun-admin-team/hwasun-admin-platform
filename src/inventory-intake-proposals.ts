@@ -2,7 +2,8 @@ import { inventoryPackageName, inventoryPackageSuffix } from "./inventory-packag
 import { inventoryCategorySuggestion, type InventoryCategoryProposal, type InventoryReceiptPreview } from "./inventory-receipt";
 
 const additionalCategories = [
-  { value: "식품·급간식", pattern: /생수|음료|주스|우유|두유|과자|비스킷|쿠키|라면|즉석밥|식빵|사탕|초콜릿|커피|녹차|보리차/u },
+  { value: "도서", pattern: /(?:^|\s)(?:도서|교재|그림책)(?=\s|$)|\d+\s*[~～-]\s*\d+\s*권\s*(?:세트|전집)/u },
+  { value: "식품·급간식", pattern: /생수(?![가-힣])|음료|주스|우유|두유|과자|비스킷|쿠키|라면|즉석밥|식빵|사탕|초콜릿|커피|녹차|보리차/u },
   { value: "교육·미술재료", pattern: /색종이|도화지|물감|붓|클레이|점토|찰흙|색연필|크레파스|크레용|교육교구|학습교구|보드게임/u },
   { value: "문구·사무용품", pattern: /스티커|테이프|가위|스테이플러|호치키스|클립|바인더|포스트잇|메모지|문서파일/u },
   { value: "생활·주방용품", pattern: /종이컵|일회용컵|접시|수저|숟가락|젓가락|주방장갑|위생장갑|밀폐용기|도마|냄비|프라이팬|지퍼백|비닐봉투/u },

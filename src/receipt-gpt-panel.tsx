@@ -87,6 +87,7 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
   const [requestId, setRequestId] = useState("");
   const [blocked, setBlocked] = useState(false);
   const [reading, setReading] = useState(false);
+  const [returnHint, setReturnHint] = useState("");
   const generation = useRef(0);
   const pending = useRef<{ id: string; until: number } | null>(null);
   const ready = canApply && !disabled;
@@ -133,6 +134,7 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
     pending.current = autoApply && ready && !value.trim() ? { id, until: Date.now() + 15 * 60_000 } : null;
     if (!value.trim()) setView(null);
     setRequestId(id);
+    setReturnHint("");
     setError("");
     setCopy(null);
     // Both operations must start in this click, before any await. Disown the
@@ -159,6 +161,7 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
       if (onApply(text)) {
         generation.current++;
         setRequestId("");
+        setReturnHint("");
         setView(null);
         setError("");
         setCopy(null);
@@ -173,30 +176,43 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
     if (!ready || reading || value.trim()) return;
     pending.current = null;
     const attempt = ++generation.current;
+    setReturnHint("");
     if (!automatic) setReading(true);
     try {
       if (automatic) {
         const permission = await navigator.permissions.query({ name: "clipboard-read" as PermissionName });
-        if (permission.state !== "granted" || attempt !== generation.current || !document.hasFocus()) return;
+        if (attempt !== generation.current || !document.hasFocus()) return;
+        if (permission.state !== "granted") {
+          setReturnHint(permission.state === "denied"
+            ? "클립보드 읽기가 차단됐습니다. ‘직접 붙여넣기’로 답변을 입력하세요."
+            : "답변을 복사했다면 ‘결과 가져오기’를 누르세요. 클립보드 읽기를 허용하면 다음 요청부터 자동으로 가져옵니다.");
+          return;
+        }
       }
       const text = await navigator.clipboard.readText();
       if (attempt !== generation.current) return;
       // Never display or retain unrelated clipboard text. An explicit import
       // also accepts older tables without the optional request number.
       const id = text.length <= 524288 && text.match(/^[ \t]*#대조(?=[ \t])[^\r\n]*?[ \t]요청=([a-f0-9]{8,32})(?=\s|$)/imu)?.[1].toLowerCase();
-      if (automatic && (!id || id !== requestId || !document.hasFocus())) return;
+      if (automatic && !document.hasFocus()) return;
+      if (automatic && (!id || id !== requestId)) {
+        setReturnHint("이 요청의 표를 찾지 못했습니다. ChatGPT 답변에서 ‘코드 복사’ 후 ‘결과 가져오기’를 누르세요.");
+        return;
+      }
       if (id && requestId && id !== requestId) {
         manual("다른 요청의 결과입니다. 방금 요청한 GPT의 코드 블록을 복사해 주세요.");
         return;
       }
       if (!text.trim() || text.includes("화순장애인평생교육원 물품 입고 검수 초안 작성")) {
-        if (!automatic) manual("ChatGPT 답변의 ‘코드 복사’를 누른 뒤 다시 가져오세요.");
+        if (automatic) setReturnHint("ChatGPT 답변에서 ‘코드 복사’ 후 ‘결과 가져오기’를 누르세요.");
+        else manual("ChatGPT 답변의 ‘코드 복사’를 누른 뒤 다시 가져오세요.");
         return;
       }
       apply(text);
     } catch {
-      if (!automatic && attempt === generation.current)
-        manual("클립보드를 읽을 수 없습니다. 아래 칸에 GPT 결과를 붙여넣으세요.");
+      if (attempt !== generation.current) return;
+      if (automatic) setReturnHint("자동으로 가져올 수 없습니다. ‘결과 가져오기’ 또는 ‘직접 붙여넣기’를 이용하세요.");
+      else manual("클립보드를 읽을 수 없습니다. 아래 칸에 GPT 결과를 붙여넣으세요.");
     } finally {
       if (attempt === generation.current) setReading(false);
     }
@@ -233,11 +249,12 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
         onClick={() => void fetchResult(false)}>{reading ? "가져오는 중…" : "결과 가져오기"}</button>
     </div>}
     {blocked && <p role="alert">새 창이 차단됐습니다. <a href={chatLink(requestId)} target="_blank" rel="noopener noreferrer">ChatGPT 열기 ↗</a></p>}
-    {copy && <p role="status">{copy === "copied"
+    {returnHint && !open && !showingRequest && <p role="status" id="si-gpt-return-hint">{returnHint}</p>}
+    {copy && !returnHint && <p role="status">{copy === "copied"
       ? requestId ? "요청서를 복사했습니다. ChatGPT에 요청이 보이지 않으면 붙여넣으세요." : "작업요청서를 복사했습니다."
       : "자동 복사가 차단됐습니다. 아래 요청서 전체를 직접 복사하세요."}</p>}
-    {(!compact || requestId) && !open && <p className="si-gpt-hint">
-      승인된 비식별 자료만 사용하세요. 파일은 자동 전송되지 않습니다. 주의 문장까지 <strong>코드 복사</strong>로 가져오세요.
+    {(!compact || requestId) && !open && !returnHint && <p className="si-gpt-hint">
+      ChatGPT가 열리면 개인정보를 가린 승인된 PDF를 첨부해 보내세요. 답변에서 주의 문장까지 <strong>코드 복사</strong>로 복사한 후 이 탭으로 돌아오세요.
       {requestId && autoApply && " 클립보드 읽기가 허용되면 이 요청의 결과만 자동으로 가져옵니다."}
     </p>}
     <div className="si-gpt-actions si-gpt-backup">

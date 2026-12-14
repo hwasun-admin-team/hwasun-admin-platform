@@ -99,7 +99,7 @@ test("pasted HTML table keeps cell columns ahead of its image representation wit
 
 test("an inventory tab outside intake ignores pasted receipts", async ({ page }) => {
   await setup(page);
-  const stock = page.getByRole("tab", { name: "재고대장(현황)", exact: true });
+  const stock = page.getByRole("tab", { name: "물품 대장", exact: true });
   await stock.click();
   const accepted = await stock.evaluate(tab => {
     const clipboardData = new DataTransfer();

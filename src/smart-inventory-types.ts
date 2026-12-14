@@ -85,6 +85,7 @@ export type InventorySnapshot = {
   /** Opt-in projection of servers with an atomic subtree move. */
   canMoveCategoryGroup?: true;
   lineCorrections?: true;
+  dispatchBatch?: true;
   /** Dated receipt rows and item-level dates for stock without an identifiable receipt. */
   stockExpiries?: InventoryStockExpiry[];
   /** A sparse per-item projection. Missing rows have no purpose or quick-receipt origin. */
@@ -102,6 +103,9 @@ export type InventoryReceiveLine = {
   /** null is explicitly unknown; legacy zero is accompanied by priceKnown=false. */
   unitPrice: number | null;
 };
+export type InventoryDispatchBatchLine = {
+  id: string; itemId: string; expectedItemRevision: number; recipientId: string; quantity: number;
+};
 export type InventoryCommand =
   | { type: "saveStockExpiry"; id: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string | null; expectedInventoryRevision: number }
   | { type: "saveItem"; id: string; expectedRevision: number; data: OpsItem; category: string }
@@ -109,6 +113,7 @@ export type InventoryCommand =
   | { type: "issueRecipientQr" | "revokeRecipientQr"; learnerId: string; expectedRevision: number }
   | ({ type: "dispatch"; id: string; date: string; itemId: string; expectedItemRevision: number; quantity: number; reason: string }
       & ({ recipientToken: string; recipientId?: never } | { recipientId: string; recipientToken?: never }))
+  | { type: "dispatchBatch"; id: string; date: string; reason: string; lines: InventoryDispatchBatchLine[] }
   | { type: "saveMovement"; id: string; expectedRevision: number; data: OpsMovement }
   | { type: "correctTransactionLine"; entity: "purchase"; id: string; expectedRevision: number; lineIndex: number; itemId: string; quantity: number; unitPrice: number | null; reason: string }
   | { type: "correctTransactionLine"; entity: "movement"; id: string; expectedRevision: number; lineIndex: null; itemId: string; quantity: number; learnerId: string | null; reason: string }
@@ -122,10 +127,11 @@ export type InventoryReceipt = {
   projectId: string;
   actorId: string;
   requestId: string;
-  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection" | "group" | "bulkMove" | "quarterlyAudit" | "reorderIntent";
+  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection" | "group" | "bulkMove" | "quarterlyAudit" | "reorderIntent" | "dispatchBatch";
   id: string;
   revision: number;
   qrToken: string | null;
+  movementIds?: string[];
 };
 export type InventoryResolve =
   | { contractVersion: typeof inventoryContractVersion; projectId: string; actorId: string; kind: "item"; item: OpsRecord<"item">; category: string; stock: number }
