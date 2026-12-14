@@ -189,12 +189,25 @@ test("the built Site reads every item and number in a 13-row Korean PDF statemen
   }
   expect(receipt.assets.size).toBe(0);
   expect(receipt.writeAttempts).toEqual([]);
-  // Empty units cannot become stock just because a file had enough item names.
+  // These rows genuinely omit units. No per-row keystrokes or auto-approval.
+  await expect(rows.getByLabel("단위", { exact: true })).toHaveCount(13);
+  expect(await rows.getByLabel("단위", { exact: true }).evaluateAll(inputs =>
+    inputs.map(field => (field as HTMLInputElement).value))).toEqual(Array(13).fill("개"));
+  await expect(rows.getByText("기본값 · 수정 가능", { exact: true })).toHaveCount(13);
   const noSpec = page.getByRole("checkbox", { name: /원본에 규격 열 없음/u });
   await expect(page.getByRole("group", { name: "이 증빙의 공통 확인" })).toContainText("빈 규격 13행 일괄 확인");
   await noSpec.check();
   await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
   const ownConfirmation = page.locator("#oi-purchase-confirm");
+  await expect(ownConfirmation).toBeEnabled();
+  await expect(ownConfirmation).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "입고 확정", exact: true })).toBeDisabled();
+  await expect(page.locator("#si-actual-unit-all")).toHaveCount(0);
+  expect(receipt.writeAttempts).toEqual([]);
+  // A person can still clear these defaults and explicitly choose a shared actual unit.
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
+  for (const unit of await rows.getByLabel("단위", { exact: true }).all()) await unit.fill("");
+  await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
   await expect(ownConfirmation).toBeDisabled();
   const common = page.locator("#si-actual-unit-all");
   await expect(common.getByRole("button", { name: /실수령 단위/u })).toBeDisabled();

@@ -436,6 +436,12 @@ test("deleting the row being scanned releases registration and discards its late
   await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).check();
   await openReceiptWarning(page, 2);
   await page.getByRole("checkbox", { name: /2행.*원본에도 규격 미기재/u }).check();
+  // Explicit user edits take precedence. Clearing a suggestion must not recreate it.
+  for (const line of [first, row(page, 1)]) {
+    const unit = line.getByLabel("단위", { exact: true });
+    await expect(unit).toHaveValue("개");
+    await unit.fill("");
+  }
   await goToReceiptConfirmation(page);
   await expect(confirmed).toBeDisabled();
   for (const row of [1, 2]) {

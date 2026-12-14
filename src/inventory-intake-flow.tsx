@@ -39,7 +39,7 @@ export function ReceiptExpiryDate({ value, onChange, id, collapsible }: {
   </details> : field;
 }
 
-type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string; unitSuggested?: boolean; evidence?: InventoryLineEvidence;
+type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string; unitSuggested?: boolean; unitFromCatalog?: boolean; unitConcern?: string; evidence?: InventoryLineEvidence;
   cellSources?: ReceiptCellSources; reviewOriginal?: { unit?: string } };
 
 const receiptUnits = ["개", "팩", "세트", "박스", "장", "권"];
@@ -47,7 +47,7 @@ const receiptUnits = ["개", "팩", "세트", "박스", "장", "권"];
  * and catalogue-linked cells need separate review. */
 export function unprintedUnitRows(lines: readonly SummaryLine[]) {
   return lines.filter(line => line.name.trim() && !line.itemId && line.evidence &&
-    line.reviewOriginal?.unit === "" && !line.unit && !line.cellSources?.unit &&
+    line.reviewOriginal?.unit === "" && !line.unit && !line.unitConcern && !line.cellSources?.unit &&
     !line.evidence.unconfirmedFields?.includes("unit"));
 }
 
@@ -143,7 +143,7 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
           <th scope="row">{line.name || "물품명 미입력"}
             {line.evidence?.source.printedNumber && <small>원문 연번 {line.evidence.source.printedNumber}</small>}
             {line.expiresOn && <small>소비기한 {line.expiresOn}</small>}</th><td>{compactLabel(2)}{line.spec || "미기재"}</td>
-          <td>{compactLabel(3)}{line.quantity || "미입력"} {line.unit || "단위 미입력"}{line.unitSuggested && <small>제안 단위</small>}</td><td>{compactLabel(4)}{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
+          <td>{compactLabel(3)}{line.quantity || "미입력"} {line.unit || "단위 미입력"}{line.unitSuggested && <small>기본 단위 · 검수표에서 수정 가능</small>}</td><td>{compactLabel(4)}{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
           <td>{compactLabel(5)}{amount === null ? "미확인" : won(amount)}</td></tr>;
       })}</tbody>
     </table></div>
