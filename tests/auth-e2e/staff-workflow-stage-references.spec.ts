@@ -34,7 +34,7 @@ test("a new plan links a received answer to a specific stage and preserves the o
       "20261208012029_staff_evidence_access",
       "20261208012104_staff_submission_recall",
       "20261210103300_staff_duty_band_scope",
-      "20261214032016_staff_workflow_stage_references",
+      "20261214034413_staff_workflow_stage_references",
     ])
       await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);

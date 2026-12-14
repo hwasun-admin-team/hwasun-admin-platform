@@ -3,6 +3,36 @@ import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { emptyDutyMetadata } from "../../src/shared-duty-metadata";
 import { activeId, managerName, recordedAt, scenario, seedStep, staffName } from "./staff-workflow-fixture";
 
+for (const width of [360, 1149]) {
+  test(`사이드바 톱니바퀴는 첫 카드와 같은 줄에 남고 모든 카드를 숨겨도 다시 열 수 있다 ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 909 });
+    await scenario(page, "staff", []);
+    const sidebar = page.getByRole("complementary", { name: "캘린더 사이드바" });
+    const settings = sidebar.locator(".shared-calendar-sidebar-settings");
+    const gear = settings.locator("summary");
+    await expect(gear).toHaveAccessibleName("사이드바 설정");
+    for (const label of ["협조함", "공유 업무", "메모", "반복 업무"]) {
+      await expect(gear).toBeVisible();
+      const first = sidebar.locator("[data-calendar-sidebar-widget]:visible").first();
+      await expect(first).toBeVisible();
+      expect(Math.abs((await gear.boundingBox())!.y - (await first.boundingBox())!.y)).toBeLessThan(5);
+      expect((await gear.boundingBox())!.width).toBeLessThanOrEqual(44);
+      await gear.click();
+      const check = settings.getByRole("checkbox", { name: label, exact: true });
+      await check.uncheck();
+      await check.press("Escape");
+      await expect(gear).toBeFocused();
+      await expect(check).toBeHidden();
+    }
+    await expect(sidebar.locator("[data-calendar-sidebar-widget]:visible")).toHaveCount(0);
+    await gear.press("Enter");
+    await settings.getByRole("button", { name: "사이드바 기본값 복원" }).click();
+    await settings.getByRole("button", { name: "설정 닫기" }).click();
+    await expect(gear).toBeFocused();
+    await expect(sidebar.locator("[data-calendar-sidebar-widget]:visible")).toHaveCount(4);
+  });
+}
+
 for (const actor of ["operator", "staff"] as const) {
   test(`the cooperation panel starts visible for ${actor} with a previously hidden sharing panel`, async ({ page }) => {
     const key = `hwasun:staff-duty-calendar-date:${ids.project}:${ids[actor]}:sidebar`;

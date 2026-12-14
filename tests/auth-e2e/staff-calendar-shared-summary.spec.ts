@@ -38,6 +38,13 @@ for (const width of [360, 1149]) {
     await inbox.click();
     const search = card.getByRole("searchbox", { name: "받은 업무 검색" });
     await expect(card.getByRole("listitem").first()).toContainText(duty.title);
+    await expect(card).toContainText("일정과 진행 상황을 함께 봅니다.");
+    const role = card.getByRole("combobox", { name: "공유 유형" });
+    await role.selectOption("team");
+    await expect(card.getByRole("listitem")).toHaveCount(5);
+    await expect(card).not.toContainText(duty.title);
+    await role.selectOption("assigned");
+    await expect(card.getByRole("listitem")).toHaveCount(1);
     await search.fill("미확인");
     await expect(card).toContainText("검색 결과가 없습니다.");
     await search.fill("ㄱㄷ ㄱㅌ");
@@ -63,6 +70,7 @@ for (const width of [360, 1149]) {
     await expect(handoffs).toHaveAttribute("aria-expanded", "true");
     await card.getByRole("button", { name: "협조 요청" }).click();
     const cooperation = page.locator(".calendar-cooperation-inbox");
+    await expect(cooperation).toContainText("요청에 답변하거나 자료를 제출합니다.");
     await expect(cooperation.locator("summary").first()).toBeFocused();
     await expect(cooperation.getByRole("button", { name: "받은 요청", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(cooperation.getByRole("combobox")).toHaveValue("open");

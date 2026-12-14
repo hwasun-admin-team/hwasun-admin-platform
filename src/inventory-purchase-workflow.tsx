@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { purchaseCalendarHref } from "./inventory-navigation";
 import type { SharedDutyScope } from "./shared-staff-duty-api";
 import type { StaffPurchaseApi, StaffPurchaseExecutionSnapshot } from "./staff-purchase-execution-api";
-import { StaffPurchaseExecutionPanel } from "./staff-purchase-execution-panel";
+import { purchaseFinanceTask, StaffPurchaseExecutionPanel } from "./staff-purchase-execution-panel";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import { staffWorkflowFileAccept, type createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "./staff-workflow-model";
@@ -158,13 +158,20 @@ function PurchaseAssociation({ services, active, actorId, requestId, initialCase
     finally { saving.current = false; if (mounted.current && active()) setBusy(false); }
   }
   const execution = association?.execution;
+  const financeTask = execution && purchaseFinanceTask(execution);
   return <section className="si-purchase-association" aria-label="캘린더 구매 업무">
     {(readError || error) && <p role="alert">{readError || error} <button type="button"
       onClick={() => { setError(""); setQueryRevision(value => value + 1); }}>다시 조회</button></p>}
     {!association && !readError && <p role="status">구입신청 연결을 조회하고 있습니다.</p>}
     {execution ? <>
       <p><strong>{execution.caseTitle}</strong> · <a href={purchaseCalendarHref(execution.caseId)}>캘린더로 돌아가기</a></p>
-      {(execution.canPay || execution.canReview) && <a href={"?view=common-staff-duties&purchaseExecution=" + encodeURIComponent(execution.caseId)}>행정팀 구매 확인으로 이동</a>}
+      {financeTask && <div className="si-finance-action">
+        <strong>행정팀 구매 확인</strong>
+        <p>{financeTask.summary}</p>
+        <a href={"?view=common-staff-duties&purchaseExecution=" + encodeURIComponent(execution.caseId)}>
+          {financeTask.title} 열기
+        </a>
+      </div>}
       <StaffPurchaseExecutionPanel api={services.execution} flowApi={services.cases} fileApi={services.files}
         active={active} actorId={actorId} caseId={execution.caseId} locked={disabled} reloadToken={fileRevision}
         onChanged={() => setQueryRevision(value => value + 1)} />

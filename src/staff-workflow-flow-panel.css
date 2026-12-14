@@ -52,6 +52,36 @@
 .workflow-flow-inbox-toggle span { margin-inline-start: .4rem; font-size: .82rem; }
 .workflow-flow-inbox .workflow-flow-feedback { margin-block-start: .5rem; }
 .workflow-flow-feedback { color: #216347; }
+.workflow-flow-inbox .workflow-handoff-filter { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 2.5rem; gap: 5px; }
+.workflow-flow-inbox .workflow-handoff-filter input { grid-column: 1 / -1; }
+.workflow-flow-inbox .workflow-handoff-filter :is(input, select, button) {
+  min-width: 0; width: 100%; min-height: 44px; padding-inline: 6px; font-size: .82rem;
+}
+.workflow-flow-inbox .workflow-inbox-cards {
+  min-width: 0; max-block-size: min(36rem, 60dvh); overflow-y: auto;
+}
+.workflow-flow-inbox .workflow-inbox-cards > li { grid-template-columns: minmax(0, 1fr); }
+.workflow-flow-inbox .workflow-inbox-cards > li[data-state="sent"] { border-inline-start-color: #b16a15; }
+.workflow-flow-inbox .workflow-inbox-cards > li[data-state="accepted"] .workflow-inbox-state { color: #145546; background: #dcf1e9; }
+.workflow-flow-inbox .workflow-inbox-cards small { line-height: 1.5; }
+.workflow-flow-inbox .workflow-inbox-cards [data-inbox-source] p { margin-block-end: .35rem; }
+.workflow-flow-inbox .workflow-inbox-cards .workflow-handoff-origin {
+  display: flex; align-items: center; justify-content: space-between; gap: .25rem; background: transparent;
+  min-height: 44px; text-align: start; color: var(--shared-duty-accent); padding: .3rem 0; border: 0;
+}
+.workflow-flow-inbox .workflow-inbox-cards .workflow-flow-tools { display: grid; grid-template-columns: 2fr 3fr; gap: 4px; }
+.workflow-flow-inbox .workflow-inbox-cards button { min-height: 44px; font-size: .82rem; padding-inline: 4px; }
+.workflow-flow-inbox .workflow-inbox-cards .workflow-primary, .workflow-inbox-dialog button.workflow-primary {
+  border-color: #205a85; background: #205a85; color: white;
+}
+.workflow-flow-inbox .workflow-inbox-cards .workflow-primary:hover, .workflow-inbox-dialog button.workflow-primary:hover {
+  border-color: #174769; background: #174769; color: white;
+}
+.workflow-inbox-dialog { display: grid; min-width: 0; gap: .8rem; overflow-wrap: anywhere; }
+.workflow-inbox-dialog .workflow-flow-form { border: none; padding: 0; }
+.workflow-inbox-dialog .workflow-flow-tools { justify-content: end; }
+.workflow-handoff-route { display: grid; gap: .25rem; padding: .75rem; background: #f1f6fb; border-inline-start: 3px solid #205a85; }
+.workflow-handoff-route small { color: #496078; line-height: 1.5; }
 
 .workflow-flow-stage { display: grid; gap: .5rem; min-width: 0; }
 .workflow-flow-stage h4 { margin: 0; }

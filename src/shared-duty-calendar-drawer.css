@@ -555,6 +555,23 @@ dl.shared-duty-drawer-category,
   gap: 6px;
   padding-inline: 12px;
 }
+.shared-duty-task-drawer .duty-primary-tools [data-drawer-action="repeat"][aria-pressed="true"] {
+  background: var(--drawer-pale);
+  color: var(--drawer-accent);
+  border-color: var(--drawer-accent);
+}
+.duty-stop-repeat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fff7e5;
+  color: #684218;
+}
+.duty-stop-repeat p { margin: 0; line-height: 1.55; font-size: .9rem; }
+.duty-stop-repeat button { min-height: 44px; }
 .shared-duty-task-drawer .shared-duty-drawer-actions button.shared-duty-drawer-danger {
   border-color: #dcb9ba;
   color: #9c282e;
