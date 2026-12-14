@@ -329,7 +329,7 @@ export function ReceiptRegionEditor({ file, onRead, onClose, disabled = false, p
       </div>
       <button type="button" onClick={onClose}>{cell ? "셀 스캔 닫기" : "닫기"}</button>
     </header>
-    <p id={`${uid}-help`}>{cell ? "확정한 품목표 안에서 읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다." : (isMetadata ? subject : "품명·수량·단가·금액") + "이 보이도록 원본 위를 드래그하세요. 모서리로 크기를 조정할 수 있습니다."}</p>
+    <p id={`${uid}-help`}>{cell ? "확정한 품목표 안에서 읽을 글자를 네모로 감싸세요. 테두리를 끌면 이동하고 모서리로 크기를 조정합니다." : isMetadata ? subject + "가 보이도록 원본 위를 드래그하세요." : "품명 열이나 품목표를 드래그하세요. 모서리를 끌어 범위를 조절할 수 있습니다."}</p>
     {pageCount > 1 && <label className="rre-pages">문서 페이지
       <select value={page} disabled={disabled} onChange={event => {
         const nextPage = Number(event.target.value);

@@ -195,3 +195,137 @@
 @media (pointer: coarse), (max-width: 700px) {
   .smart-inventory .si-expiry-option > summary { min-height: 44px; padding-block: .5rem; scroll-margin-block-end: 5rem; }
 }
+
+/* Keep the active document and the review sheet together. */
+.smart-inventory .si-receive {
+  min-width: 0;
+  container-type: inline-size;
+  --sheet-border: #ccdcd5;
+}
+.smart-inventory .si-receive .si-intake-stages { margin: .45rem 0 .7rem; }
+.smart-inventory .si-receive .si-intake-stages button { padding: .4rem .6rem; }
+.smart-inventory .si-intake-start .si-upload { padding: 1.8rem 1rem; }
+.smart-inventory .si-intake-start #si-evidence-heading { font-size: 1.15rem; letter-spacing: -.025em; }
+.smart-inventory .si-intake-start .si-evidence-sources { margin: .4rem 0; }
+.smart-inventory .si-read-status {
+  margin: 0 0 .45rem;
+  color: #456458;
+  font-size: .875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-receive:not([data-intake-stage=upload]) .si-document-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .375rem;
+  margin-bottom: .5rem;
+}
+.smart-inventory .si-receive .si-document-files > :is(.si-evidence-manager, .si-evidence-queue) {
+  border-radius: .4rem;
+  margin: 0;
+  padding: 0 .6rem;
+  min-width: 0;
+}
+.smart-inventory .si-document-files .si-evidence-manager[open],
+.smart-inventory .si-document-files > .si-evidence-manager:only-child { grid-column: 1 / -1; }
+.smart-inventory .si-document-files .si-evidence-manager[open] { padding-bottom: .5rem; }
+.smart-inventory .si-document-files .si-evidence-queue li { align-items: center; padding: .1rem 0; }
+.smart-inventory .si-document-files .si-evidence-queue li:only-child .si-evidence-select {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 40px;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.smart-inventory .si-document-files .si-evidence-queue li:only-child .si-evidence-select strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: .93rem;
+}
+.smart-inventory .si-document-files .si-evidence-select span { margin: 0; flex: none; font-size: .82rem; }
+.smart-inventory .si-receive .si-document-files .si-evidence-remove {
+  min-height: 40px; width: 40px; background: none; border: 0;
+}
+.smart-inventory .si-document-files .si-evidence-queue:has(+ details[open]) { grid-column: 1 / -1; }
+.smart-inventory .si-receive .si-ocr-guide {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: .4rem 0;
+  background: none;
+}
+.smart-inventory .si-receive .si-ocr-guide > .si-ocr-step { justify-content: flex-start; gap: .4rem; }
+.smart-inventory .si-receive .si-ocr-guide > .si-ocr-step button,
+.smart-inventory .si-check-heading button { font-size: .875rem; padding: .4rem .7rem; min-height: 38px; width: auto; }
+.smart-inventory .si-receive .si-ocr-stash { margin: 0 0 0 auto; }
+.smart-inventory .si-receive .si-ocr-stash button { background: transparent; border: 0; color: var(--si-green); }
+.smart-inventory .si-receive .si-ocr-recheck { padding: .85rem; background: #f4f8f6; border: 1px solid var(--sheet-border); border-radius: .4rem; }
+.smart-inventory .si-receive .si-check-heading { display: flex; flex-wrap: wrap; gap: .4rem; }
+.smart-inventory .si-receive .si-receipt-names h3 { margin: 0; color: var(--si-ink); }
+.smart-inventory .si-receive .si-receipt-table-tools .si-receipt-names { margin-right: auto; }
+.smart-inventory .si-receive .si-receipt-table-tools { justify-content: flex-end; column-gap: .5rem; }
+.smart-inventory .si-receipt-extras { display: flex; align-items: start; flex-wrap: wrap; gap: .25rem .5rem; }
+.smart-inventory .si-receipt-extras > details { flex: 1 1 auto; }
+.smart-inventory .si-receipt-extras > details[open] { flex: 1 1 100%; width: 100%; }
+.smart-inventory .si-receipt-extras > details > summary { white-space: normal; }
+.smart-inventory .si-receipt-extras > details[open] > summary { margin-bottom: .5rem; }
+.smart-inventory .si-check-heading .si-next-cell { border: 0; background: transparent; color: #824507; }
+.smart-inventory .si-receive .si-receipt-table-tools { margin: .1rem 0 .35rem; }
+.smart-inventory .si-undo-row { display: flex; align-items: center; gap: .5rem; margin: .25rem 0; font-size: .9rem; }
+.smart-inventory .si-undo-row span { min-width: 0; overflow-wrap: anywhere; }
+.smart-inventory .si-undo-row button { flex: none; }
+.smart-inventory .si-line-checks { font-size: .9rem; color: #65400f; }
+.smart-inventory .si-line-checks legend { margin-bottom: .35rem; font-weight: 700; }
+.smart-inventory .si-line-checks p { margin: .3rem 0; }
+.smart-inventory .si-line-checks button { padding: .4rem .65rem; min-height: 38px; }
+.smart-inventory .si-receive .si-ocr-common { margin: 0 0 .5rem; }
+.smart-inventory .si-receive .si-receive-meta {
+  padding: 0; margin: 0 0 .6rem; gap: .65rem;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 1.35fr) minmax(8.5rem, .9fr) minmax(0, 1fr);
+  background: transparent; border: 0;
+}
+.smart-inventory .si-receive .si-intake-subtitle { font-size: 1rem; margin: .6rem 0; }
+.smart-inventory .si-receive :is(.si-sheet, .si-review-tools, details.si-review-warnings) {
+  margin: .3rem 0; padding: 0 .75rem; background: white; border: 1px solid var(--sheet-border); border-radius: .4rem;
+}
+.smart-inventory .si-receive :is(.si-sheet,.si-review-tools,.si-evidence-manager,details.si-review-warnings) > summary {
+  padding: .65rem 0; font-size: .9rem; line-height: 1.5;
+}
+.smart-inventory .si-receive[data-intake-stage=review] .si-confirm-block {
+  display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; align-items: center;
+  background: transparent; border: 0; border-top: 1px solid var(--sheet-border); border-radius: 0; margin: .8rem 0; padding: .75rem 0;
+}
+.smart-inventory .si-receive[data-intake-stage=review] .si-confirm-block > button { margin: 0; }
+.smart-inventory .si-confirm-block .si-block-reason { color: #824507; margin: 0 auto 0 0; font-size: .9rem; padding: 0; background: none; border: none; }
+.smart-inventory #si-region-result { min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid #80ac9d; border-radius: .5rem; background: #f6faf8; }
+.smart-inventory #si-region-result .si-row-heading { margin: 0; }
+.smart-inventory #si-region-result .receipt-region-excerpt .rre-excerpt-scroll:not([data-enlarged=true]) { max-height: 12rem; }
+.smart-inventory #si-region-result .rre-excerpt-scroll[data-enlarged=false] canvas { max-height: 11.8rem; object-fit: contain; }
+.smart-inventory #si-region-result .si-source-grid { margin: .6rem 0 0; padding: 0 .7rem; }
+.smart-inventory #si-region-result .si-source-controls { margin-top: 0; }
+.smart-inventory #si-region-result .si-source-body p { margin: 0 0 .5rem; font-size: .9rem; }
+.smart-inventory #si-region-result .si-source-apply { margin: .65rem 0; }
+.smart-inventory #si-region-result .si-source-table th:first-child { width: 7.2rem; }
+.smart-inventory #si-region-result .si-source-table thead th[data-name=true] { background: #d4ecdf; }
+.smart-inventory #si-region-result .si-source-table td[data-name=true] { font-weight: 650; color: #104c3e; }
+.smart-inventory #si-region-result .si-source-table tbody tr[data-selected=false] td { color: #64766e; font-weight: 400; }
+@container (max-width: 43rem) {
+  .smart-inventory .si-receive .si-receive-meta { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .smart-inventory .si-receive .si-ocr-guide > .si-ocr-step button,
+  .smart-inventory .si-receive .si-check-heading button { min-height: 44px; padding-inline: .55rem; }
+  .smart-inventory .si-receive .si-ocr-stash { margin-left: 0; }
+  .smart-inventory .si-receive .si-intake-stages button { padding-inline: .25rem; gap: .25rem; font-size: .875rem; }
+  .smart-inventory .si-document-files .si-evidence-queue li:only-child .si-evidence-select { display: block; }
+  .smart-inventory .si-receive #si-region-result { padding: .45rem; }
+  .smart-inventory #si-region-result .si-source-grid { padding: 0 .35rem; }
+  .smart-inventory #si-region-result .si-source-apply button { width: 100%; white-space: normal; }
+}
+@container (max-width: 21rem) {
+  .smart-inventory .si-receive .si-receive-meta { grid-template-columns: 1fr; }
+  .smart-inventory .si-receive:not([data-intake-stage=upload]) .si-document-files { grid-template-columns: minmax(0, 1fr); }
+  .smart-inventory .si-intake-stage-number { display: none; }
+}

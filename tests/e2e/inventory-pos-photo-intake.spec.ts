@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { EvidenceWindow } from "../document-support/inventory-evidence-harness";
 import { downloadedBytes } from "../document-support/files";
-import { goToReceiptConfirmation, openInventoryEvidence, openReceiptSourceTools, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
+import { goToReceiptConfirmation, openInventoryEvidence, openReceiptCellScan, openReceiptWarning, showOriginalComparison, useEntireReceiptPage } from "../document-support/open-inventory-evidence";
 
 type Product = { name: string; price: number; quantity: number; code?: string; spec?: string };
 type Receipt = { kind: "restaurant" | "retail"; filename: string; products: Product[]; discount?: number };
@@ -128,7 +128,7 @@ async function thermalPhoto(page: Page, receipt: Receipt) {
 }
 
 async function readCell(page: Page, index: number, label: string, bounds: number[]) {
-  await page.locator(".si-receipt-line").nth(index).getByRole("button", { name: (index + 1) + "번 " + label + " 스캔" }).click();
+  await openReceiptCellScan(page.locator(".si-receipt-line").nth(index), (index + 1) + "번 " + label);
   if (await page.getByRole("region", { name: "표 범위 지정", exact: true }).count()) await useEntireReceiptPage(page);
   const panel = page.getByRole("region", { name: "표 셀 원본 스캔" });
   await expect(panel.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
@@ -153,6 +153,7 @@ async function verifyPackReceipt(page: Page, quantity: number) {
   // The grouped amount may have been read twice from its printed cell.
   // Accept only the exact original amounts, separately from the stock check.
   const recheck = page.getByRole("region", { name: "3차 원본 대조", exact: true });
+  await showOriginalComparison(page);
   for (const [index, total] of [quantity * 4200, 4 * 3600].entries()) {
     if (await recheck.locator(".si-ocr-pair strong").filter({ hasText: new RegExp("^" + (index + 1) + "행 금액") }).isVisible()) {
       await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
@@ -260,8 +261,7 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
       // the full receipt rather than inferring a payment from the line total.
       if (evidence?.reconciliation === "matched") expect(evidence.documentAmount).toBe(total - receipt.discount!);
       else expect(evidence?.documentAmount).toBeNull();
-      await openReceiptSourceTools(page);
-      await page.locator("#si-region-open").click();
+      await page.locator("#si-read-table").click();
       const selection = page.getByRole("region", { name: "품목 영역 선택", exact: true });
       await expect(selection.locator(".rre-surface canvas")).toBeVisible({ timeout: 20000 });
       const coords = selection.locator(".rre-coordinates");
@@ -410,7 +410,8 @@ for (const angle of [3.5, -4]) {
     }, { products, angle });
     await page.locator("#oi-receipt-file").setInputFiles({ name: "합성-회전.jpg", mimeType: "image/jpeg", buffer: Buffer.from(bytes) });
     const next = page.getByRole("button", { name: "입고 확정 단계로" });
-    await expect(page.locator('[id^="si-not-printed-"]')).toHaveCount(3, { timeout: 60000 });
+    await expect(page.getByRole("button", { name: /^\d+행 원본 확인$/u })).toHaveCount(3, { timeout: 60000 });
+    await expect(page.locator('[id^="si-not-printed-"]')).toHaveCount(0);
     const read = await page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.previews[0].lines);
     expect(read.map(l => [l.name, l.quantity, l.unitPrice])).toEqual([[products[0], 3, 1200], [products[1], 2, 2500], [products[2], 4, 800]]);
     const radians = angle * Math.PI / 180;
@@ -433,6 +434,7 @@ for (const angle of [3.5, -4]) {
     const bulk = page.getByRole("checkbox", { name: /원본에 규격 열 없음/ });
     await expect(next).toBeDisabled();
     await bulk.check();
+    await showOriginalComparison(page);
     const heading = page.getByRole("button", { name: /원문에서 .*열 제목 확인/ });
     if (await heading.isVisible()) {
       await expect(next).toBeDisabled();
@@ -441,8 +443,15 @@ for (const angle of [3.5, -4]) {
     }
     await expect(next).toBeEnabled();
     const first = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
-    await first.uncheck(); await expect(next).toBeDisabled(); await expect(bulk).not.toBeChecked();
+    await bulk.uncheck();
+    await expect(next).toBeDisabled();
+    await openReceiptWarning(page, 1);
+    await first.click();
+    await expect(page.getByRole("button", { name: "1행 원본 확인" })).toHaveCount(0);
+    await expect(next).toBeDisabled();
+    await expect(bulk).toHaveJSProperty("indeterminate", true);
     await page.getByLabel("규격(선택)", { exact: true }).first().fill("1상자");
+    await bulk.check();
     await expect(first).toHaveCount(0); await expect(next).toBeEnabled();
     expect(await page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.calls.length)).toBe(0);
   });

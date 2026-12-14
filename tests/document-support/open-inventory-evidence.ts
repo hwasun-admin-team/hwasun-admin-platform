@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export async function openInventoryEvidence(page: Page) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
@@ -20,6 +20,24 @@ export async function openInventoryEvidence(page: Page) {
 export async function useEntireReceiptPage(page: Page) {
   const table = page.getByRole("region", { name: "표 범위 지정", exact: true });
   await table.getByRole("button", { name: "현재 쪽 전체를 품목표로 사용", exact: true }).click();
+}
+
+export async function openReceiptCellScan(row: Locator, label: string) {
+  const button = row.getByRole("button", { name: label + " 스캔", exact: true });
+  if (!await button.isVisible()) await row.getByRole("button", { name: /행 상세 보기$/u }).click();
+  await button.click();
+  return button;
+}
+
+export async function openReceiptWarning(page: Page, row: number) {
+  const button = page.getByRole("button", { name: row + "행 원본 확인", exact: true });
+  await expect(button).toBeVisible();
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+}
+
+export async function showOriginalComparison(page: Page) {
+  const button = page.getByRole("button", { name: /^원본 대조 \d+건/u });
+  if (await button.isVisible()) await button.click();
 }
 
 export async function pasteInventoryEvidence(page: Page, text: string) {

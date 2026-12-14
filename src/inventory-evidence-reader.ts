@@ -1,10 +1,11 @@
 import { comparePdfNames } from "./receipt-pdf-check";
-import { attachReceiptRowRegions } from "./receipt-row-regions";
+import { attachReceiptRowRegions, locateReceiptTableRows } from "./receipt-row-regions";
+import { mappedReceiptLines, suggestedRegionSelection } from "./receipt-source-selection";
 import { inventoryPdfTables } from "./inventory-evidence-pdf";
 import type { ReceiptDraft, ReceiptLayoutPage, ReceiptTitleRead, ReceiptOCRProgress, ReceiptOCRService } from "./operations-types";
 import { adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryReceiptLimits, sheetDelimiter, type InventoryReceiptPreview } from "./inventory-receipt";
 import { InventoryColumnReviewNeeded, InventoryPosBoundaryError, delimitedEvidenceRows, inventoryEvidenceColumn, parseInventoryEvidenceTables, parseInventoryEvidenceText, parseNumberedInventoryReceipt, parsePosEvidence, posReviewWarning, validateEvidenceSource, type InventoryEvidenceTable } from "./inventory-evidence-parser";
-import { positionedReceiptTable, receiptTablePanels, receiptItemTable, receiptTextTable, receiptVisualRows, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
+import { positionedReceiptTable, selectedReceiptTable, receiptTablePanels, receiptItemTable, receiptTextTable, receiptVisualRows, topReceiptMetadata, withReceiptHeader } from "./receipt-layout-table";
 import { pdfReceiptLayoutPage } from "./receipt-pdf-layout";
 import { readInventoryWorkbook } from "./inventory-evidence-workbook";
 import { decodeFoundationText } from "./foundation-csv-preview";
@@ -212,6 +213,28 @@ function previewFromRecognition(recognized: ReceiptDraft, filename: string, page
   return attachReceiptRowRegions(receiptPreview(singlePage?.text ?? recognized.rawText, tables, filename, page, singlePage), pages);
 }
 
+/** A user-selected list of names has no obligation to contain a printed
+ * quantity. Leave ambiguous text in the grid for explicit column selection. */
+function proposeRegionNames(preview: InventoryReceiptPreview, table: InventoryEvidenceTable, filename: string) {
+  if (preview.lines.some(line => line.quantity != null || line.unitPrice != null ||
+    line.evidence?.lineAmount != null || line.evidence?.source.sheet)) return;
+  const { header, mapping, indices } = suggestedRegionSelection(table);
+  if (!indices.length || indices.length > inventoryReceiptLimits.rows) return;
+  if (!header && table.rows.length > 1) {
+    const descriptive = indices.filter(i => !/^[A-Z\d._/-]*\d[A-Z\d._/-]*$/iu.test(table.rows[i].cells[mapping.indexOf("name")]));
+    if (descriptive.length < 2) return;
+  }
+  try {
+    const lines = mappedReceiptLines(table, mapping, indices, filename, preview.date, table, "preview");
+    preview.lines = lines;
+    preview.rawText = lines.map(line => line.raw).join("\n");
+    preview.warnings = [...new Set(lines.flatMap(line => line.evidence?.warnings ?? []))];
+    preview.ocrReview = assessReceiptPreview(preview);
+  } catch {
+    // Do not lose the editable grid when an inferred column cannot be applied.
+  }
+}
+
 export type InventoryEvidenceRegionReader = (file: File, region: ReceiptImageRegion, progress: (value: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<InventoryReceiptPreview>;
 export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recognizeRegion">): InventoryEvidenceRegionReader {
   return async (file, region, progress, signal) => {
@@ -221,9 +244,10 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
     const layout = pages[0];
     if (pages.length > 1 || layout && layout.page !== region.page) throw new Error("선택한 쪽과 판독한 쪽이 다릅니다. 범위를 다시 선택하세요.");
     if (layout && receiptTablePanels(layout).length === 2) return previewFromRecognition(recognized, file.name, region.page);
-    const positioned = layout?.tokens.length ? positionedReceiptTable(layout) : undefined;
+    const positioned = layout?.tokens.length ? selectedReceiptTable(layout) : undefined;
+    if (positioned && layout) locateReceiptTableRows(positioned, layout);
     const text = layout ? layout.text ?? positioned?.rows.map(row => row.cells.join("\t")).join("\n") ?? "" : recognized.rawText;
-    const printed = receiptTextTable(text, region.page);
+    const printed = receiptTextTable(text, region.page, true);
     const hasText = (source: InventoryEvidenceTable) => source.rows.some(row => row.cells.some(cell => /[\p{L}\p{N}]/u.test(cell)));
     const table = positioned && hasText(positioned) ? positioned : printed;
     if (!hasText(table)) {
@@ -232,13 +256,14 @@ export function createInventoryRegionReader(ocr: Pick<BrowserReceiptOCR, "recogn
     let preview: InventoryReceiptPreview;
     try {
       preview = receiptPreview(text, [table], file.name, region.page, layout);
+      proposeRegionNames(preview, table, file.name);
     } catch (error) {
       // withSource has validated the full crop. Unclassified cells and
       // excess item rows stay available for explicit subset selection.
       if (!(error instanceof InventoryReceiptItemLimitError || error instanceof InventoryPosBoundaryError)) throw error;
       const message = error instanceof InventoryReceiptItemLimitError
         ? "선택 영역의 품목이 100행을 넘습니다. 원문 표에서 이번에 입고할 행을 선택하세요."
-        : "선택 영역의 열을 구분하지 못했습니다. 원문 표에서 품명과 수량이 있는 행·열을 지정하세요.";
+        : "선택 영역의 열을 구분하지 못했습니다. 원문 표에서 품명 열과 적용할 행을 지정하세요.";
       return { ...topReceiptMetadata([table]), lines: [], rawText: "", sourceTables: [table], warnings: [message], ocrReview: [message] };
     }
     // Text-based POS parsers count printed lines (including blank lines).

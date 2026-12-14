@@ -1,7 +1,8 @@
 import type { InventoryReceiptPreview, ReceiptCellSources } from "./inventory-receipt";
 import type { ReceiptLayoutPage } from "./operations-types";
-import { receiptSheetName, receiptColumns } from "./receipt-layout-table";
+import { receiptSheetName, receiptColumns, receiptVisualRows } from "./receipt-layout-table";
 import type { ReceiptImageRegion } from "./receipt-image";
+import type { InventoryEvidenceTable } from "./inventory-evidence-parser";
 
 const printKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/gu, "").replace(/(\d)개입/gu, "$1개");
 
@@ -28,6 +29,39 @@ function originalRegion(page: ReceiptLayoutPage, x1: number, x2: number, y1: num
   if (!(left < right && top < bottom)) return;
   return { page: page.page, x: frame.x + left * frame.width, y: frame.y + top * frame.height,
     width: (right - left) * frame.width, height: (bottom - top) * frame.height };
+}
+
+function wordRegion(page: ReceiptLayoutPage, words: ReceiptLayoutPage["tokens"]) {
+  const pad = Math.max(1, Math.min(...words.map(w => w.height || 1)) * .16);
+  return originalRegion(page, Math.min(...words.map(w => w.x)) - pad, Math.max(...words.map(w => w.x + w.width)) + pad,
+    Math.min(...words.map(w => w.y - (w.height || 1) / 2)) - pad, Math.max(...words.map(w => w.y + (w.height || 1) / 2)) + pad);
+}
+
+/** The source grid survives edits, including rows for which the first parser
+ * produced no item. Retain the physical row for overlap checks after mapping. */
+export function locateReceiptTableRows(table: InventoryEvidenceTable, page: ReceiptLayoutPage) {
+  const rows = receiptVisualRows(page.tokens);
+  for (const row of table.rows) {
+    const words = rows[row.row - 1];
+    if (!words || !row.visualLine || row.page !== page.page) continue;
+    row.region = wordRegion(page, words);
+    if (!row.uncertainCells?.length) continue;
+    // A cropped sheet need not have headings. Match its literal cells to
+    // consecutive words so remapping a title retains just that cell's crop.
+    let cursor = 0;
+    for (const [index, value] of row.cells.entries()) {
+      const expected = printKey(value);
+      if (!expected) continue;
+      const start = cursor;
+      let text = "";
+      while (cursor < words.length && text.length < expected.length) text += printKey(words[cursor++].text);
+      if (text !== expected) break;
+      if (row.uncertainCells.includes(index)) {
+        row.uncertainRegions ??= {};
+        row.uncertainRegions[index] = wordRegion(page, words.slice(start, cursor));
+      }
+    }
+  }
 }
 
 /** Only the printed column supplies text or numbers. Retain its position when blank. */
@@ -131,9 +165,7 @@ export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages:
     const code = evidence.productCode && printKey(evidence.productCode).replace(/^\*/u, "");
     const twoLines = code && following?.page === match.page && following.keys[0]?.replace(/^\*/u, "") === code;
     const words = positioned.length ? positioned.flatMap(row => row.words) : twoLines ? [...match.words, ...following.words] : match.words;
-    const pad = Math.max(1, Math.min(...words.map(w => w.height || 1)) * .16);
-    const region = originalRegion(match.page, Math.min(...words.map(w => w.x)) - pad, Math.max(...words.map(w => w.x + w.width)) + pad,
-      Math.min(...words.map(w => w.y - (w.height || 1) / 2)) - pad, Math.max(...words.map(w => w.y + (w.height || 1) / 2)) + pad);
+    const region = wordRegion(match.page, words);
     if (region) evidence.source = { ...evidence.source, page: region.page, region };
   }
   return preview;

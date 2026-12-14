@@ -13,6 +13,9 @@ export type InventoryEvidenceTableRow = {
   row: number;
   cells: string[];
   page?: number;
+  /** Local geometry of a row in a selected region, retained across column remapping. */
+  region?: InventoryEvidenceSource["region"];
+  uncertainRegions?: Record<number, InventoryEvidenceSource["region"]>;
   /** A printed sequence number is distinct from the visual row and product code. */
   printedNumber?: string;
   continuationRows?: number[];
@@ -39,6 +42,8 @@ export type InventoryEvidenceContext = {
   filename?: string;
   page?: number;
   format?: InventoryDocumentEvidence["format"];
+  /** Only a user-selected item area can supply an explicit name-only column. */
+  selectedNameColumn?: boolean;
 };
 
 type Column = keyof typeof inventorySheetImportHeadings | "ordinal" | "name" | "spec" | "unit" | "quantity" | "unitPrice" | "supply" | "tax" | "date" | "vendor" | "reference";
@@ -200,7 +205,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
     let headerBasis: InventoryLineEvidence["amountBasis"] = "unspecified";
     for (const row of table.rows) {
       const candidate = row.cells.map(column);
-      if (isInventoryItemHeader(candidate)) {
+      if (isInventoryItemHeader(candidate) || context.selectedNameColumn && row === table.rows[0] && candidate.includes("name")) {
         const recognized = candidate.filter((v): v is Column => !!v);
         if (new Set(recognized).size !== recognized.length) throw new InventoryColumnReviewNeeded("같은 뜻의 입고 열 제목이 중복되어 위치를 확정할 수 없습니다.");
         columns = candidate;
@@ -242,7 +247,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       const printedNumber = /^\d{1,8}[.)]?$/u.test(ordinal) ? ordinal.replace(/[.)]$/u, "") : "";
       // Without a quantity column only a numbered line can establish a product.
       // Unnumbered headings, footnotes and contact details stay in the source.
-      if (!columns.includes("quantity") && !printedNumber) {
+      if (!context.selectedNameColumn && !columns.includes("quantity") && !printedNumber) {
         if (!name || !uncertain("ordinal")) continue;
         lineWarnings.push("연번을 읽지 못했습니다. 원문 행과 물품명을 대조하세요.");
       }
