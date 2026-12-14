@@ -22,13 +22,27 @@
   word-break: keep-all;
   white-space: normal;
 }
-.smart-inventory .si-gpt-actions #si-gpt-copy {
-  color: var(--si-green);
-  background: #eff7f2;
-  border-color: #b2cfc1;
+.smart-inventory .si-gpt-panel .si-gpt-fast button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  padding: .65rem 1.15rem;
+  min-height: 48px;
+  font-size: 1rem;
+  font-weight: 700;
 }
-.smart-inventory .si-gpt-actions #si-gpt-copy:hover,
-.smart-inventory .si-gpt-panel button[aria-expanded=true] { background: #e1f0e8; border-color: var(--si-green); }
+.smart-inventory .si-gpt-panel .si-gpt-fast .si-primary {
+  color: #fff;
+  background: #12614d;
+  border-color: #12614d;
+}
+.smart-inventory .si-gpt-panel .si-gpt-fast .si-primary:not(:disabled):hover { background: #0c4b3b; }
+.smart-inventory .si-gpt-panel .si-gpt-backup button.si-gpt-link { padding: .35rem .25rem; font-size: .85rem; }
+.smart-inventory .si-gpt-panel .si-gpt-hint { margin-top: .65rem; }
+.smart-inventory .si-gpt-panel[data-compact=true] { display: flex; align-items: center; gap: .4rem .8rem; flex-wrap: wrap; }
+.smart-inventory .si-gpt-panel[data-compact=true] .si-gpt-fast button { font-size: .85rem; min-height: 44px; padding: .4rem .6rem; }
+.smart-inventory .si-gpt-panel[data-compact=true] > :is(p, #si-gpt-editor, #si-gpt-request) { flex-basis: 100%; min-width: 0; }
 .smart-inventory .si-gpt-panel .si-gpt-link {
   display: inline-flex;
   align-items: center;
@@ -56,59 +70,19 @@
   color: var(--si-muted);
 }
 .smart-inventory #si-gpt-apply { margin-left: auto; }
-.smart-inventory #si-gpt-totals {
-  background: #f3f8f5;
-  border: 1px solid #c8dfd3;
-  border-radius: .55rem;
-  padding: .55rem .8rem;
-  margin: .45rem 0;
-  line-height: 1.5;
-  color: var(--si-ink);
-  font-size: .9rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.smart-inventory .si-gpt-sums,
-.smart-inventory .si-gpt-proposals li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .3rem 1rem;
-}
-.smart-inventory .si-gpt-sums strong { color: var(--si-green); font-size: 1rem; }
-.smart-inventory .si-gpt-sums button:first-of-type { margin-left: auto; }
-.smart-inventory #si-gpt-totals p { margin: .25rem 0; }
 .smart-inventory .si-gpt-attention,
 .smart-inventory #si-gpt-preview[data-invalid=true] { color: #89430f; font-weight: 600; }
-.smart-inventory .si-gpt-proposals { border-top: 1px solid #bdd5c8; padding-top: .5rem; margin-top: .5rem; }
-.smart-inventory .si-gpt-proposals ul {
-  max-height: 32vh;
-  overflow: auto;
-  padding: 0 .6rem;
-  margin: .5rem 0;
-  background: white;
-}
-.smart-inventory .si-gpt-proposals li { justify-content: space-between; padding: .45rem 0; }
-.smart-inventory .si-gpt-proposals li + li { border-top: 1px solid #e0ebe5; }
-.smart-inventory .si-gpt-proposals li span:first-child { flex: 1 1 17rem; }
-.smart-inventory .si-gpt-proposals li span:last-child { font-variant-numeric: tabular-nums; }
-@container (max-width: 32rem) {
-  .smart-inventory .si-gpt-sums button { width: 100%; }
-}
 @container (max-width: 30rem) {
-  .smart-inventory .si-gpt-panel .si-gpt-actions { gap: .25rem .35rem; }
-  .smart-inventory .si-gpt-panel .si-gpt-actions button { padding-inline: .4rem; }
-  .smart-inventory .si-gpt-panel #si-gpt-copy,
-  .smart-inventory .si-gpt-panel #si-gpt-open { flex: 1 1 auto; }
+  .smart-inventory .si-gpt-panel .si-gpt-fast { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; gap: .4rem; }
+  .smart-inventory .si-gpt-panel .si-gpt-fast button { font-size: .9rem; padding-inline: .2rem; gap: .15rem; }
 }
-
 .smart-inventory .si-gpt-start {
   border: 1px solid #b6d5c6;
   background: #f6faf7;
   border-radius: .65rem;
   padding: clamp(.8rem, 2.2vw, 1.25rem);
   display: grid;
-  gap: .8rem;
+  gap: .3rem;
   min-width: 0;
 }
 .smart-inventory .si-original-drop, .smart-inventory .si-gpt-review,
@@ -120,8 +94,8 @@
   min-width: 0;
 }
 .smart-inventory .si-original-drop {
-  padding-bottom: .75rem;
-  border-bottom: 1px solid #d8e7df;
+  padding-top: .75rem;
+  border-top: 1px solid #d8e7df;
   color: var(--si-muted);
   font-size: .88rem;
 }

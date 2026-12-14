@@ -58,6 +58,13 @@ function nonItem(label: string) {
 /** Convert one pasted response, never a mixture of invoices or unrelated
  * prose. Only physical lines from the pasted table supply source row numbers. */
 export function parseGptReceipt(text: string): InventoryReceiptPreview {
+  return parseGptReceiptRows(text).preview;
+}
+
+/** Keep the distinction between an intentionally absent price and a figure
+ * that failed validation. Both become null in the normal evidence preview. */
+export function parseGptReceiptRows(text: string) {
+  const missingPrices = new Set<number>();
   if (!text?.trim()) throw new Error(missing);
   if (text.length > inventoryReceiptLimits.bytes || new TextEncoder().encode(text).length > inventoryReceiptLimits.bytes)
     throw new Error("붙여 넣을 표를 512KB 이내로 나누어 주세요.");
@@ -119,11 +126,13 @@ export function parseGptReceipt(text: string): InventoryReceiptPreview {
       ? "열 수가 제목과 다릅니다. 탭으로 " + columns.length + "칸을 나누고, 마지막 칸까지 알 수 없는 값은 ‘미확인’으로 입력하세요."
       : "열 수가 제목과 다릅니다. 빈칸의 구분자를 유지하고 CSV의 쉼표가 있는 값은 따옴표로 묶으세요.");
     for (const field of ["reference", "vendor", "date"] as const) track(field, cells[columns.indexOf(field)] ?? "");
-    const values = fields.map(field => cells[columns.indexOf(field)] ?? "").map(value => blank.test(value) ? "" : value);
+    const printed = fields.map(field => cells[columns.indexOf(field)] ?? "");
+    const values = printed.map(value => blank.test(value) ? "" : value);
     if (!values[0]) throw problem(row, "물품명을 입력하세요.");
     if (values.some(value => /^[=+@]/u.test(value) || /[\t\r\n]/u.test(value))) throw problem(row, "수식 없이 원문 값만 입력하세요.");
     if (values[0].length > 200 || values[1].length > 200 || values[3].length > 30)
       throw problem(row, "물품명·규격은 각각 200자, 단위는 30자 이내로 입력하세요.");
+    if (/^(?:미확인|미기재|[-–—])?$/u.test(printed[4]) && !/[₩￦원]/u.test(printed[2])) missingPrices.add(row);
     rows.push({ row, cells: values });
   }
   if (!table) throw new Error(missing);
@@ -145,5 +154,5 @@ export function parseGptReceipt(text: string): InventoryReceiptPreview {
   });
   preview.rawText = preview.lines.map(line => line.raw).join("\n");
   preview.ocrReview = assessReceiptPreview(preview);
-  return preview;
+  return { preview, missingPrices };
 }
