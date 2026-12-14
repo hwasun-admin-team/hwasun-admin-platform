@@ -1,6 +1,6 @@
 import { isPosFooter, parseReceiptText } from "./receipt-parser";
 import { isPosTaxSummary, isReceiptPaymentSection, overlappingReceiptWarning, posPromotionAmount, readPosTaxAmounts, type PosTaxAmounts } from "./receipt-pos-sections";
-import { numberedPosTable } from "./inventory-numbered-pos";
+import { isolatedPosInitial, numberedPosTable } from "./inventory-numbered-pos";
 import type { ReceiptTitleRead } from "./operations-types";
 import { inventoryPackageName, splitInventoryPrintedTitle } from "./inventory-package-name";
 import {
@@ -556,8 +556,8 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
   weakCellsAtRow?: (printedRow: number) => ReceiptPosWeakCells): InventoryReceiptPreview | null {
   const table = numberedPosTable(text);
   if (!table) return null;
-  if (titleReads?.length) {
-    const readings = new Map(titleReads.map(read => [read.row, read]));
+  const readings = new Map(titleReads?.map(read => [read.row, read]));
+  if (readings.size) {
     for (const row of table.itemRows) {
       const read = readings.get(row.row);
       if (!read || !row.cells[5] || !row.cells[0] || row.unreadableName) continue;
@@ -575,6 +575,9 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
     // Both orders produce the same total. With no printed heading, the
     // numbered row and amount cannot tell quantity and unit price apart.
     const weak = table.unheaded ? [2, 3] : [];
+    // An OCR page may have lost the matching title box. Still require the
+    // original before accepting a lone initial. Direct text has no OCR callback.
+    if (weakCellsAtRow && isolatedPosInitial(row)) weak.push(0);
     const original = row.numberedValuesRow ? weakCellsAtRow?.(row.numberedValuesRow) : undefined;
     if (original) {
       weak.push(...original.numbers.map(index => columnOrder[index]));
@@ -601,6 +604,16 @@ export function parseNumberedInventoryReceipt(text: string, context: InventoryEv
   const warnings: string[] = [];
   if (table.unclear) warnings.push(posReviewWarning);
   preview.lines.forEach((line, index) => {
+    if (weakCellsAtRow && line.evidence?.source.printedNumber && line.evidence.productCode &&
+        !line.spec && /^[가-힣]$/u.test(line.name)) {
+      line.evidence.warnings.push("품명 글자 확인 필요. 한 글자 품명을 원본과 대조하세요.");
+    }
+    const shape = weakCellsAtRow && line.evidence?.source.printedNumber && line.evidence.productCode &&
+      readings.get(line.evidence.source.row)?.shape;
+    if (shape) line.evidence?.warnings.push(shape === "narrowLatin"
+      ? "품명 글자 확인 필요. 글자 한 칸에서 영문 두 글자가 읽혔습니다."
+      : shape === "overlap" ? "품명 글자 확인 필요. 글자 영역이 겹칩니다."
+      : "품명 글자 확인 필요. 글자 묶음이 불규칙합니다.");
     if (table.unheaded) line.evidence?.warnings.push("수량·단가 열 순서 확인 필요. 열 제목이 없어 원본에서 수량과 단가의 위치를 대조하세요.");
     if (/\(\s*\d+\s*\)$/u.test(line.spec)) {
       const warning = `${index + 1}행 규격의 괄호 숫자에 묶음 표시가 있는지 원본과 대조하세요.`;

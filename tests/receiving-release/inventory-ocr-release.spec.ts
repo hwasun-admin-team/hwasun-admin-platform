@@ -220,6 +220,31 @@ test("mobile compares both panels in one selection and keeps a hidden quantity o
   const names = () => receipt.names.evaluateAll(fields => fields.map(f => (f as HTMLInputElement).value));
   expect(await names()).toEqual(scanPanels.flat());
   await expect(guide).toHaveAttribute("data-pending", "1");
+  const third = guide.getByRole("region", { name: "3차 원본 대조" });
+  await expect(third).toBeVisible();
+  await expect(third).toContainText("한 번 확인해 주세요");
+  await expect(third).toContainText("13행 수량");
+  await expect(third.getByRole("figure")).toBeVisible();
+  await expect(third).toContainText("판독 불가", { timeout: 25000 });
+  const close = guide.getByRole("button", { name: "대조 접기", exact: true });
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  await close.click();
+  await expect(third).toHaveCount(0);
+  const reopen = guide.getByRole("button", { name: "원본 대조 1건", exact: true });
+  await expect(reopen).toHaveAttribute("aria-expanded", "false");
+  await reopen.click();
+  await expect(third).toContainText("13행 수량");
+  await expect.poll(() => third.locator(".si-ocr-pair").evaluate(pair => {
+    const picture = pair.querySelector("canvas");
+    const buttons = Array.from(pair.querySelectorAll(".si-ocr-choice button"));
+    return !!picture && !!buttons.length && [picture, ...buttons].every(element => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && [.1, .5, .9].every(part =>
+        element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + part * box.height)));
+    });
+  })).toBe(true);
+  expect(await names()).toEqual(scanPanels.flat());
+  await expect(guide).toHaveAttribute("data-pending", "1");
   await page.locator("#si-stash").click();
   await page.locator("#si-read-table").click();
   const editor = page.getByRole("region", { name: "품목 영역 선택", exact: true });
@@ -298,6 +323,9 @@ test("the built Site shows an itemless card slip as zero candidates with order d
   await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 15000 });
   await expect(receipt.status).toContainText("품목 후보 0행");
   await expect(page.locator(".si-ocr-guide")).toHaveAttribute("data-needs-table", "true");
+  await expect(page.locator(".si-ocr-guide")).not.toContainText("직접 입력");
+  await expect(page.locator(".si-ocr-guide")).toContainText("거래명세서");
+  await expect(page.locator("#si-read-table")).toContainText("품목표");
   await expect(page.locator("#si-stash")).toBeDisabled();
   await expect(receipt.status).toContainText("주문 상세");
   expect(await receipt.names.evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value).filter(Boolean))).toEqual([]);

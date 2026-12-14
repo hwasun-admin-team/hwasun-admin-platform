@@ -113,6 +113,6 @@ export function parseReceiptText(raw: string): ReceiptDraft {
     result.push(draft);
     if (result.length === receiptLineLimit) { warnings.add("최대 200개 품목까지만 제안했습니다. 나머지 행은 원문에서 확인하세요."); break; }
   }
-  if (!result.length) warnings.add("품목 행을 분리하지 못했습니다. 인식 원문을 참고해 표에 직접 입력하세요.");
+  if (!result.length) warnings.add("품목 행을 분리하지 못했습니다. 품목표 영역을 다시 읽거나 다른 증빙을 확인하세요.");
   return { date, vendor, reference, lines: result, rawText, warnings: [...warnings] };
 }

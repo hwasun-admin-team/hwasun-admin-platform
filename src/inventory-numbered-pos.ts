@@ -44,6 +44,29 @@ function numbers(cells: string[], priceFirst: boolean) {
   return priceFirst ? [values[1], values[0], values[2]] : values;
 }
 
+// Compare the already printed digits only. A misplaced thousands mark is
+// evidence about layout, never permission to fill an amount or a quantity.
+const integer = (cell: string) => number.test(cell) ? Number(cell.replace(/,/gu, "")) : NaN;
+function checkedExtension([quantity, price, total]: string[]) {
+  const q = integer(quantity), p = integer(price);
+  const sum = /^[1-9]\d{0,2}(?:\.\d{3})+$/u.test(total) ? Number(total.replace(/\./gu, "")) : integer(total);
+  return q > 0 && p > 0 && Number.isSafeInteger(sum) && q * p === sum ? sum : null;
+}
+
+function matchesTillTotals(previous: InventoryEvidenceTableRow[], tail: InventoryEvidenceTableRow, subtotal: string, paid: string) {
+  const merchandise = /^상품합계\s+([\d,]+)$/u.exec(subtotal);
+  const payment = /^결제금액\s+([\d,]+)$/u.exec(paid);
+  if (!merchandise || !payment || previous.length < 2 || !previous.at(-1)?.cells[0] || !previous.at(-2)?.cells[0]) return false;
+  let sum = 0;
+  for (const [i, row] of [...previous, tail].entries()) {
+    if (Number(row.printedNumber) !== i + 1 || !row.cells[5]) return false;
+    const value = checkedExtension(row.cells.slice(2, 5));
+    if (value === null) return false;
+    sum += value;
+  }
+  return Number.isSafeInteger(sum) && sum === integer(merchandise[1]) && sum === integer(payment[1]);
+}
+
 function itemDetails(lines: string[], index: number, priceFirst: boolean, codeColumn: boolean) {
   const line = lines[index] ?? "";
   const cells = line.split(/\s+/u);
@@ -63,6 +86,12 @@ function itemDetails(lines: string[], index: number, priceFirst: boolean, codeCo
     if (partialCode) return { productCode: partialCode, values: ["", "", ""], last: index };
   }
   return null;
+}
+
+// A single Latin initial can be a misread Korean syllable even at high OCR scores.
+// Keep literal digital text and model names with their own qualifiers intact.
+export function isolatedPosInitial(row: InventoryEvidenceTableRow) {
+  return !!(row.printedNumber && row.cells[5] && !row.cells[1] && /^[a-z]$/iu.test(row.cells[0]));
 }
 
 /** Pair the printed title and retail detail rows by position. Repeated codes are
@@ -106,6 +135,49 @@ export function numberedPosTable(text: string) {
     const title = values && itemTitle(cells.slice(0, -3).join(" "));
     return title && values ? { title, valuesLine: index, detail: { productCode: code, values, last: next } } : null;
   });
+  // A damaged short name can resemble a partial price or punctuation. Preserve
+  // only printed ordinals, each with its own complete detail row. A run needs
+  // intact neighbours. At the very beginning require 01 and two later titles.
+  const numberedHeader = order?.hasCode && /^(?:번호|순번)/u.test(compact(lines[heading]));
+  function damagedRun(start: number, before: number, previous?: InventoryEvidenceTableRow) {
+    if (!order?.hasCode) return;
+    const first = !previous && numberedHeader && start === nextContent(body);
+    if (!first && (!before || !previous?.cells[5] || !previous.numberedValuesRow ||
+      Number(previous.printedNumber) !== before || nextContent(previous.numberedValuesRow) !== start)) return;
+    const items: InventoryEvidenceTableRow[] = [];
+    let at = start;
+    // Limit the lookahead. Never join across a missing, repeated or reordered number.
+    while (items.length < 8) {
+      // A completely missing title can still have a printed ordinal inside
+      // this run. Never start a run at a bare number or infer a skipped one.
+      const part = /^(\d{1,3})[.)]?(?:\s+([\d?]{1,2}|[\p{P}\p{Sm}\p{So}]))?$/u.exec(lines[at]);
+      if (!part?.[2] && (!numberedHeader || !items.length)) return;
+      if (!part || Number(part[1]) !== before + items.length + 1) return;
+      if (!numberedHeader && (items.length || !/^[\d?]+$/u.test(part[2]))) return;
+      const detail = details[nextContent(at + 1)];
+      if (!detail || !part[2] && checkedExtension(detail.values) === null) return;
+      const doubtful = !detail.values.every(value => number.test(value));
+      if (doubtful && (!numberedHeader || checkedExtension(detail.values) === null)) return;
+      items.push({ row: at + 1, printedNumber: part[1], numberedValuesRow: detail.last + 1,
+        cells: ["", "", ...detail.values, detail.productCode], unreadableName: true,
+        ...(doubtful ? { uncertainCells: [4] } : {}) });
+      at = nextContent(detail.last + 1);
+      const right = paired[at];
+      if (!right) {
+        // With no following title, accept only one last ordinal after two
+        // intact titles, checked against both complete printed totals.
+        if (numberedHeader && items.length === 1 && matchesTillTotals(rows, items[0], lines[at], lines[nextContent(at + 1)])) {
+          return { items, last: detail.last };
+        }
+        if (first) return;
+        continue;
+      }
+      if (right.title.ordinal !== Number(part[1]) + 1) return;
+      if (first && (paired[nextContent(right.detail.last + 1)]?.title.ordinal !== 3 ||
+        !right.detail.values.every(value => number.test(value)))) return;
+      return { items, last: detail.last };
+    }
+  }
   // A lone, single-line product with an English name or model is not evidence
   // of a SKU. It needs a separate detail line or a printed code column.
   if (!paired.some(Boolean) && !(order?.hasCode && details.some(Boolean))) return null;
@@ -134,19 +206,13 @@ export function numberedPosTable(text: string) {
       continue;
     }
     const pair = paired[index];
-    // A damaged one-glyph title may look like a store code with one price
-    // (e.g. "13 2"). Only bind the printed ordinal when both adjacent items
-    // have their own complete retail detail. Never manufacture a name or ID.
-    const partial = !pair && previousOrdinal && order?.hasCode && /^(\d{1,3})[.)]?\s+[\d?]{1,2}$/u.exec(line);
-    const following = partial && details[nextContent(index + 1)];
-    if (partial && following && Number(partial[1]) === previousOrdinal + 1 &&
-        following.values.every(v => number.test(v)) && paired[nextContent(following.last + 1)]?.title.ordinal === previousOrdinal + 2 &&
-        rows.at(-1)?.cells[5] && rows.at(-1)?.printedNumber && Number(rows.at(-1)?.printedNumber) === previousOrdinal) {
-      rows.push({ row: index + 1, printedNumber: partial[1], numberedValuesRow: following.last + 1,
-        cells: ["", "", ...following.values, following.productCode], unreadableName: true });
-      previousOrdinal = Number(partial[1]);
+    const gap = !pair && damagedRun(index, previousOrdinal, rows.at(-1));
+    if (gap) {
+      if (firstTitle < 0) firstTitle = index;
+      rows.push(...gap.items);
+      previousOrdinal += gap.items.length;
       unclear = true;
-      index = following.last;
+      index = gap.last;
       continue;
     }
     const orphan = !pair && details[index];

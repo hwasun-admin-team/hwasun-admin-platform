@@ -117,13 +117,16 @@ export function attachReceiptRowRegions(preview: InventoryReceiptPreview, pages:
     const page = pages.length === 1 ? pages[0] : undefined;
     if (page && !source.sheet && (!source.page || page.page === source.page) && evidence.productCode && source.printedNumber) {
       const title = page.titleReads?.find(t => t.row === source.row);
-      const ordinal = /^(\d{1,3})[.)]?(?:\s+|$)/u.exec(page.text?.split(/\r?\n/u)[source.row - 1]?.trim() ?? "");
+      const printedTitle = page.text?.split(/\r?\n/u)[source.row - 1]?.trim() ?? "";
+      const ordinal = /^(\d{1,3})[.)]?(?:\s+|$)/u.exec(printedTitle);
       if (title && ordinal?.[1] === source.printedNumber) {
         const { left, top, width, height } = title;
         const pad = Math.max(2, Math.round(height * .15));
         const region = originalRegion(page, left - pad, left + width + pad, top - pad, top + height + pad);
         if (region) {
-          line.cellSources = { name: { region, raw: line.name, weak: title.uncertain, ambiguous: false } };
+          const literal = printedTitle.slice(ordinal[0].length).trim();
+          const initial = !line.name && !line.spec && /^[A-Za-z]$/u.test(literal);
+          line.cellSources = { name: { region, raw: initial ? literal : line.name, weak: initial || title.uncertain, ambiguous: false } };
           evidence.source = { ...source, page: page.page, region };
         }
       }

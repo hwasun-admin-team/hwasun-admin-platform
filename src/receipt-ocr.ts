@@ -62,7 +62,7 @@ class LocalReceiptWorker {
     await this.run("initialize", { langs: "kor+eng", oem: 1, config: {} });
     await this.run("setParameters", { params: { tessedit_pageseg_mode: "6", preserve_interword_spaces: "1", user_defined_dpi: "200" } });
   }
-  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7", page: number, compareItems = false, digits = false): Promise<PageReading> {
+  async recognize(canvas: HTMLCanvasElement, segmentation: "3" | "6" | "7" | "13", page: number, compareItems = false, digits = false): Promise<PageReading> {
     await this.run("setParameters", { params: { tessedit_pageseg_mode: segmentation, tessedit_char_whitelist: digits ? "0123456789,.-+" : "" } });
     const blob = await pending(new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(friendly()), "image/png")), this.signal);
     const image = new Uint8Array(await pending(blob.arrayBuffer(), this.signal));
@@ -77,6 +77,29 @@ class LocalReceiptWorker {
         : receiptScore(aligned) > receiptScore(text) ? aligned : text;
     }
     return { page, width: canvas.width, height: canvas.height, text, tokens };
+  }
+  // Use only the pixels already inside an unresolved POS name cell. Size
+  // changes can separate a short Hangul syllable from a Latin initial.
+  async compareShortTitle(source: HTMLCanvasElement, page: number) {
+    const view = document.createElement("canvas");
+    const sizes: NonNullable<ReceiptProbeReading["sizes"]> = [];
+    try {
+      for (const [mode, scale] of [["13", 1], ["13", .5], ["7", .5], ["7", .75]] as const) {
+        check(this.signal);
+        const width = source.width - 24, height = source.height - 24;
+        view.width = Math.ceil(width * scale) + 24;
+        view.height = Math.ceil(height * scale) + 24;
+        const ctx = view.getContext("2d");
+        if (!ctx) throw friendly();
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, view.width, view.height);
+        ctx.drawImage(source, 12, 12, width, height, 12, 12, view.width - 24, view.height - 24);
+        const read = await this.recognize(view, mode, page);
+        const raw = read.text.trim();
+        sizes.push({ mode, scale, raw, clear: clearReceiptCell(read.tokens, raw) });
+      }
+      return sizes;
+    } finally { view.width = view.height = 0; }
   }
   /** Re-read only the title line paired by the POS parser, from the same
    * canvas as its word boxes. A different spelling needs positive pixel
@@ -125,14 +148,19 @@ class LocalReceiptWorker {
       }
       const regions = numberedReceiptTitleRegions(page);
       if (!regions.length) return;
-      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height }) =>
-        ({ row, left, top, width, height, uncertain: true }));
+      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height, previewOnly, shape }) =>
+        ({ row, left, top, width, height, uncertain: !previewOnly, ...(shape ? { shape } : {}) }));
       page.titleReads = readings;
-      for (const [index, region] of regions.slice(0, 8).entries()) {
+      let attempted = 0;
+      for (const [index, region] of regions.entries()) {
         const { left, top, width, height } = region;
         const reading = readings[index];
         if (width < 4 || height < 5 || height > 160 || width > 1800) continue;
-        if (region.unreadable) continue;
+        // Unreadable symbols retain their preview for inspection. They do
+        // not consume the limited attempts for legible but uncertain titles.
+        if (region.unreadable || region.previewOnly) continue;
+        if (attempted >= 8) break;
+        attempted++;
         // Native strokes are often more legible than a magnified thermal
         // print. Retry a weak or conflicting line with a different block mode.
         const attempts = [["7", 1, .2, .24], ["6", 1.6, .2, .24]] as ["7" | "6", number, number, number][];
@@ -356,6 +384,9 @@ export class BrowserReceiptOCR implements ReceiptOCRService {
                     const base = new URL(`${import.meta.env.BASE_URL}receipt-ocr/`, window.location.origin).href;
                     worker = new LocalReceiptWorker(base, lifetime, () => {});
                     await worker.initialize(base);
+                  }
+                  if (request.shortTitle && crop.width - 24 <= (crop.height - 24) * 2) {
+                    result.sizes = await worker.compareShortTitle(crop, region.page);
                   }
                   for (const mode of ["7", "6"] as const) {
                     check(lifetime);

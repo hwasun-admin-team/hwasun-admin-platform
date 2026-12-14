@@ -4,10 +4,22 @@ import type { ReceiptOCRProgress } from "./operations-types";
 import type { ReceiptCellException } from "./receipt-review-quality";
 
 export const receiptProbeLimit = 8;
-export type ReceiptProbe = { id: string; region: ReceiptImageRegion };
+
+// A decision removes a cell from the queue. Don't start a fresh worker for
+// one extra cell at each tap while the current batch is still being reviewed.
+// Jumping to an unread cell, or explicitly asking for more, loads its batch.
+export function receiptProbeBatch<T>(eligible: readonly T[], unread: readonly T[], current: T | undefined, more: boolean): T[] {
+  const index = current === undefined ? -1 : unread.indexOf(current);
+  if (index < 0 && unread.length < eligible.length && !more) return [];
+  const next = unread.slice(0, receiptProbeLimit);
+  if (index >= receiptProbeLimit) next.splice(receiptProbeLimit - 1, 1, unread[index]);
+  return next;
+}
+export type ReceiptProbe = { id: string; region: ReceiptImageRegion; shortTitle?: boolean };
 export type ReceiptProbeReading = {
   id: string;
   reads: { mode: "6" | "7"; raw: string; clear: boolean }[];
+  sizes?: { mode: "7" | "13"; scale: 1 | .75 | .5; raw: string; clear: boolean }[];
 };
 export type ReceiptProbeReader = (file: File, requests: readonly ReceiptProbe[],
   progress: (progress: ReceiptOCRProgress) => void, signal?: AbortSignal) => Promise<ReceiptProbeReading[]>;
@@ -27,6 +39,7 @@ export type ReviewTarget = {
   id: string; key: string; row: number; field: ReceiptProbeField; reason: string; value: string;
   source?: ReceiptImageRegion; region?: ReceiptImageRegion; stamp: string; held: boolean;
   pdfReads?: ReceiptProbeReading["reads"]; pdfTitle?: string;
+  printedInitial?: boolean; shortTitle?: boolean; titleShape?: boolean;
   badGlyph?: boolean; raw: string; tableReading?: string; otherReading?: string; otherWeak?: boolean; ambiguous: boolean; fixed: boolean; originalNumber?: string;
 };
 export const probeLabels: Record<ReceiptProbeField, string> = {
@@ -41,7 +54,13 @@ const printed = (line: InspectionLine) => line.evidence?.source.printedNumber;
 export const probeValue = (line: InspectionLine, field: ReceiptProbeField) => field === "amount" ?
   String(line.evidence?.lineAmount ?? "") : field === "ordinal" ? printed(line) ?? "" : line[field];
 export function inspectionStamp(line: InspectionLine, field: ReceiptProbeField) {
-  const group = field === "name" || field === "spec" ? [line.name, line.spec, line.specNotPrinted] :
+  // Confirming that a whole receipt has no specification column does not
+  // edit a previously reviewed name. A printed, uncertain or edited spec
+  // still invalidates the linked review, as does a changed source or item.
+  const absentSpec = !line.spec && !line.reviewOriginal?.spec && !line.cellSources?.spec &&
+    !line.tableChoices?.spec && !line.evidence?.unconfirmedFields?.includes("spec");
+  const group = field === "name" || field === "spec" ?
+    [line.name, line.spec, field === "name" && absentSpec ? undefined : line.specNotPrinted] :
     field === "ordinal" ? printed(line) : [
       line.quantity, line.unitPrice, line.evidence?.lineAmount,
       // A missing unit is supplied at the physical stock check. It did not
@@ -153,10 +172,16 @@ export function inspectReceipt(lines: readonly InspectionLine[],
         (!badGlyph || cell.raw === value) ? cell : undefined;
       if (pdf?.pdfTitle === value && value) reason = "PDF 글자와 두 번 읽은 원본의 띄어쓰기를 대조하세요.";
       if (badGlyph) reason = "문자 정보가 깨져 있습니다. 원본 그림과 다시 읽은 후보를 대조하세요.";
+      const shortTitle = !!(field === "name" && !value && !line.spec && !table && !source?.sheet && n &&
+        line.evidence?.productCode && cell?.region && !cell.ambiguous && !cell.otherReading && !badGlyph && !pdf &&
+        cell.weak && /^[A-Za-z]?$/u.test(cell.raw));
+      const printedInitial = shortTitle && !!cell?.raw;
+      const titleShape = field === "name" && line.evidence?.warnings.some(w => w.startsWith("품명 글자 확인 필요. 글자"));
+      if (printedInitial) reason = "영문 한 글자로 읽혔습니다. 한글과 혼동하지 않았는지 확인하세요.";
       if (!reason && !held) continue;
       flagged.add(row);
       targets.push({ key: line.key, id: line.key + "/" + field, row, field, reason: reason ?? "검수 보류",
-        pdfReads: pdf?.pdfReads, pdfTitle: pdf?.pdfTitle,
+        pdfReads: pdf?.pdfReads, pdfTitle: pdf?.pdfTitle, printedInitial, shortTitle, titleShape,
         source: source?.region, region: table?.region ?? cell?.region, tableReading: table?.raw, stamp, held, value, badGlyph, raw: badGlyph || cell?.ambiguous ? "" : cell?.raw ?? "",
         otherReading: cell?.ambiguous ? undefined : cell?.otherReading, otherWeak: cell?.otherWeak, ambiguous: !table && !!cell?.ambiguous, originalNumber: n, fixed: field === "ordinal" ||
           !!line.itemId && (field === "name" || field === "spec" || field === "unit") });
@@ -181,7 +206,7 @@ export function probeText(field: ReceiptProbeField, raw: string): string {
   if (field === "ordinal") return "";
   if (field === "unit") return /^(?:개|개입|장|통|대|묶음|세트|상자|박스|병|권|봉지|봉|자루|매|포|갑|팩|쌍|kg|g|mL|L)$/iu.test(value) ? value : "";
   if (field === "name" || field === "spec") {
-    if (/^[!=+@-]|(?:카드번호|카드결제|사업자등록|승인번호|승인금액|결제금액|과세금액|부가세|합계|연락처|전화번호|영수증|거래명세서|대표자|예금주|입금계좌)|(?:\d[- ]?){9,}|@|https?:|[|_~]{2}|[ㄱ-ㅎㅏ-ㅣ]/iu.test(value)) return "";
+    if (/^[!=+@-]|(?:카드번호|카드결제|사업자등록|승인번호|승인금액|결제금액|과세금액|부가세|합계|연락처|전화번호|영수증|거래명세서|대표자|예금주|입금계좌)|(?:\d[- ]?){9,}|@|https?:|[|_~]{2}|[\u1100-\u11ff\uA960-\uA97F\uD7B0-\uD7FFㄱ-ㅎㅏ-ㅣ]/iu.test(value)) return "";
     if (field === "name" && (/^[a-z]$/iu.test(value) || !/\p{L}/u.test(value) || /^(?:카드|단가|수량|금액|상품명|물품명|품목명|합계|합계금액|TEL)$/iu.test(value))) return "";
     if (field === "spec" && !/\p{L}|\d/u.test(value)) return "";
     return value.replace(/ +/gu, " ");
@@ -214,13 +239,36 @@ export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading)
   const votes = new Map<string, Set<string>>();
   const add = (raw: string, label: string) => {
     const value = probeText(target.field, raw);
-    if (!value) return;
+    if (!value || target.shortTitle && /^[a-z]{1,3}$/iu.test(value)) return;
     const same = votes.get(value) ?? new Set<string>();
     same.add(label);
     votes.set(value, same);
   };
   const reads = result?.id === target.id ? result.reads : [];
   if (!target.ambiguous && !target.fixed && !target.heading) {
+    // A lone initial normally looks like an item code. An exact, numbered
+    // POS title crop may offer it for one explicit decision only. Never
+    // promote a letter found solely by the fallback OCR.
+    if (target.shortTitle && !target.held && target.field === "name" && target.originalNumber && target.region &&
+        !target.value && !target.tableReading && !target.otherReading && !target.badGlyph &&
+        reads.length === 2 && new Set(reads.map(r => r.mode)).size === 2) {
+      // Keep scaled readings separate from the PDF and financial comparisons.
+      // A high score on a glyph alone cannot authorize a replacement.
+      const sizes = result?.sizes ?? [];
+      const agreed = (mode: "7" | "13", scale: 1 | .75) => {
+        const pair = sizes.filter(s => s.mode === mode && (s.scale === .5 || s.scale === scale));
+        return pair.length === 2 && pair[0].scale !== pair[1].scale &&
+          pair.every(r => r.clear && r.raw === pair[0].raw) ? pair[0].raw : "";
+      };
+      const line = agreed("7", .75), single = agreed("13", 1);
+      if (target.printedInitial && /^[A-Za-z]$/u.test(target.raw) &&
+          (reads.every(r => r.clear && r.raw.trim() === target.raw) || line === target.raw && single === target.raw)) {
+        votes.set(target.raw, new Set(["원문과 반복 일치 · 개별 확인"]));
+      }
+      for (const candidate of [line, single]) {
+        if (/^[가-힣]$/u.test(candidate)) add(candidate, "두 배율 일치 · 개별 확인");
+      }
+    }
     if (target.tableReading) add(target.tableReading, "새 표");
     add(target.raw, "원문 표");
     if (target.pdfTitle && target.field === "name" && target.pdfTitle === target.value) add(target.pdfTitle, "PDF 글자 대조");
@@ -244,7 +292,8 @@ export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading)
   const candidates = [...votes].map(([value, methods]) => ({ value, methods: [...methods] }));
   const choice = candidates[0];
   // Never bulk-confirm a number, unit, conflicting reading, or a replacement for an edited value.
-  const unanimous = candidates.length === 1 && (target.field === "name" || target.field === "spec") &&
+  const unanimous = candidates.length === 1 && !target.shortTitle && !target.titleShape && (target.field === "name" || target.field === "spec") &&
+    !(target.field === "name" && /^[A-Za-z가-힣]$/u.test(choice.value)) &&
     !target.held && !target.badGlyph && !target.otherReading && !target.tableReading && choice.methods.length === 3 && reads.length === 2 && reads.every(r => r.clear) &&
     (!target.value || target.value === choice.value);
   return { candidates, unanimous };

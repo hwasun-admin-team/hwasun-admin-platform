@@ -6,7 +6,7 @@ import type { InventoryReceiptPreview, InventoryLineEvidence } from "./inventory
 /** Inspect the title independently of totals and of a package size carried in from the spec. */
 function nameReviewReason(value: string, code?: string, warnings: readonly string[] = []) {
   const title = value.normalize("NFKC").trim();
-  if (!title) return "읽힌 품명이 없습니다. 원본의 상품명을 입력하세요.";
+  if (!title) return "읽힌 품명이 없습니다. 원본에서 물품명을 확인하세요.";
   const suffix = inventoryPackageSuffix(title);
   const stem = (suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length).trim() : "") || title;
   const key = (s: string) => s.normalize("NFKC").replace(/^[*＊]|[\s._/-]/gu, "").toUpperCase();
@@ -17,6 +17,18 @@ function nameReviewReason(value: string, code?: string, warnings: readonly strin
   if (/\uFFFD|[£€₩￦$]\s*\d|(?:^|\s)[=|~_]\s*[A-Za-z가-힣]|[=|_~]{2,}|\d\s*%\s*\(?[x×*]\s*\d/iu.test(title) ||
       /(?:^|\s)(?:[가-힣]\s+){2}[가-힣]/u.test(stem))
     return "품명에 기호나 분리된 글자가 있습니다. 원본 철자와 포장 규격을 확인하세요.";
+  if (warnings.some(message => message.startsWith("품명 글자 확인 필요. 글자 한 칸"))) {
+    return "영문 두 글자가 한 글자 폭에 겹쳐 보입니다. 원본을 확인하세요.";
+  }
+  if (warnings.some(message => message.startsWith("품명 글자 확인 필요. 글자 영역"))) {
+    return "희미하게 읽힌 글자의 영역이 겹칩니다. 원본과 철자를 대조하세요.";
+  }
+  if (warnings.some(message => message.startsWith("품명 글자 확인 필요. 글자 묶음"))) {
+    return "품명 중 일부 글자가 붙어서 읽혔습니다. 원본과 철자를 대조하세요.";
+  }
+  if (warnings.some(message => message.startsWith("품명 글자 확인 필요. 한 글자"))) {
+    return "한 글자 품명은 비슷한 글자로 읽힐 수 있습니다. 원본과 대조하세요.";
+  }
   if (warnings.some(message => message.startsWith("품명 글자 확인 필요"))) {
     if (/(?:^|\s)[A-Za-z][sSoOlI](?=\s|$)/u.test(stem))
       return "영문과 숫자를 구별하기 어려운 모델 표기입니다. 원본의 같은 행에서 글자를 확인하세요.";
