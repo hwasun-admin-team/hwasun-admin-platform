@@ -180,10 +180,11 @@ function StockMore({ children }: { children: ReactNode }) {
 }
 const availableForDispatch = (row?: StockItem) => !!row && row.item.data.active && row.stock > 0;
 
-export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, initialDispatch, resume, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onDispatch, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, onPrintSelection }: {
+export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, saveStockItem, saveStockPrice, initialItemId, initialDispatch, resume, onLabels, onEdit, onRestock, onHistory, onViewHistory, canEdit, canExport, onOrder, onReceive, onDispatch, onOrganize, editing, onEditingChange, labelIds, onSelectLabel, renderLabelReview }: {
   lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
-  labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void; onPrintSelection: () => void;
+  labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void;
+  renderLabelReview: (rows: StockItem[], onClose: () => void) => ReactNode;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive?: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
   onDispatch?: (itemIds: string[], source: DispatchSourceView) => void;
@@ -214,7 +215,10 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   }, [source, initialItemId]);
   useEffect(() => {
     if (!focusedItemId) return;
-    document.getElementById("si-stock-opened-item")?.focus();
+    const target = document.getElementById("si-stock-opened-item");
+    target?.focus({ preventScroll: true });
+    // Fit the item name, balance and location above the mobile navigation.
+    target?.scrollIntoView({ block: "center", inline: "nearest" });
     setFocusedItemId(undefined);
   }, [focusedItemId]);
   const [extraColumns, setExtraColumns] = useState(source?.extraColumns ?? false);
@@ -222,6 +226,17 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const [dispatchIds, setDispatchIds] = useState<Set<string>>(() => new Set());
   const [dispatchMessage, setDispatchMessage] = useState("");
   const selectingLabels = selectionMode === "label" && !editing;
+  const [reviewingLabels, setReviewingLabels] = useState(false);
+  const labelTrigger = useRef<HTMLButtonElement>(null);
+  const labelFinish = useRef<HTMLButtonElement>(null);
+  function closeLabelReview() {
+    setReviewingLabels(false);
+    // Removing the last row disables the original trigger. Keep the keyboard in the same toolbar.
+    requestAnimationFrame(() => {
+      const target = labelTrigger.current?.disabled ? labelFinish.current : labelTrigger.current;
+      target?.focus({ preventScroll: true });
+    });
+  }
   const selectingDispatch = selectionMode === "dispatch" && !editing && !!onDispatch;
   const dispatchLimit = snapshot.dispatchBatch ? maxLedgerDispatchLines : 1;
   const columns = extraColumns ? detailedColumns : basicColumns;
@@ -342,6 +357,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   }
   function chooseSelectionMode(mode: "label" | "dispatch") {
     clearDispatchSelection();
+    setReviewingLabels(false);
     setSelectionMode(selectionMode === mode ? null : mode);
   }
   function toggleDispatchRow(id: string) {
@@ -505,8 +521,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         {selectingLabels && <>
           {!labelIds.size && <span className="si-guide" role="status">라벨을 출력할 물품을 선택하세요.</span>}
           <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size} aria-haspopup="dialog"
-            onClick={onPrintSelection}>출력 대상 확인 · {labelIds.size}종</button>
-          <button type="button" onClick={() => chooseSelectionMode("label")}>라벨 선택 마치기</button>
+            ref={labelTrigger} onClick={() => setReviewingLabels(true)}>출력 대상 확인 · {labelIds.size}종</button>
+          <button type="button" ref={labelFinish} onClick={() => chooseSelectionMode("label")}>라벨 선택 마치기</button>
         </>}
         {editing && supported && snapshot.permissions.write && <StockMore>
           <button type="button" disabled={!writable || busy} onClick={() => setEditor({ action: "create", kind: "category", level: "gwan", path: emptyCategory(), revision: snapshot.revision })}>지출분류 관 추가</button>
@@ -706,5 +722,6 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         : editing && canEdit && onReceive && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
     </div>}
     </div>
+    {selectingLabels && reviewingLabels && renderLabelReview(rows, closeLabelReview)}
   </section>;
 }

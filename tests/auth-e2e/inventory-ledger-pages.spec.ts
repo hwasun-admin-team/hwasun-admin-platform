@@ -58,6 +58,9 @@ test("searches all ledger pages, prints a selection across pages and exports the
   await expect(dialog.locator("tbody tr")).toHaveCount(2);
   await expect(dialog).toContainText(reviewNames[0]);
   await page.keyboard.press("Escape");
+  await expect(ledger.getByRole("button", { name: "출력 대상 확인 · 2종" })).toBeFocused();
+  await expect(rows.first().getByRole("checkbox")).toBeChecked();
+  await page.locator("#si-tab-items").click();
   const labels = page.locator("#si-panel-items");
   await labels.getByRole("searchbox").fill("가위 선반");
   await expect(labels.locator(".si-label-catalog caption")).toHaveText("검색 결과 1종");

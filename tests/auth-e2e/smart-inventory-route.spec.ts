@@ -1,6 +1,7 @@
 import {
   expect,
   test,
+  type Locator,
   type Page,
   type Route,
   type WebSocketRoute,
@@ -23,6 +24,8 @@ import type {
   InventoryTransaction,
 } from "../../src/smart-inventory-types";
 import { downloadedBytes } from "../document-support/files";
+import { syntheticStatementPdf } from "../document-support/inventory-evidence-fixtures";
+import { mockReceiptArchive } from "../document-support/workday-archive";
 import { goToReceiptConfirmation, pasteInventoryEvidence } from "../document-support/open-inventory-evidence";
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { mockDocuments } from "./document-fixture";
@@ -706,7 +709,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
   };
 }
 
-async function openInventory(page: Page, withStock = true) {
+async function openInventoryHome(page: Page) {
   await page.goto("/?view=account");
   await revealAccount(page);
   await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
@@ -719,6 +722,10 @@ async function openInventory(page: Page, withStock = true) {
   await goTo(page, "구매·물품");
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "작업 바로가기", exact: true })).toBeInViewport();
+}
+
+async function openInventory(page: Page, withStock = true) {
+  await openInventoryHome(page);
   if (withStock) {
     await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
     await expect(page.getByRole("button", { name: "전체 목록", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -790,6 +797,171 @@ function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
   // This route must use the narrow inventory projection, never the full
   // education/learner/contact operations ledger.
   expect(api.documents.portal.operationsReads).toEqual([]);
+}
+
+// Only the initial local file read fails. On retry the same File goes through the
+// application's PDF extractor. The repository and the receipt archive are synthetic.
+// Hold only the local reader, leaving the preview, file hash and storage untouched.
+type LocalReadProbe = { choices: number; clipboard: number };
+async function delayLocalReader(page: Page) {
+  let reads = 0, resume: (() => void) | undefined;
+  await page.exposeFunction("waitForSyntheticRead", async () => {
+    const attempt = ++reads;
+    if (attempt <= 2) await new Promise<void>(resolve => { resume = resolve; });
+    return attempt === 1;
+  });
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/src\/main\.ts(?:\?.*)?$/, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    const source = await response.text();
+    const reader = /readEvidence:\s*createInventoryEvidenceReader\(inventoryReceiptOCR\)/;
+    expect(source).toMatch(reader);
+    await route.fulfill({ response, body: source.replace(reader,
+      'readEvidence: async (...args) => { if (await window.waitForSyntheticRead()) throw new Error("합성 시험 · 문서를 읽지 못했습니다."); return createInventoryEvidenceReader(inventoryReceiptOCR)(...args); }') });
+  });
+  await page.addInitScript(() => {
+    const state: LocalReadProbe = { choices: 0, clipboard: 0 };
+    Object.assign(window, { localReadProbe: state });
+    document.addEventListener("change", event => {
+      if ((event.target as HTMLInputElement).type === "file") state.choices++;
+    }, true);
+    for (const kind of ["copy", "paste"]) document.addEventListener(kind, () => { state.clipboard++; }, true);
+  });
+  return {
+    count: () => reads,
+    async release() {
+      await expect.poll(() => !!resume).toBe(true);
+      const next = resume;
+      resume = undefined;
+      next?.();
+    },
+  };
+}
+
+async function expectUncovered(control: Locator) {
+  await expect.poll(() => control.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    return box.width > 0 && box.height > 0 && [box.top + 2, box.bottom - 2].every(y =>
+      el.contains(document.elementFromPoint(center, y)));
+  })).toBe(true);
+}
+
+test("내장 판독을 키보드로 취소하면 늦은 응답은 초안을 바꾸지 않고 같은 문서를 다시 읽는다", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const api = await mockInventory(page);
+  const reader = await delayLocalReader(page);
+  await openInventoryHome(page);
+  await page.locator("#si-tab-receive").click();
+  const sources = page.locator(".si-evidence-source-action");
+  await expect(sources).toHaveCount(3);
+  for (const source of await sources.all()) await expectUncovered(source);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+  await (await chooser).setFiles({ name: "합성-판독취소.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()) });
+  const status = page.locator("#si-reader-status");
+  const cancel = page.locator("#si-cancel-evidence");
+  await expectUncovered(cancel);
+  await expect.poll(reader.count).toBe(1);
+  await cancel.focus();
+  await page.keyboard.press("Enter");
+  await expect(status).toContainText("판독 취소");
+  const again = page.locator("#oi-run-ocr");
+  await expect(again).toBeFocused();
+  await expectUncovered(again);
+  await reader.release();
+  await again.click();
+  await expect(status).toContainText("내장 판독 중");
+  await reader.release();
+  await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PDF_ITEM", { timeout: 18000 });
+  await expect(page.getByText("합성 시험 · 문서를 읽지 못했습니다.", { exact: true })).toHaveCount(0);
+  await expect(page.locator("#si-receipt-heading")).toBeFocused();
+  expect(reader.count()).toBe(2);
+  expect(api.attempts).toHaveLength(0);
+  expectNoUnexpected(api);
+});
+
+for (const [width, height] of [[1366, 768], [360, 640]]) {
+  test("내장 판독 재시도부터 직접 입고와 같은 대장 행 복귀까지 " + width, async ({ page, context }, info) => {
+    test.setTimeout(65_000);
+    await page.setViewportSize({ width, height });
+    const api = await mockInventory(page);
+    const file = { name: "합성-내장명세.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()) };
+    const archive = await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at);
+    const reader = await delayLocalReader(page);
+    await openInventoryHome(page);
+    await page.locator("#si-tab-receive").click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await chooser).setFiles(file);
+    await expect(page.locator("#si-reader-status")).toContainText("내장 판독 중");
+    await expectUncovered(page.locator("#si-cancel-evidence"));
+    await reader.release();
+    const retry = page.locator("#oi-run-ocr");
+    await expect(retry).toBeFocused();
+    await expectUncovered(retry);
+    await expect(page.getByText("합성 시험 · 문서를 읽지 못했습니다.", { exact: true })).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("retry.png") });
+    await retry.dblclick();
+    await expect(page.locator("#si-reader-status")).toContainText("내장 판독 중");
+    await reader.release();
+    const first = page.locator(".si-receipt-line").first();
+    await expect(first.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PDF_ITEM", { timeout: 18000 });
+    await expect(page.locator("#si-receipt-heading")).toBeFocused();
+    await expectUncovered(page.locator("#si-receipt-heading"));
+    await expect(first).toContainText(/1쪽\s*\d+행/);
+    const unit = first.getByLabel("단위", { exact: true });
+    await expect(unit).toHaveValue("개");
+    await expect(unit).toHaveAccessibleDescription("기본값 · 수정 가능");
+    await expectUncovered(unit);
+    await page.screenshot({ path: info.outputPath("review.png") });
+    expect(context.pages()).toHaveLength(1);
+    expect(await page.evaluate(() => (window as unknown as { localReadProbe: LocalReadProbe }).localReadProbe))
+      .toEqual({ choices: 1, clipboard: 0 });
+    expect(reader.count()).toBe(2);
+    await goToReceiptConfirmation(page);
+    const post = page.getByRole("button", { name: "라벨 없이 입고 확정", exact: true });
+    await expect(post).toBeDisabled();
+    await expect(page.getByLabel(/실수령 단위$/)).toHaveCount(0);
+    await page.locator("#oi-purchase-confirm").check();
+    expect(api.attempts).toHaveLength(0);
+    expect(archive.steps).toEqual([]);
+    await post.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await expectUncovered(post);
+    api.holdNextResponse();
+    try {
+      await post.dblclick();
+      await expect.poll(api.responseHeld).toBe(true);
+      await expect(post).toBeDisabled();
+      await expect(page.locator("#si-saved-ledger")).toHaveCount(0);
+      expect(api.attempts).toHaveLength(1);
+    } finally { api.releaseResponse(); }
+    const jump = page.locator("#si-saved-ledger");
+    await expect(page.locator("#si-receipt-saved")).toBeFocused();
+    await expectUncovered(jump);
+    expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+    const command = api.attempts[0].command;
+    expect(command).toMatchObject({ type: "receive", evidenceId: archive.itemId,
+      lines: [{ item: { name: "SYNTHETIC_PDF_ITEM", unit: "개" }, quantity: 3 }] });
+    if (command.type !== "receive") throw Error("No receipt");
+    await page.screenshot({ path: info.outputPath("saved.png") });
+    await jump.click();
+    const ledger = page.locator("#si-panel-stock");
+    const row = ledger.locator('tbody[data-item-id="' + command.lines[0].itemId + '"]');
+    const name = row.locator(".si-stock-item > summary");
+    await expect(name).toBeFocused();
+    await expectUncovered(name);
+    await expect(row.locator(".si-stock-item-qty")).toContainText(/3\s*개/);
+    await page.screenshot({ path: info.outputPath("ledger.png") });
+    await ledger.getByRole("button", { name: "배부 선택", exact: true }).click();
+    await row.getByRole("checkbox").check();
+    await ledger.getByRole("button", { name: "배부 내용 입력", exact: true }).click();
+    await page.getByRole("button", { name: "대장으로 돌아가기", exact: true }).click();
+    await expect(name).toBeFocused();
+    await expectUncovered(name);
+    await expect(row.getByRole("checkbox")).toBeChecked();
+    expect(api.attempts).toHaveLength(1);
+    expectNoUnexpected(api);
+  });
 }
 
 test("reads once on inventory entry and once on a stale return without listening or polling while open", async ({ page }) => {
@@ -2039,6 +2211,59 @@ test("모바일 대장 배부의 QR은 수령인만 지정하고 내용 확인�
   expect(stock(state)).toBe(3);
   expectNoUnexpected(api);
 });
+
+for (const [width, height] of [[1366, 768], [360, 640], [320, 568]]) {
+  test("대장 라벨 미리보기 닫기 후 검색·보기·매수·키보드 위치를 유지한다 " + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockInventory(page, "NotFoundError");
+    const downloads: string[] = [];
+    page.on("download", download => downloads.push(download.suggestedFilename()));
+    await openInventory(page, false);
+    await page.locator("#si-tab-stock").click();
+    const ledger = page.locator("#si-panel-stock");
+    const search = ledger.getByRole("searchbox");
+    const location = ledger.getByRole("button", { name: "보관 위치별", exact: true });
+    const row = ledger.locator('tbody[data-item-id="' + itemId + '"]');
+    await search.fill("SYNTHETIC_PRIVATE_FIRST_ITEM");
+    await location.click();
+    await ledger.getByRole("button", { name: "라벨 선택", exact: true }).click();
+    await row.getByRole("checkbox").check();
+    const open = ledger.getByRole("button", { name: "출력 대상 확인 · 1종" });
+    await open.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
+    await expect(dialog.locator("tbody tr")).toHaveCount(1);
+    await expect(dialog).toContainText("SYNTHETIC_PRIVATE_FIRST_ITEM");
+    await expect(dialog).toContainText(/부착용 .* mm/);
+    await dialog.locator(".si-product-copies").fill("2");
+    const table = dialog.locator(".si-label-review");
+    expect(await table.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expectUncovered(dialog.locator(".si-product-copies"));
+    await expectUncovered(dialog.getByRole("button", { name: /출력에서 제외$/ }));
+    await expectUncovered(dialog.locator("#oi-print"));
+    await expectUncovered(dialog.locator("#si-selected-product-pdf"));
+    await page.screenshot({ path: info.outputPath("label-preview.png") });
+    if (width < 600) await dialog.getByRole("button", { name: /확인 닫기$/ }).click();
+    else await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("after-preview.png") });
+    await expect(open).toBeFocused();
+    await expectUncovered(open);
+    await expect(search).toHaveValue("SYNTHETIC_PRIVATE_FIRST_ITEM");
+    await expect(location).toHaveAttribute("aria-pressed", "true");
+    await expect(row.getByRole("checkbox")).toBeChecked();
+    await open.click();
+    await expect(dialog.locator(".si-product-copies")).toHaveValue("2");
+    await dialog.getByRole("button", { name: /출력에서 제외$/ }).click();
+    await expect(dialog).toContainText("선택한 물품이 없습니다");
+    await expect(dialog.locator("#oi-print")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(ledger.getByRole("button", { name: "라벨 선택 마치기" })).toBeFocused();
+    expect(downloads).toHaveLength(0);
+    expect(api.attempts).toHaveLength(0);
+    expectNoUnexpected(api);
+  });
+}
 
 test("배부 입력에서 대장으로 복귀하면 검색·보기·선택·초점이 유지되고 취소는 전표를 만들지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });

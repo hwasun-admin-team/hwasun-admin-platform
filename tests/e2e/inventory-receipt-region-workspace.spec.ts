@@ -252,12 +252,28 @@ for (const { nameOnlyItems, wide } of [
       await expect(review).toContainText(nameOnlyItems[0]);
       await review.getByRole("button", { name: "원본과 일치", exact: true }).click();
     }
+    const units = rows(page).getByLabel("단위", { exact: true });
+    await expect(units).toHaveCount(2);
+    await expect(units.first()).toHaveValue("개");
+    await expect(units.last()).toHaveValue("개");
+    if (wide) {
+      // If the reviewer clears defaults the actual unit is mandatory again.
+      await units.first().fill("");
+      await units.last().fill("");
+    }
     await next.click();
     const acknowledged = page.locator("#oi-purchase-confirm");
-    await expect(acknowledged).toBeDisabled();
     const common = page.locator("#si-actual-unit-all");
-    await common.getByRole("button", { name: "개", exact: true }).click();
-    await common.getByRole("button", { name: /2행 실수령 단위/u }).click();
+    if (wide) {
+      await expect(acknowledged).toBeDisabled();
+      await common.getByRole("button", { name: "개", exact: true }).click();
+      await common.getByRole("button", { name: /2행 실수령 단위/u }).click();
+    } else {
+      await expect(common).toHaveCount(0);
+      await expect(page.getByText("기본 단위 · 검수표에서 수정 가능", { exact: true })).toHaveCount(2);
+    }
+    await expect(acknowledged).toBeEnabled();
+    await expect(acknowledged).not.toBeChecked();
     await acknowledged.check();
     const writes = () => page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls.map(({ command }) => command));
     expect(await writes()).toEqual([]);

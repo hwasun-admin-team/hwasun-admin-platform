@@ -670,6 +670,13 @@ test("간편 등록은 첫 화면에서 열리며 저장 응답을 기다릴 때
   await download;
   expect(hits).toBe(1);
   expect(api.attempts.map(attempt => attempt.command.type)).toEqual(["quickReceive"]);
+  const ledgerLink = page.locator("#si-saved-ledger");
+  await expect(ledgerLink).toBeEnabled();
+  await ledgerLink.click();
+  const received = page.locator("#si-panel-stock .si-stock-item > summary").filter({ hasText: "합성 입고 대기 물품" });
+  await expect(received).toBeFocused();
+  await expect(received).toBeInViewport({ ratio: 1 });
+  expect(api.attempts).toHaveLength(1);
   api.noUnexpected();
 });
 

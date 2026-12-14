@@ -160,6 +160,7 @@ for (const role of ["education", "admin", "operator"] as const) {
     expect(fixture.accounts.calls.filter(call => call.kind === "accountCommand")).toEqual([]);
     expect(fixture.accounts.unexpected).toEqual([]);
     if (role !== "operator") {
+      await expect(page.locator("#si-saved-ledger, #si-tab-stock")).toHaveCount(0);
       const privateDraft = "SYNTHETIC_DRAFT_BEFORE_ACCESS_CHANGE";
       await expect(page.locator("#si-notice")).toContainText("입고를 확정했습니다.");
       await page.locator("#oi-receipt-file").setInputFiles(syntheticReceipt(privateDraft, "synthetic-unsaved.csv"));

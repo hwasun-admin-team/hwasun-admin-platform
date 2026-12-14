@@ -213,7 +213,9 @@ export function parseGptReceiptRows(text: string) {
       heldPrices.push({ row: rows.length, fields: ["unitPrice"], text: "단가 ‘" + mark + "’ · 계산을 보류했습니다." });
       values[4] = "";
     }
-    rows.push({ row, cells: values });
+    // A missing unit and an explicitly illegible one require different review.
+    const unitHeld = printed[3] && !values[3] && printed[3] !== "미기재";
+    rows.push({ row, cells: values, ...(unitHeld ? { uncertainCells: [3] } : {}) });
   }
   if (!table) throw new Error(missing);
   if (rows.length < 2) throw new Error("열 제목 아래에 입고할 품목을 한 행 이상 붙여 넣으세요.");

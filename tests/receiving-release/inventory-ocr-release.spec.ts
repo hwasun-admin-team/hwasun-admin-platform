@@ -189,12 +189,25 @@ test("the built Site reads every item and number in a 13-row Korean PDF statemen
   }
   expect(receipt.assets.size).toBe(0);
   expect(receipt.writeAttempts).toEqual([]);
-  // Empty units cannot become stock just because a file had enough item names.
+  // These rows genuinely omit units. No per-row keystrokes or auto-approval.
+  await expect(rows.getByLabel("단위", { exact: true })).toHaveCount(13);
+  expect(await rows.getByLabel("단위", { exact: true }).evaluateAll(inputs =>
+    inputs.map(field => (field as HTMLInputElement).value))).toEqual(Array(13).fill("개"));
+  await expect(rows.getByText("기본값 · 수정 가능", { exact: true })).toHaveCount(13);
   const noSpec = page.getByRole("checkbox", { name: /원본에 규격 열 없음/u });
   await expect(page.getByRole("group", { name: "이 증빙의 공통 확인" })).toContainText("빈 규격 13행 일괄 확인");
   await noSpec.check();
   await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
   const ownConfirmation = page.locator("#oi-purchase-confirm");
+  await expect(ownConfirmation).toBeEnabled();
+  await expect(ownConfirmation).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "입고 확정", exact: true })).toBeDisabled();
+  await expect(page.locator("#si-actual-unit-all")).toHaveCount(0);
+  expect(receipt.writeAttempts).toEqual([]);
+  // A person can still clear these defaults and explicitly choose a shared actual unit.
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
+  for (const unit of await rows.getByLabel("단위", { exact: true }).all()) await unit.fill("");
+  await page.getByRole("button", { name: "입고 확정 단계로", exact: true }).click();
   await expect(ownConfirmation).toBeDisabled();
   const common = page.locator("#si-actual-unit-all");
   await expect(common.getByRole("button", { name: /실수령 단위/u })).toBeDisabled();
@@ -407,8 +420,11 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(guide).toContainText("원문 연번 3 누락 가능");
     await expect(receipt.names).toHaveCount(6);
     const ordinals = page.locator(".si-receipt-line .si-sheet-source-number");
+    const positions = page.locator(".si-receipt-line .si-sheet-source-location");
+    const pageRows = ["1쪽 3행", "1쪽 4행", "1쪽 5행", "2쪽 3행", "2쪽 4행", "2쪽 5행"];
     const printed = [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n);
     await expect(ordinals).toHaveText(printed);
+    await expect(positions).toHaveText(pageRows);
     await showOriginalComparison(page);
     const preload = guide.getByRole("button", { name: "남은 칸만 먼저 대조", exact: true });
     if (await preload.isVisible()) await preload.click();
@@ -436,6 +452,7 @@ test.describe("receiving from the purchasing menu", () => {
     }
     await expect(guide).toHaveAttribute("data-pending", "0");
     await expect(ordinals).toHaveText(printed);
+    await expect(positions).toHaveText(pageRows);
     expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(multipageTitles);
     await expect(guide).toContainText("원문 연번 3 누락 가능");
     await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
