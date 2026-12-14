@@ -2,7 +2,7 @@ import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { SharedDuty } from "../../src/shared-staff-duty-api";
-import { activeTitle, scenario, seedCase } from "./staff-workflow-fixture";
+import { activeTitle, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
 
 async function registration(page: Page, shape: "띠" | "점") {
   await page.locator(`[data-shared-calendar-date="${seoulToday()}"]`).click();
@@ -50,6 +50,32 @@ test("registration range accepts cross-month endpoints, reverse drag and keyboar
   await expect(form).toBeVisible();
   await expect(trigger).toBeFocused();
   await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-02-21");
+  expect(state.commands).toHaveLength(0);
+});
+
+test("editing a saved duty leaves missing hours and a custom end time intact", async ({ page }) => {
+  const task = { ...seedCase(false), dueOn: seoulToday() };
+  const calendarOverrides = new Map<string, Partial<SharedDuty>>();
+  const state = await scenario(page, "staff", [task], { calendarOverrides });
+  for (const endTime of ["", "15:30"]) {
+    if (endTime) {
+      calendarOverrides.set(task.dutyId, { calendar: {startOn:null, importance:"normal", color:null, recurring:false, startTime:null, endTime} });
+      await page.reload();
+    }
+    const drawer = await openCalendarRecord(page, activeTitle);
+    await drawer.getByRole("button", {name:"기본 정보 변경", exact:true}).click();
+    const editor = page.getByRole("dialog", {name:"업무 수정", exact:true});
+    await enterSetting(editor, "schedule");
+    const start = editor.getByLabel("시작 시간", {exact:true});
+    const end = editor.getByLabel("종료 시간", {exact:true});
+    await expect(start).toHaveValue("");
+    await expect(end).toHaveValue(endTime);
+    await editor.getByRole("button", {name:"09:00–17:00"}).click();
+    await expect(start).toHaveValue("09:00");
+    await expect(end).toHaveValue("17:00");
+    await editor.getByRole("button", {name:"취소", exact:true}).click();
+    await expect(editor.locator("[data-editor-row=schedule]")).toContainText(endTime ? "마감 15:30" : "시간 없음");
+  }
   expect(state.commands).toHaveLength(0);
 });
 

@@ -94,10 +94,11 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await form.getByRole("radio", { name: "지출 있음", exact: true }).check();
     await applySetting(form);
     await enterSetting(form, "classification");
-    await form.getByRole("group", { name: "주관", exact: true }).getByRole("radio", { name: "교육팀", exact: true }).check();
+    await form.getByRole("group", { name: "주관", exact: true }).getByRole("radio", { name: "팀 업무", exact: true }).check();
+    await form.getByRole("group", { name: "주관 팀", exact: true }).getByRole("radio", { name: "교육팀", exact: true }).check();
     await applySetting(form);
     await enterSetting(form, "stages");
-    await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+    await form.getByRole("button", { name: "새로 설계", exact: true }).click();
     const plan = form.locator("[data-workflow-stage-plan]").first();
     await plan.locator(":scope > summary").click();
     await plan.getByRole("button", { name: /1단계 .* 추가/ }).click();
@@ -179,7 +180,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await detail.getByLabel("수행 내용").fill("합성 차량 예약을 확인했습니다.");
     await detail.getByRole("button",{name:"내용 제출"}).click();
     await expect(detail.getByText("수행 내용을 제출했습니다.")).toBeVisible();
-    await detail.getByLabel("제출할 파일").setInputFiles(submitted);
+    await detail.getByLabel("제출할 파일", {exact:true}).setInputFiles(submitted);
     await detail.getByRole("button",{name:"파일 제출"}).click();
     await expect(detail.getByRole("button",{name:submitted.name + " 다운로드"})).toBeVisible();
     await detail.getByRole("button",{name:"점 업무 완료",exact:true}).click();
@@ -251,7 +252,7 @@ test("a private stage DOT is scheduled, submitted, completed, reassigned and rev
     await detail.getByRole("button",{name:"회수 확인",exact:true}).click();
     await expect(detail.getByRole("button",{name:submitted.name + " 다운로드"})).toHaveCount(0);
     expect(await storageAccess(service,ids.operator,path)).toBe(false);
-    await detail.getByLabel("제출할 파일").setInputFiles(submitted);
+    await detail.getByLabel("제출할 파일", {exact:true}).setInputFiles(submitted);
     await detail.getByRole("button",{name:"파일 제출"}).click();
     await expect(detail.getByRole("button",{name:submitted.name + " 다운로드"})).toBeVisible();
     const replacementPath=[...bytes.keys()].find(value => value !== path)!;

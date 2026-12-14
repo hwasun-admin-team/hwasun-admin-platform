@@ -15,6 +15,7 @@ test("initial calendar registration saves DOT expenses with or without an indepe
   await page.setViewportSize({width:360,height:800});
   await setupDotPlanDatabase();
   try {
+    await db.exec(await readFile("supabase/migrations/20261210103300_staff_duty_band_scope.sql", "utf8"));
     await db.exec(await readFile("supabase/migrations/20261211001000_staff_workflow_dot_occurrence_expense.sql", "utf8"));
     await db.query("insert into public.portal_projects values ($1)", [ids.project]);
     await db.query("insert into auth.users values($1),($2)", [ids.operator, ids.staff]);
@@ -35,7 +36,7 @@ test("initial calendar registration saves DOT expenses with or without an indepe
     const width = await rows.first().evaluate(el => el.clientWidth / el.closest("dialog")!.clientWidth);
     expect(width).toBeGreaterThan(.8);
     await enterSetting(editor,"stages");
-    await editor.getByRole("button",{name:"단계와 점 업무 계획"}).click();
+    await editor.getByRole("button",{name:"새로 설계"}).click();
     const stage = editor.locator("[data-workflow-stage-plan]").first();
     await stage.locator(":scope > summary").click();
     await stage.getByRole("button",{name:/1단계 .* 추가/}).click();

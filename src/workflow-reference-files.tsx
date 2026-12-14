@@ -13,7 +13,7 @@ import "./workflow-reference-files.css";
 type FileApi = ReturnType<typeof createStaffWorkflowFilesApi>;
 type FilePanel = { mode: "archive"; context: MapFileContext; onPending: (busy: boolean) => void }
   | { mode: "picker"; context: MapFileContext; selection: WorkflowFileReference[]; onSelect: (files: WorkflowFileReference[]) => void;
-      beginSelection: () => () => void; inline?: boolean; alreadyLinked?: ReadonlySet<string> }
+      beginSelection: () => () => void; inline?: boolean; alreadyLinked?: ReadonlySet<string>; reservedCount?: number }
   | { mode: "saved"; dutyId: string; initiallyOpen?: boolean };
 type Props = { fileApi: FileApi; disabled?: boolean; refresh?: number } & FilePanel;
 const date = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
@@ -138,7 +138,7 @@ function FileRows(props: Props) {
             const key = staffWorkflowOriginalKey(item.file);
             if ((!defaultsOnly || item.isDefault) && !props.alreadyLinked?.has(key)) files.set(key, original(item.file));
           }
-          if (files.size > referenceLimit) throw new Error("한 번에 100개까지 가져올 수 있습니다. 필요한 파일을 직접 선택해 주세요.");
+          if (files.size + (props.reservedCount ?? 0) > referenceLimit) throw new Error("한 번에 100개까지 가져올 수 있습니다. 필요한 파일을 직접 선택해 주세요.");
           if (!page.hasMore || !page.items.length || (defaultsOnly && page.items.some(item => !item.isDefault))) break;
           next += workflowMaterialPageSize;
         } while (mounted.current);
@@ -150,6 +150,7 @@ function FileRows(props: Props) {
     });
   }
   const selected = new Set(props.mode === "picker" ? props.selection.map(referenceKey) : []);
+  const atLimit = props.mode === "picker" && selected.size + (props.reservedCount ?? 0) >= referenceLimit;
   const locked = disabled || loading || busy;
   return <div className="workflow-reference-content">
     {props.mode === "picker" && <p>이번 업무에서 참고할 원본을 선택하세요.</p>}
@@ -169,7 +170,7 @@ function FileRows(props: Props) {
       return <li key={key}>
         {props.mode === "picker" ? <label className="workflow-reference-choice">
           <input type="checkbox" checked={selected.has(key) || !!props.alreadyLinked?.has(key)}
-            disabled={locked || props.alreadyLinked?.has(key) || !selected.has(key) && selected.size >= referenceLimit}
+            disabled={locked || props.alreadyLinked?.has(key) || !selected.has(key) && atLimit}
             onChange={event => props.onSelect(event.currentTarget.checked
               ? [...props.selection, original(row.file)] : props.selection.filter(ref => referenceKey(ref) !== key))} />
           <strong>{row.file.name}</strong>{props.alreadyLinked?.has(key) && <small>연결됨</small>}
@@ -186,7 +187,7 @@ function FileRows(props: Props) {
       </li>;
     })}</ul>}
     {more && !error && <button type="button" disabled={locked} onClick={() => setOffset(n => n + workflowMaterialPageSize)}>파일 더 보기</button>}
-    {props.mode === "picker" && selected.size >= referenceLimit && <p role="status">참고 자료는 100개까지 선택할 수 있습니다.</p>}
+    {atLimit && <p role="status">참고 자료는 100개까지 선택할 수 있습니다.</p>}
     {notice && <p role="status">{notice}</p>}
   </div>;
 }

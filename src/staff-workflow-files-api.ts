@@ -24,6 +24,9 @@ export type WorkflowMaterialItem = {
   file: StaffWorkflowFile; caseTitle: string; originalCaseTitle: string; section: string; stepTitle: string | null; dotTitle: string | null; sameDot: boolean;
 };
 export type WorkflowMaterialPage = { sections: string[]; items: WorkflowMaterialItem[]; hasMore: boolean };
+export type StageReference = { stepKey: string; sourceTitle: string; file: StaffWorkflowFile };
+export type StageReferenceTarget = WorkflowFileReference & { stepKey: string };
+type ReferenceCommand = {op:"list"} | {op:"link"|"unlink"; files:StageReferenceTarget[]};
 
 export function staffWorkflowOriginalKey(file: StaffWorkflowFile) {
   return [file.originalCaseId ?? file.caseId, file.originalFileId ?? file.id].join("/");
@@ -105,6 +108,10 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     catch { current(); throw retry(); }
     current();
     if (result.error) {
+      if (name === "portal_staff_workflow_stage_references_v1" &&
+          (result.status === 404 || ["PGRST202","42883"].includes(result.error.code))) {
+        throw new SharedDutyError("unavailable", "단계별 자료 연결 기능을 사용할 수 없습니다. 서버 적용 상태를 확인해 주세요.");
+      }
       if (["42501","28000","PGRST301"].includes(result.error.code)) throw new SharedDutyError("access", "이 업무 자료에 접근할 권한이 없습니다.");
       if (result.error.message === "staff_duty_reference_selection_changed")
         throw new SharedDutyError("invalid", "선택한 원본의 열람 권한이 바뀌었습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
@@ -168,6 +175,35 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   }
   return {
     access: createEvidenceAccessApi(client,scope,active),
+    async stageProvider(file:StaffWorkflowFile):Promise<{id:string;name:string}|null> {
+      if (!opsUUID(file.id) || file.originalFileId) throw invalid("원본 자료를 확인해 주세요.");
+      const result = await rpc("portal_staff_workflow_stage_references_v1",file.caseId,{
+        p_request_id:null,p_command:{op:"provider",fileId:file.id},
+      });
+      if (result?.provider===null) return null;
+      const person=result?.provider;
+      if (!opsUUID(person?.id) || person.id===scope.userId || typeof person.name!=="string" || !person.name.trim()) throw retry();
+      return {id:person.id,name:person.name};
+    },
+    async stageReferences(caseId: string, command:ReferenceCommand = {op:"list"}, requestId?:string) {
+      if (command.op !== "list" && (!command.files.length || command.files.length > 100 ||
+          command.files.some(ref => !ref.stepKey || !opsUUID(ref.sourceCaseId) || !opsUUID(ref.fileId))))
+        throw invalid("연결할 단계와 원본 자료를 확인해 주세요.");
+      const result = await rpc("portal_staff_workflow_stage_references_v1", caseId, {
+        p_command: command, p_request_id: command.op === "list" ? null : requestId ?? crypto.randomUUID(),
+      });
+      if (!Array.isArray(result?.items) || typeof result.canEdit !== "boolean") throw retry();
+      const items = result.items.map((row:StageReference) => {
+        if (!row?.file || typeof row.sourceTitle !== "string" || typeof row.stepKey !== "string" || !row.stepKey) throw retry();
+        const file = parseStaffWorkflowFile(row.file,row.file.caseId);
+        if (file.originalFileId) throw retry();
+        return {stepKey:row.stepKey, sourceTitle:row.sourceTitle, file};
+      }) as StageReference[];
+      if (command.op !== "list" && command.files.some(ref =>
+        items.some(row => row.stepKey === ref.stepKey && row.file.caseId === ref.sourceCaseId && row.file.id === ref.fileId)
+          !== (command.op === "link"))) throw retry();
+      return {items,canEdit:result.canEdit as boolean};
+    },
     ...workflowMapFileMethods(request, download, parseStaffWorkflowFile, workflowMaterialPageSize),
     download,
     list,

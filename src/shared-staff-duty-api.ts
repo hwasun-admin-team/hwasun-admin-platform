@@ -70,6 +70,9 @@ export const defaultSharedDutyCalendar: SharedDutyCalendarSettings = {
   startOn: null, importance: "normal", color: null, recurring: false,
 };
 
+// Apply only when creating a dated draft. Missing times on saved duties are intentional.
+export const defaultDutyTimes = { startTime: "09:00", endTime: "17:00" } as const;
+
 export function validSharedDutyColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }

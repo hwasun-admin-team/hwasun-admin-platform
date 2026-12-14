@@ -6,7 +6,8 @@ import { opsUUID } from "./operations-model";
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
-import { staffWorkflowFileAccept, type StaffWorkflowFile, type createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
+import type { StaffWorkflowFile, createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
+import { WorkflowFilePicker } from "./staff-workflow-file-picker";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { dotAssignmentChanged, dotAssignmentOpened, openDotAssignment } from "./workflow-dot-assignment-events";
 import { calendarCooperation } from "./shared-duty-calendar-signals";
@@ -64,7 +65,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
   const [dates, setDates] = useState(() => dotDates()), [response, setResponse] = useState<string | null>(null), [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState(""), [feedback, setFeedback] = useState("");
   const [originals, setOriginals] = useState<StaffWorkflowFile[]>();
-  const fileInput = useRef<HTMLInputElement>(null), working = useRef(false);
+  const working = useRef(false);
   const { revision, refresh } = useRequestRefresh(true);
   const row = result?.api === api ? result.row : undefined;
   useEffect(() => {
@@ -109,7 +110,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
   }, "수행 내용을 제출했습니다.") : Promise.resolve(false);
   const canUpload = !!file && !!row?.canWork && row.assigneeId === actorId && !row.done;
   const upload = () => canUpload && row && file ? act(async () => {
-    await api.dotPlans.upload(row, file); setFile(null); if (fileInput.current) fileInput.current.value = "";
+    await api.dotPlans.upload(row, file); setFile(null);
   }, "점 업무 자료를 제출했습니다.") : Promise.resolve(false);
   useCalendarDrawerDraft({ dirty: response !== null && response !== row?.response, busy, canSave: canRespond, label: "수행 내용 제출", save: sendResponse });
   useCalendarDrawerDraft({ dirty: !!file, busy, canSave: canUpload, label: "파일 제출", save: upload });
@@ -163,7 +164,8 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, onChang
         onChange={e => { if (response === null) setResponseRevision(row.revision); setResponse(e.target.value); }} /></label>
         <button type="button" disabled={!canRespond} onClick={() => void sendResponse()}>내용 제출</button>
         {responseStale && <p role="alert">점 업무가 변경되었습니다. <button type="button" onClick={() => setResponse(null)}>저장된 수행 내용 다시 보기</button></p>}
-        <label>제출할 파일<input type="file" ref={fileInput} accept={staffWorkflowFileAccept} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+        <WorkflowFilePicker label="제출할 파일" selected={file?.name ?? null} disabled={busy} onChange={setFile} />
+        {file && <button type="button" onClick={() => setFile(null)}>선택 취소</button>}
         <button type="button" disabled={!canUpload} onClick={() => void upload()}>파일 제출</button></>}
       {canWork && !editing && <div className="workflow-controls">
         <button type="button" className="workflow-primary" onClick={() => void act(() => api.dotPlans.setDone(row, !row.done),

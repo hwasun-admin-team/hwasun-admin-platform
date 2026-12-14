@@ -7,7 +7,8 @@ import { dutyBoardPlan } from "../../src/staff-duty-board-api";
 import type { SharedDuty } from "../../src/shared-staff-duty-api";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { dutyFixture } from "../staff-duty-fixture";
-import { asActor, db, openWorkflowMapDatabase } from "../staff-workflow-db-fixture";
+import { asActor, db } from "../staff-workflow-db-fixture";
+import { setupDotPlanDatabase } from "../staff-workflow-dot-plans-db.fixture";
 import { expandCalendarStage, openCalendarRecord, scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
@@ -18,8 +19,8 @@ const childTitle = "월말 증빙 모으기", directTitle = "회의 서류 확�
 const primaryName = "교육 실무자", partnerName = "합성 협업자", observerName = "합성 미참여자";
 
 async function setupInstitution() {
-  await openWorkflowMapDatabase();
-  await db.exec(await readFile("supabase/migrations/20261203060500_staff_duty_coassignees.sql", "utf8"));
+  await setupDotPlanDatabase();
+  await db.exec(await readFile("supabase/migrations/20261210103300_staff_duty_band_scope.sql", "utf8"));
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
   await db.query("insert into auth.users values ($1),($2),($3),($4)", [ids.operator, ids.staff, ids.applicant, ids.teacher]);
   await db.query("insert into public.portal_memberships values ($1,$2,'coordinator')", [ids.project, ids.operator]);
@@ -122,11 +123,11 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await captureRegistration(page, "registration-desktop.png");
     await applySetting(form);
     await enterSetting(form,"stages");
-    await form.getByRole("button", { name: "단계와 점 업무 계획", exact: true }).click();
+    await form.getByRole("button", { name: "새로 설계", exact: true }).click();
     const firstStage = form.locator("[data-workflow-stage-plan]").first();
     await firstStage.locator(":scope > summary").click();
-    await firstStage.getByRole("button", { name: "1단계 하위 작업 추가", exact: true }).click();
-    await firstStage.getByRole("textbox", { name: "1단계 1번 하위 작업명", exact: true }).fill(dotTitle);
+    await firstStage.getByRole("button", { name: "1단계 점업무 추가", exact: true }).click();
+    await firstStage.getByRole("textbox", { name: "1단계 1번 점업무명", exact: true }).fill(dotTitle);
     await applySetting(form);
     await form.getByRole("button", { name: "저장", exact: true }).click();
     await expect(form).toBeHidden();
