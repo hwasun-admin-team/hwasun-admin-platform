@@ -33,9 +33,11 @@ export function useWorkspaceFullView(expanded: boolean) {
         if (surface.matches(":popover-open")) surface.hidePopover();
         surface.removeAttribute("popover");
       }
+      // A click or keyboard selection inside the restored view takes precedence.
+      const afterClose = document.activeElement;
       if (restoreFocus) requestAnimationFrame(() => {
         if (surface.isConnected && !surface.matches("[data-full-view], [data-calendar-focus]") &&
-            (surface.contains(document.activeElement) || document.activeElement === document.body)) {
+            (document.activeElement === document.body || (document.activeElement === afterClose && surface.contains(afterClose)))) {
           toggle.current?.focus({preventScroll:true});
         }
       });

@@ -150,12 +150,20 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
     setDrafts(prev => ({ ...prev, [key]: { ...prev[key], ...patch } }));
     setMessage("");
   };
+  // The editor can mount before the next frame. Respect a field chosen in that gap.
+  function focusAfterUpdate(target: () => HTMLElement | null, preventScroll = false) {
+    const previous = document.activeElement;
+    requestAnimationFrame(() => {
+      if (!status.current?.isConnected || (document.activeElement !== previous && document.activeElement !== document.body)) return;
+      target()?.focus({ preventScroll });
+    });
+  }
   function start(row: StockItem) {
     if (scanReview) return;
     const key = draftKey(row.item.id);
     setDrafts(prev => prev[key] && !prev[key].code ? prev : { ...prev, [key]: emptyDraft(row, snapshot.revision) });
     setEditing(row.item.id); setMessage("");
-    requestAnimationFrame(() => document.getElementById("si-quarterly-count")?.focus());
+    focusAfterUpdate(() => document.getElementById("si-quarterly-count"));
   }
   const close = (key: string) => {
     setDrafts(prev => { const next = { ...prev }; delete next[key]; return next; });
@@ -184,7 +192,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
         const adjustment = counted !== draft.book ? "장부 " + amount(draft.book) + unit + " → " + amount(counted) + unit : "";
         const relocation = location !== draft.oldLocation ? "보관 위치 " + (location || otherLocation) + " 반영" : "";
         setMessage([row.displayName, summary, adjustment, relocation].filter(Boolean).join(" · "));
-        if (!draft.code) requestAnimationFrame(() => status.current?.focus({ preventScroll: true }));
+        if (!draft.code) focusAfterUpdate(() => status.current, true);
       } else { setFailed(true); setMessage("검수 결과를 확인한 뒤 최신 원장과 입력값을 다시 확인하세요."); }
       return ok;
     } catch {
@@ -211,7 +219,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
         if (differentLocation) draft.location = locationScope.slice("location:".length);
         setDrafts(prev => ({ ...prev, [key]: draft }));
         setEditing(row.item.id); setMessage(differentLocation ? "선택한 위치가 장부와 다릅니다. 실물 위치를 확인하고 변경 사유를 입력하세요." : row.stock === 0 ? "장부 수량이 0입니다. 실물과 수량을 확인하세요." : "");
-        requestAnimationFrame(() => document.getElementById(differentLocation ? "si-quarterly-location" : "si-quarterly-count")?.focus());
+        focusAfterUpdate(() => document.getElementById(differentLocation ? "si-quarterly-location" : "si-quarterly-count"));
         return true;
       }
       return await record(row, draft, key);
