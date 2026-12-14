@@ -216,3 +216,35 @@ test("preserves an earlier count, distinguishes zero from presence and exports t
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect(print).toHaveCount(0);
 });
+
+test("scan review keeps an immediate choice of location and requires the reason", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { fixture, panel } = await openAudit(page, true);
+  await panel.getByLabel("스캔 후 위치·수량 확인").check();
+  await panel.getByRole("button", { name: "바코드 리더기" }).click();
+  const reader = panel.getByLabel("리더기로 물품 라벨 스캔");
+  await reader.fill(code(1));
+  // Choose the location as soon as the form is mounted, before its next frame.
+  await panel.evaluate(root => {
+    const observer = new MutationObserver(() => {
+      const input = root.querySelector<HTMLInputElement>("#si-quarterly-location");
+      if (!input) return;
+      observer.disconnect();
+      input.focus();
+      input.select();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+  });
+  await reader.press("Enter");
+  const location = panel.locator("#si-quarterly-location");
+  await expect(location).toBeVisible();
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(location).toBeFocused();
+  await page.keyboard.insertText("합성 새 선반");
+  await expect(location).toHaveValue("합성 새 선반");
+  await expect(panel.locator("#si-quarterly-count")).toHaveValue("");
+  await expect(panel.locator("#si-quarterly-confirm")).toBeDisabled();
+  await panel.locator("#si-quarterly-reason").fill("실물 위치 변경");
+  await expect(panel.locator("#si-quarterly-confirm")).toBeEnabled();
+  expect(fixture.attempts).toEqual([]);
+});
