@@ -31,7 +31,7 @@ import { inventoryPackageConflict, inventoryPackageName } from "./inventory-pack
 import { categoryProposal, prepareInventoryIntakePreview, receiptNameBeforeSpecEdit, receiptPackageDiffers, receiptSkuKey } from "./inventory-intake-proposals";
 import { downloadInventoryLabelsPDF, downloadRecipientQrPDF, validateInventoryLabelCode, inventoryRackItems, maxInventoryPrintItems, productLabelTotal, rackLabelsPerPage, productLabelsPerPage, type InventoryLabelLayout, type InventoryLabelInput } from "./inventory-label-pdf";
 import { ReceiptGptPanel } from "./receipt-gpt-panel";
-import { parseGptReceipt } from "./receipt-gpt-import";
+import { gptChecks, gptDifference, gptPriceProposal, readGptTable, type GptSummary } from "./receipt-gpt-review";
 import { parseInventoryPaste } from "./inventory-paste-intake";
 import { clipboardFailure, evidenceFromPaste } from "./inventory-evidence-clipboard";
 import { ReceiptRowSource, ReceiptSourcePreview } from "./receipt-row-source";
@@ -136,6 +136,7 @@ type ReceiptLine = {
   acquisitionDate: string; expiresOn: string; raw: string; specNotPrinted?: boolean;
   nameBeforeSpecEdit?: string;
   fromGpt?: boolean;
+  gptCalculated?: string;
   vendorSource?: ReceiptVendorLine;
   rememberLink?: { vendor: string; itemId: string };
   reviewOriginal?: { name: string; spec: string; unit?: string; quantity?: string; unitPrice?: string; amount?: string };
@@ -143,6 +144,7 @@ type ReceiptLine = {
   evidence?: InventoryLineEvidence;
 };
 type ReceiveDraft = {
+  gptSummary?: GptSummary;
   linkedOrder?: InventoryOrderReceiptTarget;
   // An order launched for this source must be linked or dismissed before posting this draft.
   suggestedOrderId?: string;
@@ -733,6 +735,7 @@ export class SmartInventoryWorkspace {
       else if (field === "quantity" || field === "unitPrice") delete line.checkedCells.quantity;
     }
     line[field] = value;
+    if (field === "unitPrice") delete line.gptCalculated;
     if (field === "spec") delete line.specNotPrinted;
     if (field === "category") line.categorySource = "explicit";
     if (field === "name" && line.categorySource !== "explicit") {
@@ -1275,9 +1278,11 @@ export class SmartInventoryWorkspace {
     if (doc.regionResult || doc.pendingCells?.length || doc.sourceGrid?.groups.some(group => group.pending)) {
       throw new Error("원문 표나 영역의 미반영 값을 먼저 적용하거나 취소하세요.");
     }
-    const preview = parseGptReceipt(text);
+    const { preview, summary } = readGptTable(text);
     const signature = JSON.stringify(preview.lines.map(line => [line.name, line.spec, line.quantity, line.unit, line.unitPrice, line.evidence?.lineAmount]));
     if (doc.gptApplied === signature && current.lines.some(line => line.fromGpt)) {
+      if (Object.keys(summary).length > 1) current.gptSummary = summary;
+      current.confirmed = false;
       delete doc.gptInput;
       this.ui.intakeStage = "review";
       this.say("이미 적용한 GPT 표입니다. 검수표의 수정 내용을 유지했습니다.");
@@ -1297,6 +1302,10 @@ export class SmartInventoryWorkspace {
     prepared.reference = current.reference || prepared.reference;
     prepared.notes = current.notes;
     prepared.evidenceOperationId = current.evidenceOperationId;
+    prepared.gptSummary = summary;
+    // These messages are a snapshot of missing cells at import. Render live
+    // checks below instead, keeping warnings about possible catalogue matches.
+    prepared.warnings = prepared.warnings.filter(note => !preview.evidence?.warnings.includes(note));
     prepared.lines.forEach((line, index) => {
       line.acquisitionDate ||= prepared.date;
       line.fromGpt = true;
@@ -1531,6 +1540,7 @@ export class SmartInventoryWorkspace {
       // Appended rows may span separate crops, with no common printed total.
       if (!currentRows.length) {
         draft.evidence = prepared.evidence;
+        delete draft.gptSummary;
         delete document.gptApplied;
       }
       if (draft.evidence) {
@@ -3028,6 +3038,64 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
     {!preparing && gptPanel && <div className="si-gpt-review">{gptPanel}{original?.gptApplied && sourceTools}</div>}
   </>;
 }
+function GptAmounts({ draft, summary, edit }: {
+  draft: ReceiveDraft; summary: GptSummary;
+  edit?: (work: () => void) => void;
+}) {
+  const [preview, setPreview] = useState(false);
+  const { lines } = draft;
+  const { total, unpriced } = receiptReviewTotal(lines);
+  const pasted = draft.evidence?.itemAmount ?? null;
+  const notices = gptChecks(summary, pasted, lines.length);
+  const differences = lines.filter(gptDifference).length;
+  if (differences) notices.push(`GPT 금액과 수량 × 단가가 다른 품목 ${differences}행`);
+  if (!unpriced && pasted != null && total !== pasted)
+    notices.push("처음 붙여넣은 품목 합계와 검수 합계 차이 " + money(Math.abs(pasted - total)));
+  const candidates = lines.flatMap((line, i) => {
+    const price = gptPriceProposal(line);
+    return price == null ? [] : [{ line, price, row: i + 1 }];
+  });
+  const canUndo = lines.some(line => line.gptCalculated && line.gptCalculated === line.unitPrice);
+  const format = (n?: number | null) => n == null ? "미확인" : money(n);
+  const hasPayment = summary.payment != null || summary.shipping != null || summary.discount != null;
+  return <section id="si-gpt-totals" aria-label="GPT 금액 대조">
+    <div className="si-gpt-sums">
+      <span>GPT 품목 {summary.rows}행 <strong>{format(pasted)}</strong></span>
+      <span>검수 합계 <strong>{unpriced === lines.length ? "계산 전" : money(total)}</strong>
+        {!!unpriced && <span className="si-gpt-attention"> · 단가 또는 수량 미확인 {unpriced}행 제외</span>}</span>
+      {edit && candidates.length > 0 && <button type="button" id="si-gpt-price-preview" aria-expanded={preview}
+        onClick={() => setPreview(!preview)}>{preview ? "계산값 닫기" : `빈 단가 ${candidates.length}행 계산해 보기`}</button>}
+      {edit && canUndo && <button type="button" id="si-gpt-price-undo" onClick={() => edit(() => {
+        for (const line of lines) {
+          if (!line.gptCalculated || line.gptCalculated !== line.unitPrice) continue;
+          line.unitPrice = "";
+          delete line.gptCalculated;
+          if (line.checkedCells) delete line.checkedCells.quantity;
+        }
+      })}>계산한 단가 되돌리기</button>}
+    </div>
+    {hasPayment && <p>GPT 대조 · 상품합계 {format(summary.items)} · 배송비 {format(summary.shipping)} · 할인 {format(summary.discount)} · 결제 {format(summary.payment)}</p>}
+    {!hasPayment && summary.items != null && <p>GPT가 읽은 상품합계 {format(summary.items)}</p>}
+    {notices.length > 0 && <div role="status" className="si-gpt-attention">{notices.map(note => <p key={note}>{note}</p>)}</div>}
+    {edit && preview && candidates.length > 0 && <div className="si-gpt-proposals">
+      <p>GPT의 품목 금액을 수량으로 정확히 나눈 값입니다. 원본 단가와 할인·세금 포함 여부를 확인한 후 적용하세요. 배송비와 할인은 배분하지 않습니다.</p>
+      <ul>{candidates.map(({ line, price, row }) => <li key={line.key}>
+        <span>{row}행 {line.name}</span><span>{money(line.evidence!.lineAmount!)} ÷ {line.quantity} = <strong>{money(price)}</strong></span>
+      </li>)}</ul>
+      <button type="button" id="si-gpt-price-fill" onClick={() => {
+        edit(() => {
+          for (const { line, price } of candidates) {
+            if (!draft.lines.includes(line) || gptPriceProposal(line) !== price) continue;
+            line.gptCalculated = line.unitPrice = String(price);
+            if (line.checkedCells) delete line.checkedCells.quantity;
+          }
+        });
+        setPreview(false);
+      }}>확인한 계산값 {candidates.length}행에 적용</button>
+    </div>}
+  </section>;
+}
+
 function EvidenceAmounts({ draft }: { draft: ReceiveDraft }) {
   const evidence = draft.evidence; if (!evidence) return null;
   const amount = (value: number | null) => value === null ? "미확인" : money(value);
@@ -3435,14 +3503,21 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     const target = inspection?.targets.find(t => t.key === line.key || t.heading?.rows.includes(index));
     const pending = activeDocument?.pendingCells?.find(cell => cell.lineKey === line.key);
     const specNeeded = check?.missingSpec && !line.specNotPrinted;
-    if (!specNeeded && !check?.missingAmount && check?.calculatedAmount == null && !entries.length && !target && !pending) return null;
+    const missingPrice = line.fromGpt && !line.unitPrice.trim();
+    const missingUnit = line.fromGpt && !line.itemId && !line.unit.trim();
+    const difference = gptDifference(line);
+    if (!specNeeded && !check?.missingAmount && check?.calculatedAmount == null && !entries.length && !target && !pending &&
+        !missingPrice && !missingUnit && !difference) return null;
     return <fieldset className="si-line-checks" disabled={locked}>
       <legend>{index + 1}행 원본 확인 · {line.name || "물품명 미입력"}</legend>
       {check?.missingSpec && <label className="si-check"><input id={"si-not-printed-" + line.key} type="checkbox" checked={!!line.specNotPrinted}
         onChange={e => w.change(() => { line.specNotPrinted = e.target.checked; })} />
         {index + 1}행 {line.name} · {receiptValueUnread(line.evidence, "spec", line.spec) ? "규격 판독 불가 · 빈칸으로 유지" : "원본에도 규격 미기재"}</label>}
-      {check?.calculatedAmount != null && <p>원문 금액 미확인 · 단가×수량 {money(check.calculatedAmount)}</p>}
-      {check?.missingAmount && <p>원문 금액 미확인 · 단가를 비워 두면 합계에서 제외됩니다.{" "}
+      {missingUnit && <p>수량 아래에 실수령 단위를 입력하세요.{" "}
+        <button type="button" onClick={() => document.getElementById("si-line-" + line.key + "-unit")?.focus()}>단위 입력</button></p>}
+      {difference && <p>수량 × 단가가 GPT 금액과 다릅니다. 원본의 수량과 단가, 할인 내역을 확인하세요.</p>}
+      {check?.calculatedAmount != null && <p>{line.fromGpt ? "GPT" : "원문"} 금액 미확인 · 단가×수량 {money(check.calculatedAmount)}</p>}
+      {(check?.missingAmount || missingPrice) && <p>{line.fromGpt ? "수량과 단가를 모두 입력한 행만 검수 합계에 포함됩니다." : "원문 금액 미확인 · 단가를 비워 두면 합계에서 제외됩니다."}{" "}
         <button type="button" onClick={() => document.getElementById("si-line-" + line.key + "-unitPrice")?.focus()}>단가 입력</button></p>}
       {pending && <button type="button" onClick={() => openScan(pending)}>미반영 판독값 확인</button>}
       {target && !tableOpen && !activeDocument?.regionResult && <button type="button"
@@ -3543,7 +3618,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       if (!metadataCurrent()) return;
       const confirmed = e.currentTarget.checked;
       w.change(() => { for (const { line } of missingSpecs) line.specNotPrinted = confirmed; });
-    }} />원본에 규격 열 없음 · 빈 규격 {missingSpecs.length}행 일괄 확인</label>;
+    }} />{r.gptSummary ? "원본과 대조 후 빈 규격 " + missingSpecs.length + "행을 미기재로 확인" : "원본에 규격 열 없음 · 빈 규격 " + missingSpecs.length + "행 일괄 확인"}</label>;
   const todayChoice = photographic && !r.date && !r.linkedOrder && <button type="button" id="si-received-today"
     onClick={() => updateReceiptDate(seoulToday())}>오늘 수령으로 지정 · {seoulToday()}</button>;
   const reviewSheet = <>
@@ -3572,6 +3647,10 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         <button type="button" disabled={r.lines.length >= 100} onClick={undoRemoval}>삭제 취소</button>
       </div>}
     </fieldset>
+    {!scanning && r.gptSummary && <GptAmounts draft={r} summary={r.gptSummary}
+      edit={locked || r.linkedOrder || r.evidenceId ? undefined : work => {
+        if (metadataCurrent() && w.ui.intakeStage === "review" && !r.linkedOrder && !r.evidenceId) w.change(work);
+      }} />}
     <InventoryReceiptTable key={`table:${d.activeDocumentId ?? "manual"}`} lines={r.lines} locked={locked}
       pendingReview={new Set(exceptions.map(({ line, issue }) => line.key + "/" + issue.field))}
       numberFor={line => itemNumbers.get(line.itemId || line.newId)}
@@ -3586,6 +3665,10 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       }}>＋ 행 추가</button>
       </fieldset>}
       onEdit={(key, field, value) => w.editReceiptCell(key, field, value)} onFinishIdentity={key => w.finishReceiptIdentity(key)}
+      onEditUnit={(key, value) => {
+        const line = r.lines.find(entry => entry.key === key);
+        if (metadataCurrent() && line?.fromGpt && !line.itemId) w.change(() => { line.unit = value; delete line.unitSuggested; });
+      }}
       activeScan={scanning ? scanTarget : null} scanDisabledReason={scanDisabledReason}
       onScanCell={(lineKey, field) => openScan({ lineKey, field })} onUnlink={r.linkedOrder ? undefined : key => w.selectReceiptItem(key, "")} renderDetails={(line, index) => <fieldset disabled={locked}>
       <header><strong>{index + 1}행</strong>
@@ -3598,8 +3681,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         <div><dt>규격</dt><dd>{line.spec || "미기재"}</dd></div><div><dt>보관 위치</dt><dd>{line.location || "미지정"}</dd></div>
         <div><dt>종류</dt><dd>{line.kind === "loan" ? "대여품" : "소모품"}</dd></div>
       </dl>}
-      {(!line.itemId || s.stockExpiries) && <div className="si-line-grid">
-        {!line.itemId && lineField(line, "unit", "단위")}
+      {(!line.itemId && !line.fromGpt || s.stockExpiries) && <div className="si-line-grid">
+        {!line.itemId && !line.fromGpt && lineField(line, "unit", "단위")}
         {s.stockExpiries && <ReceiptExpiryDate id={"si-line-" + line.key + "-expiresOn"} value={line.expiresOn}
           onChange={value => w.change(() => { line.expiresOn = value; })} />}
       </div>}
@@ -3610,9 +3693,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
           {lineField(line, "acquisitionDate", "행별 취득일(선택)")}
         </div>
       </details>
-      <EvidenceLineFacts evidence={line.evidence} />
-      {line.raw && <details><summary>이 행의 인식 원문</summary><p className="si-raw">{line.raw}</p></details>}
-      <small>증빙에 단가가 없으면 비워 두세요. 무상 입고는 0원을 입력하세요.</small>
+      {!line.fromGpt && <EvidenceLineFacts evidence={line.evidence} />}
+      {line.raw && <details><summary>{line.fromGpt ? "처음 붙여넣은 GPT 행" : "이 행의 인식 원문"}</summary><p className="si-raw">{line.raw}</p></details>}
+      <small>확인하지 못한 단가는 비워 두세요. 무상 입고는 0원을 입력하세요.</small>
     </fieldset>} />
     {!scanning && photographic && namedLines > 0 && commonSpecCheck &&
       <fieldset className="si-ocr-common" role="group" aria-label="이 증빙의 공통 확인" disabled={locked}>{commonSpecCheck}</fieldset>}
@@ -3651,7 +3734,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     {stage === "review" && !scanning && reviewTools}
     {stage === "review" && !scanning && r.warnings.length > 0 && <details className="si-review-warnings"><summary>검수 참고사항 {r.warnings.length}건</summary><ul>{r.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
     {stage === "review" && !scanning && <details className="si-sheet"><summary>입고 메모</summary><Field label="입고 메모"><textarea id="oi-purchase-notes" value={r.notes} maxLength={1000} rows={2} onChange={e => w.change(x => { x.receive.notes = e.target.value; })} /></Field></details>}
-    {r.evidence && <details className="si-sheet" open={r.evidence.reconciliation === "mismatch" || undefined}><summary>원본 증빙과 금액 대조{r.evidence?.reconciliation === "mismatch" ? " · 차이 확인" : ""}</summary>
+    {stage === "confirm" && r.gptSummary && <GptAmounts draft={r} summary={r.gptSummary} />}
+    {r.evidence && !r.gptSummary && <details className="si-sheet" open={r.evidence.reconciliation === "mismatch" || undefined}><summary>원본 증빙과 금액 대조{r.evidence?.reconciliation === "mismatch" ? " · 차이 확인" : ""}</summary>
       <EvidenceAmounts draft={r} />
     </details>}
     </div>

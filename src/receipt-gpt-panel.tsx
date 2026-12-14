@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { gptChecks, readGptTable } from "./receipt-gpt-review";
 import "./receipt-gpt-panel.css";
 
 // The clipboard and download contain only this template, never the file or the user's input.
@@ -12,20 +13,23 @@ https://hwasun-admin-review-20261103.parkjuha.chatgpt.site/?view=operations-inve
 1. 검수표
 증빙 한 건마다 복사 가능한 코드 블록을 하나씩 작성하세요. 같은 증빙의 여러 쪽은 인쇄된 순서대로 연결하세요. 영수증과 거래명세서가 동일 구매 건으로 보이면 중복 가능성을 먼저 알리고, 같은 품목을 두 번 입고할 표를 만들지 마세요.
 
-아래 열 제목과 순서를 그대로 쓰세요. 각 행은 탭 문자 5개로 구분한 6칸입니다. 표 안에는 열 제목과 물품 행만 넣고, 마크다운 표 구분 기호와 설명은 넣지 마세요.
+아래 열 제목과 순서를 그대로 쓰세요. 품목 행은 탭 문자 5개로 구분한 6칸입니다. 코드 블록에 열 제목과 물품 행을 적고 맨 끝에 #대조 한 줄을 붙이세요. 세로줄 표와 설명은 넣지 마세요.
 
 물품명\t규격\t수량\t단위\t단가\t금액
 
 원본의 한 품목을 한 행에 적으세요. 여러 줄에 걸쳐 인쇄된 한 품명은 이어 쓰고, 서로 다른 인쇄 행은 이름이 같아도 합치지 마세요. 품명과 규격은 원문을 유지하세요.
 예를 들어 50개입 종이컵 2봉은 규격 50개입, 수량 2, 단위 봉입니다. 포장 안의 낱개 수와 실제 주문 수량을 구분하세요.
-수량, 단가, 금액은 인쇄된 숫자만 쓰고 쉼표와 원 기호는 빼세요. 알 수 없는 값은 탭 사이를 비워 두세요. 수량을 1로 채우거나 금액에서 단가를 역산하지 마세요. 품명 자체를 읽지 못하면 검수표 밖의 확인 목록에 원본 위치와 함께 적으세요.
+수량, 단가, 금액은 인쇄된 숫자만 쓰고 쉼표와 원 기호는 빼세요. 없는 값은 마지막 칸까지 각각 미확인으로 쓰세요. 수량을 1로 채우거나 금액에서 단가를 역산하지 마세요. 거래액만 있으면 금액에 그대로 쓰고 단가는 미확인으로 두세요. 상품명에 포함된 구성 수량은 규격에 적고 주문 수량은 수량 열에서 읽으세요. 품명 자체를 읽지 못하면 검수표 밖의 확인 목록에 원본 위치와 함께 적으세요.
 주문번호, 카드 승인번호, 배송비, 할인, 세금, 소계와 총계는 물품 행에서 제외하세요. 개인정보와 결제 식별정보는 출력하지 마세요.
+
+코드 블록의 마지막 줄은 아래 형식을 지키고 확인한 값만 미확인 대신 정수로 쓰세요. 원본은 증빙에 있는 전체 품목 행 수, 미판독은 품명을 못 읽어 표에서 빠진 행 수입니다. 상품합계와 결제는 각각 인쇄된 상품 거래액 합계와 최종 결제액입니다. 할인은 차감액을 양수로 쓰세요. 보이지 않는 금액은 0으로 가정하지 마세요.
+#대조 원본=미확인 미판독=미확인 상품합계=미확인 배송비=미확인 할인=미확인 결제=미확인
 
 2. 원본과 대조할 부분
 코드 블록 밖에 증빙별로 원본 품목 수, 작성한 행 수, 읽지 못한 행 수를 적으세요. 원본 품목 수를 모르면 미확인으로 표시하세요.
 확인이 필요한 칸만 표의 품목 행 번호, 원본 쪽과 위치, 읽힌 내용, 확인할 이유를 한 줄씩 적으세요. 수량과 단가가 바뀌었을 가능성, 금액 불일치, 사본 중복도 확인하세요.
 인쇄된 품목 금액 합과 결제 합계를 비교할 수 있으면 배송비나 할인 등 차이를 설명하고, 근거가 부족하면 미확인으로 남기세요. 값이 맞도록 원문을 고치지 마세요.
-품목 정보가 없는 카드전표라면 표를 만들지 말고 어떤 추가 자료가 필요한지 알려 주세요.`;
+신용카드 매출전표처럼 대표 상품명만 있거나 상품명이 말줄임표로 잘리고 개별 수량과 거래액이 없으면 표를 만들지 마세요. 결제 합계를 한 품목 금액으로 넣지 마세요. ‘품목 내역 없음’이라고 쓰고 같은 주문의 거래명세표나 주문 상세 화면을 요청하세요.`;
 const requestDownload = "data:text/plain;charset=utf-8," + encodeURIComponent("\uFEFF" + requestText);
 
 type Props = {
@@ -48,6 +52,17 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
   const ready = !!filename && canApply && !disabled;
   const open = view === "result";
   const showingRequest = view === "request";
+  const feedback = useMemo(() => {
+    if (!open || !value.trim()) return null;
+    try {
+      const { preview, summary } = readGptTable(value);
+      const total = preview.evidence?.itemAmount ?? null;
+      const missing = preview.lines.filter(line => line.unitPrice == null).length;
+      return { rows: summary.rows, total, missing, notices: gptChecks(summary, total, summary.rows) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "열 제목과 품목 행을 확인하세요." };
+    }
+  }, [open, value]);
 
   async function copyRequest() {
     try {
@@ -110,11 +125,16 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
       opener.current?.focus();
     }}>
       <label htmlFor="si-gpt-result">GPT 품목표</label>
-      <p id="si-gpt-format">열 제목부터 마지막 품목까지 복사하세요. 수량과 단가가 비어 있으면 검수표에서 직접 입력할 수 있습니다.</p>
+      <p id="si-gpt-format">증빙 한 건의 코드 블록을 통째로 붙여넣으세요. #대조 줄이 없는 기존 표도 사용할 수 있습니다.</p>
       <textarea id="si-gpt-result" ref={result} rows={5} value={value} disabled={disabled}
         autoComplete="off" spellCheck={false} placeholder="물품명　규격　수량　단위　단가　금액"
         aria-invalid={!!error} aria-describedby={error ? "si-gpt-format si-gpt-error" : "si-gpt-format"}
         onChange={event => { setError(""); onChange(event.currentTarget.value); }} />
+      {feedback && !error && <p role="status" id="si-gpt-preview" data-invalid={!!feedback.error}>{feedback.error ?? <>
+        품목 {feedback.rows}행 · {feedback.total == null ? "일부 금액 미확인" : "상품합계 " + feedback.total.toLocaleString("ko-KR") + "원"}
+        {!!feedback.missing && ` · 단가 미입력 ${feedback.missing}행`}
+        {feedback.notices?.map(message => <span key={message} className="si-gpt-attention"> {message}</span>)}
+      </>}</p>}
       {error && <p role="alert" id="si-gpt-error">{error}</p>}
       <div className="si-gpt-actions">
         <span id="si-gpt-source">{filename

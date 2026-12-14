@@ -62,6 +62,7 @@
 .smart-inventory .si-receipt-summary-row :focus-visible { outline: 2px solid var(--si-green); outline-offset: 1px; }
 .smart-inventory .si-receipt-summary-row input:focus { text-overflow: clip; }
 .smart-inventory .si-sheet-number input { text-align: right; appearance: textfield; }
+.smart-inventory .si-sheet-number input[data-field=unit] { margin-top: 4px; text-align: center; }
 .smart-inventory .si-sheet-number input::-webkit-inner-spin-button,
 .smart-inventory .si-sheet-number input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .smart-inventory .si-receipt-summary-row .si-sheet-number input[aria-invalid=true] { border-color: #a85313; }
@@ -78,6 +79,27 @@
   overflow-wrap: anywhere;
 }
 .smart-inventory .si-receipt-summary-row [data-field=name] input { font-weight: 650; color: var(--si-ink); }
+/* Keep the native input for editing and keyboard navigation. The wrapping
+   copy sizes the cell even during editing so adjacent rows stay in place. */
+.smart-inventory .si-sheet-wrapped { display: grid; grid-template-columns: minmax(0, 1fr); }
+.smart-inventory .si-sheet-wrapped > * { grid-area: 1 / 1; }
+.smart-inventory .si-sheet-wrapped input { height: 100%; }
+.smart-inventory .si-sheet-wrapped input:not(:focus):not(:placeholder-shown) {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.smart-inventory .si-sheet-wrapped > span {
+  align-self: center;
+  min-width: 0;
+  padding: 6px;
+  pointer-events: none;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.smart-inventory .si-sheet-wrapped input:focus + span { visibility: hidden; }
+.smart-inventory .si-receipt-summary-row :is(.si-sheet-total, .si-receipt-unread) { word-break: keep-all; }
 .smart-inventory .si-receipt-summary-row:focus-within > * { background-color: #f2f8f5; }
 .smart-inventory .si-sheet-source-number {
   display: block;
@@ -204,6 +226,7 @@
   .smart-inventory .si-receipt-summary-row [data-field=location] { grid-column: 3 / -1; }
   .smart-inventory .si-receipt-summary-row td.si-receipt-actions { grid-area: actions; align-self: start; }
   .smart-inventory .si-receipt-summary-row input:not([type=checkbox]) { padding: 6px 8px; min-height: 44px; font-size: 16px; }
+  .smart-inventory .si-sheet-wrapped > span { padding: 7px 9px; font-size: 16px; }
   .smart-inventory .si-receipt-summary-row button, .smart-inventory .si-receipt-summary-row button.si-row-warning { min-width: 44px; min-height: 44px; }
   .smart-inventory .si-receipt-summary-row[data-expanded=true] { background: #f1f7f2; }
 }
