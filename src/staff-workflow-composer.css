@@ -96,6 +96,7 @@
   border-radius: 7px;
 }
 .sw-step-route button span { font-size: .77rem; color: var(--muted); }
+.sw-composer .sw-step-route button[aria-current="step"] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
 .sw-step-route button:not(:nth-child(3n)):not(:last-child)::after {
   content: "›";
   position: absolute;

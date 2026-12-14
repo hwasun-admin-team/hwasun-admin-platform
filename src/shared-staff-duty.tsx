@@ -68,12 +68,13 @@ import { StaffPurchaseFinanceQueue } from "./staff-purchase-execution-panel";
 import { DutyBoardAssociation } from "./staff-duty-board-association";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
+import { actionName, runStageAction, verifyStageActions, type StageAction, type WorkflowDesign } from "./staff-workflow-received-plan";
 import type { MapRegistrationContext } from "./work-map-procedure-default";
 import { createStaffWorkflowProceduresApi, findMapWorkflowProcedure } from "./staff-workflow-procedures-api";
 import {
   startFromWorkflowProcedure, workflowCaseSection, workflowCategoryForTitle, workflowProcedures, workflowSectionKey,
   validWorkflowStepPlan, workflowStepLimit, type WorkflowAttach, type WorkflowCaseSummary, type WorkflowCreate,
-  type WorkflowProcedureTemplate, type WorkflowStart,
+  type WorkflowProcedureTemplate,
 } from "./staff-workflow-model";
 import "./shared-staff-duty.css";
 
@@ -100,7 +101,7 @@ export type SharedDutyTemplate = {
   roleId?: string | null; assigned?: boolean;
   checklistSource?: { id: string; title: string; recurring?: boolean }[];
 };
-type Submission = { files?: File[]; command: SharedDutyCommand | WorkflowCreate | WorkflowAttach; title: string; quickAction?: "date" | "repeat" };
+type Submission = { files?: File[]; stageQueue?:StageAction[]; command: SharedDutyCommand | WorkflowCreate | WorkflowAttach; title: string; quickAction?: "date" | "repeat" };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>> & {
   receipt?: {id: string; revision?: number}; originals?: File[];
 };
@@ -359,6 +360,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const workflowApi = useMemo(() => createStaffWorkflowApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
   const dutyAttachmentApi = useMemo(() => createDutyAttachmentApi(client, {userId,projectId},active), [client,userId,projectId,active]);
   const workflowFileApi = useMemo(() => createStaffWorkflowFilesApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
+  const received = useMemo(()=>({workflow:workflowApi,files:workflowFileApi,actorId:userId}),[workflowApi,workflowFileApi,userId]);
   const readTimeline = useCallback((caseId: string) => readCalendarTimeline(caseId, workflowApi, workflowFileApi),
     [workflowApi, workflowFileApi]);
   const proceduresApi = useMemo(() => createStaffWorkflowProceduresApi(client, { userId, projectId }, active), [client, userId, projectId, active]);
@@ -413,7 +415,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   } | null>(null);
   const [categoryError, setCategoryError] = useState("");
   const [calendarRegistration, setCalendarRegistration] = useState(false);
-  const [plannedWorkflow, setWorkflowDraft] = useState<WorkflowStart | null>(null);
+  const [plannedWorkflow, setWorkflowDraft] = useState<WorkflowDesign | null>(null);
+  const [confirmRequests,setConfirmRequests]=useState(false);
   const [awaitingProcedure, setAwaitingProcedure] = useState(false);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
   const [workflowLoading, setWorkflowLoading] = useState(true);
@@ -619,6 +622,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   // Calendar shape can also change via importance. Pause manual band plans until the band is selected again.
   const pausedPlan = draftShape === "dot" && plannedWorkflow && plannedWorkflow.mode !== "template";
   const workflowDraft = pausedPlan ? null : plannedWorkflow;
+  const stageActions = draftShape === "bar" ? workflowDraft?.stageActions ?? [] : [];
+  const latestRequests=stageActions.filter((row):row is Extract<StageAction,{kind:"ask"}>=>row.kind==="ask");
   const activeProcedure = workflowDraft?.mode === "template"
     ? procedures.find(procedure => procedure.id === workflowDraft.templateId && procedure.revision === workflowDraft.templateRevision)
     : undefined;
@@ -764,6 +769,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   }, [display, snapshot]);
 
   function dismissForm() {
+    setConfirmRequests(false);
     const opener = registrationOpener.current;
     registrationOpener.current = null;
     setFormOpen(false);
@@ -811,6 +817,16 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setFeedback("");
     let request = previous;
     try {
+      if (!request && submission.stageQueue?.length) {
+        try { await verifyStageActions(received,submission.stageQueue); }
+        catch (error) {
+          if (mounted.current && active()) {
+            setWriteError(error instanceof Error ? error.message : "선택한 자료의 권한을 확인해 주세요.");
+            setRegistrationRequested({key:"stages"});
+          }
+          return false;
+        }
+      }
       request ??= { ...submission, ...await (isWorkflowSubmission(submission.command)
         ? reserveStaffWorkflowRequest(scope, submission.command) : reserveSharedDutyRequest(scope, submission.command)) };
       if (!mounted.current || !active()) return false;
@@ -818,6 +834,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       const command = request.command;
       const receipt = request.receipt ?? (isWorkflowSubmission(command)
         ? await workflowApi.command(command, request.id) : await api.command(command, request.id));
+      if (!mounted.current || !active()) return false;
       if (request.files?.length) {
         const originals = request.originals ?? request.files;
         request = {...request,receipt,originals};
@@ -827,6 +844,19 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           request = {...request, originals:request.originals!.filter(item => item !== original)};
           if (!mounted.current || !active()) return false;
           setAttempt(request);
+        }
+      }
+      // Keep the creation receipt and exact operation IDs until all stage writes are acknowledged.
+      if (request.stageQueue?.length) {
+        const pending = request.stageQueue;
+        request={...request,receipt};
+        setAttempt(request);
+        for(const action of pending){
+          await runStageAction(received,receipt.id,action);
+          if (!mounted.current || !active()) return false;
+          request={...request,stageQueue:request.stageQueue!.filter(row=>row.requestId!==action.requestId)};
+          setAttempt(request);
+          if(action.kind==="ask")refreshCollaborationInbox();
         }
       }
       const createdWorkflow = isWorkflowSubmission(command) ? receipt : null;
@@ -855,7 +885,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         }
         setFeedback(request.quickAction === "date"
           ? `‘${request.title}’ 업무를 ${task.dueOn}에 추가했습니다.`
-          : `‘${request.title}’ 업무를 ${task.assigneeId === userId ? "등록" : "배정"}했습니다.` + preferenceWarning);
+          : `‘${request.title}’ 업무를 ${task.assigneeId === userId ? "등록" : "배정"}했습니다.` + preferenceWarning +
+            (stageActions.length ? " 단계 자료 "+(stageActions.length-latestRequests.length)+"건 반영 · 최신본 요청 "+latestRequests.length+"건 전송" : ""));
       } else if (command.op === "attach" && createdWorkflow) {
         setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
         setCalendarDrawer(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
@@ -890,6 +921,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       if (request?.receipt && request.originals?.length) {
         const reason = error instanceof Error ? error.message : "저장소 연결을 확인해 주세요.";
         setWriteError(`업무는 저장했습니다. 원본 ${request.originals.length}개의 첨부가 남았습니다. ${reason}`);
+      } else if (request?.receipt && request.stageQueue?.length) {
+        const first=request.stageQueue[0];
+        setWriteError(`업무는 저장했습니다. ${actionName[first.kind]} ‘${first.file.name}’ 등 ${request.stageQueue.length}건의 처리가 남았습니다. `+
+          (error instanceof Error?error.message:"다시 시도해 주세요."));
       } else if (error instanceof SharedDutyError && error.code !== "unavailable") {
         if (error.code === "access") setSnapshot(null);
         else request?.release();
@@ -945,7 +980,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     });
   }
 
-  function submit() {
+  function submit(confirmed=false) {
     if (!snapshot || blocked || readingAttachment || selectingFiles?.scope === fileScope || awaitingProcedure || !workflowReady || !entryTitle || (manager && !staff)) return;
     if (draft.stageChoice && !draft.stageChoice.stepKey) {
       setRegistrationRequested({key: draftShape === "dot" ? "parent" : "stages"});
@@ -974,9 +1009,15 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       ...(draft.coAssigneeIds.length ? { coAssigneeIds: draft.coAssigneeIds } : {}),
       ...(hasCalendarSettings(draft.calendar) ? { calendar: draft.calendar } : {}),
     };
-    const command = workflowDraft ? { ...workflowDraft, task, op: "create" as const,
-      steps: workflowDraft.steps.map(step => ({ ...step, title: step.title.trim() })) } : task;
-    void send({ title, command, ...(registrationFiles.length ? {files:registrationFiles} : {}) });
+    if (latestRequests.length && !confirmed) { setConfirmRequests(true); return; }
+    setConfirmRequests(false);
+    let command:WorkflowCreate|typeof task=task;
+    if(workflowDraft){
+      const {stageActions:localActions,...plan}=workflowDraft;
+      command={...plan,task,op:"create",steps:plan.steps.map(step=>({...step,title:step.title.trim()}))};
+    }
+    const stageQueue=[...stageActions.filter(row=>row.kind!=="ask"),...latestRequests];
+    void send({ title, command, ...(registrationFiles.length ? {files:registrationFiles} : {}), ...(stageQueue.length?{stageQueue}:{}) });
   }
 
   async function complete(task: SharedDuty, childIndex?: number) {
@@ -1564,8 +1605,20 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     error={<>{writeError && <p role="alert">{writeError}</p>}{!workflowReady && !awaitingProcedure &&
       <p role="status">{invalidDotPlan ? "점 업무의 협조 담당자와 요청 내용을 확인해 주세요." : "진행 방식의 단계와 시작 기준을 확인해 주세요."}</p>}
       {manager && !staff && <p role="status">담당·협조·공유에서 대표 담당자를 선택해 주세요.</p>}{attempt && !saving &&
-      <><button type="button" onClick={() => void send(attempt,attempt)}>같은 요청 다시 보내기</button>
+      <><button type="button" onClick={() => void send(attempt,attempt)}>{attempt.receipt && !attempt.originals?.length && attempt.stageQueue?.length?"남은 작업 다시 시도":"같은 요청 다시 보내기"}</button>
+      {!!attempt.receipt && !attempt.originals?.length && !!attempt.stageQueue?.length && <button type="button" onClick={()=>{
+        void send(attempt,{...attempt,stageQueue:[]}).then(ok=>{if(ok)setFeedback("업무는 저장했습니다. 처리 결과를 확인하지 못한 자료와 요청은 해당 단계에서 확인하세요.");});
+      }}>남은 작업 중단하고 닫기</button>}
       {attempt.originals?.length ? <button type="button" onClick={() => void finishWithoutPendingOriginals()}>남은 첨부는 나중에</button> : null}</>}</>}
+    onCancelConfirmation={()=>setConfirmRequests(false)}
+    confirmation={confirmRequests && <section className="swr-confirm" role="group" aria-label="최신본 요청 확인">
+      <h3>최신본 요청 {latestRequests.length}건을 함께 보낼까요?</h3>
+      {latestRequests.map(row=><div key={row.requestId}><strong>{row.provider} 님 · {row.material}</strong>
+        <small>{workflowDraft?.steps.find(s=>s.key===row.stepKey)?.title} 단계</small><p>{row.note}</p></div>)}
+      <small>새 업무를 저장한 다음 협조함에 요청을 보냅니다. 이전 파일과 수정본은 첨부하지 않습니다.</small>
+      <div className="swr-tools"><button type="button" autoFocus onClick={()=>setConfirmRequests(false)}>돌아가기</button>
+        <button type="button" className="shared-duty-primary" disabled={blocked} onClick={()=>submit(true)}>저장하고 요청 보내기</button></div>
+    </section>}
     signature={JSON.stringify([draft,plannedWorkflow,referenceFiles,uploads.map(({file:f,source})=>[source,f.name,f.size,f.lastModified])])} onClose={dismissForm} onSave={submit} requested={registrationRequested}
     onRestore={() => () => {
       setDraft(draft); setWorkflowDraft(plannedWorkflow); setAwaitingProcedure(awaitingProcedure); setFileSelection(fileSelection); setUploads(uploads);
@@ -1580,6 +1633,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     shapeField={<><DutyShapeField value={draftShape}
       onChange={shape => setDraft(current => ({...current,calendar:calendarForShape(current.calendar,shape)}))} />
       {pausedPlan && <small role="status">띠의 단계와 이전 자료는 점 업무에 저장되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
+      {draftShape === "dot" && !!workflowDraft?.stageActions?.length &&
+        <small role="status">띠에 담은 자료와 요청은 점 업무에 반영되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
       {draftShape === "dot" && workflowDraft?.mode === "template" && <small>선택한 분류의 기본 절차 {workflowDraft.steps.length}단계가 적용됩니다.</small>}
     </>}
     rows={[
@@ -1594,12 +1649,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           onShare={shared => setDraft(current => ({ ...current, shared }))} />},
       {key:draftShape === "dot" ? "parent" : "stages",summary:draftShape === "dot" ? (draft.stageChoice?.parentTitle ? [draft.stageChoice.parentTitle,draft.stageChoice.stageTitle].filter(Boolean).join(" › ") : "독립 점 업무")
         : workflowDraft ? [`단계 ${workflowDraft.steps.length}개`, `점 업무 ${workflowDraft.steps.reduce((sum,item) => sum + (item.subtasks?.length ?? 0),0)}개`,
-          priorFiles.length ? `자료 ${priorFiles.length}개` : ""].filter(Boolean).join(" · ")
+          priorFiles.length+stageActions.length-latestRequests.length ? `자료 ${priorFiles.length+stageActions.length-latestRequests.length}개` : "",
+          latestRequests.length ? `요청 ${latestRequests.length}건` : ""].filter(Boolean).join(" · ")
         : registrationNames.length > 1 ? `하위업무 ${registrationNames.length}개` : "일정만 등록",
         error:draftShape === "bar" && workflowDraft && !workflowReady
           ? !workflowDraft.steps.length ? "완료 업무를 선택하거나 일정만 등록하세요." : "단계명과 점 업무 설정을 확인해 주세요." : undefined,fields:<>
         {draftShape === "dot" ? registrationLinks("relation") : <>
-          {awaitingProcedure ? <p role="status">이 중분류의 기본 절차를 불러오는 중입니다.</p> : <StaffWorkflowComposer value={workflowDraft} onChange={setWorkflowDraft} title={entryTitle}
+          {awaitingProcedure ? <p role="status">이 중분류의 기본 절차를 불러오는 중입니다.</p> : <StaffWorkflowComposer value={workflowDraft} received={received} onChange={setWorkflowDraft} title={entryTitle}
             onUseTitle={title => changeChild(0, title)}
             priorFiles={prior => <PriorWorkflowFiles key={priorScope} source={prior} api={workflowFileApi} flow={workflowApi.flow}
               existing={manualFiles} selected={priorFiles} change={files => setPriorSelection({ scope: priorScope, files })}>

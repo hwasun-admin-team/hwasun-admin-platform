@@ -7,9 +7,11 @@ import {
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowStepTitleLimit, workflowVersionLabel,
   type WorkflowCaseSummary, type WorkflowCategory, type WorkflowDetails,
-  type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStart, type WorkflowStepDefinition,
+  type WorkflowMode, type WorkflowProcedureTemplate, type WorkflowRequirement, type WorkflowStepDefinition,
 } from "./staff-workflow-model";
 import { WorkflowStagePlanFields } from "./staff-workflow-stage-plan-fields";
+import { ReceivedStagePicker } from "./staff-workflow-received-picker";
+import type { ReceivedServices, WorkflowDesign } from "./staff-workflow-received-plan";
 import { PurchaseProcedurePicker } from "./staff-workflow-purchase-picker";
 import { purchasePhaseForStep, purchasePlanForDraft, usesFreshPurchaseBaseline } from "./staff-workflow-purchase-preset";
 import "./staff-workflow-composer.css";
@@ -19,8 +21,9 @@ import type { WorkflowDotPlanDraft } from "./staff-workflow-dot-plans-api";
 
 type Props = {
   people?: DotPlanPerson[];
-  value: WorkflowStart | null;
-  onChange: Dispatch<SetStateAction<WorkflowStart | null>>;
+  value: WorkflowDesign | null;
+  onChange: Dispatch<SetStateAction<WorkflowDesign | null>>;
+  received: ReceivedServices;
   title: string;
   today: string;
   date: string;
@@ -60,7 +63,7 @@ function previousCases(cases: WorkflowCaseSummary[], title: string, query: strin
 
 export function StaffWorkflowComposer({
   value, onChange, title, today, date, cases, loading, error,
-  procedures, proceduresLoading, proceduresError, loadCase, onRefresh, people, priorFiles, onUseTitle,
+  procedures, proceduresLoading, proceduresError, loadCase, onRefresh, people, priorFiles, onUseTitle, received,
 }: Props) {
   const group = useId();
   const [source, setSource] = useState<WorkflowDetails["case"] | null>(null);
@@ -72,6 +75,9 @@ export function StaffWorkflowComposer({
   const [retry, setRetry] = useState(0);
   const [reset, setReset] = useState<{ label: string; run: () => void }>();
   const stages = useRef<HTMLOListElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const [materialTarget,setMaterialTarget] = useState("");
+  const [editingRequest, setEditingRequest] = useState(false);
   const sourceId = value?.sourceCaseId;
   const sourceCategory = value?.category;
 
@@ -95,6 +101,7 @@ export function StaffWorkflowComposer({
   }, [sourceId, sourceCategory, retry, loadCase, onChange]);
 
   function resetSource() {
+    setMaterialTarget("");
     setRenaming("");
     setSource(null);
     setLoadingSource(false);
@@ -102,7 +109,7 @@ export function StaffWorkflowComposer({
   }
 
   function replacePlan(label: string, run: () => void) {
-    if (value?.steps.length && (value.mode === "template" || value.sourceCaseId || value.dotPlans?.length ||
+    if (value?.steps.length && (value.mode === "template" || value.sourceCaseId || value.dotPlans?.length || value.stageActions?.length ||
       JSON.stringify(value.steps) !== JSON.stringify(stepsFromWorkflowCase(value.category)))) {
       setReset({ label, run });
     } else run();
@@ -115,7 +122,7 @@ export function StaffWorkflowComposer({
       return;
     }
     if (mode === "repeat" && value?.mode === "adapt" && source && source.id === sourceId) {
-      replacePlan("지난 순서로 복원", () => onChange({ ...value, mode, dotPlans: undefined, steps: stepsFromWorkflowCase(value.category, source) }));
+      replacePlan("지난 순서로 복원", () => onChange({ ...value, mode, dotPlans: undefined, stageActions:undefined, steps: stepsFromWorkflowCase(value.category, source) }));
       return;
     }
     replacePlan(modes[mode][0], () => {
@@ -143,7 +150,7 @@ export function StaffWorkflowComposer({
     replacePlan(workflowCategoryLabels[category], () => {
       resetSource();
       onChange(current => current && ({
-        ...current, dotPlans:undefined, category, basisVersion: workflowProcedures[category].version, sourceCaseId: null,
+        ...current, dotPlans:undefined, stageActions:undefined, category, basisVersion: workflowProcedures[category].version, sourceCaseId: null,
         steps: stepsFromWorkflowCase(category),
       }));
     });
@@ -156,7 +163,7 @@ export function StaffWorkflowComposer({
     replacePlan(next?.title ?? "이전 업무 다시 찾기", () => {
       resetSource();
       onChange({ ...value, category, basisVersion: workflowProcedures[category].version,
-        dotPlans: undefined, sourceCaseId: id || null, steps: [] });
+        dotPlans: undefined, stageActions:undefined, sourceCaseId: id || null, steps: [] });
     });
   }
 
@@ -193,10 +200,11 @@ export function StaffWorkflowComposer({
     requestAnimationFrame(() => focusStage(to));
   }
 
-  function withSteps(current: WorkflowStart, steps: WorkflowStepDefinition[]): WorkflowStart {
+  function withSteps(current: WorkflowDesign, steps: WorkflowStepDefinition[]): WorkflowDesign {
     const plans = current.dotPlans?.filter(plan => steps.some(step =>
       step.key === plan.stepKey && step.subtasks?.some(dot => dot.key === plan.dotKey)));
-    return { ...current, steps, dotPlans: plans?.length ? plans : undefined };
+    const actions = current.stageActions?.filter(action=>steps.some(step=>step.key===action.stepKey));
+    return { ...current, steps, dotPlans: plans?.length ? plans : undefined, stageActions:actions };
   }
   function setStep(key: string, change: Partial<WorkflowStepDefinition>) {
     onChange(current => current && withSteps(current, current.steps.map(step => step.key === key ? { ...step, ...change } : step)));
@@ -210,7 +218,8 @@ export function StaffWorkflowComposer({
     });
   }
 
-  const freshPurchase = usesFreshPurchaseBaseline(value);
+  const freshPurchase = !value?.stageActions?.length && usesFreshPurchaseBaseline(value);
+  const currentStage = value?.steps.find(step => step.key === materialTarget) ?? value?.steps[0];
   const procedure = value && workflowProcedures[value.category];
   const usesTemplate = value?.mode === "template";
   const usesMap = usesTemplate && value.basisVersion === "map-v1";
@@ -224,14 +233,14 @@ export function StaffWorkflowComposer({
   const suggestions = useMemo(() => sourceId ? [] : previousCases(cases, title, query, filter), [cases, title, query, filter, sourceId]);
   const modePicker = <div className="sw-composer-modes" role="group" aria-label="업무 시작 방식">
     {(Object.keys(modes) as ManualMode[]).map(mode => <button
-      key={mode} type="button" aria-pressed={value?.mode === mode} aria-label={modes[mode][0]} onClick={() => chooseMode(mode)}>
+      key={mode} type="button" disabled={editingRequest} aria-pressed={value?.mode === mode} aria-label={modes[mode][0]} onClick={() => chooseMode(mode)}>
       <strong>{modes[mode][0]}</strong><span>{modes[mode][1]}</span>
     </button>)}
   </div>;
   const startOptions = <>
     {(procedures.length > 0 || proceduresLoading || !!proceduresError || usesTemplate) && <div className="sw-composer-board">
       <label>{usesMap ? "등록 기본 절차" : "업무분장표 절차"}<select value={boardProcedure?.id ?? ""}
-        disabled={proceduresLoading || !procedures.length} onChange={event => chooseProcedure(event.target.value)}>
+        disabled={editingRequest || proceduresLoading || !procedures.length} onChange={event => chooseProcedure(event.target.value)}>
         <option value="">{proceduresLoading ? "업무분장표 절차 조회 중" : "업무 구분 선택"}</option>
         {procedures.map(item => <option key={item.id} value={item.id}>{item.middleTitle ? `${item.middleTitle} · 지도 기본 절차` : item.section}</option>)}
       </select></label>
@@ -244,18 +253,21 @@ export function StaffWorkflowComposer({
     </div>}
     <PurchaseProcedurePicker mode="plan" steps={value?.steps ?? []} selectPhases={!freshPurchase} afterRegistration={usesBoard}
       capacity={value && !freshPurchase ? workflowStepLimit - value.steps.length : workflowStepLimit}
-      locked={!!usesPrior && !prior} onApply={phases => {
-        onChange(current => purchasePlanForDraft(current, Number(date.slice(0, 4)), phases) ?? current);
+      locked={editingRequest || !!usesPrior && !prior} onApply={phases => {
+        const apply=()=>onChange(current => purchasePlanForDraft(current, Number(date.slice(0, 4)), phases) ?? current);
+        if(value?.stageActions?.length && usesFreshPurchaseBaseline(value))replacePlan("물품 구매·지출",apply);
+        else apply();
       }} />
   </>;
   return <section className="sw-composer" aria-labelledby={group}>
     <div className="sw-composer-heading">
       <h4 id={group}>시작 방법</h4>
-      {value && <button type="button" className="sw-composer-simple" onClick={() =>
+      {value && <button type="button" className="sw-composer-simple" disabled={editingRequest} onClick={() =>
         replacePlan("일정만 등록", () => { resetSource(); onChange(null); })}>일정만 등록</button>}
     </div>
     {reset && <div className="sw-composer-confirm" role="alert" data-editor-pending>
       <p>‘{reset.label}’ 선택 시 작성한 단계와 점 업무 설정이 바뀝니다. 이전 업무를 바꾸면 여기서 고른 참고 자료와 수정본도 해제됩니다.</p>
+      {!!value?.stageActions?.length && <p>사라지거나 교체되는 단계의 자료와 최신본 요청은 저장되지 않습니다.</p>}
       <div className="sw-composer-actions">
         <button type="button" autoFocus onClick={() => setReset(undefined)}>계속 편집</button>
         <button type="button" onClick={() => { reset.run(); setReset(undefined); }}>변경 확인</button>
@@ -276,7 +288,7 @@ export function StaffWorkflowComposer({
       <div className="sw-composer-controls">
         <div className="sw-composer-fields">
           {usesTemplate || sourceId ? <div className="sw-composer-board-type"><span>업무 종류</span><strong>{workflowCategoryLabels[value.category]}</strong></div> :
-          <label>업무 종류<select value={usesPrior ? filter : value.category}
+          <label>업무 종류<select disabled={editingRequest} value={usesPrior ? filter : value.category}
             onChange={event => usesPrior ? setFilter(event.target.value) : chooseCategory(event.target.value as WorkflowCategory)}>
             {usesPrior && <option value="">모든 종류</option>}
             {Object.entries(workflowCategoryLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
@@ -304,7 +316,7 @@ export function StaffWorkflowComposer({
             </>}
           </> : <div className="sw-composer-heading">
             <strong>{prior?.title || cases.find(item => item.id === sourceId)?.title}</strong>
-            <button type="button" onClick={() => chooseSource("")}>다른 업무 찾기</button>
+            <button type="button" disabled={editingRequest} onClick={() => chooseSource("")}>다른 업무 찾기</button>
           </div>}
           {error && <div className="sw-composer-retry"><p role="alert">{error}</p><button onClick={onRefresh} type="button">사례 다시 불러오기</button></div>}
           {sourceError && <p className="sw-composer-error" role="alert">{sourceError}
@@ -332,12 +344,20 @@ export function StaffWorkflowComposer({
             현재 절차까지 포함하면 단계가 {workflowStepLimit}개를 넘습니다. ‘수정 후 사용’에서 불필요한 단계를 제외해 주세요.
           </p>}
           {!!addedRequired && <p className="sw-composer-tip">이전 업무에 없던 필수 단계 {addedRequired}개를 끝에 추가했습니다.</p>}
-          <p className="sw-composer-tip">{prior && "완료 기록과 메모는 원본에 남습니다. "}단계를 눌러 점 업무를 확인하세요.</p>
+          <p className="sw-composer-tip">{prior && "완료 기록과 메모는 원본에 남습니다. "}단계를 눌러 점 업무를 확인하고 자료를 연결하세요.</p>
           <div className="sw-step-route" role="group" aria-label="단계별 점 업무 바로가기">
-            {value.steps.map((step, index) => <button type="button" key={step.key} onClick={() => focusStage(step.key)}>
+            {value.steps.map((step, index) => <button type="button" key={step.key}
+              aria-current={currentStage?.key === step.key ? "step" : undefined} disabled={editingRequest}
+              onClick={() => { setMaterialTarget(step.key); focusStage(step.key); }}>
               <strong>{index + 1}. {step.title || "새 단계"}</strong>
               <span>점 업무 {step.subtasks?.length ?? 0}개</span>
+              {value.stageActions?.some(a=>a.stepKey===step.key)&&<span>자료·요청 {value.stageActions.filter(a=>a.stepKey===step.key).length}건</span>}
             </button>)}
+          </div>
+          <div ref={picker}>
+            <ReceivedStagePicker services={received} title={title} category={value.category} steps={value.steps}
+              target={materialTarget} select={setMaterialTarget} actions={value.stageActions ?? []} onEditing={setEditingRequest}
+              change={stageActions=>onChange(current=>current && {...current,stageActions})} />
           </div>
           {prior && priorFiles(prior)}
           <ol ref={stages}>{value.steps.map((step, index) => {
@@ -364,10 +384,19 @@ export function StaffWorkflowComposer({
                 <button type="button" aria-label={`${index + 1}단계 위로 이동`} disabled={index === 0} onClick={() => moveStep(index,index-1)}>위로</button>
                 <button type="button" aria-label={`${index + 1}단계 아래로 이동`} disabled={index === value.steps.length-1} onClick={() => moveStep(index,index+1)}>아래로</button>
               </span>}
-              {value.mode !== "repeat" && !standard && <button type="button" disabled={usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
-                onClick={() => onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)))}>제외</button>}
+              {value.mode !== "repeat" && !standard && <button type="button" disabled={editingRequest || usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
+                onClick={() => {
+                  const remove=()=>onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)));
+                  if (value.stageActions?.some(row=>row.stepKey===step.key)) replacePlan(step.title+" 제외",remove);
+                  else remove();
+                }}>제외</button>}
             </div>
               {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
+              <button type="button" className="swr-jump" disabled={editingRequest} aria-label={`${index+1}단계 받은 자료 찾기`} onClick={()=>{
+                setMaterialTarget(step.key);
+                picker.current?.scrollIntoView({block:"start"});
+                picker.current?.querySelector<HTMLElement>("select, input, button")?.focus({preventScroll:true});
+              }}>받은 자료 찾기{value.stageActions?.some(a=>a.stepKey===step.key)?" · "+value.stageActions.filter(a=>a.stepKey===step.key).length+"건 선택":""}</button>
               {step.subtasks?.length ? <p className="sw-dot-preview">{step.subtasks.map(dot => dot.title || "새 점 업무").join(" · ")}</p> : null}
               <WorkflowStagePlanFields step={step} index={index} dots dotExpenses={!usesBoard}
                 dotSettings={people && (dotKey => <>
