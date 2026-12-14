@@ -821,10 +821,16 @@ test("anonymous inventory entry never requests or displays private stock or reci
   const api = await mockInventory(page);
   await page.goto("/?view=operations-inventory");
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\?view=account&inventory=home$/);
+  const home = new URL(page.url()).searchParams;
+  expect(home.get("view")).toBe("account");
+  expect(home.has("inventory")).toBe(false);
   await expect(page.locator("#operations-inventory")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
-  for (const tab of ["stock", "receive"]) {
+  await page.goto("/?view=operations-inventory&inventory=unknown");
+  await expect(page.locator("#login-form")).toBeVisible();
+  await expect(page.locator("#operations-inventory, #oi-receipt-file, #smart-inventory-camera")).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("inventory")).toBe(false);
+  for (const tab of ["home", "stock", "receive"]) {
     await page.goto("/?view=operations-inventory&inventory=" + tab);
     await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("inventory")).toBe(tab);
@@ -833,6 +839,7 @@ test("anonymous inventory entry never requests or displays private stock or reci
   }
   await page.goto("/?view=operations-inventory&inventory=scan");
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("inventory")).toBe("scan");
   await expect(page.locator("#si-tab-scan")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE");
   await expect(page.locator("#oi-receipt-file")).toHaveCount(0);
@@ -1513,8 +1520,11 @@ for (const mobile of [false, true]) {
     await expect(
       page.getByRole("button", { name: "로그인", exact: true }),
     ).toBeVisible();
+    const readsBeforeReturning = api.reads.length;
     await page.goto("/?view=operations-inventory");
     await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+    await expect(page.locator("#smart-inventory-camera, #si-tab-scan, .si-receive")).toHaveCount(0);
+    expect(api.reads).toHaveLength(readsBeforeReturning);
     await expect(page.locator("#operations-inventory")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText(
       "SYNTHETIC_PRIVATE",

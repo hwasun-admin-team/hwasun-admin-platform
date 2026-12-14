@@ -1172,11 +1172,16 @@ function render() {
   scheduleFocusedAccessCheck();
   dismissSignupValidation();
   const observer = requiresObserver(cloudMode, authUserId, connected, authInitializing);
-  // The inventory home bookmark intentionally omits the inventory parameter.
-  const inventoryLaunch = cloudMode && tab === "구매·물품" && (requestedInventoryTab(window.location.search) ?? "home");
+  const inventoryPage = cloudMode && tab === "구매·물품";
+  const inventoryLaunch = inventoryPage && requestedInventoryTab(window.location.search);
   const libraryLaunch = cloudMode && tab === libraryPage;
   const chooseScanProject = !!authUserId && !connected && !loadingData && !!cloud && cloud.projects.length > 1 && !cloud.projectId;
-  if ((inventoryLaunch || libraryLaunch) && !authInitializing && (!authUserId || chooseScanProject) || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
+  // The inventory home URL omits its tab. Require sign-in there too, without
+  // turning a bare link into a camera request or changing project selection.
+  const needsAccount = !authInitializing && (!authUserId
+    ? inventoryPage || libraryLaunch
+    : chooseScanProject && (inventoryLaunch || libraryLaunch));
+  if (needsAccount || requiresLoginEntry(releaseStage, cloudMode, !!authUserId, tab)) {
     tab = "내 계정";
     const destination = inventoryLaunch ? inventoryAddress(window.location.href, "account", inventoryLaunch) : new URL(pageUrl(window.location.href, tab));
     if (libraryLaunch) destination.searchParams.set("returnPage", "operations-library");
