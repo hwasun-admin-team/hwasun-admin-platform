@@ -6,14 +6,7 @@ import {
   type Route,
   type WebSocketRoute,
 } from "@playwright/test";
-import {
-  decodePDFRawStream,
-  PDFArray,
-  PDFDict,
-  PDFDocument,
-  PDFName,
-  PDFRawStream,
-} from "pdf-lib";
+import { expectInventorySheets } from "../document-support/inventory-label-sheets";
 import QRCode from "qrcode";
 import type { OpsItem, OpsRecord } from "../../src/operations-types";
 import type {
@@ -755,42 +748,6 @@ async function expectStock(page: Page, name: string, quantity: number) {
   );
 }
 
-type ExpectedInventorySheet = { kind: "rack" | "product"; items: number; distinctItems?: number };
-
-async function expectInventorySheets(bytes: Buffer, expected: ExpectedInventorySheet[]) {
-  const pdf = await PDFDocument.load(bytes);
-  expect(pdf.getPageCount()).toBe(expected.length);
-  for (const [index, sheet] of expected.entries()) {
-    const page = pdf.getPage(index);
-    expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4, 3);
-    expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4, 3);
-    const contents = page.node.Contents();
-    const streams = contents instanceof PDFArray
-      ? contents.asArray().map(value => pdf.context.lookup(value) as PDFRawStream)
-      : [contents as PDFRawStream];
-    const operators = streams.map(stream =>
-      Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1")
-    ).join("\n");
-    const objects = page.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-    const qrs: string[] = [], logos: string[] = [];
-    for (const match of operators.matchAll(/\/([\w-]+)\s+Do\b/g)) {
-      const name = PDFName.of(match[1]);
-      const object = pdf.context.lookup(objects.get(name));
-      if (!(object instanceof PDFRawStream)) throw new Error("Expected an embedded PDF drawing");
-      const subtype = object.dict.get(PDFName.of("Subtype"))?.toString();
-      const reference = objects.get(name)!.toString();
-      if (subtype === "/Form") qrs.push(reference);
-      if (subtype === "/Image") logos.push(reference);
-    }
-    expect(logos.length, "institution branding should be drawn on every downloaded sheet").toBeGreaterThan(0);
-    expect(qrs).toHaveLength(sheet.items * (sheet.kind === "rack" ? 2 : 1));
-    expect(new Set(qrs).size).toBe(sheet.distinctItems ?? sheet.items);
-    if (sheet.kind === "rack") {
-      for (let row = 0; row < sheet.items; row++) expect(qrs[row * 2]).toBe(qrs[row * 2 + 1]);
-    }
-  }
-}
-
 function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
   expect(api.documents.unexpected).toEqual([]);
   expect(api.documents.portal.unexpected).toEqual([]);
@@ -951,11 +908,44 @@ for (const [width, height] of [[1366, 768], [360, 640]]) {
     await expect(name).toBeFocused();
     await expectUncovered(name);
     await expect(row.locator(".si-stock-item-qty")).toContainText(/3\s*개/);
+    const preview = row.getByRole("button", { name: "라벨 확인", exact: true });
+    const dispatch = row.getByRole("button", { name: "배부 입력", exact: true });
+    for (const action of [preview, dispatch]) {
+      await expectUncovered(action);
+      expect(await action.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
     await page.screenshot({ path: info.outputPath("ledger.png") });
-    await ledger.getByRole("button", { name: "배부 선택", exact: true }).click();
-    await row.getByRole("checkbox").check();
-    await ledger.getByRole("button", { name: "배부 내용 입력", exact: true }).click();
+    const downloads: string[] = [];
+    page.on("download", file => downloads.push(file.suggestedFilename()));
+    // Use the same ledger-to-ledger click boundary as the saved synthetic baseline.
+    const counter = await page.evaluateHandle(() => {
+      const counts = { clicks: 0 };
+      document.addEventListener("click", event => {
+        if (event.target instanceof Element && event.target.closest("button,summary,label,[role=tab]")) counts.clicks++;
+      }, true);
+      return counts;
+    });
+    await preview.click();
+    const review = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
+    await expect(review.locator("tbody tr")).toHaveCount(1);
+    await expect(review).toContainText("SYNTHETIC_PDF_ITEM");
+    await expect(review).toContainText(/3\s*개/);
+    await expect(review).toContainText(/이 물품만 1종/);
+    await expect(review.locator(".si-product-copies")).toHaveValue("1");
+    await page.screenshot({ path: info.outputPath("single-label.png") });
+    await review.getByRole("button", { name: /확인 닫기$/ }).click();
+    await expect(preview).toBeFocused();
+    await expectUncovered(preview);
+    await expectUncovered(dispatch);
+    expect(downloads).toHaveLength(0);
+    const labelClicks = await counter.evaluate(counts => counts.clicks);
+    await dispatch.click();
+    await expect(page.locator(".si-ledger-dispatch-lines")).toContainText("SYNTHETIC_PDF_ITEM");
     await page.getByRole("button", { name: "대장으로 돌아가기", exact: true }).click();
+    const dispatchClicks = await counter.evaluate(counts => counts.clicks) - labelClicks;
+    await counter.dispose();
+    await info.attach("ledger-actions", { body: JSON.stringify({ width, height, labelClicks, dispatchClicks }), contentType: "application/json" });
+    expect({ labelClicks, dispatchClicks }).toEqual({ labelClicks: 2, dispatchClicks: 2 });
     await expect(name).toBeFocused();
     await expectUncovered(name);
     await expect(row.getByRole("checkbox")).toBeChecked();
@@ -2226,7 +2216,13 @@ for (const [width, height] of [[1366, 768], [360, 640], [320, 568]]) {
     const row = ledger.locator('tbody[data-item-id="' + itemId + '"]');
     await search.fill("SYNTHETIC_PRIVATE_FIRST_ITEM");
     await location.click();
+    const name = row.locator(".si-stock-item > summary");
+    await name.click();
+    await name.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await expectUncovered(row.getByRole("button", { name: "배부 입력", exact: true }));
+    await expectUncovered(row.getByRole("button", { name: "라벨 확인", exact: true }));
     await ledger.getByRole("button", { name: "라벨 선택", exact: true }).click();
+    await expect(row.locator(".si-stock-row-actions")).toHaveCount(0);
     await row.getByRole("checkbox").check();
     const open = ledger.getByRole("button", { name: "출력 대상 확인 · 1종" });
     await open.evaluate(el => el.scrollIntoView({ block: "center" }));
