@@ -60,6 +60,8 @@ function StockDisclosure({ className, initialOpen = false, summary, children, on
   </details>;
 }
 
+const labelPreviewId = (id: string) => "si-stock-preview-" + id;
+
 type StockActions = {
   onEdit: (item: OpsRecord<"item">) => void;
   onRestock?: (id: string) => void;
@@ -68,10 +70,11 @@ type StockActions = {
   canEdit: boolean;
 };
 
-function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, onDispatch, select, selectionLabel, checked, selectionDisabled, drag, grip, arrived }: {
+function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExpiry, columns, initiallyFocused, onEdit, onRestock, onHistory, onLabels, canEdit, onFormalize, onOrder, openOrder, onDispatch, onReviewLabel, select, selectionLabel, checked, selectionDisabled, drag, grip, arrived }: {
   itemEditor?: ItemEditor; savePrice?: SaveStockPrice;
   row: StockItem; snapshot: InventorySnapshot; editing: boolean; onSaveExpiry: SaveStockExpiry; columns: LedgerColumns; initiallyFocused: boolean; select?: () => void; selectionLabel?: string; checked: boolean; selectionDisabled: boolean; drag?: HTMLAttributes<HTMLElement>; grip?: ReactNode; arrived: boolean;
   onOrder?: (itemId: string) => void; openOrder: boolean; onFormalize?: () => void; onDispatch?: () => void;
+  onReviewLabel?: () => void;
 } & StockActions) {
   const { item: { data }, stock } = row;
   const band = inventoryStockBand(stock, data.minimumQuantity);
@@ -105,11 +108,14 @@ function StockItemRow({ row, snapshot, editing, itemEditor, savePrice, onSaveExp
     </tr>
     {expanded && <tr id={detailId}><td colSpan={columns.count + Number(!!select)}>
       <div className="si-stock-detail">
+        {(onDispatch || onReviewLabel) && <div className="si-actions si-stock-row-actions" role="group" aria-label={row.displayName}>
+          {onDispatch && <button type="button" className="si-primary" onClick={onDispatch}>배부 입력</button>}
+          {onReviewLabel && <button type="button" id={labelPreviewId(row.item.id)} aria-haspopup="dialog" onClick={onReviewLabel}>라벨 확인</button>}
+        </div>}
         <StockItemDetails row={row} snapshot={snapshot} editor={itemEditor} priceEditor={priceEditor} />
         {snapshot.stockExpiries && (editing || snapshot.stockExpiries.some(date => date.itemId === row.item.id)) && <StockExpiry snapshot={snapshot} itemId={row.item.id} name={row.displayName} unit={data.unit}
           editing={editing && data.active && snapshot.permissions.write} disabled={!canEdit} onSave={onSaveExpiry} />}
-        {(onHistory || onLabels || canEdit || onDispatch) && <div className="si-actions">
-          {onDispatch && <button type="button" onClick={onDispatch}>이 물품 배부</button>}
+        {(onHistory || onLabels || canEdit) && <div className="si-actions">
           {onLabels && <button type="button" onClick={() => onLabels(row.item.id)}>라벨 출력 목록에 추가</button>}
           {onHistory && <button type="button" onClick={() => onHistory(row.item.id)}>이 물품 입출고 이력</button>}
           {canEdit && data.active && onRestock && <button type="button" className="si-primary" onClick={() => onRestock(row.item.id)}>이 물품 재입고</button>}
@@ -184,7 +190,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   lookupCode?: StockCodeLookup;
   saveStockItem?: SaveStockItem; saveStockPrice?: SaveStockPrice;
   labelIds: ReadonlySet<string>; onSelectLabel: (id: string, selected: boolean) => void;
-  renderLabelReview: (rows: StockItem[], onClose: () => void) => ReactNode;
+  renderLabelReview: (rows: StockItem[], onClose: () => void, singleId?: string) => ReactNode;
   initialItemId?: string; snapshot: InventorySnapshot; currentSnapshot: () => InventorySnapshot | null | undefined; onReceive?: () => void; onOrganize: StockOrganize; editing: boolean; onEditingChange: (editing: boolean) => void;
   onOrder?: (itemId: string) => void;
   onDispatch?: (itemIds: string[], source: DispatchSourceView) => void;
@@ -226,14 +232,18 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   const [dispatchIds, setDispatchIds] = useState<Set<string>>(() => new Set());
   const [dispatchMessage, setDispatchMessage] = useState("");
   const selectingLabels = selectionMode === "label" && !editing;
-  const [reviewingLabels, setReviewingLabels] = useState(false);
+  // A single-row preview must never add to or consume the shared label selection.
+  const [reviewingLabels, setReviewingLabels] = useState<"selection" | { itemId: string } | null>(null);
   const labelTrigger = useRef<HTMLButtonElement>(null);
   const labelFinish = useRef<HTMLButtonElement>(null);
   function closeLabelReview() {
-    setReviewingLabels(false);
-    // Removing the last row disables the original trigger. Keep the keyboard in the same toolbar.
+    setReviewingLabels(null);
+    // Printing can remount the row action. Removing the last selection disables the toolbar action.
     requestAnimationFrame(() => {
-      const target = labelTrigger.current?.disabled ? labelFinish.current : labelTrigger.current;
+      const trigger = reviewingLabels && reviewingLabels !== "selection"
+        ? document.getElementById(labelPreviewId(reviewingLabels.itemId)) : labelTrigger.current;
+      const target = trigger instanceof HTMLButtonElement && !trigger.disabled ? trigger
+        : labelFinish.current ?? document.getElementById("si-stock-search");
       target?.focus({ preventScroll: true });
     });
   }
@@ -357,7 +367,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
   }
   function chooseSelectionMode(mode: "label" | "dispatch") {
     clearDispatchSelection();
-    setReviewingLabels(false);
+    setReviewingLabels(null);
     setSelectionMode(selectionMode === mode ? null : mode);
   }
   function toggleDispatchRow(id: string) {
@@ -458,6 +468,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
     openOrder={openOrders.has(row.item.id)}
     onOrder={!editing && !selectingDispatch && (openOrders.has(row.item.id) || canEdit && snapshot.reorderIntents && snapshot.itemNumbers) ? onOrder : undefined}
     onDispatch={!editing && !selectionMode && canSelectDispatch && availableForDispatch(row) ? () => openDispatch([row.item.id]) : undefined}
+    onReviewLabel={!editing && !selectionMode && onLabels && !busy && row.item.id
+      ? () => setReviewingLabels({ itemId: row.item.id }) : undefined}
     select={selectingDispatch ? () => toggleDispatchRow(row.item.id) : selectingLabels ? () => onSelectLabel(row.item.id, !labelIds.has(row.item.id)) :
       editing && supported && snapshot.permissions.write ? () => select(row) : undefined}
     selectionLabel={selectingDispatch ? row.displayName + " 배부 선택" : undefined}
@@ -521,7 +533,7 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         {selectingLabels && <>
           {!labelIds.size && <span className="si-guide" role="status">라벨을 출력할 물품을 선택하세요.</span>}
           <button type="button" className="si-primary" disabled={!onLabels || !labelIds.size} aria-haspopup="dialog"
-            ref={labelTrigger} onClick={() => setReviewingLabels(true)}>출력 대상 확인 · {labelIds.size}종</button>
+            ref={labelTrigger} onClick={() => setReviewingLabels("selection")}>출력 대상 확인 · {labelIds.size}종</button>
           <button type="button" ref={labelFinish} onClick={() => chooseSelectionMode("label")}>라벨 선택 마치기</button>
         </>}
         {editing && supported && snapshot.permissions.write && <StockMore>
@@ -722,6 +734,8 @@ export function InventoryStockBrowser({ snapshot, currentSnapshot, lookupCode, s
         : editing && canEdit && onReceive && <button type="button" onClick={onReceive}>첫 입고 등록</button>}
     </div>}
     </div>
-    {selectingLabels && reviewingLabels && renderLabelReview(rows, closeLabelReview)}
+    {reviewingLabels === "selection"
+      ? selectingLabels && renderLabelReview(rows, closeLabelReview)
+      : reviewingLabels && !selectionMode && !editing && renderLabelReview(rows, closeLabelReview, reviewingLabels.itemId)}
   </section>;
 }

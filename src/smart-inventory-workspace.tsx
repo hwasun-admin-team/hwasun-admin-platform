@@ -2903,7 +2903,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
             initialDispatch={d.stockDispatchRequested}
             initialItemId={d.stockDetailItemId} onLabels={locked ? undefined : itemId => w.openLabels(itemId)}
             labelIds={d.labels} onSelectLabel={(id, selected) => w.selectLabel(id, selected)}
-            renderLabelReview={(rows, onClose) => <LabelReviewDialog w={w} s={snapshot} rows={rows} onClose={onClose} />}
+            renderLabelReview={(rows, onClose, singleId) => <LabelReviewDialog w={w} s={snapshot} rows={rows} singleId={singleId} onClose={onClose} />}
             canExport={() => w.canExportSnapshot(snapshot)}
             editing={d.stockEditing && w.canWrite()} onEditingChange={editing => {
               if (locked || (editing && !w.canWrite())) return;
@@ -3015,6 +3015,7 @@ function LabelReviewDialog({ w, s, rows, singleId, onClose }: {
 }) {
   const d = w.ui, state = w.viewState(), locked = w.locked(state);
   const [singleCopies, setSingleCopies] = useState("1");
+  const singleCaption = d.tab === "stock" ? "이 물품만" : "이 발주 물품만";
   const printCodes = useMemo(() => inventoryPrintCodes(s.labels), [s.labels]);
   if (!w.canReadInventory(state) || state.pendingRequestId || state.mutationOutcome === "uncertain" || d.item || d.field.panel) return null;
   const reviewItems = rows.filter(row => singleId ? row.item.id === singleId : d.labels.has(row.item.id));
@@ -3022,7 +3023,7 @@ function LabelReviewDialog({ w, s, rows, singleId, onClose }: {
   const copies = new Map(reviewItems.map(({ item }) => [item.id, Number(copyCount(item.id))]));
   const productTotal = productLabelTotal(copies.values());
   const downloads = <LabelDownloads productTotal={reviewItems.length ? productTotal : undefined} w={w} count={reviewItems.length}
-    caption={singleId ? "이 발주 물품만" : "선택한 물품"} source="selected" single={!!singleId}
+    caption={singleId ? singleCaption : "선택한 물품"} source="selected" single={!!singleId}
     print={layout => w.manualLabels(layout, copies, singleId)} />;
   const feedback = d.progress || d.message;
   return <InventoryDialog title="라벨 출력 대상 확인" wide closeDisabled={locked} onClose={onClose}>
@@ -3044,7 +3045,7 @@ function LabelReviewDialog({ w, s, rows, singleId, onClose }: {
           }} /></td>
         {!singleId && <td><button type="button" disabled={locked} aria-label={displayName + " 출력에서 제외"} onClick={() => w.selectLabel(item.id, false)}>제외</button></td>}
       </tr>)}</tbody></table>
-    </div> : <p>{singleId ? "이 물품을 찾을 수 없습니다. 발주 내용을 다시 확인하세요." : "선택한 물품이 없습니다. 창을 닫고 출력할 물품을 선택하세요."}</p>}
+    </div> : <p>{singleId ? "이 물품을 찾을 수 없습니다. 창을 닫고 물품을 다시 확인하세요." : "선택한 물품이 없습니다. 창을 닫고 출력할 물품을 선택하세요."}</p>}
     {downloads}
     {feedback && <p role="status" className={"si-notice" + (d.error ? " si-error" : "")}>{feedback}</p>}
   </InventoryDialog>;
