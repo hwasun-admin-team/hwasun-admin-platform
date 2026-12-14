@@ -8,6 +8,7 @@ import "./inventory-receipt-table.css";
 
 type ReceiptRow = {
   fromGpt?: boolean;
+  gptCalculated?: string;
   key: string; itemId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string;
   location: string; category: string; unitSuggested?: boolean; specNotPrinted?: boolean; evidence?: InventoryLineEvidence;
 };
@@ -18,6 +19,7 @@ type Props<T extends ReceiptRow> = {
   locked: boolean;
   pendingReview: ReadonlySet<string>;
   onEdit: (key: string, field: EditableField, value: string) => void;
+  onEditUnit?: (key: string, value: string) => void;
   onFinishIdentity: (key: string) => void;
   onUnlink?: (key: string) => void;
   numberFor?: (line: T) => { serial: number; productCode: string } | undefined;
@@ -58,12 +60,19 @@ function RowAmount({ line }: { line: ReceiptRow }) {
   const product = price === null || quantity === null ? null : price * quantity;
   const total = product !== null && Number.isSafeInteger(product) ? product : null;
   const original = line.evidence?.lineAmount ?? null;
+  if (line.fromGpt && product === null && original !== null) {
+    return <div className="si-sheet-total">
+      <strong>GPT {won(original)}</strong>
+      <small className="si-sheet-difference">검수 합계 제외</small>
+    </div>;
+  }
   const differs = total !== null && original !== null && total !== original;
   const matchesSupply = differs && total === line.evidence?.supplyAmount;
   return <div className="si-sheet-total">
     <strong>{total !== null ? won(total) : product === null ? "계산 대기" : "계산 확인"}</strong>
     {original !== null ? <small>{line.fromGpt ? "GPT" : "원문"} {won(original)}</small>
-      : receiptValueUnread(line.evidence, "lineAmount", original) && <small className="si-receipt-unread">원문 금액을 읽지 못함</small>}
+      : receiptValueUnread(line.evidence, "lineAmount", original) &&
+        <small className="si-receipt-unread">{line.fromGpt ? "GPT 금액 미기재" : "원문 금액을 읽지 못함"}</small>}
     {differs && <small className={matchesSupply ? undefined : "si-sheet-difference"}>
       {matchesSupply ? "공급가액 일치" : "차이 " + won(Math.abs(total - original))}
     </small>}
@@ -80,7 +89,7 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, actions, locked, pendingReview, onEdit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
+  lines, actions, locked, pendingReview, onEdit, onEditUnit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
   onRemove, renderWarning, renderDetails, renderSource,
 }: Props<T>) {
   const [panel, setPanel] = useState<{ key: string; kind: "details" | "warning" } | null>(null);
@@ -140,10 +149,11 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
             const unread = (field === "name" || field === "spec" || numeric) &&
               (field !== "spec" || !line.specNotPrinted) && receiptValueUnread(line.evidence, field, line[field]);
             const unreadId = prefix + field + "-unread";
+            const unreadLabel = line.fromGpt ? "GPT " + inventorySheetLabels[field] + " 미기재" : "원문에서 읽지 못함";
             // Replenishments keep the existing identity, specification and storage location.
             if (line.itemId && (field === "spec" || field === "location")) {
               return <><span className="si-sheet-linked-name">{line[field] || "미기재"}</span>
-                {unread && <small className="si-receipt-unread">원문에서 읽지 못함</small>}</>;
+                {unread && <small className="si-receipt-unread">{unreadLabel}</small>}</>;
             }
             const scanLabel = `${index + 1}번 ${inventorySheetLabels[field]} 스캔`;
             const pending = pendingReview.has(line.key + "/" + field);
@@ -167,12 +177,21 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                 {!!warning && <button type="button" className="si-row-warning" id={prefix + "warning"} aria-label={rowLabel + " 원본 확인"}
                   title={rowLabel + " 원본 확인"} aria-expanded={showingWarning} aria-controls={showingWarning ? prefix + "checks" : undefined}
                   onClick={() => setPanel(showingWarning ? null : { key: line.key, kind: "warning" })}>!</button>}
-              </div> : control}
+              </div> : line.fromGpt && !line.itemId && (field === "name" || field === "spec")
+                ? <span className="si-sheet-wrapped">{control}<span aria-hidden="true">{line[field]}</span></span>
+                : control}
               {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">매장 상품코드 {line.evidence.productCode}</small>}
-              {unread ? <small id={unreadId} className="si-receipt-unread">원문에서 읽지 못함</small>
+              {field === "unitPrice" && line.gptCalculated && line.unitPrice === line.gptCalculated && <small>계산 단가</small>}
+              {unread ? <small id={unreadId} className="si-receipt-unread">{unreadLabel}</small>
                 : pending && !warning && <small className="si-sheet-spelling">원본 대조 필요</small>}
-              {field === "quantity" && (line.unit ? <small>{line.unit}{line.unitSuggested && " · 제안"}</small> :
-                receiptValueUnread(line.evidence, "unit", line.unit) && <small className="si-receipt-unread">단위를 읽지 못함</small>)}
+              {field === "quantity" && (line.fromGpt && !line.itemId ? <>
+                <input id={prefix + "unit"} type="text" data-field="unit" aria-label="단위" placeholder="단위" maxLength={30}
+                  value={line.unit} disabled={locked || !onEditUnit} title={line.unit || undefined}
+                  onChange={event => onEditUnit?.(line.key, event.target.value)} />
+                {line.unitSuggested && <small>단위 제안</small>}
+              </> : line.unit ? <small>{line.unit}{line.unitSuggested && " · 제안"}</small> :
+                receiptValueUnread(line.evidence, "unit", line.unit) &&
+                  <small className="si-receipt-unread">{line.fromGpt ? "GPT 단위 미기재" : "단위를 읽지 못함"}</small>)}
               {(expanded || activeScan) && !scanDisabledReason && onScanCell && <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
                 aria-controls="si-receipt-region-workspace" aria-pressed={activeScan?.lineKey === line.key && activeScan.field === field}
                 title={scanLabel}

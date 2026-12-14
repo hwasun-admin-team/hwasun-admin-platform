@@ -14,6 +14,8 @@ const problem = (row: number, hint: string) => new Error("붙여 넣은 표의 "
 const blank = /^(?:[-–—?]+|미확인|확인\s*필요|미기재|판독\s*불가|알\s*수\s*없음|n\/a|null)$/iu;
 const fence = /^(?:\x60{3,}|~{3,})[\w -]*$/u;
 const prose = /^(?:[※＊#>]|참고|설명|주의|비고|출처|확인\s*사항|안내|참조|추가\s*정보)|(?:습니다|입니다|세요|해요|합니다|바랍니다|됩니다)[.!]?$/u;
+const reviewNote = /^[-*#>\s]*(?:원본\s*(?:품목|대조|확인)|작성한\s*행|읽지\s*못한|판독\s*불가|확인\s*(?:필요|사항)|\d+\s*행\s*[:：·])/u;
+const addressLabel = /^주소\s+(?=라벨|레이블|스티커|견출지)/u;
 type Separator = "\t" | "," | "|";
 
 function cellsFor(line: string, separator: Separator, row: number) {
@@ -30,7 +32,11 @@ function cellsFor(line: string, separator: Separator, row: number) {
 
 function headerAt(line: string, row: number) {
   const separator = line.includes("\t") ? "\t" : line.includes("|") ? "|" : ",";
-  if (!line.includes(separator) || !/(?:수량|개수|quantity|qty)/iu.test(line.replace(/\s/gu, ""))) return;
+  if (!line.includes(separator)) return;
+  if (!/(?:수량|개수|quantity|qty)/iu.test(line.replace(/\s/gu, ""))) return;
+  // Explanations can contain quotes and comma-formatted amounts. Require a
+  // standalone product heading before treating those commas as CSV syntax.
+  if (separator === "," && !line.split(",").some(cell => inventoryEvidenceColumn(cell.trim().replace(/^"|"$/gu, "")) === "name")) return;
   const columns = cellsFor(line, separator, row).map(inventoryEvidenceColumn);
   if (!columns.includes("name") || !columns.includes("quantity")) return;
   if (columns.some(key => !key || !fields.includes(key) && !["ordinal", "code", "date", "reference", "vendor"].includes(key))) {
@@ -83,6 +89,9 @@ export function parseGptReceipt(text: string): InventoryReceiptPreview {
     if (marker) { track("reference", marker[2]); continue; }
     if (!table) continue;
     const { columns, separator } = table;
+    // Keep scanning for another header or receipt ID even after the closing
+    // fence. Outside the table, punctuation in review notes is not CSV data.
+    if (ended && (!line.includes(separator) || reviewNote.test(trimmed) || separator === "," && prose.test(trimmed))) continue;
     const cells = cellsFor(line, separator, row);
     if (!cells.some(Boolean)) continue;
     if (separator === "|" && cells.every(cell => /^:?-+:?$/u.test(cell))) {
@@ -97,13 +106,18 @@ export function parseGptReceipt(text: string): InventoryReceiptPreview {
       track(key, first.split(/[:：]/u)[1] || cells[cells.indexOf(first) + 1] || "");
       continue;
     }
-    if (nonItem(label) || printedReceiptTotal(cells)) {
+    if ((!addressLabel.test(label) && nonItem(label)) || printedReceiptTotal(cells)) {
+      if (/^(?:주소|수령인|연락처|담당자|대표자|구매자)\s+[\p{L}]/u.test(label) &&
+          (["quantity", "unitPrice", "amount"] as const).some(field => /^\d[\d,]*$/u.test(cells[columns.indexOf(field)] ?? "")))
+        throw problem(row, "개인정보와 물품명을 구분하기 어렵습니다. 개인정보를 지우고 물품명을 명확히 입력하세요.");
       if (rows.length > 1 && /^(?:총합계|총액|합계|총계|총결제금액)(?:[\d:：₩￦]|$)/u.test(label.replace(/\s/gu, ""))) ended = true;
       continue;
     }
-    if (!line.includes(separator) && (ended || prose.test(trimmed))) { ended = true; continue; }
+    if (!line.includes(separator) && prose.test(trimmed)) { ended = true; continue; }
     if (ended) throw new Error(multiple);
-    if (cells.length !== columns.length) throw problem(row, "열 수가 제목과 다릅니다. 빈칸의 구분자를 유지하고 CSV의 쉼표가 있는 값은 따옴표로 묶으세요.");
+    if (cells.length !== columns.length) throw problem(row, separator === "\t"
+      ? "열 수가 제목과 다릅니다. 탭으로 " + columns.length + "칸을 나누고, 마지막 칸까지 알 수 없는 값은 ‘미확인’으로 입력하세요."
+      : "열 수가 제목과 다릅니다. 빈칸의 구분자를 유지하고 CSV의 쉼표가 있는 값은 따옴표로 묶으세요.");
     for (const field of ["reference", "vendor", "date"] as const) track(field, cells[columns.indexOf(field)] ?? "");
     const values = fields.map(field => cells[columns.indexOf(field)] ?? "").map(value => blank.test(value) ? "" : value);
     if (!values[0]) throw problem(row, "물품명을 입력하세요.");
@@ -116,14 +130,20 @@ export function parseGptReceipt(text: string): InventoryReceiptPreview {
   if (rows.length < 2) throw new Error("열 제목 아래에 입고할 품목을 한 행 이상 붙여 넣으세요.");
   // Keep explicit empty price and amount columns even for a two-column table.
   // Receipt mode then never infers a unit price from the extended amount.
-  const preview = parseInventoryEvidenceTables([{ sheet: "", rows }], { format: "receipt" });
+  // The shared reader treats “주소 ” as the start of a private address.
+  // Join only the recognised stationery term for parsing, then restore it.
+  const inputs = rows.map(row => addressLabel.test(row.cells[0])
+    ? { ...row, cells: [row.cells[0].replace(addressLabel, "주소"), ...row.cells.slice(1)] } : row);
+  const preview = parseInventoryEvidenceTables([{ sheet: "", rows: inputs }], { format: "receipt" });
   if (preview.lines.length !== rows.length - 1) throw new Error("일부 품목을 구분하지 못했습니다. 제목과 합계 행을 제외하고 표를 다시 확인하세요.");
   preview.lines.forEach((line, i) => {
     const source = rows[i + 1];
     if (line.evidence?.source.row !== source.row) throw problem(source.row, "원문 순서를 확인하세요.");
     // The ordinary inventory parser may append a pack size from the spec.
     line.name = source.cells[0];
+    if (inputs[i + 1] !== source) line.raw = line.raw.replace(inputs[i + 1].cells[0], () => line.name);
   });
+  preview.rawText = preview.lines.map(line => line.raw).join("\n");
   preview.ocrReview = assessReceiptPreview(preview);
   return preview;
 }

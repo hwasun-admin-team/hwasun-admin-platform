@@ -60,9 +60,30 @@ describe("GPT 품목표 붙여넣기", () => {
   });
 
   it("distinguishes payment details from stationery and ordinary product names", () => {
-    const result = parseGptReceipt("품명\t수량\n테이블 접이식\t1\n영수증 용지\t2\n주소라벨\t3\n세금\t300\n카드 승인번호\t123456");
-    expect(result.lines.map(line => line.name)).toEqual(["테이블 접이식", "영수증 용지", "주소라벨"]);
-    expect(result.rawText).not.toContain("123456");
+    const result = parseGptReceipt("품명\t수량\n테이블 접이식\t1\n영수증 용지\t2\n주소라벨\t3\n주소 라벨\t4\n주소: 가상로 75\t\n세금\t300\n카드 승인번호\t123456");
+    expect(result.lines.map(line => line.name)).toEqual(["테이블 접이식", "영수증 용지", "주소라벨", "주소 라벨"]);
+    expect(result.rawText).toContain("주소 라벨");
+    expect(result.rawText).not.toMatch(/가상로|123456/u);
+  });
+
+  it("imports one fenced table from a full response without guessing quantity or unit price from its amount", () => {
+    const name = "고급 재생지 주소 라벨, 우편 발송용, 사무실 겸용 무광 흰색 24칸 (A4, 100매)";
+    const text = ["### 1. 검수표", "영수증 한 건을 정리했습니다.", "\x60\x60\x60tsv", header,
+      name + "\t미확인\t미확인\t미확인\t미확인\t12,500", "주소 라벨\tA4\t2\t팩\t1,500\t3,000",
+      "\x60\x60\x60", "### 2. 원본과 대조할 부분", "- 원본 품목 수\t2, 작성한 행 수\t2, 읽지 못한 행 수\t0",
+      '- 1행: "수량"과 "단가"가 불명확합니다. 합계는 15,500원입니다.'].join("\n");
+    const result = parseGptReceipt(text);
+    expect(result.lines).toHaveLength(2);
+    expect(result.lines[0]).toMatchObject({ name, quantity: null, unitPrice: null, evidence: { lineAmount: 12500, source: { row: 5 } } });
+    expect(result.lines[1]).toMatchObject({ name: "주소 라벨", quantity: 2, unitPrice: 1500, evidence: { lineAmount: 3000 } });
+    expect(result.rawText).not.toMatch(/원본 품목|불명확/u);
+    expect(() => parseGptReceipt(text + "\n\x60\x60\x60csv\n품명,수량\n지우개,3\n\x60\x60\x60")).toThrow(/한 건/u);
+  });
+
+  it("asks for a correction when item-like private labels or missing tab separators would lose values", () => {
+    expect(() => parseGptReceipt(header + "\n" + line + "\n담당자 수첩\t소형\t2\t개\t1000\t2000")).toThrow(/3행.*개인정보/u);
+    expect(() => parseGptReceipt(header + "\n" + line + "\n붓\t3호\t2\t개")).toThrow(/3행.*탭.*6칸.*미확인/u);
+    expect(() => parseGptReceipt(header + "\n붓\t3호\t2\t개\t500")).toThrow(/2행.*미확인/u);
   });
 
   it.each([
