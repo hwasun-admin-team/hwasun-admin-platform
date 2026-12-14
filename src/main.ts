@@ -797,7 +797,7 @@ function authPanel(signupMode: boolean) {
   const returnTab = requestedInventoryTab(window.location.search, "account");
   const libraryReturn = new URLSearchParams(window.location.search).get("returnPage") === "operations-library";
   const hint = libraryReturn ? "계정과 프로젝트를 확인한 뒤 도서관리를 엽니다." : returnTab === "scan"
-    ? (authUserId ? "물품을 배부할 프로젝트를 선택하세요." : "로그인 후 물품 QR 배부를 엽니다.")
+    ? (authUserId ? "물품을 배부할 프로젝트를 선택하세요." : "로그인 후 물품 배부 화면을 엽니다.")
     : returnTab ? "계정과 프로젝트 확인 후 " + inventoryTabNames[returnTab] + " 화면을 엽니다." : "";
   const signedIn = authUserId || cloud.userId || logoutFailed;
   const heading = signedIn ? "계정 · 프로젝트" : signupMode ? "계정 만들기" : "로그인";

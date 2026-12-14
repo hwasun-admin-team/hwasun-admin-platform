@@ -309,7 +309,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       const state = data.get(projectId)!;
       if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -334,7 +334,8 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
         if (!state.permissions.read || !state.permissions.write || !state.permissions.recipients) return error(route);
         dispatchLookups.push(body.p_request_id);
         const event = state.events.find(row => row.requestId === body.p_request_id && row.actorId === actorId && row.action === "dispatch");
-        return ok(route, { projectId, actorId, requestId: body.p_request_id, movementId: event?.id ?? null });
+        const batch = acknowledgements.get(`${actorId}|${projectId}|${body.p_request_id}`)?.receipt;
+        return ok(route, { projectId, actorId, requestId: body.p_request_id, movementId: event?.id ?? batch?.movementIds?.[0] ?? null });
       }
       if (path.endsWith("portal_inventory_resolve_v1")) {
         expect(body).toEqual({
@@ -369,7 +370,8 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
           : error(route, "22023", 400);
       }
       const reorder = body.p_command?.type === "saveReorderIntent";
-      expect(path).toBe(reorder ? "/rest/v1/rpc/portal_inventory_field_command_v1" : "/rest/v1/rpc/portal_inventory_command_v1");
+      expect(path).toBe(body.p_command?.type === "dispatchBatch" ? "/rest/v1/rpc/portal_inventory_dispatch_batch_command_v1"
+        : reorder ? "/rest/v1/rpc/portal_inventory_field_command_v1" : "/rest/v1/rpc/portal_inventory_command_v1");
       expect(body).toEqual({
         p_project_id: projectId,
         p_expected_actor_id: actorId,
@@ -462,6 +464,25 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
         item.data = clone(command.data);
         const metadata = state.itemMetadata.find(row => row.itemId === id)!;
         metadata.category = command.category;
+      } else if (command.type === "dispatchBatch") {
+        if (!state.dispatchBatch || !state.permissions.recipients) return error(route);
+        const totals = new Map<string, number>();
+        for (const line of command.lines) {
+          const item = state.operations.items.find(row => row.id === line.itemId && row.data.active);
+          if (item?.revision !== line.expectedItemRevision || !state.recipients.some(row => row.id === line.recipientId))
+            return error(route, "40001", 409);
+          const total = (totals.get(line.itemId) ?? 0) + line.quantity;
+          if (total > stock(state, line.itemId)) return error(route, "23514", 400);
+          totals.set(line.itemId, total);
+        }
+        id = command.id;
+        entity = "dispatchBatch";
+        for (const line of command.lines) {
+          const record: OpsRecord<"movement"> = { id: line.id, revision: 1, updatedAt: at, updatedBy: actorId,
+            data: { date: command.date, itemId: line.itemId, learnerId: line.recipientId, kind: "issue", quantity: line.quantity, reason: command.reason } };
+          state.operations.movements.push(record);
+          state.transactions.push({ entity: "movement", record: clone(record), voided: false });
+        }
       } else if (command.type === "dispatch") {
         entity = "movement";
         id = command.id;
@@ -543,7 +564,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
       } else throw new Error(`Unexpected inventory command: ${command.type}`);
       state.revision++;
       // The inventory read RPC projects only core item, purchase, movement and recipient audit events.
-      if (entity !== "reorderIntent") state.events.push({
+      if (entity !== "reorderIntent" && entity !== "dispatchBatch") state.events.push({
         requestId,
         entity,
         id,
@@ -562,6 +583,7 @@ async function mockInventory(page: Page, initialFailure: CameraFailure | null = 
         id,
         revision,
         qrToken: null,
+        ...(command.type === "dispatchBatch" ? { movementIds: command.lines.map(line => line.id) } : {}),
       };
       acknowledgements.set(key, { payload, receipt: clone(receipt) });
       if (holdResponse) {
@@ -698,7 +720,7 @@ async function openInventory(page: Page, withStock = true) {
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "작업 바로가기", exact: true })).toBeInViewport();
   if (withStock) {
-    await page.getByRole("tab", { name: "재고대장(현황)", exact: true }).click();
+    await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
     await expect(page.locator(".si-stock-gwan > summary").first()).toBeVisible();
   }
   await page.locator("#si-tab-items").click();
@@ -1230,6 +1252,9 @@ for (const mobile of [false, true]) {
     const api = await mockInventory(page, mobile ? "NotFoundError" : "NotAllowedError");
     await openInventory(page);
     await page.locator("#si-tab-scan").click();
+    await expect(page.locator("#smart-inventory-camera")).toBeHidden();
+    expect((await cameraState(page)).attempts).toBe(0);
+    await page.getByRole("button", { name: "카메라 열기", exact: true }).click();
     const retry = page.getByRole("button", { name: "카메라 다시 시도", exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByLabel("물품 QR·바코드", { exact: true })).toBeHidden();
@@ -1428,6 +1453,7 @@ for (const mobile of [false, true]) {
     expect(api.attempts).toEqual([]);
     expect(api.documents.commands).toEqual([]);
     await page.locator("#si-tab-scan").click();
+    await page.getByRole("button", { name: "카메라 열기", exact: true }).click();
     await expect.poll(async () => (await cameraState(page)).active).toBe(1);
     api.deny();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -1833,11 +1859,11 @@ test("a slow mobile dispatch has one pending state and recovers one exact vouche
     await next.goto("/?view=operations-inventory&inventory=scan");
     await next.getByLabel("프로젝트 선택").selectOption(projects.second);
     await expect(next.locator("#si-tab-scan")).toBeVisible();
-    await expect(next.getByRole("region", { name: "이전 QR 배부 확인" })).toHaveCount(0);
+    await expect(next.getByRole("region", { name: "이전 배부 확인" })).toHaveCount(0);
     expect(resumed.dispatchLookups).toEqual([]);
     await chooseProject(next, projects.first);
     await goTo(next, "구매·물품");
-    const recovery = next.getByRole("region", { name: "이전 QR 배부 확인" });
+    const recovery = next.getByRole("region", { name: "이전 배부 확인" });
     await expect(recovery).toBeVisible();
     resumed.deny();
     await recovery.getByRole("button", { name: "원래 배부 조회" }).click();
@@ -1872,7 +1898,7 @@ test("an interrupted dispatch without a matching voucher cannot be mistaken for 
   page.once("dialog", dialog => dialog.accept());
   await page.reload();
   await page.getByLabel("프로젝트 선택").selectOption(projects.first);
-  const recovery = page.getByRole("region", { name: "이전 QR 배부 확인" });
+  const recovery = page.getByRole("region", { name: "이전 배부 확인" });
   await recovery.getByRole("button", { name: "원래 배부 조회" }).click();
   await expect(recovery).toContainText("아직 일치하는 전표가 보이지 않습니다");
   await expect(page.getByRole("heading", { name: "배부 완료" })).toHaveCount(0);
@@ -1885,4 +1911,112 @@ test("an interrupted dispatch without a matching voucher cannot be mistaken for 
   await expect(page.getByRole("button", { name: "스캐너·직접 입력" })).toBeEnabled();
   expect(api.attempts).toHaveLength(0);
   expect(stock(api.data.get(projects.first)!)).toBe(5);
+});
+
+test("배부 탭에서 카메라 없이 물품 대장으로 이동해 일괄 배부 미지원 원장에도 한 품목을 배부한다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  expect(state.dispatchBatch).not.toBe(true);
+  await openInventory(page, false);
+  await page.getByRole("tab", { name: "배부", exact: true }).click();
+  await expect(page.locator("#smart-inventory-camera")).toBeHidden();
+  await page.getByRole("button", { name: "물품 대장에서 선택", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "물품 대장", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "배부할 물품 선택", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
+  await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
+  await page.getByRole("button", { name: "수령인 선택", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "배부 수령인 선택", exact: true });
+  await dialog.getByRole("radio", { name: /TEST-ONLY-11/ }).check();
+  await dialog.getByRole("button", { name: "선택 적용", exact: true }).click();
+  await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();
+  expect(api.attempts).toHaveLength(0);
+  expect(stock(state)).toBe(5);
+  await page.getByRole("button", { name: "배부 확정", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+  expect(api.attempts).toHaveLength(1);
+  expect(api.attempts[0].command).toMatchObject({ type: "dispatch", itemId, recipientId: learnerId, quantity: 1 });
+  expect(stock(state)).toBe(4);
+  expect(api.resolves).toEqual([]);
+  expect((await cameraState(page)).attempts).toBe(0);
+  expectNoUnexpected(api);
+});
+
+test("물품 대장에서 선택한 여러 물품을 QR 없이 배부하고 같은 품목을 수령인별로 나눈다", async ({ page }) => {
+  const api = await mockInventory(page, "NotFoundError");
+  const state = api.data.get(projects.first)!;
+  state.dispatchBatch = true;
+  const secondItem = clone(state.operations.items[0]);
+  secondItem.id = "81000000-0000-4000-8000-000000000012";
+  secondItem.data.name = "합성 추가 물품";
+  state.operations.items.push(secondItem);
+  state.itemMetadata.push({ itemId: secondItem.id, category: state.itemMetadata[0].category });
+  const purchase = state.operations.purchases[0];
+  purchase.data.lines.push({ itemId: secondItem.id, quantity: 3, unitPrice: 100 });
+  const transaction = state.transactions.find(row => row.entity === "purchase");
+  if (!transaction || transaction.entity !== "purchase") throw new Error("Synthetic purchase missing");
+  transaction.record = clone(purchase);
+  transaction.priceKnown.push(true);
+  const secondRecipient = { ...state.recipients[0], id: "85000000-0000-4000-8000-000000000022",
+    name: "합성 두번째 수령인", institutionNumber: "SYN-22", qrToken: null, qrRevision: 0 };
+  state.recipients.push(secondRecipient);
+  const learner = clone(state.operations.learners[0]);
+  learner.id = secondRecipient.id;
+  learner.data.name = secondRecipient.name;
+  learner.data.institutionNumber = secondRecipient.institutionNumber;
+  state.operations.learners.push(learner);
+
+  await openInventory(page, false);
+  await page.getByRole("tab", { name: "물품 대장", exact: true }).click();
+  await page.getByRole("button", { name: "배부할 물품 선택", exact: true }).click();
+  await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
+  await page.getByRole("checkbox", { name: /합성 추가 물품.*배부 선택$/ }).check();
+  await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "배부", exact: true })).toHaveAttribute("aria-selected", "true");
+  const choose = async (name: string | RegExp, result: RegExp) => {
+    await page.getByRole("button", { name, exact: typeof name === "string" }).click();
+    const dialog = page.getByRole("dialog", { name: "배부 수령인 선택", exact: true });
+    await dialog.getByRole("radio", { name: result }).check();
+    await dialog.getByRole("button", { name: "선택 적용", exact: true }).click();
+  };
+  await choose("수령인 선택", /TEST-ONLY-11/);
+  await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();
+  expect(api.attempts).toHaveLength(0);
+  api.loseNextResponse();
+  await page.getByRole("button", { name: "배부 확정", exact: true }).click();
+  await page.getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+  expect(api.attempts).toHaveLength(2);
+  expect(api.attempts[1]).toEqual(api.attempts[0]);
+  expect(api.attempts[0].command).toMatchObject({
+    type: "dispatchBatch", lines: [{ itemId, recipientId: learnerId, quantity: 1 }, { itemId: secondItem.id, recipientId: learnerId, quantity: 1 }],
+  });
+  expect(stock(state)).toBe(4);
+  expect(stock(state, secondItem.id)).toBe(2);
+
+  await page.getByRole("button", { name: "물품 대장으로", exact: true }).click();
+  await page.getByRole("button", { name: "배부할 물품 선택", exact: true }).click();
+  await page.getByRole("checkbox", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 선택$/ }).check();
+  await page.getByRole("button", { name: "선택 물품 배부", exact: true }).click();
+  await page.getByRole("radio", { name: "품목별로 배정", exact: true }).check();
+  await page.getByRole("button", { name: "수령인 추가", exact: true }).click();
+  await choose(/SYNTHETIC_PRIVATE_FIRST_ITEM.*수령인 1 선택$/, /TEST-ONLY-11/);
+  await choose(/SYNTHETIC_PRIVATE_FIRST_ITEM.*수령인 2 선택$/, /SYN-22/);
+  const secondQuantity = page.getByRole("spinbutton", { name: /SYNTHETIC_PRIVATE_FIRST_ITEM.*배부 수량 2$/ });
+  await secondQuantity.fill("4");
+  await expect(page.getByText("이 물품의 배부 수량 합계가 현재 재고보다 많습니다.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "배부 내용 확인", exact: true })).toBeDisabled();
+  await secondQuantity.fill("2");
+  await page.getByRole("button", { name: "배부 내용 확인", exact: true }).click();
+  await page.getByRole("button", { name: "배부 확정", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+  expect(api.attempts[2].command).toMatchObject({ type: "dispatchBatch", lines: [
+    { itemId, recipientId: learnerId, quantity: 1 }, { itemId, recipientId: secondRecipient.id, quantity: 2 },
+  ] });
+  expect(stock(state)).toBe(1);
+  expect(state.operations.movements).toHaveLength(4);
+  expect(api.resolves).toEqual([]);
+  expect((await cameraState(page)).attempts).toBe(0);
+  expectNoUnexpected(api);
 });

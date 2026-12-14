@@ -100,6 +100,7 @@ beforeAll(async () => {
   const teamDefault = readdirSync("supabase/migrations").find(name => name.endsWith("_inventory_team_receiving_default.sql"));
   expect(teamDefault).toBeDefined();
   await db.exec(readFileSync(`supabase/migrations/${teamDefault}`, "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261214053922_inventory_dispatch_batch.sql", "utf8"));
   await db.exec("set session authorization postgres");
 }, 90000);
 afterAll(async () => db?.close());
@@ -263,6 +264,48 @@ it("applies receiving-only defaults through verified education and administratio
   }
   await expect(inventorySnapshot(education, other)).rejects.toMatchObject({code:"42501"});
   await expect(inventorySnapshot(unrelatedStaff, other)).rejects.toMatchObject({code:"42501"});
+});
+
+it("keeps the receiving projection and permissions intact when opting in to ledger dispatch", async () => {
+  const read = (actor: string, enabled: boolean) => asActor(actor,
+    "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true,$3) result", [project,actor,enabled]);
+  for (const actor of [admin, approvedEducation, approvedAdministration]) {
+    const original = await inventoryTeamSnapshot(actor) as object;
+    expect(original).not.toHaveProperty("dispatchBatch");
+    expect(await read(actor, false)).toEqual(original);
+    const extended = await read(actor, true);
+    expect(extended).toEqual({...original,dispatchBatch:true});
+    expect(parseInventoryFieldSnapshot(extended,{userId:actor,projectId:project})).toMatchObject({dispatchBatch:true});
+  }
+  await expect(read(unrelatedStaff, true)).rejects.toMatchObject({code:"42501"});
+  await expect(asActor(approvedEducation,"select public.portal_inventory_dispatch_batch_command_v1($1,$2,$3,$4) result",
+    [project,approvedEducation,randomUUID(),JSON.stringify({type:"dispatchBatch"})])).rejects.toMatchObject({code:"42501"});
+});
+
+it("applies a roster batch once after both receiving migrations with no direct table grants", async () => {
+  const itemId = randomUUID(), recipientId = randomUUID(), movementId = randomUUID(), request = randomUUID();
+  await inventoryCommand(admin, receive(itemId));
+  await asActor(admin, "select public.portal_operations_command($1,$2,$3,$4) result", [project,admin,randomUUID(),JSON.stringify({
+    type:"save", entity:"learner", id:recipientId, expectedRevision:0, data:{institutionNumber:"", name:"Synthetic learner",
+      phone:"010-1234-5678", guardianName:"", guardianPhone:"", status:"active", notes:""},
+  })]);
+  const batch = { type:"dispatchBatch", id:randomUUID(), date:"2026-12-14", reason:"대장 배부",
+    lines:[{id:movementId,itemId,recipientId,expectedItemRevision:1,quantity:1}] };
+  const write = (actor: string) => asActor(actor,"select public.portal_inventory_dispatch_batch_command_v1($1,$2,$3,$4) result",
+    [project,actor,request,JSON.stringify(batch)]);
+  const stored = await write(admin);
+  expect(stored).toMatchObject({entity:"dispatchBatch",id:batch.id,movementIds:[movementId]});
+  expect(await write(admin)).toEqual(stored);
+  await expect(write(approvedEducation)).rejects.toMatchObject({code:"42501"});
+  expect(await asActor(admin,"select public.portal_inventory_resolve_v1($1,$2,'item',$3) result",[project,admin,itemId])).toMatchObject({stock:1});
+  const permissions = await db.query(`select has_function_privilege('authenticated',oid,'execute') as allowed,
+    has_function_privilege('anon',oid,'execute') as anon,has_function_privilege('service_role',oid,'execute') as service
+    from pg_proc where oid in ('portal_private.inventory_dispatch_batch(uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.portal_inventory_dispatch_batch_command_v1(uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.portal_inventory_field_read_v1(uuid,uuid,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)'::regprocedure)`);
+  expect(permissions.rows).toEqual(Array(3).fill({allowed:true,anon:false,service:false}));
+  const table = await db.query("select has_table_privilege('authenticated','public.portal_inventory_requests','insert') as direct");
+  expect(table.rows).toEqual([{direct:false}]);
 });
 
 it("keeps stock unchanged until confirmation and admits one ledger receipt per request while rejecting unrelated writes", async () => {

@@ -146,7 +146,7 @@ test("inventory ledger status follows the verified menu and saved account permis
   await expect(status).toContainText("메뉴 허용 설정 · 원장 조회 미허용");
   await row.getByRole("button", { name: "업무 권한 수정", exact: true }).click();
   await openAdvancedPermissions(page);
-  await expect(page.getByRole("rowheader", { name: /물품관리.*재고 원장과 도서대장/ })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: /물품관리.*물품 대장과 도서대장/ })).toBeVisible();
   await page.getByRole("checkbox", { name: "물품관리·도서관리 조회", exact: true }).check();
   await page.locator("#aa-account-save").click();
   await expect(status).toHaveText("물품관리 원장 · 조회만");
