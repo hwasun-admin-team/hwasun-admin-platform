@@ -22,7 +22,7 @@ const categoryScreens: Record<AccessCategory, readonly string[]> = {
 const categoryNames = Object.fromEntries(accessCategories.map(category => [
   category, categoryScreens[category].map(id => sidebarPageTitle(findScreen(id)!)).join("·"),
 ])) as Record<AccessCategory, string>;
-const actionNames = { read: "조회", write: "수정·등록", delete: "삭제·복구", receive: "재고 등록·입고 확정" };
+const actionNames = { read: "조회", write: "수정·등록", delete: "삭제·복구", receive: "물품 등록·입고 확정" };
 const receivingSetting = (value: boolean | undefined) => value === false ? "개별 회수" : value === true ? "개별 허용" : "팀 기본값";
 function setReceivingOverride(permissions: AccessPermissions, value: boolean | undefined) {
   if (value === undefined) delete permissions.inventory.receive;
@@ -306,7 +306,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
         accessPermissionPresets.filter(preset => preset.kind === "staff").map(preset =>
           `<label><input type="radio" id="aa-signup-${id}-${preset.id}" name="aa-signup-team-${id}" data-aa-signup-preset="${id}" value="${preset.id}" aria-label="${esc(preset.label)}" ${draft.preset === preset.id ? "checked" : ""} ${disabled ? "disabled" : ""}><span><strong>${esc(preset.label)}</strong><small>${esc((admin.inventoryReceiveDefaults ? preset.receiving : undefined)?.summary ?? preset.summary)}${preset.id === "education" ? " · 강사·교육자료 열람" : ""}</small></span></label>`
         ).join("") + "</fieldset>";
-      if (admin.inventoryReceiveDefaults) options += '<p class="aa-help">재고 등록·입고 확정은 소속이 확인된 활성 직원에게 적용됩니다.</p>';
+      if (admin.inventoryReceiveDefaults) options += '<p class="aa-help">물품 등록·입고 확정은 소속이 확인된 활성 직원에게 적용됩니다.</p>';
       ready = !!draft.preset;
     } else if (row.signupKind === "instructor") {
       if (candidate) {
@@ -419,7 +419,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
         const receipt = inventoryAccess === "receive" || inventoryAccess === "team-default" ? preset.receiving : undefined;
         const unconfirmed = inventoryAccess === "none" && preset.id === "admin";
         const summary = unconfirmed ? "강사·교육자료 열람" : receipt?.summary ?? preset.summary;
-        const note = unconfirmed ? "재고 등록은 같은 기관의 승인·활성 상태와 소속을 확인한 뒤 설정할 수 있습니다." : receipt?.scopeNote ?? preset.scopeNote;
+        const note = unconfirmed ? "물품 등록은 같은 기관의 승인·활성 상태와 소속을 확인한 뒤 설정할 수 있습니다." : receipt?.scopeNote ?? preset.scopeNote;
         return `<div class="aa-preset-option">
         <button type="button" id="aa-preset-${preset.id}" data-aa-preset="${preset.id}"
           aria-label="${esc(preset.label)} 기본 권한 적용" aria-describedby="aa-preset-note-${preset.id}"
@@ -507,7 +507,7 @@ export class AccountAccessWorkspace extends AccessWorkspaceBase {
     if (account.kind !== "staff" || account.status !== "active" || !assignment || assignment.accountRevision !== account.revision ||
         !policy) return "";
     if (policy.blockedPages.includes(page)) {
-      return receive ? "재고 등록·입고 확정 권한 저장됨 · 물품관리 메뉴 제한" : "";
+      return receive ? "물품 등록·입고 확정 권한 저장됨 · 물품관리 메뉴 제한" : "";
     }
     if (receive && !write) return `물품관리 · ${actionNames.receive}${read ? " · 원장 조회" : ""}`;
     if (!receive && !inheritedRolePages(assignment, policy).has(page) && !assignment.extraPages.includes(page)) return "";

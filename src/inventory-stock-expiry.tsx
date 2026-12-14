@@ -24,7 +24,7 @@ function expirySources(snapshot: InventorySnapshot, itemId: string, unit: string
     });
   }
   sources.sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
-  sources.push({ purchaseId: null, lineIndex: null, receivedOn: "", label: "기존 재고 · 입고 전표 미지정", expiresOn: dates.get("item") ?? "" });
+  sources.push({ purchaseId: null, lineIndex: null, receivedOn: "", label: "기존 물품 · 입고 전표 미지정", expiresOn: dates.get("item") ?? "" });
   return sources;
 }
 

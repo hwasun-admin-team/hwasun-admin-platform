@@ -100,7 +100,7 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStoc
       </section>
       <div className="si-workbench-alerts">
         <section className="si-workbench-panel" aria-labelledby="si-workbench-shortages">
-          <header><h2 id="si-workbench-shortages">사무·소모품 재고 부족</h2>
+          <header><h2 id="si-workbench-shortages">사무·소모품 수량 부족</h2>
             <span className="si-workbench-badge" data-attention={shortages.length > 0}>{shortages.length.toLocaleString("ko-KR")}품목</span></header>
 
           {shortages.length === 0 ? <p className="si-workbench-empty">부족한 품목이 없습니다.</p> : <>
@@ -117,7 +117,7 @@ export function InventoryWorkbenchHome({ snapshot, onNavigate, onVoucher, onStoc
         <section className="si-workbench-panel si-workbench-expiries" aria-labelledby="si-workbench-expiries">
           <header><h2 id="si-workbench-expiries">소비기한 임박</h2>
             {snapshot.stockExpiries && <span className="si-workbench-badge" data-attention={expiryReminders.length > 0}>{expiryReminders.length.toLocaleString("ko-KR")}건</span>}</header>
-          <p className="si-workbench-scope">재고가 있는 물품 · 기한 경과 및 {expiryReminderDays}일 이내</p>
+          <p className="si-workbench-scope">보유 중인 물품 · 기한 경과 및 {expiryReminderDays}일 이내</p>
           {expiryReminders.length === 0 ? <p className="si-workbench-empty">
             {snapshot.stockExpiries ? "소비기한이 임박한 품목이 없습니다." : "소비기한 정보를 확인할 수 없습니다."}
           </p> : <ul>{expiryReminders.slice(0, expiryLimit).map(({ row, expiresOn, daysLeft }) =>

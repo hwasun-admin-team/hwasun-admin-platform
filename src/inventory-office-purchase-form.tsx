@@ -221,7 +221,7 @@ export function OfficePurchaseForm({ snapshot, initialMode, initialItemId, busy,
           <div className="op-tools"><label className="si-field"><span>대장 품목 찾기</span><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="품명 또는 규격"/></label>
             <label className="si-check"><input type="checkbox" checked={onlySelected} onChange={e => setOnlySelected(e.target.checked)}/>선택 품목만</label></div>
         </> : <p className="op-help">주간 비품 대장에 없는 물품은 구입신청서에 작성하세요. 신청자와 신청일자는 모든 행에 적용됩니다.</p>}
-        {readOnly && <p className="si-permission" role="status">조회 권한으로 서식과 현재 재고를 확인할 수 있습니다.</p>}
+        {readOnly && <p className="si-permission" role="status">조회 권한으로 서식과 보유 수량을 확인할 수 있습니다.</p>}
         <fieldset className="op-fields" disabled={locked}>
           {mode === "request" && <div className="op-meta"><label className="si-field"><span>구분</span>
             <select value={category} disabled={requestStarted} onChange={e => setCategory(e.target.value as PurchaseRequestCategory)}>
@@ -232,7 +232,7 @@ export function OfficePurchaseForm({ snapshot, initialMode, initialItemId, busy,
             <label className="si-field"><span>발주일</span><input type="date" value={orderedOn} onChange={e => setOrderedOn(e.target.value)}/></label>
             <label className="si-field"><span>납품 예정일</span><input type="date" value={dueOn} min={orderedOn} onChange={e => setDueOn(e.target.value)}/></label></div>
           {mode === "office" ? <div className="op-scroll op-checklist" role="region" aria-label="사무실 비품 체크리스트" tabIndex={0}>
-            <table><thead><tr>{["대장 품목", "등록 물품", "현재 재고", "발주 수량", "구입처"].map(text => <th scope="col" key={text}>{text}</th>)}</tr></thead>
+            <table><thead><tr>{["대장 품목", "등록 물품", "보유 수량", "발주 수량", "구입처"].map(text => <th scope="col" key={text}>{text}</th>)}</tr></thead>
               <tbody>{shown.map(entry => {
                 const line = selectedOffice.get(entry.no);
                 const finished = !!line && saved.has(line.id);
@@ -245,7 +245,7 @@ export function OfficePurchaseForm({ snapshot, initialMode, initialItemId, busy,
                   <td className="op-sku" data-title="등록 물품">{line && !finished ? <>{selectControl(line, entry.name + " 등록 물품", entry.matches)}
                     {!stock && createItem(line, entry.name, entry.name)}{memoField(line, entry.name)}</>
                     : stock?.displayName || (entry.matches.length ? "등록 물품 선택 필요" : "연결 필요")}{wait && <small>입고 대기</small>}</td>
-                  <td className="op-stock" data-title="현재 재고">{stock ? format(stock.stock) + " " + stock.item.data.unit : "—"}</td>
+                  <td className="op-stock" data-title="보유 수량">{stock ? format(stock.stock) + " " + stock.item.data.unit : "—"}</td>
                   <td className="op-qty" data-title="발주 수량">{line ? <input type="number" min={1} max={1000000} step={1} aria-label={entry.name + " 발주 수량"}
                     value={line.quantity} disabled={finished} onChange={e => change(line, { quantity: e.target.value })}/> : "—"}</td>
                   <td className="op-vendor" data-title="구입처">{line ? <><input aria-label={entry.name + " 구입처"} value={line.vendor} disabled={finished} maxLength={200}
@@ -261,7 +261,7 @@ export function OfficePurchaseForm({ snapshot, initialMode, initialItemId, busy,
               const stock = byId.get(line.itemId);
               return <fieldset key={line.id} disabled={finished} className="op-request-line"><legend>{label} 품목{finished && " · 저장 완료"}</legend>
                 <div className="op-request-item"><label className="si-field"><span>품명</span>{selectControl(line, label + " 품명")}</label>
-                  {createItem(line, label)}{stock && <small>현재 재고 {format(stock.stock)} {stock.item.data.unit}</small>}</div>
+                  {createItem(line, label)}{stock && <small>보유 수량 {format(stock.stock)} {stock.item.data.unit}</small>}</div>
                 <div className="op-numbers"><label className="si-field"><span>단가(원)</span><input type="number" min={0} step={1} aria-label={label + " 단가"} value={line.unitPrice} onChange={e => change(line, { unitPrice: e.target.value })}/></label>
                   <label className="si-field"><span>신청 수량{stock?.item.data.unit && " (" + stock.item.data.unit + ")"}</span><input type="number" min={1} max={1000000} step={1}
                     aria-label={label + " 신청 수량"} value={line.quantity} onChange={e => change(line, { quantity: e.target.value })}/></label>

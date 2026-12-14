@@ -18,6 +18,7 @@ test("searches all ledger pages, prints a selection across pages and exports the
   }
   await openInventoryReview(page);
   const ledger = page.locator(".si-stock-browser");
+  await ledger.getByRole("button", { name: "지출분류별", exact: true }).click();
   const group = ledger.locator(".si-stock-leaf").filter({ hasText: "소모품" });
   const rows = group.locator("tbody.si-stock-row");
   await expect(rows).toHaveCount(30);
@@ -30,7 +31,16 @@ test("searches all ledger pages, prints a selection across pages and exports the
   await expect(summary).toHaveAttribute("aria-controls", /^si-stock-detail-/);
   const id = await summary.getAttribute("aria-controls");
   await expect(page.locator("#" + id)).toBeVisible();
-  await ledger.getByRole("button", { name: "라벨 선택", exact: true }).click();
+  const more = ledger.getByRole("button", { name: "더보기", exact: true });
+  await more.click();
+  const exported = page.waitForEvent("download");
+  await ledger.getByRole("button", { name: "엑셀용 목록 내려받기" }).click();
+  const csv = await (await exported).createReadStream();
+  let data = "";
+  for await (const part of csv!) data += part.toString();
+  expect(data).toContain("추가 문구 60");
+  await more.click();
+  await ledger.getByRole("button", { name: "인쇄할 라벨 선택", exact: true }).click();
   await rows.first().getByRole("checkbox").check();
   await group.getByRole("button", { name: "다음", exact: true }).click();
   await expect(group.getByText("62종 중 31–60")).toBeVisible();
@@ -44,12 +54,6 @@ test("searches all ledger pages, prints a selection across pages and exports the
   await expect(rows.first()).toContainText(reviewNames[0]);
   await expect(rows.first().getByRole("checkbox")).toBeChecked();
   await search.fill("");
-  const exported = page.waitForEvent("download");
-  await ledger.getByRole("button", { name: "재고 목록 CSV" }).click();
-  const csv = await (await exported).createReadStream();
-  let data = "";
-  for await (const part of csv!) data += part.toString();
-  expect(data).toContain("추가 문구 60");
   await ledger.getByRole("button", { name: "선택 2종 인쇄" }).click();
   const dialog = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
   await expect(dialog.locator("tbody tr")).toHaveCount(2);
@@ -95,8 +99,9 @@ test("finds and reclassifies a product in the last category group page", async (
   }
   await openInventoryReview(page);
   const stock = page.locator(".si-stock-browser");
+  await stock.getByRole("button", { name: "지출분류별", exact: true }).click();
   await expect(stock.locator(".si-stock-gwan")).toHaveCount(12);
-  await stock.getByRole("tab", { name: "수정", exact: true }).click();
+  await stock.getByRole("button", { name: "정보 수정", exact: true }).click();
   await stock.getByRole("checkbox", { name: reviewNames[0] + " 선택", exact: true }).check();
   await stock.getByRole("combobox", { name: "옮길 분류", exact: true }).selectOption({ label: "분류18 › 1항 › 1목" });
   await stock.getByRole("button", { name: "분류 이동", exact: true }).click();

@@ -52,15 +52,15 @@ type DashboardProps = {
 export function StockDashboard({ rows, selected, onMetric, showLocations, onCloseLocations, onLocation }: DashboardProps) {
   const { counts, locations } = useMemo(() => stockOverview(rows), [rows]);
   return <>
-    <div className="si-stock-metrics" role="group" aria-label="재고 요약 · 사용 중인 물품 기준">
+    <div className="si-stock-metrics" role="group" aria-label="물품 요약 · 사용 중인 물품 기준">
       {(Object.keys(metricLabels) as Metric[]).map(key => <button key={key} type="button" className={"si-stock-metric metric-" + key} data-attention={counts[key] > 0}
         aria-pressed={selected === key} onClick={() => onMetric(key)}>
         <span>{metricLabels[key]}</span>
         <strong>{counts[key].toLocaleString("ko-KR")}<small>종</small></strong>
       </button>)}
     </div>
-    {showLocations && <InventoryDialog title="보관 위치별 재고 요약" onClose={onCloseLocations}>
-      <p className="si-help">사용 중인 물품을 위치별로 집계합니다. 잔량 부족은 수량이 있지만 최소 재고에 못 미치는 품목입니다.</p>
+    {showLocations && <InventoryDialog title="보관 위치별 물품 요약" onClose={onCloseLocations}>
+      <p className="si-help">사용 중인 물품을 위치별로 집계합니다. 잔량 부족은 수량이 있지만 최소 수량에 못 미치는 품목입니다.</p>
       {locations.length > 0 ? <div className="si-table-wrap si-stock-location-summary"><table>
         <thead><tr><th scope="col">보관 위치</th><th scope="col">사용 품목</th><th scope="col">품절</th><th scope="col">잔량 부족</th></tr></thead>
         <tbody>{locations.map(([location, group]) => <tr key={location}>
@@ -102,12 +102,12 @@ export function StockActivityDialog({ transactions, onViewHistory, onClose }: {
       </div> : <p className="si-activity-empty">이 기간에 입고·배부·대여한 전표가 없습니다.</p>}
     </div>
     {(totals.return > 0 || totals.adjust > 0) && <p className="si-activity-other">
-      반납 {totals.return.toLocaleString("ko-KR")}건 · 재고 정정 {totals.adjust.toLocaleString("ko-KR")}건
+      반납 {totals.return.toLocaleString("ko-KR")}건 · 수량 정정 {totals.adjust.toLocaleString("ko-KR")}건
     </p>}
     <details className="si-activity-days">
       <summary>날짜별 건수</summary>
-      <table aria-label="날짜별 입고·배부·대여·반납·재고 정정 전표 건수">
-        <thead><tr><th scope="col">처리일</th><th scope="col">입고</th><th scope="col">배부·대여</th><th scope="col">반납</th><th scope="col">재고 정정</th></tr></thead>
+      <table aria-label="날짜별 입고·배부·대여·반납·수량 정정 전표 건수">
+        <thead><tr><th scope="col">처리일</th><th scope="col">입고</th><th scope="col">배부·대여</th><th scope="col">반납</th><th scope="col">수량 정정</th></tr></thead>
         <tbody>{days.slice().reverse().map(day => <tr key={day.date}>
           <th scope="row">{day.purchase + day.issue + day.return + day.adjust > 0
             ? <button type="button" onClick={() => onViewHistory(day.date, day.date)} aria-label={day.date + " 전표 보기"}>{day.date}</button>

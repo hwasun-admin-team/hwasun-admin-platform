@@ -277,7 +277,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
     setVisibleCount(pageSize);
   }
   return <section id="si-quarterly" className="si-quarterly" aria-labelledby="si-quarterly-title">
-    <header className="si-quarterly-header"><h2 id="si-quarterly-title">{snapshot.auditPolicy ? "재고 검수" : "분기별 재고파악"}</h2>
+    <header className="si-quarterly-header"><h2 id="si-quarterly-title">{snapshot.auditPolicy ? "물품 검수" : "분기별 물품 검수"}</h2>
       <div className="si-audit-periods">
         {snapshot.auditPolicy && <label className="si-field"><span>검수 구분</span><select value={scope} disabled={scopeLocked}
           onChange={e => { setScope(e.target.value as AuditScope); setPastPeriod(""); resetView(); }}>
@@ -289,7 +289,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
             {periods.map(p => <option key={p} value={p}>{periodName(p)}{p === thisPeriod && scope === "quarter" ? " · 이번 분기" : ""}</option>)}
           </select></label>
       </div></header>
-    {!available ? <p className="si-notice" role="status">재고 검수 원장을 연결한 후 이용할 수 있습니다.</p> : <>
+    {!available ? <p className="si-notice" role="status">물품 검수 원장을 연결한 후 이용할 수 있습니다.</p> : <>
       {current && canWrite && snapshot.auditPolicy && <InventoryAuditScanner key={scope + ":" + period}
         busy={locked} paused={!!editingRow} location={locationTitle} onRead={scan} />}
       <p className="si-quarterly-message" ref={status} tabIndex={-1} role="status">{submitting ? "검수 내용을 저장하고 있습니다." : message}
@@ -329,7 +329,7 @@ export function InventoryQuarterlyWorkspace({ snapshot, canWrite, canExport, bus
         <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-quarterly-columns" />
       </div>
       <div id="si-quarterly-results" className="si-table-wrap" role="region" aria-label={scope === "quarter" ? "분기별 검수 표" : auditScopes[scope] + " 표"} tabIndex={0}>
-        <table className="si-stock-sheet si-audit-sheet" data-details={showDetails}><caption>{periodName(period)} 재고파악 {visible.length}종</caption>
+        <table className="si-stock-sheet si-audit-sheet" data-details={showDetails}><caption>{periodName(period)} 물품 검수 {visible.length}종</caption>
           <thead><tr><StockSheetHeadings columns={columns} /><th scope="col">검수 상태</th></tr></thead>
           {displayed.map(row => {
             const { item } = row, { unit } = item.data;

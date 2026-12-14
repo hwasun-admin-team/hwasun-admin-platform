@@ -265,14 +265,14 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
         {stale && <div role="alert">다른 담당자가 주문 기록을 변경했습니다. 최신 목록에서 물품을 다시 선택하세요.
           <button type="button" onClick={() => { setForm(null); setDialog(null); }}>최신 발주 목록</button></div>}
         {error && <p role="alert">{error}</p>}
-        <p className="si-help">저장한 발주서는 상세에서 복사해 거래처에 전달하세요. 재고는 입고 확정 시 반영됩니다.</p>
+        <p className="si-help">저장한 발주서는 상세에서 복사해 거래처에 전달하세요. 보유 수량은 입고 확정 시 반영됩니다.</p>
         <div className="si-actions"><button type="submit" className="si-primary" disabled={stale || !activeItem}>수정 저장</button></div>
         </fieldset>
       </form></InventoryDialog>}
     {closingRow && closing && writable && <InventoryDialog title="미입고 잔량 종결" onClose={() => setClosing(null)} closeDisabled={saving}>
       <p><b>{closingRow.itemName}</b> · {closingRow.order.vendor}</p>
       <p>발주 {count(closingRow.order.quantity, closingRow.unit)} 중 {count(closingRow.received, closingRow.unit)} 입고</p>
-      <p><strong>남은 {count(closingRow.remaining, closingRow.unit)}의 납품을 종료합니다.</strong> 현재 재고와 입고 내역을 유지하며, 종결 사유는 발주 이력에 남습니다.</p>
+      <p><strong>남은 {count(closingRow.remaining, closingRow.unit)}의 납품을 종료합니다.</strong> 보유 수량과 입고 내역을 유지하며, 종결 사유는 발주 이력에 남습니다.</p>
       {closingStale && <p role="alert">입고 수량이나 발주 내용이 변경됐습니다. 상세에서 최신 잔량을 확인하세요.</p>}
       <form onSubmit={event => { event.preventDefault(); void saveClosure(); }}>
         <label className="si-field"><span>종결 사유</span><textarea required maxLength={500} disabled={locked} value={closing.reason}

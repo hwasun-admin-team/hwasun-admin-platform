@@ -111,7 +111,7 @@ export function parseInventoryPaste(text: string): InventoryReceiptPreview {
   const preview = parseInventoryEvidenceText(filtered);
   if (!removed) return preview;
   const warnings = new Set(preview.warnings);
-  warnings.add("합계·배송비·할인·세액 행은 재고 품목에서 제외했습니다. 문서 합계와 단가의 의미는 원본에서 확인하세요.");
+  warnings.add("합계·배송비·할인·세액 행은 입고 품목에서 제외했습니다. 문서 합계와 단가의 의미는 원본에서 확인하세요.");
   if (Object.values(totals).some(values => values.size > 1)) warnings.add("서로 다른 합계 금액이 있어 자동으로 합치거나 하나를 선택하지 않았습니다.");
   const evidence: InventoryDocumentEvidence = {
     format: "receipt", documentAmount: null, itemAmount: null, taxAmount: null, shippingAmount: null, discountAmount: null,

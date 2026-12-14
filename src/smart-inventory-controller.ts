@@ -191,7 +191,7 @@ export class SmartInventoryController implements SmartInventoryPort {
       return;
     }
     const uncertain = mutation && this.pending !== null;
-    this.value = { ...this.value, phase: "unavailable", snapshot: null, dispatchRecovery: undefined, busy: false, resolving: false, lastCheckedAt: null, mutationOutcome: uncertain ? "uncertain" : this.value.mutationOutcome, pendingRequestId: this.pending?.id ?? null, message: error instanceof InventoryCloudError ? error.message : uncertain ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 먼저 확인하세요." : "물품 자료를 확인하지 못했습니다. 빈 재고로 표시하지 않습니다." };
+    this.value = { ...this.value, phase: "unavailable", snapshot: null, dispatchRecovery: undefined, busy: false, resolving: false, lastCheckedAt: null, mutationOutcome: uncertain ? "uncertain" : this.value.mutationOutcome, pendingRequestId: this.pending?.id ?? null, message: error instanceof InventoryCloudError ? error.message : uncertain ? "저장 결과를 확인하지 못했습니다. 같은 요청으로 먼저 확인하세요." : "물품 자료를 불러오지 못했습니다. 확인되지 않은 수량은 0으로 표시하지 않습니다." };
   }
 
   refresh(): Promise<boolean> {
@@ -246,7 +246,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     }
     const permissions = this.value.snapshot?.permissions;
     if (!this.pending && permissions?.receive === false && isInventoryRegistration(command)) {
-      this.value.message = "현재 계정의 재고 등록·입고 확정 권한을 확인해 주세요.";
+      this.value.message = "현재 계정의 물품 등록·입고 확정 권한을 확인해 주세요.";
       this.emit(); return false;
     }
     const receiving = permissions?.receive && (command.type === "receive" || command.type === "saveItem" && command.expectedRevision === 0);
@@ -402,7 +402,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     try {
       const result = await this.repository.resolve(scope, qr.kind, qr.value);
       if (!this.current(scope, token)) return null;
-      this.value.message = qr.kind === "item" ? "물품과 현재 재고를 확인했습니다." : "현재 유효한 수령인 QR을 확인했습니다.";
+      this.value.message = qr.kind === "item" ? "물품과 보유 수량을 확인했습니다." : "현재 유효한 수령인 QR을 확인했습니다.";
       return result;
     } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
     finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }
@@ -419,7 +419,7 @@ export class SmartInventoryController implements SmartInventoryPort {
     try {
       const result = await this.repository.lookupCode(scope, code);
       if (!this.current(scope, token)) return null;
-      this.value.message = mode === "stock" ? "" : result.kind === "unregistered" ? "미등록 코드입니다. 물품명·구분·수량을 검수한 뒤 입고를 확정하세요." : "코드와 현재 물품 재고를 확인했습니다.";
+      this.value.message = mode === "stock" ? "" : result.kind === "unregistered" ? "미등록 코드입니다. 물품명·구분·수량을 검수한 뒤 입고를 확정하세요." : "코드와 보유 수량을 확인했습니다.";
       return result;
     } catch (error) { if (this.current(scope, token)) this.failure(error, false); return null; }
     finally { if (this.current(scope, token)) { this.value.resolving = false; this.emit(); } this.drainInvalidation(); }

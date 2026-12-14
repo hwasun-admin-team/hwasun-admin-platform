@@ -99,7 +99,7 @@ it.each([
   ["40001", "close the outstanding order first", "conflict", "잔량을 종결한 뒤 새 발주"],
   ["40001", "order no longer current", "conflict", "현재 발주"],
   ["40001", "inventory order receipt exceeds ordered quantity", "conflict", "다른 작업자"],
-  ["23514", "inventory order receipt exceeds ordered quantity: PRIVATE", "invalid", "입력값·재고"],
+  ["23514", "inventory order receipt exceeds ordered quantity: PRIVATE", "invalid", "입력값·보유 수량"],
 ])("renders a safe inventory order message for %s %s", async (code, message, expectedCode, expectedText) => {
   const f = fixture();
   f.rpc.mockResolvedValueOnce({ data: null, error: { code, message } });

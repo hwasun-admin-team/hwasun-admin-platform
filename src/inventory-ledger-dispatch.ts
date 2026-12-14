@@ -42,7 +42,7 @@ export function inspectLedgerDispatch(snapshot: InventorySnapshot, draft: Ledger
     return { id: line.id, item, name, recipient, quantity, stock, issue };
   }).map(row => {
     const total = row.item ? totals.get(row.item.id) ?? 0 : 0;
-    return total > row.stock ? { ...row, issue: "이 물품의 배부 수량 합계가 현재 재고보다 많습니다." } : row;
+    return total > row.stock ? { ...row, issue: "이 물품의 배부 수량 합계가 보유 수량보다 많습니다." } : row;
   });
   const limit = snapshot.dispatchBatch ? maxLedgerDispatchLines : 1;
   const ready = rows.length > 0 && rows.length <= limit && rows.every(row => !row.issue && row.recipient);
