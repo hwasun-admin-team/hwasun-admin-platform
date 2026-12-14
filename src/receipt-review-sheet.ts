@@ -3,6 +3,7 @@ import { probeLabels, type InspectionLine, type inspectReceipt } from "./receipt
 
 export type SheetLine = Pick<InspectionLine, "name" | "spec" | "unit" | "quantity" | "unitPrice" | "reviewOriginal"> & {
   acquisitionDate: string; unitSuggested?: boolean; evidence?: InventoryLineEvidence;
+  fromGpt?: boolean; gptCaution?: boolean; gptCalculated?: string;
 };
 export type SheetInput = {
   fileId: string; filename: string; date: string; vendor: string; reference?: string;
@@ -54,7 +55,9 @@ export function receiptReviewSheet(input: SheetInput) {
   const rows = lines.map((line, index) => {
     const q = integer(line.quantity, 1, 1_000_000);
     const price = integer(line.unitPrice, 0, 10_000_000_000);
-    const pending = pendingCalculation.has(index);
+    const caution = line.fromGpt && line.gptCaution;
+    const calculated = line.fromGpt && line.gptCalculated && line.unitPrice === line.gptCalculated;
+    const pending = pendingCalculation.has(index) || (caution && (q === null || price === null));
     const amount = q === null || price === null || pending ? null : q * price;
     const evidence = line.evidence, source = evidence?.source;
     const original = evidence?.lineAmount;
@@ -64,8 +67,8 @@ export function receiptReviewSheet(input: SheetInput) {
     if (!line.name.trim()) check.add("물품명 확인");
     if (q === null) check.add("수량 확인");
     if (!line.unit.trim() || !saved && line.unitSuggested) check.add("단위 확인");
-    if (line.unitPrice.trim() && price === null) check.add("단가 확인");
-    if (original == null && (q === null || price === null)) check.add("금액 미기재");
+    if ((line.unitPrice.trim() || caution) && price === null) check.add("단가 확인");
+    if (original == null && (q === null || price === null)) check.add(caution ? "금액 확인" : "금액 미기재");
     if (amount !== null && !Number.isSafeInteger(amount)) check.add("금액 확인");
     else if (amount !== null && originalValid && amount !== original) check.add("원문 금액과 차이");
     if (!source) check.add("원문 위치 없음");
@@ -75,18 +78,19 @@ export function receiptReviewSheet(input: SheetInput) {
     }
     const changes = (["name", "spec", "quantity", "unit", "unitPrice"] as const).flatMap(field => {
       const from = line.reviewOriginal?.[field];
-      return from != null && from.trim() !== line[field].trim()
-        ? [fields[field] + " " + value(from) + " → " + value(line[field])] : [];
+      if (from == null || from.trim() === line[field].trim()) return [];
+      const previous = caution && !from.trim() && (field === "quantity" || field === "unitPrice") ? "미확인" : value(from);
+      return [fields[field] + " " + previous + " → " + value(line[field])];
     });
     return {
       position: index + 1,
       source: source ? [source.sheet, source.page && source.page + "쪽", "원문 " + source.row + "행",
         source.printedNumber && "연번 " + source.printedNumber].filter(Boolean).join(" · ") : "미연결",
       code: value(evidence?.productCode), name: value(line.name), spec: value(line.spec),
-      quantity: amountText(line.quantity, q) + (q !== null && line.unit.trim() ? " " + line.unit.trim() : ""),
-      price: amountText(line.unitPrice, price),
+      quantity: caution && q === null ? "확인 필요" : amountText(line.quantity, q) + (q !== null && line.unit.trim() ? " " + line.unit.trim() : ""),
+      price: caution && price === null ? "확인 필요" : amountText(line.unitPrice, price) + (calculated ? " (계산)" : ""),
       total: pending ? "확인 전" : amount === null ? missing : Number.isSafeInteger(amount) ? number.format(amount) : "확인 필요",
-      original: original == null ? missing : originalValid ? number.format(original) : "확인 필요",
+      original: original == null ? caution ? "확인 필요" : missing : originalValid ? number.format(original) : "확인 필요",
       date: line.acquisitionDate && line.acquisitionDate !== input.date ? line.acquisitionDate : "",
       check: [...check], changes, held: held.has(index),
     };
