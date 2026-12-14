@@ -722,6 +722,7 @@ for (const [viewport, mobile] of [
       await page.locator("#si-tab-stock").click();
       const search = page.locator("#si-stock-search");
       await search.fill("SYNTHETIC_FIRST_OTHER");
+      await page.locator("#si-panel-stock").getByRole("button", { name: "더보기", exact: true }).click();
       await page.locator("#si-stock-lookup-open").click();
       const dialog = page.getByRole("dialog", { name: "QR·바코드 등록 확인", exact: true });
       const input = dialog.locator("#si-stock-lookup-code");
@@ -800,11 +801,11 @@ for (const [viewport, mobile] of [
       await expect(row).toContainText(/2026[.\-/년 ]+11[.\-/월 ]+13/);
       await expect(row).toContainText("5 개");
       await page.screenshot({
-        path: `/tmp/inventory-field-inspection-${viewport}.png`,
+        path: test.info().outputPath(`inventory-field-inspection-${viewport}.png`),
         fullPage: true,
       });
       await page.getByRole("button", { name: "간편 실물 확인", exact: true }).click();
-      await page.getByRole("button", { name: "연간·수시 재고 검수 열기", exact: true }).click();
+      await page.getByRole("button", { name: "연간·수시 물품 검수 열기", exact: true }).click();
       await expect(page.locator("#si-tab-quarterly")).toHaveAttribute("aria-selected", "true");
       expect(api.attempts).toHaveLength(1);
       api.noUnexpected();
@@ -1004,6 +1005,7 @@ for (const [viewport, mobile] of [
       expect(await readInventorySheetCodes(await downloadedBytes(await reprint))).toEqual([rack]);
       await page.getByRole("dialog").getByRole("button", { name: /닫기$/ }).click();
       await page.locator("#si-tab-stock").click();
+      await page.locator("#si-panel-stock").getByRole("button", { name: "더보기", exact: true }).click();
       await page.locator("#si-stock-lookup-open").click();
       const lookup = page.locator("#si-stock-lookup-code");
       const result = page.locator("#si-stock-lookup-result");
@@ -1493,7 +1495,7 @@ for (const [viewport, mobile] of [
       await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await chooseProject(page, projects.second);
-      await expect(page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "물품 라벨 인쇄", exact: true })).toHaveAttribute("aria-selected", "true");
       // Back preserves the label screen. Confirm the selected institution's inventory is mounted before checking
       // that the previous institution's data and unsaved label were cleared.
       await expect(page.locator("#operations-inventory")).toContainText(

@@ -128,7 +128,7 @@ describe("inventory stock browser", () => {
     expect(products.map(product => product.물품명)).toEqual(["가위", "색연필", "종이"]);
     expect(products[0]["최근 입고 단가"]).toBeNull();
     expect(products[1]).toMatchObject({ 연번: 11, 고유번호: "26110011", 등록일: "2026-11-02", "최근 입고 단가": 0,
-      "현재 재고": 2, "최소 재고": 3, "최소 재고 부족분": 1 });
+      "보유 수량": 2, "최소 수량": 3, "최소 수량 부족분": 1 });
     expect(products[2]).toMatchObject({ 관: "", 항: "", 목: "문구·사무용품" });
   });
   it("includes an archived item's balance when requested without treating it as a reorder candidate", () => {
@@ -137,7 +137,7 @@ describe("inventory stock browser", () => {
     row.item.data.notes = "합성 내부 메모";
     const [header, line] = stockExportRows([row]);
     expect(line[header.indexOf("사용 상태")]).toBe("보관 이력");
-    expect(line[header.indexOf("최소 재고 부족분")]).toBeNull();
+    expect(line[header.indexOf("최소 수량 부족분")]).toBeNull();
     expect(line).not.toContain(row.item.data.notes);
   });
 });

@@ -98,14 +98,14 @@ export function InventoryShortageWorkspace({ snapshot, canWrite, busy, onConfirm
     finally { inFlight.current = false; setSaving(false); }
   }
   return <section id="si-shortage" className="si-shortage" aria-labelledby="si-shortage-title">
-    <header><h2 id="si-shortage-title">부족 재고와 추가 주문</h2>
-      <p>현재 최소 재고와 날짜별 입출고를 기준으로 최근 품절·부족해진 물품을 먼저 표시합니다.</p></header>
+    <header><h2 id="si-shortage-title">수량 부족과 추가 주문</h2>
+      <p>최소 수량과 날짜별 입출고를 기준으로 최근 품절·부족해진 물품을 먼저 표시합니다.</p></header>
     <div className="si-shortage-filters">
       <label className="si-field"><span>물품 찾기</span><input type="search" id="si-shortage-search" value={query} placeholder="품명·상품 번호·위치·메모"
         onChange={e => { setQuery(e.target.value); setLimit(changesPerPage); }} /></label>
       <label className="si-field"><span>표시할 물품</span><select value={view} id="si-shortage-view"
         onChange={e => { setView(e.target.value as typeof view); setLimit(changesPerPage); }}>
-        <option value="current">현재 부족 재고 ({current.length}종)</option><option value="saved">지난 주문 기록 ({saved.length}종)</option>
+        <option value="current">수량 부족 ({current.length}종)</option><option value="saved">지난 주문 기록 ({saved.length}종)</option>
       </select></label>
     </div>
     <div role="status" className="si-shortage-message">{message}</div>

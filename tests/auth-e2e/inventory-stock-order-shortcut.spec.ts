@@ -13,7 +13,7 @@ test("a shortage opens a preselected order and subsequently its existing order d
   state.reorderIntents.push({ itemId: reviewItems[0], revision: 1, at: "2026-11-19T08:12:00Z", actorId: actors.a,
     status: "planned", note: "다음 수업 준비" });
   await openInventoryReview(page);
-  const dashboard = page.getByRole("group", { name: "재고 요약 · 사용 중인 물품 기준" });
+  const dashboard = page.getByRole("group", { name: "물품 요약 · 사용 중인 물품 기준" });
   await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
   await page.getByRole("button", { name: "발주 작성", exact: true }).click();
   const draft = page.getByRole("dialog", { name: "발주 등록", exact: true });
@@ -189,7 +189,7 @@ test("a reader can open the existing stockout order but cannot start an order fr
     note: encodeInventoryOrder({ id: "993a4966-327c-4503-9d92-08e3375ea212", itemId: reviewItems[2], vendor: "합성 공급처",
       quantity: 1, orderedOn: "2026-11-19", dueOn: "", memo: "" }) });
   await openInventoryReview(page);
-  const dashboard = page.getByRole("group", { name: "재고 요약 · 사용 중인 물품 기준" });
+  const dashboard = page.getByRole("group", { name: "물품 요약 · 사용 중인 물품 기준" });
   await dashboard.getByRole("button", { name: /잔량 부족/ }).click();
   await expect(page.getByRole("button", { name: "발주 작성", exact: true })).toHaveCount(0);
   await dashboard.getByRole("button", { name: /품절/ }).click();
@@ -247,7 +247,7 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await expect(outgoing).toContainText(/3\s*개/);
   await expect(outgoing).not.toContainText(reviewNames[1]);
   await expect(changes).not.toContainText(reviewNames[2]);
-  const shortages = page.getByRole("region", { name: "재고 부족" });
+  const shortages = page.getByRole("region", { name: "수량 부족" });
   await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[0]) })).toBeVisible();
   await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[1]) })).toBeVisible();
   await expect(shortages).not.toContainText(reviewNames[2]);
@@ -259,8 +259,8 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
   await changes.getByRole("button", { name: "전체 전표" }).click();
   await expect(page.getByRole("tab", { name: "최근 입출고", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "재고 인쇄(라벨링)", exact: true }).click();
-  const labels = page.getByRole("tabpanel", { name: "재고 인쇄(라벨링)", exact: true });
+  await page.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
+  const labels = page.getByRole("tabpanel", { name: "물품 라벨 인쇄", exact: true });
   await labels.getByRole("checkbox", { name: reviewNames[1] + " 라벨 선택" }).check();
   await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
   await shortages.getByRole("button", { name: new RegExp(reviewNames[0]) }).click();

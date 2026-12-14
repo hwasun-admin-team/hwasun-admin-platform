@@ -107,7 +107,7 @@ test("an inventory tab outside intake ignores pasted receipts", async ({ page })
     return tab.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
   });
   expect(accepted).toBe(true);
-  await page.getByRole("tab", { name: "재고 등록", exact: true }).click();
+  await page.getByRole("tab", { name: "물품 등록", exact: true }).click();
   await expect(page.getByRole("button", { name: "문서 파일 선택", exact: true })).toBeVisible();
   await expect(page.locator(".si-evidence-select")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.reads)).toEqual([]);

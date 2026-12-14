@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates } from "../src/inventory-journal";
+import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates, journalKinds } from "../src/inventory-journal";
 import { inventoryCsv } from "../src/inventory-csv";
 import { actor, at, itemId, itemRecord, learnerId, movementId, purchaseId, snapshot } from "./smart-inventory-fixtures";
 
@@ -35,6 +35,22 @@ it("keeps the pack name searchable, unknown prices distinct from zero, and corre
   const hiddenCsv = inventoryCsv(journalCsvRows(inventoryJournal(s, false)));
   expect(hiddenCsv).toContain("수령인 확인 범위 밖");
   expect(hiddenCsv).not.toContain("합성 수령인");
+});
+
+it("shows a shared quantity adjustment in the journal and CSV without changing its stored kind", () => {
+  const data = snapshot();
+  data.operations.items = [itemRecord()];
+  data.transactions = [{ entity: "movement", voided: false, record: {
+    id: movementId, revision: 1, updatedBy: actor, updatedAt: at,
+    data: { itemId, date: "2026-11-12", kind: "adjust", learnerId: null, quantity: 2, reason: "합성 실사" },
+  } }];
+  const [row] = inventoryJournal(data);
+  expect(row).toMatchObject({ kind: "adjust", party: "공용 물품 처리" });
+  expect(journalKinds.adjust).toBe("수량 정정");
+  const [header, entry] = journalCsvRows([row]);
+  expect(entry[header.indexOf("구분")]).toBe("수량 정정");
+  expect(entry[header.indexOf("거래처·수령인")]).toBe("공용 물품 처리");
+  expect(entry[header.indexOf("전표번호")]).toBe(movementId);
 });
 
 it("uses inclusive Seoul civil dates across year and leap month boundaries", () => {

@@ -6,7 +6,7 @@ export const stockDate = new Intl.DateTimeFormat("sv-SE", {
 });
 
 export function stockExportRows(items: readonly StockItem[], includePurposes = false) {
-  const header = ["연번", "고유번호", "물품명", "규격", "단위", "현재 재고", "최소 재고", "최소 재고 부족분",
+  const header = ["연번", "고유번호", "물품명", "규격", "단위", "보유 수량", "최소 수량", "최소 수량 부족분",
     "보관 위치", "관", "항", "목", "최근 입고 단가", "등록일", "최근 입출고일", "사용 상태"];
   if (includePurposes) header.push("용도분류", "등록 구분");
   return [header, ...items.map(row => {

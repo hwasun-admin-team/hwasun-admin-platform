@@ -539,7 +539,7 @@ describe("physical inventory label PDFs", () => {
     const { task, pdf } = await openedPDF(await generateInventoryLabelPDF({ ...item, quantity: 0, quantityType: "stock", acquiredOn: null }, { fontBytes, layout: "detail" }));
     try {
       const text = (await (await pdf.getPage(1)).getTextContent()).items.map(v => "str" in v ? v.str : "").join("");
-      expect(text).toContain("인쇄 시 재고"); expect(text).toContain("0 상자"); expect(text).toMatch(/취득일\s+미확인/u);
+      expect(text).toContain("인쇄 시 보유 수량"); expect(text).toContain("0 상자"); expect(text).toMatch(/취득일\s+미확인/u);
     } finally { await task.destroy(); }
   }, 30_000);
 
