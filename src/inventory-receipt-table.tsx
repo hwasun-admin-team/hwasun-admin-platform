@@ -7,6 +7,7 @@ import {
 import "./inventory-receipt-table.css";
 
 type ReceiptRow = {
+  fromGpt?: boolean;
   key: string; itemId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string;
   location: string; category: string; unitSuggested?: boolean; specNotPrinted?: boolean; evidence?: InventoryLineEvidence;
 };
@@ -61,7 +62,7 @@ function RowAmount({ line }: { line: ReceiptRow }) {
   const matchesSupply = differs && total === line.evidence?.supplyAmount;
   return <div className="si-sheet-total">
     <strong>{total !== null ? won(total) : product === null ? "계산 대기" : "계산 확인"}</strong>
-    {original !== null ? <small>원문 {won(original)}</small>
+    {original !== null ? <small>{line.fromGpt ? "GPT" : "원문"} {won(original)}</small>
       : receiptValueUnread(line.evidence, "lineAmount", original) && <small className="si-receipt-unread">원문 금액을 읽지 못함</small>}
     {differs && <small className={matchesSupply ? undefined : "si-sheet-difference"}>
       {matchesSupply ? "공급가액 일치" : "차이 " + won(Math.abs(total - original))}
