@@ -74,6 +74,17 @@ export function createWorkflowDotPlansApi(client: SupabaseClient, scope: SharedD
       after = page[page.length - 1].id;
     }
   }
+  // Calendar and inbox mount together. Share only this synchronous read within
+  // one scoped API. A later refresh must start fresh even if the first RPC is slow.
+  let currentRead: Promise<WorkflowDotPlan[]> | undefined;
+  function mine() {
+    if (!active()) return list("mine");
+    if (currentRead) return currentRead;
+    const request = list("mine");
+    currentRead = request;
+    queueMicrotask(() => { currentRead = undefined; });
+    return request;
+  }
   async function get(id: string) {
     const rows = await list("one", null, uuid(id));
     if (!rows.length) throw new SharedDutyError("access", "협조 배정 또는 업무 권한이 변경되어 이 점 업무를 열 수 없습니다.");
@@ -90,7 +101,7 @@ export function createWorkflowDotPlansApi(client: SupabaseClient, scope: SharedD
   const identity = (p: WorkflowDotPlan) => ({ id: p.id, expectedRevision: p.revision });
   return {
     access: files.access,
-    byCase: (id: string) => list("case", uuid(id)), calendar: () => list("calendar"), mine: () => list("mine"), get,
+    byCase: (id: string) => list("case", uuid(id)), calendar: () => list("calendar"), mine, get,
     save: (input: WorkflowDotPlanInput) => command({ ...input, op: "save" }),
     setDone: (plan: WorkflowDotPlan, done: boolean) => command({ op: "setDone", ...identity(plan), done }),
     cancel: (plan: WorkflowDotPlan) => command({ op: "cancel", ...identity(plan) }),
