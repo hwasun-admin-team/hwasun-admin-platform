@@ -31,7 +31,8 @@ import { splitReceiptSourceTables } from "./receipt-source-selection";
 import { inventoryPackageConflict, inventoryPackageName } from "./inventory-package-name";
 import { categoryProposal, prepareInventoryIntakePreview, receiptNameBeforeSpecEdit, receiptPackageDiffers, receiptSkuKey } from "./inventory-intake-proposals";
 import { downloadInventoryLabelsPDF, downloadRecipientQrPDF, validateInventoryLabelCode, inventoryRackItems, maxInventoryPrintItems, productLabelTotal, rackLabelsPerPage, productLabelsPerPage, type InventoryLabelLayout, type InventoryLabelInput } from "./inventory-label-pdf";
-import { ReceiptGptPanel } from "./receipt-gpt-panel";
+import { ReceiptGptNotices, ReceiptGptPanel } from "./receipt-gpt-panel";
+import type { GptReview } from "./receipt-gpt-import";
 import { GptAmounts } from "./receipt-gpt-amounts";
 import { gptDifference, readGptTable, type GptSummary } from "./receipt-gpt-review";
 import { parseInventoryPaste } from "./inventory-paste-intake";
@@ -139,6 +140,7 @@ type ReceiptLine = {
   nameBeforeSpecEdit?: string;
   fromGpt?: boolean;
   gptCalculated?: string;
+  gptCaution?: boolean;
   vendorSource?: ReceiptVendorLine;
   rememberLink?: { vendor: string; itemId: string };
   reviewOriginal?: { name: string; spec: string; unit?: string; quantity?: string; unitPrice?: string; amount?: string };
@@ -146,6 +148,8 @@ type ReceiptLine = {
   evidence?: InventoryLineEvidence;
 };
 export type ReceiveDraft = {
+  // Local to this draft and its in-memory undo copy. Not part of receiptPreview or receive commands.
+  gptReview?: GptReview;
   pendingGptSignature?: string;
   gptSummary?: GptSummary;
   linkedOrder?: InventoryOrderReceiptTarget;
@@ -156,6 +160,10 @@ export type ReceiveDraft = {
   lines: ReceiptLine[]; confirmed: boolean; warnings: string[]; rawText: string;
   evidence?: InventoryDocumentEvidence;
 };
+const gptReviewMessage = "붙여넣은 표의 주의 사항을 원본과 대조하세요.";
+function reviewVersion(draft: ReceiveDraft) {
+  return JSON.stringify(draft.lines.map(line => [line.key, line.itemId, line.name, line.spec, line.quantity, line.unit, line.unitPrice, line.evidence?.lineAmount]));
+}
 type EvidenceStatus = "attached" | "queued" | "reading" | "ready" | "error" | "saved";
 const evidenceStatusLabels: Record<EvidenceStatus, string> = { attached: "원본 연결", queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
 type EvidenceDocument = {
@@ -681,6 +689,10 @@ export class SmartInventoryWorkspace {
   }
   receiptIssues(sourceChecks = this.scannedReceiptChecks(), snapshot = this.snapshot(), exceptions = this.receiptExceptions(snapshot)) {
     const issues: InventoryReceiptIssue[] = validateInventoryReceiptPreview(this.receiptPreview());
+    const draft = this.ui.receive;
+    if (draft.gptReview && draft.gptReview.checkedFor !== reviewVersion(draft)) {
+      issues.push({ row: null, field: "lines", message: gptReviewMessage });
+    }
     this.ui.receive.lines.forEach((line, row) => {
       if (line.expiresOn && !opsDate(line.expiresOn)) issues.push({ row, field: "expiresOn", message: "소비기한을 1900년부터 2200년 사이의 날짜로 입력하세요." });
     });
@@ -1302,9 +1314,10 @@ export class SmartInventoryWorkspace {
     if (doc?.regionResult || doc?.pendingCells?.length || doc?.sourceGrid?.groups.some(group => group.pending)) {
       throw new Error("원문 표나 영역의 미반영 값을 먼저 적용하거나 취소하세요.");
     }
-    const { preview, summary } = readGptTable(text);
+    const { preview: { gptNotices, ...preview }, summary } = readGptTable(text);
     const signature = JSON.stringify(preview.lines.map(line => [line.name, line.spec, line.quantity, line.unit, line.unitPrice, line.evidence?.lineAmount]));
-    if ((doc?.gptApplied ?? current.pendingGptSignature) === signature && current.lines.some(line => line.fromGpt)) {
+    if ((doc?.gptApplied ?? current.pendingGptSignature) === signature && current.lines.some(line => line.fromGpt) &&
+        JSON.stringify(current.gptReview?.notices) === JSON.stringify(gptNotices)) {
       if (Object.keys(summary).length > 1) current.gptSummary = summary;
       current.confirmed = false;
       if (doc) delete doc.gptInput;
@@ -1314,11 +1327,13 @@ export class SmartInventoryWorkspace {
       return true;
     }
     const prepared = this.draftFromPreview(preview, current, doc?.file ?? null, true);
+    if (gptNotices) prepared.gptReview = { notices: gptNotices };
     const replacing = current.lines.some(line => !!(line.name || line.spec || line.quantity || line.raw ||
       line.category || line.location || line.unitPrice || line.expiresOn || line.itemId || line.unit !== "개")) ||
       !!doc?.cellMarks?.length || !!doc?.tableRegions || !!doc?.sourceGrid || !!doc?.gptApplied || !!this.ui.sheet.trim();
     if (replacing && !window.confirm((doc?.file.name ?? "현재 검수표") + "의 기존 품목과 영역 표시를 GPT 표 " + prepared.lines.length +
-        "행으로 바꿀까요? 입고일과 거래처, 증빙번호, 메모는 유지합니다.")) return false;
+        "행으로 바꿀까요? " + (current.gptReview || gptNotices ? "주의 사항도 새 표 기준으로 바뀝니다. " : "") +
+        "입고일과 거래처, 증빙번호, 메모는 유지합니다.")) return false;
     // Preserve the document and its upload identity. Only the reviewed rows
     // change. Pasted rows never inherit OCR boxes, confidence or cell decisions.
     if (replacing && doc && !doc.reviewCopy) doc.reviewCopy = this.evidenceSnapshot(doc);
@@ -1334,6 +1349,7 @@ export class SmartInventoryWorkspace {
     prepared.lines.forEach((line, index) => {
       line.acquisitionDate ||= prepared.date;
       line.fromGpt = true;
+      if (gptNotices?.some(note => note.row === null || note.row === index + 1)) line.gptCaution = true;
       if (line.evidence?.unitPriceSource === "derived" && line.unitPrice) {
         line.gptCalculated = line.unitPrice;
         if (line.reviewOriginal) line.reviewOriginal.unitPrice = "";
@@ -1580,6 +1596,7 @@ export class SmartInventoryWorkspace {
       if (!currentRows.length) {
         draft.evidence = prepared.evidence;
         delete draft.gptSummary;
+        delete draft.gptReview;
         delete document.gptApplied;
       }
       if (draft.evidence) {
@@ -1918,7 +1935,7 @@ export class SmartInventoryWorkspace {
       else if (context.kind === "quickReceive") { this.nameDictation.dispose(); this.ui.field.quick = initialInventoryFieldUI().quick; }
       else {
         const document = this.ui.documents.find(row => row.id === this.ui.activeDocumentId);
-        if (document) { document.draft = this.ui.receive; document.status = "saved"; delete document.reviewCopy; delete document.gptApplied; delete document.gptInput; document.savedLabels = context.labels; document.message = "서버에서 입고 저장을 확인했습니다."; document.baseline = JSON.stringify(document.draft); }
+        if (document) { document.draft = this.ui.receive; document.status = "saved"; delete document.reviewCopy; delete document.gptApplied; delete document.gptInput; delete document.draft.gptReview; document.savedLabels = context.labels; document.message = "서버에서 입고 저장을 확인했습니다."; document.baseline = JSON.stringify(document.draft); }
         else { this.ui.manualReceive = null; this.ui.manualSheet = ""; }
         this.ui.activeDocumentId = null; this.ui.receive = this.ui.manualReceive ?? newReceive(); this.ui.file = null; this.ui.sheet = this.ui.manualSheet;
         this.ui.intakeStage = receiveHasInput(this.ui.receive) ? "review" : "upload";
@@ -3060,7 +3077,9 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
       onClick={() => void w.recognize()}>이 원본을 사이트 OCR로 읽기</button>}
   </div>;
   return <>
+    {preparing && !original && upload}
     {preparing && <section className="si-gpt-start" aria-label="GPT로 증빙 준비">
+      <strong>선택 사항 · GPT로 작성한 표 가져오기</strong>
       {gptPanel}
       {chooser}
     </section>}
@@ -3081,7 +3100,6 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
       </li>)}</ul>
     </section>}
     {preparing && sourceTools}
-    {preparing && !original && upload}
     {(!preparing || d.documents.length > 0) && <details className="si-evidence-manager" open={d.documents.length > 1 || !!d.readingDocumentId || active?.status === "error" || undefined}>
       <summary>증빙 파일 관리</summary>
       {(!preparing || !!original) && upload}
@@ -3436,7 +3454,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     ? reviewIssues.find(issue => issue.field === "name") ?? reviewIssues[0] : undefined;
   // Keep a shortcut to the next empty stock cell even when entry can wait until confirmation.
   const firstIssue = blockingIssue ?? (stage === "review" && !w.activeDocumentSaved() ? issues[0] : undefined);
-  const issueTarget = firstIssue?.row != null
+  const issueTarget = firstIssue?.message === gptReviewMessage ? "si-gpt-reviewed" : firstIssue?.row != null
     ? firstIssue.field === "lines" ? "si-receipt-probes" : "si-line-" + r.lines[firstIssue.row].key + "-" + (firstIssue.field === "date" ? "acquisitionDate" : firstIssue.field)
     : "oi-purchase-" + firstIssue?.field;
   const sourceCheckId = firstIssue?.row != null && firstIssue.field === "spec" && !r.lines[firstIssue.row].spec.trim()
@@ -3585,7 +3603,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   const missingItems = photographic ? "품목표를 다시 읽거나 물품명이 보이는 다른 증빙을 확인하세요." :
     "증빙에서 품목을 읽거나 검수표에 물품명을 입력한 뒤 진행하세요.";
   const reviewBlocked = w.evidenceBlockReason() ||
-    (activeDocument?.status === "attached" ? "ChatGPT에서 코드를 복사하고 결과를 가져오세요." : "") ||
+    (activeDocument?.status === "attached" ? "이 원본을 사이트에서 읽거나 GPT 표를 적용하세요." : "") ||
     (stage === "upload" && w.ui.pendingEvidenceOrderId ? "이 발주에 연결할 증빙 파일을 먼저 추가하세요." : "") ||
     (stage === "upload" && !r.lines.some(line => line.name.trim() || line.evidence) &&
       activeDocument?.status !== "ready" && activeDocument?.status !== "error" && activeDocument?.status !== "saved" ? missingItems : "");
@@ -3770,7 +3788,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     <h2>재고 등록</h2>
     <IntakeSteps stage={stage} blockStage={blockStage} onSelect={openStage} />
     {stage === "upload" && <p className="si-intake-hint">{reviewBlocked === missingItems
-      ? "GPT 판독 요청을 누르면 작업요청서가 복사되고 ChatGPT가 열립니다."
+      ? "증빙을 선택하면 사이트에서 품목을 읽습니다. 입고 확정 전에는 재고가 바뀌지 않습니다."
       : reviewBlocked || "증빙을 추가하거나 기존 검수표로 돌아가세요."}</p>}
     {reviewCaption && <p className="si-read-status" role="status" aria-label="문서 판독·검수 상태">
       {activeDocument?.regionResult ? "2차 선택 영역 재판독 완료 · 적용할 품목을 확인하세요." : reviewCaption}
@@ -3785,6 +3803,12 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         </div>}
     </div> : <>
       {!scanning && evidenceInput}
+      {stage === "review" && !scanning && r.gptReview && <ReceiptGptNotices notices={r.gptReview.notices}
+        disabled={locked || !activeDocument?.gptApplied} checked={r.gptReview.checkedFor === reviewVersion(r)}
+        onCheck={checked => {
+          if (!metadataCurrent() || !activeDocument?.gptApplied || !r.gptReview) return;
+          w.change(() => { if (r.gptReview) r.gptReview.checkedFor = checked ? reviewVersion(r) : undefined; });
+        }} />}
       {!scanning && orderPicker}
       {stage === "confirm" && w.activeDocumentSaved()
         ? activeDocument?.savedLabels?.length

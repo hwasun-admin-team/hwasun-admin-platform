@@ -1,5 +1,5 @@
 import type { InventoryLineEvidence, InventoryReceiptPreview } from "./inventory-receipt";
-import { parseGptReceiptRows } from "./receipt-gpt-import";
+import { parseGptReceiptRows, type GptPreview } from "./receipt-gpt-import";
 import { assessReceiptPreview } from "./receipt-review-quality";
 
 // Optional figures copied by the reader, never PDF/OCR facts or ledger fields.
@@ -44,14 +44,15 @@ function freightRisk(summary: GptSummary, preview: InventoryReceiptPreview) {
   if (includesFee || sum === payment && items != null && sum !== items) return paymentUnclear;
 }
 
-function fillMissingPrices(preview: InventoryReceiptPreview, missingPrices: Set<number>, summary: GptSummary) {
+function fillMissingPrices(preview: GptPreview, missingPrices: Set<number>, summary: GptSummary) {
   const notes = new Set<string>();
-  for (const line of preview.lines) {
+  for (const [index, line] of preview.lines.entries()) {
     const evidence = line.evidence;
     if (line.unitPrice != null || evidence?.unitPriceSource !== "missing") continue;
     const price = exactUnitPrice(line.quantity, evidence.lineAmount);
     if (price == null) continue;
-    const hold = summary.priceHold || (!missingPrices.has(evidence.source.row) && priceUnclear);
+    const disputed = preview.gptNotices?.some(note => note.row === null || note.row === index + 1);
+    const hold = summary.priceHold || ((disputed || !missingPrices.has(evidence.source.row)) && priceUnclear);
     if (hold) {
       evidence.warnings.push(hold);
       notes.add(hold);
@@ -150,14 +151,14 @@ export function gptChecks(summary: GptSummary, pasted: number | null, currentCou
 }
 
 type PriceLine = {
-  fromGpt?: boolean; quantity: string; unitPrice: string; evidence?: InventoryLineEvidence;
+  fromGpt?: boolean; gptCaution?: boolean; quantity: string; unitPrice: string; evidence?: InventoryLineEvidence;
   reviewOriginal?: { quantity?: string; unitPrice?: string; amount?: string };
 };
 
 /** Only suggest exact whole-won values from unchanged, positive pasted figures. */
 export function gptPriceProposal(line: PriceLine) {
   const source = line.reviewOriginal, amount = line.evidence?.lineAmount, quantity = Number(line.quantity);
-  if (!line.fromGpt || line.unitPrice !== "" || source?.unitPrice !== "" || line.evidence?.unitPriceSource !== "missing" ||
+  if (line.gptCaution || !line.fromGpt || line.unitPrice !== "" || source?.unitPrice !== "" || line.evidence?.unitPriceSource !== "missing" ||
       source.quantity !== line.quantity || source.amount !== String(amount) ||
       line.evidence.warnings.some(note => holdReasons.has(note))) return null;
   return exactUnitPrice(quantity, amount);
