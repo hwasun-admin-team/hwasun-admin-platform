@@ -1,3 +1,4 @@
+import type { StatementPage } from "./receipt-ruled-statement";
 import { comparePdfNames } from "./receipt-pdf-check";
 import { attachReceiptRowRegions, locateReceiptTableRows } from "./receipt-row-regions";
 import { mappedReceiptLines, suggestedRegionSelection } from "./receipt-source-selection";
@@ -200,6 +201,17 @@ function receiptPreview(text: string, tables: InventoryEvidenceTable[], filename
 }
 
 function previewFromRecognition(recognized: ReceiptDraft, filename: string, page?: number): InventoryReceiptPreview {
+  const first = recognized.layoutPages?.[0];
+  if (!page && first && recognized.layoutPages?.length === 1 && "statementTable" in first) {
+    const table = (first as StatementPage).statementTable;
+    const preview = withSource([table], () => parseInventoryEvidenceTables([table], { filename, format: "table" }));
+    for (const line of preview.lines) {
+      const source = line.evidence?.source;
+      if (source) source.region = table.rows.find(row => row.row === source.row)?.region;
+    }
+    preview.ocrReview = assessReceiptPreview(preview);
+    return preview;
+  }
   if (!recognized.rawText.trim() && !recognized.layoutPages?.length) {
     const preview = adaptReceiptDraft(recognized);
     preview.ocrReview = assessReceiptPreview(preview);
