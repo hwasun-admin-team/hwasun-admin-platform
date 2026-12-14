@@ -4087,6 +4087,10 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     return () => { document.title = previous; w.stopCamera(false); };
   }, [w]);
   useEffect(() => {
+    if (d.stage === "recipient" && d.cameraActive && window.matchMedia("(max-width: 640px)").matches) {
+      scanEntry.current?.scrollIntoView({ block: "start" });
+      return;
+    }
     if (alignedScanner.current || (!d.cameraActive && !d.cameraFailed)) return;
     alignedScanner.current = true;
     const tabs = document.getElementById("si-tab-scan")?.closest<HTMLElement>(".si-tabs");
@@ -4095,7 +4099,7 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
     if (tabs && list && panel && list.scrollWidth > list.clientWidth && panel.getBoundingClientRect().top > window.innerHeight / 4) {
       tabs.scrollIntoView({ block: "start" });
     }
-  }, [d.cameraActive, d.cameraFailed]);
+  }, [d.stage, d.cameraActive, d.cameraFailed]);
   useEffect(() => {
     if (!permission) {
       setManual(false);
@@ -4161,8 +4165,8 @@ function ScanPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot 
       </div>
       {(d.stage === "item" || d.stage === "recipient") && <>
         {ledgerRecipientScan && <p className="si-scan-mini">수령인 QR을 읽으면 배부 목록에 수령인이 지정됩니다.</p>}
-        {d.stage === "recipient" && d.item && <div className="si-scan-mini"><b>{inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</b>
-          <span>{d.quantity} {d.item.item.data.unit} · 수령인 QR을 읽으면 즉시 배부가 확정됩니다.</span></div>}
+        {!ledger && d.stage === "recipient" && d.item && <div className="si-scan-mini" role="status"><b>{inventoryPackageName(d.item.item.data.name, d.item.item.data.spec)}</b>
+          <span><strong>{d.quantity} {d.item.item.data.unit}</strong> · 수령인 QR을 읽으면 즉시 배부가 확정됩니다.</span></div>}
         {d.camera && !manual && <p className="si-camera-status" role="status">{d.camera}</p>}
         <div className="si-actions si-scan-actions">
           {d.cameraActive ? <button type="button" onClick={() => w.stopCamera()}>카메라 닫기</button> :

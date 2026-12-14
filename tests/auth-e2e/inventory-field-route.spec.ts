@@ -699,7 +699,14 @@ test.describe("field controls", () => {
     await expect(quantity).toBeFocused();
     await quantity.evaluate(input => input.scrollIntoView({ block: "center" }));
     await expect(page.getByText("합성 봉투", { exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByLabel("단위", { exact: true })).toBeInViewport({ ratio: 1 });
+    const unit = page.getByLabel("단위", { exact: true });
+    await expect(unit).toBeInViewport({ ratio: 1 });
+    await quantity.fill("2");
+    await unit.fill("BOX");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.locator(".si-quick-details-toggle").tap();
+    await expect(quantity).toBeHidden();
+    await expect(page.getByRole("button", { name: "1행 입고 수량 2 BOX 수정" })).toHaveText("수량2 BOX");
     expect(api.attempts).toEqual([]);
     api.noUnexpected();
   });

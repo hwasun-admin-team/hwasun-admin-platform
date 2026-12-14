@@ -9,7 +9,19 @@
   .smart-inventory .si-header .si-header-actions { display: contents; }
   .smart-inventory .si-header .si-checked-at { grid-area: 2/1; justify-self: start; font-size: .76rem; }
   .smart-inventory .si-header .si-header-actions #oi-refresh { grid-area: 1/2/3/3; justify-self: end; }
-  .smart-inventory .si-tabs { scroll-margin-block-start: 4.5rem; }
+  .smart-inventory .si-tabs, .smart-inventory .si-scan-card > h2 { scroll-margin-block-start: 4.5rem; }
+  /* Keep the recipient warning above the live view, clear of the bottom navigation. */
+  .smart-inventory .si-scan-card:has(> .si-camera:not([hidden]) + .si-scan-mini) {
+    display: grid; grid-template-columns: minmax(0,1fr);
+  }
+  .smart-inventory .si-scan-card > .si-camera:not([hidden]):has(+ .si-scan-mini) { grid-row: 3; }
+  .smart-inventory .si-scan-card > .si-camera + .si-scan-mini {
+    display: grid; justify-content: start; gap: 3px; margin: 0;
+    padding: 8px 10px; font-size: .9rem; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere;
+  }
+  .smart-inventory .si-scan-card > .si-camera:not([hidden]) + .si-scan-mini {
+    position: sticky; top: 4.5rem; z-index: 2;
+  }
   .smart-inventory .si-dialog-content:has(> .si-label-review) { padding: 10px; }
   .smart-inventory .si-dialog-content:has(> .si-label-review) > .si-help { margin: 0 0 6px; }
   .smart-inventory .si-label-downloads { padding: 10px; margin: 8px 0; }

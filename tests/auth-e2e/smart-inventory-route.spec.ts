@@ -1966,6 +1966,80 @@ test("배부 탭에서 카메라 없이 물품 대장으로 이동해 일괄 배
   expectNoUnexpected(api);
 });
 
+async function expectPhoneScanNotice(page: Page, words: string) {
+  const notice = page.locator(".si-dispatch .si-scan-mini");
+  await expect(notice).toContainText(words);
+  await expect.poll(() => notice.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    const visible = (y: number) => node.contains(document.elementFromPoint(r.left + r.width / 2, y));
+    return r.left >= 0 && r.right <= innerWidth && visible(r.top + 3) && visible(r.bottom - 3);
+  })).toBe(true);
+}
+
+test("모바일 빠른 QR은 물품과 수량, 즉시 확정 안내를 보여 주고 수령인 QR 한 번으로 배부한다", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  Object.assign(state.operations.items[0].data, { name: "합성 복사용지", spec: "5,000매/BOX", unit: "BOX" });
+  await openInventory(page, false);
+  await page.locator("#si-tab-scan").click();
+  await page.getByRole("button", { name: "카메라 열기", exact: true }).click();
+  await expect.poll(async () => (await cameraState(page)).active).toBe(1);
+  await showCameraCode(page, itemQr());
+  const quantity = page.getByRole("dialog", { name: "불출 수량 확인" });
+  await quantity.getByRole("button", { name: "수량 늘리기" }).click();
+  await quantity.getByRole("button", { name: "수령인 스캔으로 배부 확정" }).click();
+  await expect.poll(async () => (await cameraState(page)).active).toBe(1);
+  const warning = "수령인 QR을 읽으면 즉시 배부가 확정됩니다.";
+  await page.screenshot({ path: info.outputPath("quick-recipient.png") });
+  await expectPhoneScanNotice(page, warning);
+  const notice = page.locator(".si-dispatch .si-scan-mini");
+  await expect(notice).toContainText("합성 복사용지");
+  await expect(notice).toContainText("2 BOX");
+  await expect(page.locator(".si-camera-guide")).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => scrollBy(0, 86));
+  await expectPhoneScanNotice(page, warning);
+  await page.screenshot({ path: info.outputPath("quick-scrolled.png") });
+  expect(api.attempts).toHaveLength(0);
+  await showCameraCode(page, recipientQr());
+  await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+  expect(api.attempts.map(row => row.command.type)).toEqual(["dispatch"]);
+  expect(stock(state)).toBe(3);
+  expectNoUnexpected(api);
+});
+
+test("모바일 대장 배부의 QR은 수령인만 지정하고 내용 확인과 확정 전에는 저장하지 않는다", async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const api = await mockInventory(page);
+  const state = api.data.get(projects.first)!;
+  state.dispatchBatch = true;
+  await openInventory(page, false);
+  await page.locator("#si-tab-stock").click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("배부 선택").click();
+  await page.locator(`tbody[data-item-id="${itemId}"]`).getByRole("checkbox").check();
+  await button("배부 내용 입력").click();
+  await page.locator(".si-ledger-dispatch-lines input[type=number]").fill("2");
+  await button("수령인 선택").click();
+  await button("수령인 QR로 확인").click();
+  await expect.poll(async () => (await cameraState(page)).active).toBe(1);
+  await page.screenshot({ path: info.outputPath("ledger-recipient.png") });
+  await expectPhoneScanNotice(page, "수령인이 지정됩니다.");
+  await expect(page.getByText(/즉시 배부가 확정됩니다/u)).toHaveCount(0);
+  await showCameraCode(page, recipientQr());
+  await expect(button("배부 내용 확인")).toBeEnabled();
+  await expect(button("배부 확정")).toHaveCount(0);
+  expect(api.attempts).toHaveLength(0);
+  await button("배부 내용 확인").click();
+  await expect(button("배부 확정")).toBeEnabled();
+  expect(api.attempts).toHaveLength(0);
+  await button("배부 확정").click();
+  await expect(page.getByRole("heading", { name: "배부 완료", exact: true })).toBeVisible();
+  expect(api.attempts.map(row => row.command.type)).toEqual(["dispatchBatch"]);
+  expect(stock(state)).toBe(3);
+  expectNoUnexpected(api);
+});
+
 test("배부 입력에서 대장으로 복귀하면 검색·보기·선택·초점이 유지되고 취소는 전표를 만들지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   const api = await mockInventory(page, "NotFoundError");
