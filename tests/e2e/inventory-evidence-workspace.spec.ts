@@ -120,7 +120,7 @@ test("read-only inventory access can prepare and edit evidence but cannot regist
   await setup(page);
   await page.evaluate(() => { const h = (window as unknown as EvidenceWindow).evidenceHarness; h.snapshot.permissions.write = false; h.state.snapshot!.permissions.write = false; h.emit(); });
   await expect(page.locator("#oi-receipt-file")).toBeEnabled();
-  await expect(page.getByRole("button", { name: "신규상품 간단추가", exact: true, disabled: false })).toHaveCount(0);
+  await expect(page.locator("#si-quick-open:enabled")).toHaveCount(0);
   await page.locator("#oi-receipt-file").setInputFiles(csv("read-only.csv", "SYNTHETIC_READ_ONLY_ITEM"));
   await waitForEvidence(page);
   const progress = page.getByRole("status", { name: "문서 판독·검수 상태" });
@@ -498,4 +498,59 @@ test("a merchant code suggests the reviewed item only after the intake is acknow
   await page.getByRole("button", { name: "이 물품 연결" }).click();
   await expect(select).toHaveValue(itemId);
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.snapshot.operations.purchases.length)).toBe(1);
+});
+
+test("내장 판독은 대장 BOX와 원문 팩의 충돌을 보류하고 단위가 없는 새 물품만 개를 제안한다", async ({ page }) => {
+  await setup(page);
+  const itemId = "b4000000-0000-4000-8000-000000000071";
+  await page.evaluate(async id => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    h.snapshot.operations.items.push({ id, revision: 1, updatedAt: "2031-04-09T00:00:00Z", updatedBy: h.snapshot.actorId,
+      data: { name: "합성 색연필", spec: "빨강", unit: "BOX", kind: "consumable", active: true, minimumQuantity: 0, location: "교실", notes: "" } });
+    await h.service.refresh();
+  }, itemId);
+  const csv = [
+    "물품명,규격,단위,수량,단가,거래처,취득일,분류",
+    "합성 색연필,빨강,,2,3000,합성 상점,2031-04-09,사무용품",
+    "합성 색연필,빨강,팩,3,2000,합성 상점,2031-04-09,사무용품",
+    "합성 공책,노랑,,1,1000,합성 상점,2031-04-09,사무용품",
+  ].join("\n");
+  await page.locator("#oi-receipt-file").setInputFiles({ name: "합성-단위.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await waitForEvidence(page);
+  await expect(page.locator("#si-receipt-heading")).toBeFocused();
+  const rows = page.locator(".si-receipt-line");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("BOX · 대장");
+  const conflict = rows.nth(1);
+  await expect(conflict.getByLabel("단위", { exact: true })).toHaveValue("팩");
+  await expect(conflict).toContainText("단위 확인 필요 · 원문 팩 / 대장 BOX");
+  const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+  await expect(next).toBeDisabled();
+  const suggested = rows.nth(2).getByLabel("단위", { exact: true });
+  await expect(suggested).toHaveValue("개");
+  await expect(suggested).toHaveAccessibleDescription("기본값 · 수정 가능");
+  const spec = rows.nth(2).getByRole("textbox", { name: "규격(선택)", exact: true });
+  await spec.fill("5,000매/BOX");
+  await spec.press("Tab");
+  await expect(suggested).toHaveValue("");
+  await expect(rows.nth(2)).toContainText("단위 확인 필요");
+  await spec.fill("노랑");
+  await spec.press("Tab");
+  await expect(rows.nth(2).getByLabel("물품명", { exact: true })).toHaveValue("합성 공책");
+  await expect(suggested).toHaveValue("개");
+  await suggested.fill("권");
+  await expect(suggested).toHaveValue("권");
+  await expect(rows.nth(2)).not.toContainText("기본값");
+  await spec.fill("노랑 표지");
+  await spec.press("Tab");
+  await expect(suggested).toHaveValue("권");
+  await expect(next).toBeDisabled();
+  await conflict.getByRole("button", { name: /단위 확인$/ }).click();
+  await expect(conflict).not.toContainText("단위 확인 필요");
+  await expect(conflict.getByLabel("단위", { exact: true })).toHaveValue("팩");
+  await expect(suggested).toHaveValue("권");
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return { writes: h.calls.length, units: h.snapshot.operations.items.map(item => item.data.unit) };
+  })).toEqual({ writes: 0, units: ["BOX"] });
 });

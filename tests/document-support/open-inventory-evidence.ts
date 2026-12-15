@@ -13,7 +13,7 @@ export async function openInventoryEvidence(page: Page) {
   await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-home");
   await page.locator("#si-tab-receive").click();
   await expect(page.locator("#si-evidence-dropzone")).toBeVisible();
-  await expect(page.getByRole("button", { name: "신규상품 간단추가", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "간편 물품 등록", exact: true })).toBeVisible();
   await expect(page.locator("#oi-purchase-form")).not.toBeVisible();
 }
 

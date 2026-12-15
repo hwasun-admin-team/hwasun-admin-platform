@@ -127,7 +127,7 @@ for (const role of ["education", "admin", "operator"] as const) {
       expect(fixture.accounts.entryResponses.some(entry => entry.projects.some(project => project.permissions.inventory.receive === true))).toBe(true);
       await expect(page.locator("#operations-inventory [role=tab]")).toHaveCount(1);
       await expect(page.locator("#si-tab-scan, #si-tab-stock, #si-tab-orders, #smart-inventory-camera")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "물품 정보만 등록", exact: true })).toBeVisible();
     }
     await page.locator("#oi-receipt-file").setInputFiles(syntheticReceipt("SYNTHETIC_RECEIPT_ITEM"));
     const status = page.getByRole("status", { name: "문서 판독·검수 상태" });
@@ -160,6 +160,7 @@ for (const role of ["education", "admin", "operator"] as const) {
     expect(fixture.accounts.calls.filter(call => call.kind === "accountCommand")).toEqual([]);
     expect(fixture.accounts.unexpected).toEqual([]);
     if (role !== "operator") {
+      await expect(page.locator("#si-saved-ledger, #si-tab-stock")).toHaveCount(0);
       const privateDraft = "SYNTHETIC_DRAFT_BEFORE_ACCESS_CHANGE";
       await expect(page.locator("#si-notice")).toContainText("입고를 확정했습니다.");
       await page.locator("#oi-receipt-file").setInputFiles(syntheticReceipt(privateDraft, "synthetic-unsaved.csv"));

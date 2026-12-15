@@ -246,7 +246,7 @@ for (const mobile of [false, true]) {
       await goTo(page, "구매·물품");
       await page.locator("#si-tab-items").click();
       await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");
-      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "물품 정보만 등록", exact: true })).toBeEnabled();
       await expect(page.getByRole("tab", { name: "배부", exact: true })).toBeEnabled();
       expect(api.reads).toContainEqual({ kind: "portal_inventory_field_read_v1", actor: ids.staff, projectId: ids.project });
       await openPermissions(page);
@@ -272,7 +272,7 @@ for (const mobile of [false, true]) {
       await expect(page.locator("#app")).not.toContainText("SYNTHETIC_READ_ONLY_STAFF");
       await page.goto("/?view=operations-inventory");
       await expect(page.locator("#app")).not.toContainText("SYNTHETIC_LOAN_ITEM");
-      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "물품 정보만 등록", exact: true })).toHaveCount(0);
       await expect(page.locator(".si-table-wrap, .si-recipient-list, .si-tabs")).toHaveCount(0);
       await page.goto("/?view=people-learners");
       await expect(page.locator("[data-pw-person], #pw-new")).toHaveCount(0);
