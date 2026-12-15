@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
+import { calendarWithOwner, dutyBandPalette } from "../src/shared-duty-calendar-colors";
 import { dutyCalendarInterval, dutyCalendarOccurrences, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 const week = "2026-12-06";
 const wednesday = "2026-12-09";
+
+it("applies each selected team's color to new and edited bands and linked dots", () => {
+  for (const scope of ["administration", "education", "institution"] as const) {
+    for (const color of [null, "#117755"]) {
+      const calendar = calendarWithOwner({ color, importance: "low", recurring: false, startOn: week }, scope);
+      const expected = dutyBandPalette[scope].color;
+      const task = { calendar, dueOn: week, linkedDotColors: [
+        { childIndex: null, occurrenceOn: null, parentId: "parent", color: "#123456" },
+      ] };
+      expect(dutyCalendarOccurrences(task, undefined, { start: week, end: wednesday })[0])
+        .toMatchObject({ shape: "dot", color: expected });
+      expect(dutyCalendarInterval({ calendar: { ...calendar, importance: "high" }, dueOn: wednesday }))
+        .toMatchObject({ shape: "bar", color: expected });
+    }
+  }
+});
 
 function ribbon(entry: string, from = wednesday, through = from) {
   const interval: CalendarInterval = { shape: "bar", importance: "normal", from, through, dueOn: through, color: null };

@@ -1,4 +1,5 @@
-.smart-inventory #si-panel-items {
+.smart-inventory #si-panel-items,
+.smart-inventory .si-dialog-content:has(> .si-label-review) {
   container: inventory-print / inline-size;
 }
 .smart-inventory .si-label-search,
@@ -98,4 +99,21 @@
 @container inventory-print (max-width: 36rem) {
   .smart-inventory .si-label-review :is(.si-label-review-stock, .si-label-review-location) { display: none; }
   .smart-inventory .si-label-review .si-label-review-mobile { display: block; }
+}
+
+/* The download summary already repeats the number of selected items.
+   Keep the caption for screen readers and the two distinct actions on short phones. */
+@media (max-width: 640px) and (max-height: 660px) {
+  .smart-inventory .si-dialog:has(.si-label-review) > .si-dialog-head { padding: .3rem .625rem; }
+  .smart-inventory .si-label-review caption {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .smart-inventory .si-label-review + .si-label-downloads { margin-block: .25rem 0; }
+  .smart-inventory .si-label-review + .si-label-downloads button { scroll-margin-block: 4rem .5rem; }
 }

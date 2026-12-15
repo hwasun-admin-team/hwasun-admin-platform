@@ -186,6 +186,10 @@
   .smart-inventory .si-stock-completion strong { flex-basis: 100%; }
   .smart-inventory .si-stock-completion .si-field { flex: 1 1 6rem; }
   .smart-inventory .si-stock-completion input { font-size: 16px; }
+  .smart-inventory .si-stock-completion .si-unit-options {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: .5rem;
+  }
+  .smart-inventory .si-unit-options button { padding-inline: .25rem; font-size: .9rem; min-height: 44px; }
   .smart-inventory .si-intake-stages button { gap: .3rem; padding: .45rem .15rem; font-size: .85rem; }
 }
 
@@ -300,6 +304,11 @@
   background: transparent; border: 0; border-top: 1px solid var(--sheet-border); border-radius: 0; margin: .8rem 0; padding: .75rem 0;
 }
 .smart-inventory .si-receive[data-intake-stage=review] .si-confirm-block > button { margin: 0; }
+.smart-inventory .si-confirm-block .si-review-next { min-width: 0; gap: .5rem; overflow-wrap: anywhere; }
+.smart-inventory .si-confirm-block .si-review-next > span { flex: 1 1 13rem; line-height: 1.5; }
+.smart-inventory .si-confirm-block .si-review-next > button {
+  min-height: 44px; margin: 0; padding-inline: .75rem; font-size: .9rem; color: var(--si-green); white-space: normal;
+}
 .smart-inventory .si-confirm-block .si-block-reason { color: #824507; margin: 0 auto 0 0; font-size: .9rem; padding: 0; background: none; border: none; }
 .smart-inventory #si-region-result { min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid #80ac9d; border-radius: .5rem; background: #f6faf8; }
 .smart-inventory #si-region-result .si-row-heading { margin: 0; }
@@ -328,4 +337,75 @@
   .smart-inventory .si-receive .si-receive-meta { grid-template-columns: 1fr; }
   .smart-inventory .si-receive:not([data-intake-stage=upload]) .si-document-files { grid-template-columns: minmax(0, 1fr); }
   .smart-inventory .si-intake-stage-number { display: none; }
+}
+
+/* Reuse the workbench palette and button rhythm for the read → review → ledger handoff. */
+.smart-inventory .si-evidence-local {
+  display: block;
+  color: var(--si-ink);
+  margin-bottom: .25rem;
+}
+.smart-inventory .si-receipt-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1rem;
+  margin: 0 0 .85rem;
+  padding: .75rem 1rem;
+  color: var(--si-ink);
+  background: var(--si-pale);
+  border: 1px solid var(--si-line);
+  border-inline-start: .25rem solid var(--si-green);
+  border-radius: .5rem;
+  line-height: 1.45;
+  scroll-margin-block: 5rem;
+}
+.smart-inventory .si-receipt-feedback[data-error] {
+  border-inline-start-color: var(--si-red);
+  color: var(--si-red);
+  background: #fff3ed;
+}
+.smart-inventory .si-receipt-feedback [role=status] {
+  flex: 1 1 19rem;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.smart-inventory .si-receipt-feedback p { margin: .15rem 0 0; color: inherit; font-size: .9rem; }
+.smart-inventory .si-received-stock {
+  display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%;
+}
+.smart-inventory .si-received-stock select { width: min(18rem, 100%); }
+.smart-inventory .si-receipt-feedback button, .smart-inventory .si-received-stock button,
+.smart-inventory .si-receive .si-check-unit { min-height: 44px; margin: 0; }
+.smart-inventory #si-receipt-heading { scroll-margin-block-start: 6rem; }
+.smart-inventory #si-receipt-heading:focus { outline: 2px solid var(--si-green); outline-offset: 3px; border-radius: 2px; }
+.smart-inventory .si-receive .si-confirm-block :is(.admin-check-action, .si-actions) { scroll-margin-block: 5rem; }
+.smart-inventory .si-unit-resolution {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; text-align: left; color: #824507; font-size: .9rem;
+}
+.smart-inventory .si-unit-resolution > span { flex: 1 1 15rem; line-height: 1.5; overflow-wrap: anywhere; }
+.smart-inventory .si-unit-resolution .si-check-unit {
+  max-width: 100%; white-space: normal; padding-inline: .75rem; font-size: .9rem; overflow-wrap: anywhere;
+}
+.smart-inventory .si-stock-completion .si-unit-caution { color: #824507; line-height: 1.5; }
+.smart-inventory .si-receipt-summary-row input[data-field=unit] { margin-top: .2rem; }
+.smart-inventory .si-receipt-summary-row .si-unit-origin {
+  text-align: center; line-height: 1.35; margin-top: .25rem; word-break: keep-all; text-wrap: balance;
+}
+.smart-inventory .si-receipt-summary-row input[aria-invalid=true][data-field=unit] {
+  border-color: var(--si-red); background: #fff3ed;
+}
+.smart-inventory .si-receive .si-document-files .si-evidence-queue :is(.si-evidence-select, .si-evidence-remove) {
+  min-height: 44px;
+}
+@media (max-width: 640px) {
+  .smart-inventory .si-receipt-feedback { padding: .65rem .75rem; gap: .5rem; }
+  .smart-inventory .si-receipt-feedback > button, .smart-inventory .si-received-stock,
+  .smart-inventory .si-received-stock :is(button,select) { width: 100%; }
+  .smart-inventory .si-confirm-block .si-actions > button { width: 100%; min-height: 44px; }
+  .smart-inventory .si-receive :is(.si-gpt-actions button.si-gpt-link, .si-ocr-step > button, .si-evidence-manager > summary) {
+    min-height: 44px;
+  }
+  .smart-inventory .si-receive .si-evidence-manager > summary { line-height: 1.5; padding-block: 10px; }
 }

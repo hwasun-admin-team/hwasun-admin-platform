@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import type { InventoryLineEvidence } from "./inventory-receipt";
+import type { InventoryLineEvidence, ReceiptCellSources } from "./inventory-receipt";
+import { printedPackChoice } from "./receipt-review-unit";
 import {
   inventorySheetColumns, inventorySheetLabels,
   type InventoryScanField, type InventorySheetColumnKey,
@@ -8,6 +9,8 @@ import "./inventory-receipt-table.css";
 
 type ReceiptRow = {
   fromGpt?: boolean;
+  inlineUnit?: boolean; unitConcern?: string; unitFromCatalog?: boolean;
+  reviewOriginal?: { spec?: string; unit?: string }; cellSources?: ReceiptCellSources;
   gptCalculated?: string;
   gptCaution?: boolean;
   key: string; itemId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string;
@@ -16,6 +19,7 @@ type ReceiptRow = {
 type EditableField = Exclude<InventoryScanField, "amount">;
 type Props<T extends ReceiptRow> = {
   lines: readonly T[];
+  showSourceRows?: boolean;
   actions?: ReactNode;
   locked: boolean;
   pendingReview: ReadonlySet<string>;
@@ -90,7 +94,7 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, actions, locked, pendingReview, onEdit, onEditUnit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
+  lines, showSourceRows, actions, locked, pendingReview, onEdit, onEditUnit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
   onRemove, renderWarning, renderDetails, renderSource,
 }: Props<T>) {
   const [panel, setPanel] = useState<{ key: string; kind: "details" | "warning" } | null>(null);
@@ -132,6 +136,15 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
           const showingWarning = !!warning && panel?.key === line.key && panel.kind === "warning";
           const prefix = "si-line-" + line.key + "-";
           const rowLabel = String(index + 1) + "행";
+          const pack = printedPackChoice(line);
+          const hasChoice = pack && pack !== line.unit;
+          function chooseUnit(value: string, keyboard: boolean) {
+            if (locked || !onEditUnit || line.itemId) return;
+            onEditUnit(line.key, value);
+            // Keep keyboard focus on this line without summoning a virtual keyboard after a tap.
+            const input = document.getElementById(prefix + "unit");
+            (keyboard ? input : input?.closest("tr"))?.focus({ preventScroll: true });
+          }
           const itemNumber = numberFor?.(line);
           const pendingNumber = line.itemId ? "원장 확인 필요" : "등록 시 부여";
           const printedNumber = line.evidence?.source.printedNumber;
@@ -141,6 +154,8 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
               <button id={prefix + "details"} type="button" className="si-receipt-toggle" aria-expanded={expanded}
                 aria-label={rowLabel + (expanded ? " 상세 닫기" : " 상세 보기")} aria-controls={expanded ? prefix + "panel" : undefined}
                 onClick={() => setPanel(expanded ? null : { key: line.key, kind: "details" })}>{rowLabel} {expanded ? "접기" : "상세"}</button>
+              {showSourceRows && line.evidence?.source.page && <small className="si-sheet-source-location">
+                {line.evidence.source.page}쪽 {line.evidence.source.row}행</small>}
               {printedNumber && <small className="si-sheet-source-number">원문 연번 {printedNumber}</small>}
               {(!printedNumber || itemNumber || line.itemId) &&
                 <span className={itemNumber ? "si-sheet-id" : "si-sheet-pending"}>{itemNumber?.serial ?? pendingNumber}</span>}
@@ -181,19 +196,23 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                 {!!warning && <button type="button" className="si-row-warning" id={prefix + "warning"} aria-label={rowLabel + " 원본 확인"}
                   title={rowLabel + " 원본 확인"} aria-expanded={showingWarning} aria-controls={showingWarning ? prefix + "checks" : undefined}
                   onClick={() => setPanel(showingWarning ? null : { key: line.key, kind: "warning" })}>!</button>}
-              </div> : line.fromGpt && !line.itemId && (field === "name" || field === "spec")
+              </div> : (line.fromGpt || showSourceRows) && !line.itemId && (field === "name" || field === "spec")
                 ? <span className="si-sheet-wrapped">{control}<span aria-hidden="true">{line[field]}</span></span>
                 : control}
               {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">매장 상품코드 {line.evidence.productCode}</small>}
               {field === "unitPrice" && line.gptCalculated && line.unitPrice === line.gptCalculated && <small>계산 단가</small>}
               {unread ? <small id={unreadId} className="si-receipt-unread">{unreadLabel}</small>
                 : pending && !warning && <small className="si-sheet-spelling">원본 대조 필요</small>}
-              {field === "quantity" && (line.fromGpt && !line.itemId ? <>
+              {field === "quantity" && ((line.fromGpt || line.inlineUnit) && !line.itemId ? <>
                 <input id={prefix + "unit"} type="text" data-field="unit" aria-label="단위" placeholder="단위" maxLength={30}
                   value={line.unit} disabled={locked || !onEditUnit} title={line.unit || undefined}
+                  aria-invalid={!!line.unitConcern || undefined}
+                  aria-describedby={line.unitConcern || line.unitSuggested || line.unitFromCatalog ? prefix + "unit-note" : undefined}
                   onChange={event => onEditUnit?.(line.key, event.target.value)} />
-                {line.unitSuggested && <small>단위 제안</small>}
-              </> : line.unit ? <small>{line.unit}{line.unitSuggested && " · 제안"}</small> :
+                {!line.unitConcern && (line.unitSuggested || line.unitFromCatalog) && <small className="si-unit-origin" id={prefix + "unit-note"}>
+                  {line.unitSuggested ? "기본값 · 수정 가능" : "대장 단위"}
+                </small>}
+              </> : line.unit ? <small>{line.unit}{line.unitFromCatalog ? " · 대장" : line.unitSuggested && " · 기본값"}</small> :
                 receiptValueUnread(line.evidence, "unit", line.unit) &&
                   <small className="si-receipt-unread">{line.fromGpt ? line.gptCaution ? "GPT 단위 확인 필요" : "GPT 단위 미기재" : "단위를 읽지 못함"}</small>)}
               {(expanded || activeScan) && !scanDisabledReason && onScanCell && <button type="button" className="si-cell-scan" data-scan-field={field} aria-label={scanLabel}
@@ -205,7 +224,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
           }
 
           return <tbody key={line.key} className="si-receipt-line" aria-label={rowLabel}>
-            <tr className="si-receipt-summary-row" data-expanded={expanded || showingWarning} onKeyDown={event => {
+            <tr className="si-receipt-summary-row" tabIndex={-1} data-expanded={expanded || showingWarning} onKeyDown={event => {
               if (!(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing ||
                   event.altKey || event.metaKey || event.ctrlKey || !["Enter", "ArrowUp", "ArrowDown"].includes(event.key)) return;
               const field = event.target.closest<HTMLElement>("[data-field]")?.dataset.field;
@@ -229,6 +248,17 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   disabled={locked || !onRemove} onClick={() => onRemove?.(line, index)}>삭제</button>
               </td>
             </tr>
+            {line.unitConcern && (line.fromGpt || line.inlineUnit) && !line.itemId &&
+              <tr className="si-receipt-warning-row"><td colSpan={columnCount}>
+                <div className="si-unit-resolution" role="group" aria-label={rowLabel + " 단위 대조"}>
+                  <span id={prefix + "unit-note"}>{hasChoice && <b>규격 {line.spec} · </b>}{line.unitConcern}</span>
+                  {hasChoice && <button type="button" className="si-check-unit" disabled={locked || !onEditUnit}
+                    aria-label={rowLabel + " 규격의 " + pack + " 선택"} onClick={event => chooseUnit(pack, event.detail === 0)}>{pack} 선택</button>}
+                  {line.unit && <button type="button" className="si-check-unit" disabled={locked || !onEditUnit}
+                    aria-label={rowLabel + (hasChoice ? " " + line.unit + " 유지" : " 단위 확인")} onClick={event => chooseUnit(line.unit, event.detail === 0)}>
+                    {hasChoice ? line.unit + " 유지" : "단위 확인"}</button>}
+                </div>
+              </td></tr>}
             {showingWarning && <tr className="si-receipt-warning-row"><td colSpan={columnCount} id={prefix + "checks"}
               onKeyDown={event => {
                 if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;

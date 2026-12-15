@@ -2,6 +2,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { inventoryTabNames, inventoryTabs, type InventoryTab } from "./inventory-navigation";
 export { inventoryTabNames, inventoryTabs, type InventoryTab } from "./inventory-navigation";
 
+const compactTabs: Partial<Record<InventoryTab, string>> = {
+  home: "홈", receive: "등록", stock: "대장", items: "라벨", scan: "배부",
+};
+
 type NavigationProps = { active: InventoryTab; onSelect: (tab: InventoryTab) => void; tabs?: readonly InventoryTab[] };
 
 export function InventoryWorkspaceTabs({ active, onSelect, tabs = inventoryTabs }: NavigationProps) {
@@ -41,6 +45,7 @@ export function InventoryWorkspaceTabs({ active, onSelect, tabs = inventoryTabs 
     <div ref={list} role="tablist" aria-label="물품 업무" aria-orientation={vertical ? "vertical" : "horizontal"}>
       {tabs.map((tab, index) =>
         <button type="button" role="tab" key={tab} id={"si-tab-" + tab} aria-selected={active === tab}
+          aria-label={inventoryTabNames[tab]} data-short={compactTabs[tab]}
           aria-controls={"si-panel-" + tab} tabIndex={active === tab ? 0 : -1}
           onClick={() => onSelect(tab)} onKeyDown={event => {
             const forward = vertical ? "ArrowDown" : "ArrowRight";
@@ -55,7 +60,7 @@ export function InventoryWorkspaceTabs({ active, onSelect, tabs = inventoryTabs 
             event.preventDefault();
             onSelect(tabs[next]);
             list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-          }}>{inventoryTabNames[tab]}</button>)}
+          }}><span>{inventoryTabNames[tab]}</span></button>)}
     </div>
     {overflowing && <label className="si-tab-picker">
       <span aria-hidden="true">전체 <span className="si-tab-caret" /></span>

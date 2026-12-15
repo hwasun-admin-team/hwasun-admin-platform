@@ -32,7 +32,7 @@ import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { calendarSharedDuties } from "./shared-duty-calendar-summary";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { completedDutyRecords, CompletedDutyRecord, dutyRecordTime } from "./shared-duty-completion-record";
-import { dutyBandScope, dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import { calendarWithOwner, dutyBandScope, dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import type { DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -150,7 +150,7 @@ function newDutyDraft(ownerKey: string, dueOn = ""): Draft {
   const leadTeam = dutyLeadTeamForBandScope(initialOwner);
   return {
     ...emptyDraft, dueOn, initialOwner,
-    calendar: { ...defaultSharedDutyCalendar, bandScope: initialOwner, ...(dueOn ? defaultDutyTimes : {}) },
+    calendar: { ...calendarWithOwner(defaultSharedDutyCalendar, initialOwner), ...(dueOn ? defaultDutyTimes : {}) },
     ...(leadTeam ? { metadata: { ...emptyDutyMetadata, leadTeam } } : {}),
   };
 }
@@ -1648,7 +1648,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const updateMetadata = (value:DutyMetadata) => setDraft(current => ({...current,metadata:value}));
   const chooseBandOwner = (bandScope: DutyBandScope) => setDraft(current => ({
     ...current,
-    calendar: { ...current.calendar, bandScope },
+    calendar: calendarWithOwner(current.calendar, bandScope),
     metadata: { ...(current.metadata ?? emptyDutyMetadata), leadTeam: dutyLeadTeamForBandScope(bandScope) },
   }));
   const firstChild = draft.checklist[0];
@@ -1990,6 +1990,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             if (manager) setSelectedAssignee("");
             chooseRange(manager ? "institution" : "team");
           }}
+          loadStageHelp={workflowApi.help.inbox}
           loadDotPlans={institution || teamOnly || allCalendar && teamScope ? workflowApi.dotPlans.calendar : workflowApi.dotPlans.mine}
           actorTeam={snapshot.actorTeam} assignees={snapshot.assignees} dotRevision={workflowRevision} focusToggle={!initialCalendarView.detached && <button type="button" ref={fullCalendar.toggle}
             className="shared-calendar-view-toggle" aria-pressed={calendarExpanded}

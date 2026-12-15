@@ -261,17 +261,8 @@ test.describe("GPT clipboard review", () => {
   const clipboard = (page: Page) => page.evaluate(() => (window as unknown as ClipboardWindow).probe);
   const put = (page: Page, text: string, permission: PermissionState = "granted") =>
     page.evaluate(data => { Object.assign((window as unknown as ClipboardWindow).probe, data); }, { text, permission });
-  const requestId = (text: string) => text.match(/^#대조[^\r\n]*\s요청=([a-f0-9]{8,16})(?=\s|$)/mu)?.[1];
-  const reply = (id: string) => secondTable + "\n#대조 원본=1 미판독=0 상품합계=4800 배송비=0 할인=0 결제=4800 운임포함=아니오 요청=" + id;
-
   test.beforeEach(async ({ context, page }) => {
-    // Popup navigation belongs to the browser context, not the opener's page routes.
     await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/i, route => route.abort());
-    await context.route("https://chatgpt.com/**", route => {
-      const request = route.request();
-      if (!request.isNavigationRequest() || request.method() !== "GET" || request.postData()) return route.abort();
-      return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Offline GPT stub</title>" });
-    });
     await page.addInitScript(() => {
       const probe: Probe = { text: "", writes: 0, reads: 0, queries: 0, permission: "prompt" };
       (window as unknown as ClipboardWindow).probe = probe;
@@ -299,42 +290,32 @@ test.describe("GPT clipboard review", () => {
     return { id, name: file.name };
   }
 
-  test("opens a generic ChatGPT request and copies the same request number without sharing evidence", async ({ page, context }) => {
+  test("unconfigured reading neither opens a tab nor exports the PDF, prompt or clipboard", async ({ page, context }) => {
     const { id, name } = await attach(page);
+    await expect(page.locator(".si-original-drop")).toContainText(name);
+    await expect(page.locator("#si-gpt-ocr")).toBeEnabled();
+    await expect(page.getByRole("button", { name: "GPT 판독 요청" })).toHaveCount(0);
+    await expect(page.locator("#si-gpt-request-open")).toHaveCount(0);
+    await expect(page.locator("a[href*='chatgpt.com']")).toHaveCount(0);
     await openResult(page, name);
     await result(page).fill("합성-비공개-입력");
-    const opened = context.waitForEvent("page");
-    await page.locator("#si-gpt-request-open").click();
-    const popup = await opened;
-    await expect(popup).toHaveTitle("Offline GPT stub");
-    expect(await popup.evaluate(() => window.opener === null)).toBe(true);
-    const url = new URL(popup.url());
-    expect(url.origin + url.pathname).toBe("https://chatgpt.com/");
-    expect(Array.from(url.searchParams.keys())).toEqual(["q"]);
-    expect(url.hash).toBe("");
-    const prompt = url.searchParams.get("q")!;
+    expect(await clipboard(page)).toMatchObject({ writes: 0, reads: 0, queries: 0 });
+    expect(context.pages()).toHaveLength(1);
+    await page.locator("#si-gpt-copy").click();
     const copied = await clipboard(page);
     expect(copied.writes).toBe(1);
-    expect(requestId(copied.text)).toBeTruthy();
-    expect(requestId(prompt)).toBe(requestId(copied.text));
-    for (const text of [prompt, copied.text]) {
-      expect(text).toContain(heading);
-      expect(text).toContain("불확실한 숫자 칸은 반드시 비워");
-      expect(text).toContain("확인 필요 | 1행 | 수량·단가 |");
-      expect(text).toContain("단가가 원본에 없을 때만 ‘미기재’");
-      for (const privateValue of [name, id!, "합성공급상점", "2031-04-09", "합성-비공개-입력", "검정 볼펜"]) {
-        expect(text).not.toContain(privateValue);
-      }
-    }
-    await popup.close();
+    for (const fragment of [heading, "불확실한 숫자 칸은 반드시 비워", "확인 필요 | 1행 | 수량·단가 |", "단가가 원본에 없을 때만 ‘미기재’"])
+      expect(copied.text).toContain(fragment);
+    for (const privateValue of [name, id!, "합성공급상점", "2031-04-09", "합성-비공개-입력", "검정 볼펜"])
+      expect(copied.text).not.toContain(privateValue);
     await expect(result(page)).toHaveValue("합성-비공개-입력");
-    expect((await clipboard(page)).reads).toBe(0);
     expect(await activity(page)).toEqual(idle);
   });
 
   test("retains a free-text warning on clipboard import and asks for the original before acknowledgement", async ({ page }) => {
     const warning = "1행 수량과 단가가 불확실합니다.";
     await put(page, [secondTable, "#대조 상품합계=4800 운임포함=아니오", "", warning].join("\n"));
+    if (!await result(page).isVisible()) await page.locator("#si-gpt-open").click();
     await page.locator("#si-gpt-fetch").click();
     await expect(item(page)).toHaveValue("공책");
     await expect(quantity(page)).toHaveValue("");
@@ -353,6 +334,7 @@ test.describe("GPT clipboard review", () => {
   test("fetches an unnumbered reply directly into the attached PDF review", async ({ page }) => {
     const { id } = await attach(page);
     await put(page, secondTable);
+    if (!await result(page).isVisible()) await page.locator("#si-gpt-open").click();
     await page.locator("#si-gpt-fetch").click();
     await expect(item(page)).toHaveValue("공책");
     await expect(quantity(page)).toHaveValue("4");
@@ -362,6 +344,7 @@ test.describe("GPT clipboard review", () => {
 
   test("fetches a provisional review before attachment and retains edits when the PDF arrives", async ({ page }) => {
     await put(page, secondTable);
+    if (!await result(page).isVisible()) await page.locator("#si-gpt-open").click();
     await page.locator("#si-gpt-fetch").click();
     await expect(item(page)).toHaveValue("공책");
     await checkDraft(page, null);
@@ -380,6 +363,7 @@ test.describe("GPT clipboard review", () => {
     await page.evaluate(() => {
       navigator.clipboard.readText = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
     });
+    if (!await result(page).isVisible()) await page.locator("#si-gpt-open").click();
     await page.locator("#si-gpt-fetch").click();
     await expect(page.locator("#si-gpt-error")).toContainText("클립보드");
     await expect(result(page)).toHaveValue("");
@@ -389,47 +373,18 @@ test.describe("GPT clipboard review", () => {
     await checkDraft(page, null);
   });
 
-  for (const mode of ["prompt", "denied", "unrelated", "unnumbered", "matching"] as const) {
-    test("checks clipboard permission and request number once on return: " + mode, async ({ page }) => {
+  for (const permission of ["prompt", "denied", "granted"] as const) {
+    test("returning to the page never reads the clipboard: " + permission, async ({ page }) => {
       const { id } = await attach(page);
-      // Control blur/focus explicitly so opening a native tab cannot race the listener.
-      await page.evaluate(() => {
-        Object.defineProperty(document, "hasFocus", { value: () => true });
-        Object.defineProperty(window, "open", { value: () => ({ opener: window, location: { replace() {} } }) });
-      });
-      await page.locator("#si-gpt-request-open").click();
-      const token = requestId((await clipboard(page)).text)!;
-      expect(token).toBeTruthy();
-      const other = (token[0] === "0" ? "1" : "0") + token.slice(1);
-      const permission = mode === "prompt" || mode === "denied" ? mode : "granted";
-      await put(page, mode === "unnumbered" ? secondTable : reply(mode === "unrelated" ? other : token), permission);
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      expect(await clipboard(page)).toMatchObject({ queries: 0, reads: 0 });
+      await put(page, secondTable, permission);
       await page.evaluate(() => {
         window.dispatchEvent(new Event("blur"));
         window.dispatchEvent(new Event("focus"));
       });
-      await expect.poll(() => clipboard(page)).toMatchObject({ queries: 1, reads: permission === "granted" ? 1 : 0 });
-      if (mode === "matching") {
-        await expect(page.locator("#si-gpt-return-hint")).toHaveCount(0);
-        await expect(item(page)).toHaveValue("공책");
-        await checkDraft(page, id);
-      } else {
-        await expect(page.locator("#si-gpt-return-hint")).toContainText(
-          mode === "denied" ? "직접 붙여넣기" : "결과 가져오기");
-        await expect(rows(page)).toHaveCount(0);
-        await put(page, reply(token));
-        await page.locator("#si-gpt-open").click();
-        await page.locator("#si-gpt-open").click();
-        await page.evaluate(() => {
-          window.dispatchEvent(new Event("blur"));
-          window.dispatchEvent(new Event("focus"));
-        });
-        expect((await clipboard(page)).queries).toBe(1);
-        await expect(rows(page)).toHaveCount(0);
-        expect(await activeId(page)).toBe(id);
-        expect(await activity(page)).toEqual(idle);
-      }
+      expect(await clipboard(page)).toMatchObject({ queries: 0, reads: 0, writes: 0 });
+      await expect(rows(page)).toHaveCount(0);
+      expect(await activeId(page)).toBe(id);
+      expect(await activity(page)).toEqual(idle);
     });
   }
 });
@@ -450,6 +405,7 @@ test("a pasted GPT table stays with its original PDF through review and one idem
       writeText: async (text: string) => { (window as Window & { copiedRequest?: string }).copiedRequest = text; },
     } });
   });
+  await openResult(page, file.name);
   await page.locator("#si-gpt-copy").click();
   const copied = await page.evaluate(() => (window as Window & { copiedRequest?: string }).copiedRequest);
   expect(copied).toContain(heading);
@@ -663,6 +619,7 @@ test("blocked clipboard access offers a manual request and switching institution
   const file = await syntheticReleaseStatement();
   await page.locator("#si-gpt-file").setInputFiles(file);
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); });
+  await openResult(page, file.name);
   await page.locator("#si-gpt-copy").click();
   const template = page.locator("#si-gpt-request textarea");
   await expect(template).toHaveValue(new RegExp(heading));

@@ -101,6 +101,7 @@
 .smart-inventory .si-sheet-wrapped input:focus + span { visibility: hidden; }
 .smart-inventory .si-receipt-summary-row :is(.si-sheet-total, .si-receipt-unread) { word-break: keep-all; }
 .smart-inventory .si-receipt-summary-row:focus-within > * { background-color: #f2f8f5; }
+.smart-inventory .si-sheet-source-location,
 .smart-inventory .si-sheet-source-number {
   display: block;
   margin: 0;

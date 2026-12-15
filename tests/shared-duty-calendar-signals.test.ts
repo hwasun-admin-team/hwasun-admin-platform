@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { calendarCooperation, calendarDotPriority, calendarDotSignals, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
+import { calendarCooperation, calendarDotPriority, calendarDotSignals, calendarStageDirections, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
 import { calendarOccurrenceDates, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 describe("date and permission-scoped DOT calendar presentation", () => {
   const at = (due: string | null, done = false, help = false) =>
     calendarDotSignals(due, "2026-12-07", done, "b", "a", help ? "b" : null);
+  it("marks every dot of the matching stage without widening a single-dot request", () => {
+    const row = { caseId: "one", stepKey: "prepare", senderId: "a", recipientId: "b" };
+    const direction = calendarStageDirections([row, { ...row, stepKey: "other", dotKey: "only" }], "b");
+    for (const dotKey of ["first", "second"]) {
+      const plan = { ...row, dotKey };
+      expect(calendarDotSignals(null, "2026-12-15", false, "b", "b", "b", direction(plan)))
+        .toMatchObject({ cooperation: true, received: true, sent: false });
+    }
+    expect(direction({ ...row, stepKey: "other" })).toBeUndefined();
+    expect(direction({ ...row, caseId: "two" })).toBeUndefined();
+    expect(calendarStageDirections([row], "a")(row)).toEqual({ sent: true, received: false });
+    expect(calendarStageDirections([row], "c")(row)).toBeUndefined();
+  });
   it("starts deadline warnings at D-3, distinguishes overdue and suppresses completed warnings", () => {
     expect(["2026-12-11", "2026-12-10", "2026-12-07", "2026-12-06", null].map(day => dotDeadlineLabel(at(day))))
       .toEqual(["", "마감 D-3", "오늘 마감", "기한초과", ""]);

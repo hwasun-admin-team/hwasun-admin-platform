@@ -8,6 +8,52 @@ const order = {
   orderedOn: "2026-11-19", dueOn: "2026-11-22", memo: "합성 발주 메모",
 };
 
+test("발주 한 건의 QR 확인은 기존 출력 목록과 부착 매수를 바꾸지 않는다", async ({ page }) => {
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  const note = encodeInventoryOrder({ ...order, quantity: 5 });
+  state.reorderIntents.push({ itemId: order.itemId, revision: 1, at: "2026-11-19T08:12:00Z",
+    actorId: actors.a, status: "ordered", note });
+  const purchase = state.operations.purchases[0];
+  purchase.id = order.id.slice(0, -1) + "3"; // First receipt slot for the fixture order.
+  purchase.data.notes = note;
+  purchase.data.lines = purchase.data.lines.slice(0, 1);
+  const transaction = state.transactions[0];
+  if (transaction.entity !== "purchase") throw new Error("Expected synthetic receipt");
+  transaction.record = structuredClone(purchase);
+  transaction.priceKnown = [true];
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await openInventoryReview(page);
+  await page.locator("#si-tab-items").click();
+  const a = page.locator("#si-print-item-" + reviewItems[1]);
+  const b = page.locator("#si-print-item-" + order.itemId);
+  await a.check();
+  const review = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
+  await page.locator("#si-label-review-open").click();
+  await review.locator(".si-product-copies").fill("3");
+  await page.keyboard.press("Escape");
+  await page.locator("#si-tab-orders").click();
+  await page.getByRole("button", { name: /전체 발주/ }).click();
+  await page.getByRole("row").filter({ hasText: order.vendor }).getByRole("button", { name: "상세", exact: true }).click();
+  await page.getByRole("button", { name: "QR 라벨 확인", exact: true }).click();
+  await expect(review.locator("tbody tr")).toHaveCount(1);
+  await expect(review.locator("tbody td").first()).toHaveText("41");
+  await expect(review).toContainText(state.operations.items[0].data.name);
+  await expect(review).not.toContainText(state.operations.items[1].data.name);
+  await review.locator(".si-product-copies").fill("2");
+  await review.locator("#si-selected-product-option").check();
+  await page.keyboard.press("Escape");
+  await expect(a).toBeChecked();
+  await expect(b).not.toBeChecked();
+  await page.locator("#si-label-review-open").click();
+  await expect(review.locator(".si-product-copies")).toHaveValue("3");
+  await expect(review.locator("#si-selected-product-option")).not.toBeChecked();
+  expect(downloads).toBe(0);
+  expect(api.attempts).toHaveLength(0);
+  expect(api.unexpected()).toEqual([]);
+});
+
 test("amends the same open order and a concurrent first-receipt lock protects its terms without changing stock", async ({ page }) => {
   const fixture = await mockInventoryReview(page);
   const state = fixture.data.get(projects.first)!;

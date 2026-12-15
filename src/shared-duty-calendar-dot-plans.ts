@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import { dotAssignmentChanged } from "./workflow-dot-assignment-events";
 
-type Loader = () => Promise<WorkflowDotPlan[]>;
-const emptyPlans: WorkflowDotPlan[] = [];
+type Loader<T> = () => Promise<T[]>;
+const emptyPlans: never[] = [];
 
-export function useCalendarDotPlans(load: Loader | undefined, revision: number) {
-  const [result, setResult] = useState<{ load: Loader; plans: WorkflowDotPlan[]; error: boolean }>();
+export function useCalendarRows<T>(load: Loader<T> | undefined, revision: number, changeEvent = dotAssignmentChanged) {
+  const [result, setResult] = useState<{ load: Loader<T>; plans: T[]; error: boolean }>();
   useEffect(() => {
     if (!load) return;
     let sequence = 0;
@@ -23,14 +22,14 @@ export function useCalendarDotPlans(load: Loader | undefined, revision: number) 
     const timer = window.setInterval(refreshVisible, 60_000);
     window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);
-    window.addEventListener(dotAssignmentChanged, refresh);
+    window.addEventListener(changeEvent, refresh);
     return () => {
       sequence++;
       clearInterval(timer);
       window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
-      window.removeEventListener(dotAssignmentChanged, refresh);
+      window.removeEventListener(changeEvent, refresh);
     };
-  }, [load, revision]);
+  }, [load, revision, changeEvent]);
   return result?.load === load && result ? { ...result, loading: false } : { plans: emptyPlans, error: false, loading: !!load };
 }

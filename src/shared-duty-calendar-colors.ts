@@ -8,6 +8,13 @@ export const dutyBandPalette = {
   personal: { label: "내 업무", color: "#c2c2c2" },
 } as const satisfies Record<DutyBandScope, { label: string; color: string }>;
 
+export function calendarWithOwner(calendar: SharedDutyCalendarSettings, bandScope: DutyBandScope): SharedDutyCalendarSettings {
+  if (bandScope !== "personal") return { ...calendar, bandScope, color: dutyBandPalette[bandScope].color };
+  const prior = calendar.bandScope;
+  const wasTeamColor = prior && prior !== "personal" && calendar.color === dutyBandPalette[prior].color;
+  return { ...calendar, bandScope, color: wasTeamColor ? null : calendar.color };
+}
+
 export function dutyBandScopeForTeam(team: string | null | undefined): DutyBandScope | undefined {
   if (team === "행정팀") return "administration";
   if (team === "교육팀") return "education";

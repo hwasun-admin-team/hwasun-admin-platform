@@ -63,7 +63,7 @@ for (const mobile of [false, true]) {
     const itemName = intake.locator(".si-receipt-line").getByRole("textbox", { name: "물품명", exact: true });
     await expect(stage).toHaveAttribute("data-intake-stage", "upload");
     await expect(intake.locator('ol[aria-label="물품 등록 흐름"] li')).toHaveCount(3);
-    await expect(intake.getByRole("button", { name: "신규상품 간단추가" })).toBeVisible();
+    await expect(intake.getByRole("button", { name: "간편 물품 등록", exact: true })).toBeVisible();
     await expect(intake.locator("#si-evidence-dropzone")).toBeVisible();
     await expect(intake.locator("#oi-purchase-form")).not.toBeVisible();
     await expect(intake.locator("#si-open-cell-regions")).not.toBeVisible();

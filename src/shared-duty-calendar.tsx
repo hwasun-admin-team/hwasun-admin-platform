@@ -30,8 +30,10 @@ import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-cal
 import type { DutyHistoryIsolation, FavoriteDutyShape } from "./shared-duty-personal-categories";
 import { boardQuickId } from "./shared-duty-board-defaults";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
-import { useCalendarDotPlans } from "./shared-duty-calendar-dot-plans";
-import { calendarCooperation, isDotCooperation, calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters, type CalendarSignalFilters } from "./shared-duty-calendar-signals";
+import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
+import { stageHelpChanged } from "./staff-workflow-help-address";
+import { useCalendarRows } from "./shared-duty-calendar-dot-plans";
+import { calendarStageDirections, type StageDirection, calendarCooperation, isDotCooperation, calendarDotSignals, calendarDotPriority, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters, type CalendarSignalFilters } from "./shared-duty-calendar-signals";
 import { CalendarSignalControls, DeadlineSymbol, DotSymbol } from "./shared-duty-calendar-signal-controls";
 import { dutyBudgetBadge } from "./shared-duty-metadata";
 import { dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyOwnerLabel, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
@@ -53,6 +55,7 @@ type Props = {
   sharedStageHelpTasks?: readonly SharedDuty[];
   sharedTasks?: readonly SharedDuty[];
   onShowShared?: () => void;
+  loadStageHelp?: () => Promise<StageHelpRequest[]>;
   loadDotPlans?: () => Promise<WorkflowDotPlan[]>;
   dotRevision?: number;
   actorTeam?: string | null;
@@ -107,6 +110,7 @@ type Props = {
   canEditDetails?: (task: SharedDuty, childIndex?: number) => boolean;
 };
 type CalendarEntry = {
+  stageDirection?: StageDirection;
   plan?: WorkflowDotPlan;
   task: SharedDuty;
   childIndex?: number;
@@ -188,7 +192,7 @@ function scopedDotEntry(plan: WorkflowDotPlan, parent: SharedDuty | undefined): 
 }
 
 function signals(entry: CalendarEntry, today: string, actorId: string) {
-  return calendarDotSignals(entryDates(entry).dueOn, today, entry.done, actorId, entry.plan?.requesterId, entry.plan?.assigneeId);
+  return calendarDotSignals(entryDates(entry).dueOn, today, entry.done, actorId, entry.plan?.requesterId, entry.plan?.assigneeId, entry.stageDirection);
 }
 
 function projectEntry(entry: CalendarEntry, start: string, end: string, signalFilters: CalendarSignalFilters, today: string, actorId: string) {
@@ -246,7 +250,7 @@ function entrySummary(entry: CalendarEntry, today: string, actorId: string) {
   const expenses = dotExpenseSummary(entry);
   const budget = entry.plan?.expenseSuppressed ? "" : calendarExpenseSummary(entry.task.metadata);
   return [entry.plan && [entry.plan.caseTitle, entry.plan.stepTitle].filter(Boolean).join(" › "),
-    entry.task.metadata?.leadTeam, cooperation && [cooperation.direction, cooperation.status].join(" · "), dotDeadlineLabel(state),
+    entry.task.metadata?.leadTeam, entry.stageDirection && "단계 전체 협조", cooperation && [cooperation.direction, cooperation.status].join(" · "), dotDeadlineLabel(state),
     expenses ? "점 업무 지출 " + expenses : budget && "예산 " + budget].filter(Boolean).join(" · ");
 }
 
@@ -397,7 +401,7 @@ function keepToolbarFocusVisible(target: HTMLElement) {
   if (overlap > -4) window.scrollBy({ top: Math.ceil(overlap + 4), behavior: "instant" });
 }
 
-export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
+export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadStageHelp, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, historyIsolation, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
@@ -405,7 +409,9 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const [initialView] = useState(() => readCalendarView(window.location.href));
   const [mode, setMode] = useState<Mode>(initialView.mode ?? "month");
   const [signalFilters, setSignalFilters] = useState(windowFilters?.signals ?? noSignalFilters);
-  const planList = useCalendarDotPlans(loadDotPlans, dotRevision);
+  const planList = useCalendarRows(loadDotPlans, dotRevision);
+  const stageList = useCalendarRows(loadStageHelp, dotRevision, stageHelpChanged);
+  const stageDirection = useMemo(() => calendarStageDirections(stageList.plans, actorId), [stageList.plans, actorId]);
   const [search, setSearch] = useState("");
   const [pendingOnly, setPendingOnly] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -495,7 +501,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       if (windowFilters?.assignee && plan.requesterId !== windowFilters.assignee && plan.assigneeId !== windowFilters.assignee) return [];
       if (personalFilterActive && plan.requesterId !== actorId && plan.assigneeId !== actorId) return [];
       if (sectionFilter && !personalFilterActive && (!parent || filterTask && !filterTask(parent))) return [];
-      const entry = scopedDotEntry(plan, parent);
+      const entry = { ...scopedDotEntry(plan, parent), stageDirection: stageDirection(plan) };
       if (supportsSharedJump && windowRange === "mine" && ownCooperation && plan.requesterId === actorId) {
         sentCooperationEntries.set(plan.id, entry);
         return [];
@@ -503,7 +509,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       return [entry];
     });
     return { scopedEntries: [...ordinary, ...dots], sentCooperationEntries };
-  }, [tasks, categoryByDuty, sectionFilter, filterTask, planList.plans, actorId, windowRange, windowFilters?.assignee, personalFilterActive, supportsSharedJump]);
+  }, [tasks, categoryByDuty, sectionFilter, filterTask, planList.plans, stageDirection, actorId, windowRange, windowFilters?.assignee, personalFilterActive, supportsSharedJump]);
   const { start, end } = range(date, mode);
   const scheduled = useMemo(() => scopedEntries.flatMap(entry => projectEntry(entry, start, end, signalFilters, today, actorId)),
     [scopedEntries, start, end, signalFilters, today, actorId]);
@@ -650,10 +656,10 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
   const activeTasks = useMemo(() => entriesOnDate(scheduled, date), [scheduled, date]);
   const pendingTasks = activeTasks.filter(item => !item.done);
   const agendaTasks = pendingOnly ? pendingTasks : activeTasks;
-  const ordinaryTasks = activeTasks.filter(({ entry }) => !isDotCooperation(entry.plan));
+  const ordinaryTasks = activeTasks.filter(({ entry }) => !signals(entry, today, actorId).cooperation);
   const completedCount = ordinaryTasks.filter(item => item.done).length;
   const cooperationCount = activeTasks.length - ordinaryTasks.length;
-  const cooperationOpenCount = activeTasks.filter(({ entry }) => isDotCooperation(entry.plan) && !entry.done).length;
+  const cooperationOpenCount = activeTasks.filter(({ entry }) => signals(entry, today, actorId).cooperation && !entry.done).length;
   const identity = (id: string, childIndex?: number) => id + ":" + (childIndex ?? "");
   function selectedBoardSources(entries: readonly CalendarEntry[]) {
     const bySource = new Map<string, CalendarEntry | null>();
@@ -1213,6 +1219,7 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       {weekdays.map(day => <span key={day}>{day}</span>)}
     </div>
     </div>
+    {stageList.error && <p className="shared-calendar-dot-load-error" role="status">단계 협조 표시를 불러오지 못했습니다.</p>}
     {planList.error && <p className="shared-calendar-dot-load-error" role="status">단계별 점 업무 일정을 불러오지 못했습니다.</p>}
     <div className="shared-duty-calendar-grid" data-mode={mode}
       style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
