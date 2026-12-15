@@ -474,6 +474,10 @@
 .admin-screen .admin-card > .admin-status-note { margin: 0; padding: 0 20px 15px; border: 0; border-radius: 0; background: #fff; color: var(--admin-muted); }
 .admin-empty .admin-status-note { max-width: 540px; margin: 6px 0 0; padding: 12px 14px; border-color: var(--admin-line); background: #f6f9f7; color: var(--admin-muted); }
 .admin-available-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.admin-document-start .admin-available-links { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.admin-document-start .admin-available-link .admin-button { min-height: 44px; padding: 8px 12px; }
+.admin-document-start .admin-available-link p { font-size: 14px; line-height: 1.5; }
+.admin-document-start .admin-status-note { margin: 12px 0 0; line-height: 1.6; }
 .admin-available-link { padding: 12px 14px; border: 1px solid var(--admin-line); border-radius: 8px; background: #fbfdfc; }
 .admin-available-link .admin-button { justify-content: flex-start; min-height: 36px; padding: 0; color: var(--admin-teal); font-size: 14px; }
 .admin-available-link p { margin: 6px 0 0; color: var(--admin-muted); font-size: 13px; line-height: 1.75; }

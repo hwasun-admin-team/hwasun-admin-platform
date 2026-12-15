@@ -105,6 +105,112 @@ for (const mobile of [false, true]) {
   });
 }
 
+test("support drafts stay with one learner and only an explicit switch drops edits", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const api = await draftService(page);
+  const directory = api.peopleSnapshots.get(projects.a)!;
+  const other = "84000000-0000-4000-8000-000000000009";
+  const first = directory.people.find(person => person.id === learnerId)!;
+  directory.people.push({ ...first, id: other, institutionNumber: "HSL-SYNTHETIC-SECOND",
+    data: { ...emptyPeopleData(), name: "가상 대상 나" } });
+  await openDirect(page, "education-support");
+  const root = page.locator("#support-plan"), person = page.locator("#sp-person");
+  const goal = root.getByLabel("목표·본인 희망"), date = root.getByLabel("계획일");
+  const status = root.getByRole("status"), state = root.getByLabel("이행 상태");
+  const none = page.locator("#sp-none"), support = root.locator('[data-sp-item="0"]');
+  const prompts: string[] = [];
+  let allow = false;
+  page.on("dialog", async dialog => {
+    prompts.push(dialog.message());
+    if (allow) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await person.selectOption(learnerId);
+  await expect(person).toBeFocused();
+  await expect(status).toContainText("미평가");
+  expect(prompts).toEqual([]);
+  await goal.fill("합성 실습 목표");
+  await person.selectOption(other);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("지우고 이동");
+  await expect(person).toHaveValue(learnerId);
+  await expect(person).toBeFocused();
+  await expect(goal).toHaveValue("합성 실습 목표");
+  await date.fill("2026-12-15");
+  await state.selectOption("실행 중");
+  await none.check();
+  await expect(status).toContainText("추가 지원 필요 없음");
+  await support.check();
+  await expect(none).not.toBeChecked();
+  await person.selectOption("");
+  await expect(support).toBeChecked();
+  await expect(root).toContainText("SYNTHETIC_VERIFIED_SUPPORT_VALUE");
+  allow = true;
+  await person.selectOption(other);
+  expect(prompts).toHaveLength(3);
+  await expect(person).toHaveValue(other);
+  await expect(person).toBeFocused();
+  await expect(goal).toHaveValue("");
+  await expect(date).toHaveValue("");
+  await expect(state).toHaveValue("계획");
+  await expect(support).not.toBeChecked();
+  await expect(status).toContainText("미평가");
+  await expect(root).not.toContainText("SYNTHETIC_VERIFIED_SUPPORT_VALUE");
+  await expect(root.getByRole("button", { name: /개인 이력 저장/ })).toBeDisabled();
+  await person.selectOption(learnerId);
+  expect(prompts).toHaveLength(3);
+  await expect(goal).toHaveValue("");
+  expect(api.peopleCalls).toEqual([]);
+  expect(api.calls).toEqual([]);
+  expect(api.unexpected).toEqual([]);
+});
+
+test("redrawing another menu keeps the current plan only while support remains authorized", async ({ page }) => {
+  const api = await draftService(page);
+  await openDirect(page, "education-support");
+  const root = page.locator("#support-plan"), person = page.locator("#sp-person");
+  const goal = root.getByLabel("목표·본인 희망");
+  await person.selectOption(learnerId);
+  await goal.fill("합성 목표 <초안> & 확인");
+  await root.getByLabel("계획일").fill("2026-12-15");
+  await root.getByLabel("이행 상태").selectOption("점검 필요");
+  await root.locator('[data-sp-item="2"]').check();
+  const policy = "**/rest/v1/rpc/portal_role_page_read_v5";
+  let blockedPages = ["education-attendance"];
+  await page.route(policy, route => replyRolePageRead(route, {
+    actorId: actors.a, projectId: projects.a, role: "operator", canManage: true, legacyWorkspace: true, blockedPages
+  }));
+  const refresh = async () => {
+    const response = page.waitForResponse(policy);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await response;
+  };
+  const original = await root.elementHandle();
+  if (!original) throw new Error("교육생의 지원계획 화면을 찾을 수 없습니다.");
+  await refresh();
+  await expect.poll(() => original.evaluate(node => node.isConnected)).toBe(false);
+  await original.dispose();
+  await expect(person).toHaveValue(learnerId);
+  await expect(goal).toHaveValue("합성 목표 <초안> & 확인");
+  await expect(root.getByLabel("계획일")).toHaveValue("2026-12-15");
+  await expect(root.getByLabel("이행 상태")).toHaveValue("점검 필요");
+  await expect(root.locator('[data-sp-item="2"]')).toBeChecked();
+  await expect(root.getByRole("status")).toContainText("현재 선택 1개");
+  blockedPages = ["education-support"];
+  await refresh();
+  await expect(root).toHaveCount(0);
+  await expect(page.locator("#main")).not.toContainText(learnerName);
+  blockedPages = [];
+  await refresh();
+  await expect(person.locator(`option[value="${learnerId}"]`)).toHaveCount(1);
+  await expect(person).toHaveValue("");
+  await expect(goal).toHaveValue("");
+  await expect(root.locator('[data-sp-item="2"]')).not.toBeChecked();
+  expect(api.peopleCalls).toEqual([]);
+  expect(api.calls).toEqual([]);
+  expect(api.unexpected).toEqual([]);
+});
+
 for (const mode of ["searchbox", "selected result", "revoked result"]) {
   test(`desktop attendance search rechecks the ${mode} during Back after switching institutions`, async ({ page }) => {
     const api = await draftService(page);

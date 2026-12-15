@@ -115,7 +115,7 @@ import "./administration.css";
 import { administrationDashboard, homeEvents } from "./administration-home";
 import { monthlyEventsPage, sharedAgenda } from "./shared-academic-events-view";
 import { personalSettingsPage, pageDataRequirement } from "./personal-page-scope";
-import { administrationScreen, bindAdministrationScreen } from "./administration-screen";
+import { administrationScreen, bindAdministrationScreen, sharedDocumentStart } from "./administration-screen";
 import { navigationCatalog, findScreen, groupForPage } from "./administration-catalog";
 import { administrationNavigation, administrationTopbar, administrationTabs,
   administrationBreadcrumb, administrationMobileNavigation, administrationVisible, administrationBusinessVisible,
@@ -533,7 +533,10 @@ function withinBusinessScope(page: string): boolean {
 }
 const accountAccess = new AccountAccessController(cloud ? new SupabaseAccountAccessRepository(cloud.client) : null);
 const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess, () => cloud?.userId && cloud.userId === accountAccess.state().actorId ? cloud.signupProfile : null);
-const supportPlan = new SupportPlan(() => { const state=people.state(); return state.phase==="ready" && currentPermissions()?.learners.read ? state.snapshot : null; });
+const supportPlan = new SupportPlan(() => {
+  const state = people.state();
+  return state.phase === "ready" && currentPermissions()?.learners.read ? state.snapshot : null;
+}, () => authUserId);
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess);
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
 const smartInventory: SmartInventoryController = new SmartInventoryController(
@@ -777,9 +780,11 @@ function refreshEducationDraftContext(page: "출결" | "상담·지원") {
   if (tab !== page || !connected || loadingData || authBusy) return;
   const host = document.querySelector<HTMLElement>(page === "출결" ? "#attendance-plan" : "#support-plan");
   if (!host) return;
+  const restoreSupport = page === "상담·지원" ? supportPlan.preserve(app) : undefined;
   host.outerHTML = page === "출결" ? attendancePlan.view() : supportPlan.view();
   if (page === "출결") attendancePlan.bind(app);
   else supportPlan.bind(app);
+  restoreSupport?.();
 }
 let accessRecheckQueued = false;
 let lastAutomaticAccess = "";
@@ -936,6 +941,7 @@ function discardRestrictedWorkspaces(preserveFoundationDraft = false, discardDoc
   projectWorkspacesReady = false;
   academicAgenda.clear();
   templateShelf.clear();
+  supportPlan.clearPrivate();
   closeEvaluationReview();
   evaluationWorkspace.clear();
   meetingWorkspace.clear();
@@ -1136,6 +1142,13 @@ function limitedPageContent(page: string, policy: RolePageAccessSnapshot, contex
   return administrationScreen(screen.page, pageDataRequirement(screen))!;
 }
 
+// Business-authorized operators currently see an empty generic directory here.
+// Keep the assigned protected-material viewer and limited grants on their existing paths.
+function useDocumentStart(context: AdministrationContext) {
+  return tab === "공유자료" && connected && !!cloud && !cloud.accountAccess && context.verified &&
+    !!currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab) && administrationVisible(findScreen(tab)!, context);
+}
+
 function administrationPageView(context: AdministrationContext): string | null {
   if (requiresObserver(cloudMode, authUserId, connected, authInitializing) && !isAccountEntryPage(tab)) return pendingObserverView(loadingData || authInitializing);
   const policy = currentPagePolicy();
@@ -1150,6 +1163,11 @@ function administrationPageView(context: AdministrationContext): string | null {
     <div data-stage-notification-list></div>
   </section>`;
   if (policy && pageOnlyGrant(tab)) return limitedPageContent(tab, policy, context);
+  if (useDocumentStart(context)) return sharedDocumentStart(
+    currentStaffDutyScope() ? staffDutyArchiveHref : null,
+    !!templateSourceScope(),
+    canOpenPage("교육일지 작업실") && withinBusinessScope("교육일지 작업실"),
+  );
   if (tab === "월중계획·행사" && sharedAgendaAccess()) return monthlyEventsPage();
   if (tab === "급간식" && connected && withinBusinessScope(tab)) return mealsEntry(mealRecordScope() ? mealsWorkspace.entryMonth : null);
   if (tab === "문서양식" && connected && withinBusinessScope(tab)) return templateEntry(!!templateAccess());
@@ -1300,7 +1318,9 @@ function refreshDocumentShell(context: AdministrationContext) {
 }
 function render() {
   if (tab !== "작업 보드") completedHandoff = false;
+  if (tab !== "상담·지원") supportPlan.clearPrivate();
   if (sessionShielded()) {
+    supportPlan.clearPrivate();
     // Do not mount the previous account (or start any reads) while the SDK
     // still holds a session during a slow, failed or interrupted logout.
     app.classList.add("admin-entry-page");
@@ -1399,7 +1419,7 @@ function render() {
   const foundationContext = inventoryShell || observer || blockedPage || pageOnlyGrant(tab) ||
     tab === "월중계획·행사" && !!sharedAgendaAccess() || tab === "급간식" && !!mealRecordScope() ||
     (tab === "문서양식" || tab === "평가증빙") && connected || !canOpenPage(foundationPage) ? "" : foundationContextView(tab);
-  const archiveShortcut = !observer && tab === "공유자료" && canOpenPage(tab) && currentStaffDutyScope()
+  const archiveShortcut = !observer && tab === "공유자료" && !useDocumentStart(context) && canOpenPage(tab) && currentStaffDutyScope()
     ? `<div class="admin-actions"><a class="admin-button" href="${staffDutyArchiveHref}">공유 업무 보관함</a></div>` : "";
   const breadcrumb = observer ? '<div class="admin-breadcrumb"><strong>승인 전 관찰 · 내 계정</strong></div>'
     : inventoryShell ? "" : administrationBreadcrumb(tab, context);
@@ -1407,8 +1427,10 @@ function render() {
   app.classList.remove("admin-menu-open");
   const syncStrip = !observer && cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : "";
   const handoffGuide = tab === "인수인계·변경이력" && connected && !blockedPage && !pageOnlyGrant(tab);
+  const restoreSupport = tab === "상담·지원" && connected && !blockedPage ? supportPlan.preserve(app) : undefined;
   app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${observer ? pendingObserverTopbar(account) : administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${observer ? pendingObserverNavigation() : administrationNavigation(tab, context)}<div class="workspace-surface admin-content">${breadcrumb}${banner ? `<div class="demo-banner admin-environment-note">${banner}</div>` : ""}${observer ? "" : administrationMobileNavigation(tab, context, workspacePages)}${handoffGuide ? "" : syncStrip}<div id="notice" tabindex="-1" role="status" aria-live="polite">${escape(visibleShellNotice())}</div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${observer || cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!observer && !findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${content}</main>${handoffGuide ? syncStrip : ""}${footer}</div></div>`;
   bind();
+  restoreSupport?.();
   pruneRestrictedLinks(app);
   syncStageNotifications();
   restoreRouteSearch(searchFocus);

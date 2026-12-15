@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { loginAccessActor } from "../account-access-route-fixture";
+import { loginAccessActor, accessFixtureIds as ids } from "../account-access-route-fixture";
+import { replyRolePageRead } from "../role-page-fixture";
 import { approvedSample } from "../template-scenario";
 import { workflowFixture } from "../workflow-fixture";
 import { goTo, revealAccount } from "../ui-navigation";
@@ -70,6 +71,49 @@ test("시설 양식을 한 번에 찾고, 봉사 활동에서 원본 권한을 �
   await expect(shelf).toHaveCount(0);
   expect(fixture.reads).toHaveLength(1);
   expect([fixture.mutations, fixture.files, fixture.policy.commands]).toEqual([[], [], []]);
+});
+
+test("공유자료에서 기존 증빙과 양식을 구분하고, 허용되지 않은 경로는 감춘다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const fixture = await workflowFixture(page, [approvedSample(1, "합성 대장")]);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "공유자료");
+  const panel = page.locator(".admin-document-start");
+  await expect(panel.getByRole("heading", { name: "공유자료" })).toBeVisible();
+  const archive = panel.getByRole("link", { name: "공유 업무 보관함" });
+  await expect(archive).toHaveAttribute("href", "?view=common-staff-duties&dutyPanel=archive");
+  await expect(page.locator("#main").getByRole("link", { name: "공유 업무 보관함" })).toHaveCount(1);
+  await expect(panel.getByRole("searchbox")).toHaveCount(0);
+  await expect(panel.locator(":disabled")).toHaveCount(0);
+  const editor = panel.getByRole("button", { name: "문서 작업실 열기" });
+  await expect(editor).toBeVisible();
+  expect(await editor.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.height >= 44 && node.contains(document.elementFromPoint(rect.x + 5, rect.top + rect.height / 2));
+  })).toBe(true);
+  expect([fixture.reads, fixture.files, fixture.mutations]).toEqual([[], [], []]);
+  const templates = panel.getByRole("button", { name: "승인 양식 찾기" });
+  await templates.press("Enter");
+  await expect(page.locator("[data-template-shelf]")).toContainText("합성 대장");
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  // The common duty restriction is part of effective access, not an editable role page.
+  const route = "**/rpc/portal_role_page_read_v5";
+  await page.route(route, request => replyRolePageRead(request, {
+    actorId: ids.operator, projectId: ids.project, role: "operator", canManage: true,
+    revision: fixture.policy.revision + 1,
+    blockedPages: ["foundation-data", "common-staff-duties"]
+  }));
+  const policy = page.waitForResponse(route);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await policy;
+  await expect(templates).toHaveCount(0);
+  await expect(archive).toHaveCount(0);
+  await expect(page.locator("#main")).not.toContainText("공유 업무 보관함");
+  await expect(panel).not.toContainText("합성 대장");
+  await expect(editor).toBeVisible();
+  expect(fixture.reads).toHaveLength(1);
+  expect([fixture.files, fixture.mutations, fixture.policy.commands]).toEqual([[], [], []]);
 });
 
 test.describe("휴대폰 터치", () => {
