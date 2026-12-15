@@ -62,7 +62,7 @@ export function removeEvidence(rows: EvidenceRow[], indicator: string, key?: str
 /** Resolve each case at most once even when a file backs several indicators.
  * A denied, changed or unreadable source must not keep its title, link or count. */
 export async function recheckEvidence(rows: EvidenceRow[], list: (id: string) => Promise<StaffWorkflowFile[]>,
-  current: () => boolean): Promise<EvidenceRow[]> {
+  current: () => boolean, confirmIndicator?: string): Promise<EvidenceRow[]> {
   const sources = new Map<string, StaffWorkflowFile[]>();
   for (const row of rows) {
     for (const file of row.sources) {
@@ -75,6 +75,10 @@ export async function recheckEvidence(rows: EvidenceRow[], list: (id: string) =>
   if (!current()) return [];
   return rows.map(row => {
     const visible = row.sources.filter(item => originalPresent(item, sources.get(item.caseId) ?? []));
-    return { indicator: row.indicator, sources: visible, recheck: row.recheck || row.sources.length !== visible.length };
+    // A refresh cannot acknowledge missing evidence. Only the chosen row can be
+    // cleared, and only after every currently selected original is still readable.
+    const changed = row.sources.length !== visible.length;
+    const confirmed = row.indicator === confirmIndicator && visible.length > 0 && !changed;
+    return { indicator: row.indicator, sources: visible, recheck: changed || (!!row.recheck && !confirmed) };
   }).filter(row => row.indicator || row.sources.length);
 }

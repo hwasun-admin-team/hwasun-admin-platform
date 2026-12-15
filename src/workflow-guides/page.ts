@@ -32,8 +32,10 @@ export function guideContent(id: string, mayOpen: (page: string) => boolean,
   const daily = id === "EVAL-01" && showAttendance;
   const context = `${daily ? performanceCard() : ""}<div class="workflow-context">
     ${id === "FIN-02" ? '<div data-budget-review><p role="status">검산 도구를 불러오고 있습니다.</p></div>' : ""}
+    ${id === "OPS-05" ? '<div data-time-review><p role="status">활동 시간 대조를 준비하고 있습니다.</p></div>' : ""}
     <p><strong>작성 시점</strong> ${esc(guide.sheet.when)} · ${daily ? "기간별 실적과 이수 판정은 아래 기준으로 따로 검토합니다."
       : id === "FIN-02" ? "변경안의 금액을 먼저 검산하고 근거와 적용일을 확인하세요."
+      : id === "OPS-05" ? "시간 대조는 이 화면에서만 진행합니다. 아래 빈 양식은 검토안입니다."
       : forms ? "승인된 양식은 문서양식에서 찾으세요. 아래 빈 양식은 검토안입니다."
       : numbers ? "기안하기에서 부여한 번호를 대조하세요. 실제 발송과 접수는 별도 확인이 필요합니다."
       : purchase ? "결제일을 기록할 건과 내게 제출된 증빙은 공유 업무 보관함에서 확인하세요. 아래 양식은 검토용입니다."

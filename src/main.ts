@@ -1241,24 +1241,35 @@ function focusNavigationTarget(entry: number, target: HTMLElement | null, menu =
   else if (menu && target) focusMenuPage(target, entry);
   else target?.focus();
 }
-function libraryTabScroll(): number | null {
+function workspaceTabScroll(): number | null {
   const strip = app.querySelector<HTMLElement>("#main > .admin-tabs");
-  if (tab !== libraryPage || !strip?.clientWidth || strip.scrollWidth <= strip.clientWidth ||
-      strip.querySelector<HTMLElement>('[aria-current="page"]')?.dataset.go !== libraryPage) return null;
+  if (!strip?.clientWidth || strip.scrollWidth <= strip.clientWidth ||
+      strip.querySelector<HTMLElement>('[aria-current="page"]')?.dataset.go !== tab) return null;
   return strip.scrollLeft;
 }
-function restoreLibraryTabScroll(previous: number | null) {
-  if (tab !== libraryPage) return;
+
+/** Keep the new page's tab in sight without moving the main content or keyboard focus.
+ * A refresh of the same page preserves the user's horizontal position instead. */
+function restoreWorkspaceTabScroll(previous: number | null) {
   const strip = app.querySelector<HTMLElement>("#main > .admin-tabs");
-  const selected = strip?.querySelector<HTMLElement>('[aria-current="page"]');
-  if (!strip?.clientWidth || !selected || strip.scrollWidth <= strip.clientWidth) return;
+  if (!strip?.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
   if (previous !== null) { strip.scrollLeft = previous; return; }
+  const selected = strip.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!selected) return;
   const bounds = strip.getBoundingClientRect(), button = selected.getBoundingClientRect();
   if (button.right > bounds.right) strip.scrollLeft += button.right - bounds.right + 8;
   else if (button.left < bounds.left) strip.scrollLeft -= bounds.left - button.left + 8;
 }
+
+// A software keyboard often changes only the viewport height. Leave the tabs alone in that case.
+let workspaceWidth = window.innerWidth;
+window.addEventListener("resize", () => {
+  if (workspaceWidth === window.innerWidth) return;
+  workspaceWidth = window.innerWidth;
+  restoreWorkspaceTabScroll(null);
+});
 function refreshDocumentShell(context: AdministrationContext) {
-  const previousLibraryScroll = libraryTabScroll();
+  const previousTabScroll = workspaceTabScroll();
   const searchFocus = routeSearchFocus();
   const sidebar = document.querySelector<HTMLElement>("#admin-sidebar");
   const dutySubmenu = sidebar?.querySelector<HTMLElement>("#admin-duty-submenu");
@@ -1285,7 +1296,7 @@ function refreshDocumentShell(context: AdministrationContext) {
   });
   bindWorkspacePicker();
   restoreRouteSearch(searchFocus);
-  restoreLibraryTabScroll(previousLibraryScroll);
+  restoreWorkspaceTabScroll(previousTabScroll);
 }
 function render() {
   if (tab !== "작업 보드") completedHandoff = false;
@@ -1362,7 +1373,7 @@ function render() {
       JSON.stringify({ ...context, verified: false, pagePolicy: policySignature(context.pagePolicy) }) === renderedAdministrationContext)
     ? preserveMenuPosition(app, navigationSequence) : undefined;
   lastMenuRender = { page: tab, entry: navigationSequence, revision: context.pagePolicy?.revision ?? -1 };
-  const previousLibraryScroll = libraryTabScroll();
+  const previousTabScroll = workspaceTabScroll();
   const localBusiness = tab === "예산 작업실";
   const scheduleBusiness = isSchedulePage(tab);
   const sharedBusiness = isDocumentPage(tab);
@@ -1401,7 +1412,7 @@ function render() {
   pruneRestrictedLinks(app);
   syncStageNotifications();
   restoreRouteSearch(searchFocus);
-  restoreLibraryTabScroll(previousLibraryScroll);
+  restoreWorkspaceTabScroll(previousTabScroll);
   restoreMenu?.();
   // Restore the selected mobile tab horizontally without moving the page vertically.
   for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {

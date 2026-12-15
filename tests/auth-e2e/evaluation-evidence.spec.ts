@@ -32,6 +32,46 @@ test("평가 지표의 빈 항목과 원본 위치를 확인하고 열람 회수
   expect([fixture.files, fixture.mutations]).toEqual([[], []]);
 });
 
+test("회수된 자료를 다시 담았을 때 현재 지표에 남은 원본을 직접 재확인할 수 있다", async ({ page }) => {
+  const { screen, status, file, pick, fixture } = await evaluationScenario(page, 320);
+  const rows = screen.locator(".ev-rows");
+  const review = rows.getByRole("button", { name: "현재 자료로 다시 확인" });
+  const refresh = screen.getByRole("button", { name: "원본 다시 확인" });
+  await screen.locator("summary").click();
+  await screen.getByLabel("검토할 지표").fill("지표 가");
+  await pick.click();
+  await expect(rows).toContainText(file.name);
+  await expect(review).toHaveCount(0);
+  status.revoked = true;
+  await refresh.click();
+  await expect(screen).toContainText("열람할 수 있는 제출 자료가 없습니다");
+  await expect(rows).toContainText("원본 재확인 필요");
+  await expect(review).toHaveCount(0);
+  status.revoked = false;
+  await refresh.click();
+  await pick.click();
+  await expect(review).toBeVisible();
+  await expect(rows).toContainText("원본 재확인 필요");
+  status.revoked = true;
+  await review.click();
+  await expect(screen).toContainText("열람할 수 있는 제출 자료가 없습니다");
+  await expect(rows).not.toContainText(file.name);
+  await expect(rows).toContainText("원본 재확인 필요");
+  status.revoked = false;
+  await refresh.click();
+  await pick.click();
+  await expect(review).toBeEnabled();
+  await review.press("Enter");
+  const indicator = rows.getByRole("button", { name: "지표 가" });
+  await expect(indicator).toBeFocused();
+  await expect(rows).not.toContainText("원본 재확인 필요");
+  await expect(rows).toContainText(file.name);
+  await expect(review).toHaveCount(0);
+  await expect(screen.getByRole("status").filter({ hasText: "선택한 지표" })).toBeVisible();
+  expect(await screen.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect([status.fetched, status.writes, fixture.files, fixture.mutations]).toEqual([0, 0, [], []]);
+});
+
 test("모바일에서 지표를 입력하지 않고 원본을 확인할 수 있고 검토표 제외는 원본을 바꾸지 않는다", async ({ page }) => {
   const { screen, pick, status, file, bytes } = await evaluationScenario(page, 360);
   await pick.click();

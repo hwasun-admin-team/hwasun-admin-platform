@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { loginAccessActor } from "../account-access-route-fixture";
 import { rolePageRouteService } from "../role-page-route-fixture";
+import { workflowFixture } from "../workflow-fixture";
 import { goTo } from "../ui-navigation";
 
 async function expectLanding(page: Page) {
@@ -72,5 +73,40 @@ for (const width of [1366, 320]) test("업무홈 하단 메뉴에서 첫 화면�
   await sub.getByRole("button", { name: "급간식", exact: true }).click();
   await expect(page.getByRole("heading", { name: "급간식", exact: true }).first()).toBeVisible();
   await expectLanding(page);
+  expect(service.commands).toEqual([]);
+});
+
+test("좁은 화면의 세부 탭은 이동할 때 현재 페이지를 보여 주고 높이만 바뀌면 그대로 둔다", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { policy: service } = await workflowFixture(page);
+  await loginAccessActor(page, "operator");
+  const strip = page.locator("#main > .admin-tabs");
+  const selected = strip.locator('[aria-current="page"]');
+  const visible = () => selected.evaluate(button => {
+    const link = button.getBoundingClientRect(), bounds = button.parentElement!.getBoundingClientRect();
+    return link.left >= bounds.left - 1 && link.right <= bounds.right + 1;
+  });
+  await goTo(page, "자원봉사");
+  await expect(page.locator(".workflow-entry h1")).toHaveText("자원봉사");
+  await expect(selected).toHaveText("자원봉사");
+  await expect.poll(visible).toBe(true);
+  const before = await page.evaluate(() => window.scrollY);
+  await strip.evaluate(el => { el.scrollLeft = 0; });
+  await page.setViewportSize({ width: 320, height: 460 });
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(460);
+  await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBe(0);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect.poll(visible).toBe(true);
+  expect(Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThanOrEqual(1);
+  await strip.getByRole("button", { name: "시설·안전" }).press("Enter");
+  await expect(selected).toHaveText("시설·안전");
+  await expect.poll(visible).toBe(true);
+  await expect(page.locator("#main")).toBeFocused();
+  await page.goBack();
+  await expect(selected).toHaveText("자원봉사");
+  await expect.poll(visible).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect.poll(() => strip.evaluate(el => el.scrollLeft)).toBe(0);
+  await expect.poll(visible).toBe(true);
   expect(service.commands).toEqual([]);
 });

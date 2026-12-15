@@ -31,6 +31,7 @@ export function EvaluationReview({ client, projectId, userId, active, verify }: 
   const accessRevision = useRef(0);
   const sheet = useRef<HTMLDetailsElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const restoreRow = useRef<HTMLButtonElement | null>(null);
   const target = indicatorName(name);
   const picked = new Set(rows.find(row => row.indicator === target)?.sources.map(referenceKey) ?? []);
 
@@ -63,7 +64,7 @@ export function EvaluationReview({ client, projectId, userId, active, verify }: 
     },
   }), [api, active, verify, forget]);
 
-  const check = useCallback(async (item?: WorkflowMaterialItem) => {
+  const check = useCallback(async (item?: WorkflowMaterialItem, confirmIndicator?: string) => {
     if (lock.current || !active()) return;
     const version = accessRevision.current;
     const current = () => active() && accessRevision.current === version;
@@ -79,11 +80,14 @@ export function EvaluationReview({ client, projectId, userId, active, verify }: 
         if (sheet.current) sheet.current.open = true;
         setMessage("검토표에 원본 위치를 담았습니다. 파일은 복사하지 않았습니다.");
       } else {
-        const checked = await recheckEvidence(rows, api.list, current);
+        const checked = await recheckEvidence(rows, api.list, current, confirmIndicator);
         if (!current()) return;
         setRows(checked);
         setRefresh(revision => revision + 1);
-        setMessage(checked.some(row => row.recheck) ? "다시 확인할 자료가 있습니다. 현재 열 수 있는 원본만 남겼습니다."
+        const confirmed = confirmIndicator !== undefined &&
+          checked.some(row => row.indicator === confirmIndicator && row.sources.length && !row.recheck);
+        setMessage(confirmed ? "선택한 지표의 현재 원본을 확인했습니다. 이전에 제외된 자료는 복원되지 않습니다."
+          : checked.some(row => row.recheck) ? "다시 확인할 자료가 있습니다. 현재 열 수 있는 원본만 남겼습니다."
           : "제출 자료를 다시 조회했습니다.");
       }
     } catch {
@@ -93,6 +97,13 @@ export function EvaluationReview({ client, projectId, userId, active, verify }: 
       if (active()) setBusy(false);
     }
   }, [active, api, verify, rows, target, forget]);
+
+  useEffect(() => {
+    if (busy || !restoreRow.current) return;
+    const button = restoreRow.current;
+    restoreRow.current = null;
+    if (active() && button.isConnected && document.activeElement === document.body) button.focus();
+  }, [active, busy]);
 
   useEffect(() => {
     const regain = () => { if (!document.hidden && active() && !lock.current) void check(); };
@@ -125,6 +136,11 @@ export function EvaluationReview({ client, projectId, userId, active, verify }: 
           <button type="button" disabled={busy} aria-pressed={row.indicator === target}
             onClick={() => setName(row.indicator)}>{row.indicator || "지표 미지정"}</button>
           {row.recheck ? <span>원본 재확인 필요</span> : !row.sources.length && <span>자료 필요</span>}
+          {row.recheck && row.sources.length > 0 && <button type="button" disabled={busy}
+            onClick={event => {
+              restoreRow.current = event.currentTarget.closest("li")?.querySelector<HTMLButtonElement>("button[aria-pressed]") ?? null;
+              void check(undefined, row.indicator);
+            }}>현재 자료로 다시 확인</button>}
           <button type="button" disabled={busy} onClick={() => {
             setRows(removeEvidence(rows, row.indicator));
             if (target === row.indicator) setName("");

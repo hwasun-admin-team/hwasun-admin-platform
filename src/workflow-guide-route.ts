@@ -79,6 +79,16 @@ export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLin
           if (live() && budget.isConnected) budget.textContent = "검산 도구를 열지 못했습니다. 아래 빈 양식은 계속 사용할 수 있습니다.";
         });
       }
+      const times = host.querySelector<HTMLElement>("[data-time-review]");
+      if (times) {
+        void import("./workflow-guides/volunteer-review").then(({ volunteerTimeCard, bindVolunteerTime }) => {
+          if (!live() || !times.isConnected) return;
+          times.innerHTML = volunteerTimeCard();
+          bindVolunteerTime(times, live);
+        }).catch(() => {
+          if (live() && times.isConnected) times.textContent = "시간 대조 도구를 열지 못했습니다. 아래 빈 양식은 계속 사용할 수 있습니다.";
+        });
+      }
       if (attendance) bindPerformance(host, attendance);
       bindAdministrationScreen(host);
       bindLinks(host);

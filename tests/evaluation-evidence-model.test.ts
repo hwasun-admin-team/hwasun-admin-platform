@@ -56,4 +56,24 @@ describe("평가증빙의 임시 검토표", () => {
     let live = true;
     expect(await recheckEvidence(rows, async () => { live = false; return [file]; }, () => live)).toEqual([]);
   });
+
+  it("원본이 다시 확인된 지표만 경고를 해소하고, 일부 누락·다른 지표·빈 항목은 보류한다", async () => {
+    const marked = ["가", "나", "다"].map(indicator => ({
+      indicator, sources: indicator === "다" ? [] : [source], recheck: true,
+    }));
+    const list = vi.fn(async () => [file]);
+    const refresh = await recheckEvidence(marked, list, () => true);
+    expect(refresh.every(row => row.recheck)).toBe(true);
+    const revised = await recheckEvidence(refresh, list, () => true, "가");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(revised.map(row => row.recheck)).toEqual([false, true, true]);
+    expect((await recheckEvidence(revised, list, () => true, "다"))[2].recheck).toBe(true);
+    const partial = addEvidence(marked, "가", { ...source, fileId: file.caseId });
+    const lost = await recheckEvidence(partial, list, () => true, "가");
+    expect(lost[0]).toMatchObject({ recheck: true, sources: [source] });
+    const denied = await recheckEvidence(revised, async () => [], () => true, "나");
+    expect(denied.every(row => row.recheck && !row.sources.length)).toBe(true);
+    expect(JSON.stringify(denied)).not.toContain(file.name);
+    expect(marked[0].recheck).toBe(true);
+  });
 });

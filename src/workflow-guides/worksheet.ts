@@ -1,6 +1,7 @@
 import { escapePageText as esc } from "../role-page-groups";
 import { amountSummary, budgetTable, lastRowNote, type ReconciledBudget } from "./budget-check";
 import type { Guide } from "./types";
+import { timeSummary, type TimeReview } from "./volunteer-time";
 import styles from "./worksheet.css?inline";
 
 /** The isolated print surface uses static form definitions only, never the current DOM or records. */
@@ -66,17 +67,55 @@ export function budgetCheckSheet(check: ReconciledBudget, example = false) {
   }</style></head><body>${pages}</body></html>`;
 }
 
+/** The paper copy contains no person codes, dates, raw text or appointment details. */
+export function volunteerTimeSheet(review: TimeReview, example = false) {
+  const perPage = 13;
+  const count = Math.ceil(review.rows.length / perPage);
+  const pages = Array.from({ length: count }, (_, index) => {
+    const offset = index * perPage;
+    const entries = review.rows.slice(offset, offset + perPage).map(row => {
+      const kind = row.kind === "included" ? "시간 대조" : row.kind === "excluded" ? "제외" : "보류";
+      const detail = row.kind === "included" ? row.minutes + "분" : row.reason;
+      return `<tr><th scope="row">${row.line}</th><td data-label="구분">${kind}</td>
+        <td data-label="시간 또는 사유">${esc(detail)}</td></tr>`;
+    }).join("");
+    return `<section class="sheet">
+      <header><div class="bar"><span>${example ? "예시 · " : ""}활동 확인용</span><span>${index + 1} / ${count}쪽</span></div>
+      <h1>봉사시간 대조표</h1><p>같은 사람의 같은 날 활동을 대조하고 휴게 시간을 뺐습니다.</p></header>
+      <h2>원본 순서</h2>
+      <table aria-label="활동 시간과 보류 사유"><thead><tr><th scope="col">줄</th><th scope="col">구분</th>
+        <th scope="col">시간 또는 사유</th></tr></thead><tbody>${entries}</tbody></table>
+      <footer><p>${index === count - 1 ? `전체 ${timeSummary(review)}` : "전체 합계는 마지막 쪽에 있습니다."}</p>
+        <p>현장 근거와 인정 기준을 확인하세요. 이 대조표는 활동 증명서로 사용할 수 없습니다.</p></footer>
+    </section>`;
+  }).join("");
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>봉사시간 대조표</title>
+    <style>${styles}
+      .sheet + .sheet { break-before: page; } footer p:first-child { display: block; font-weight: 600; }
+      th:first-child { width: 4em; } th:nth-child(2) { width: 7em; }
+      td { padding-inline: 8px; }
+      @media screen and (max-width: 590px) { tbody th:first-child { width: auto; } td::before { display:block; } }
+      @media print { td { height: 11mm; font-size: 10pt; } }
+    </style></head><body>${pages}</body></html>`;
+}
+
+export function showTimeWorksheet(opener: HTMLButtonElement, review: TimeReview, current: () => boolean, example: boolean) {
+  openSheet(opener, current, "봉사시간 대조표", volunteerTimeSheet(review, example), "time");
+}
+
 export function showWorksheet(opener: HTMLButtonElement, guide: Guide, current: () => boolean) {
-  openSheet(opener, current, guide.plan.form, blankWorksheet(guide), false);
+  openSheet(opener, current, guide.plan.form, blankWorksheet(guide), "blank");
 }
 
 export function showBudgetWorksheet(opener: HTMLButtonElement, check: ReconciledBudget, current: () => boolean, example: boolean) {
-  openSheet(opener, current, "예산 편성·변경 대비표 금액 검산용", budgetCheckSheet(check, example), true);
+  openSheet(opener, current, "예산 편성·변경 대비표 금액 검산용", budgetCheckSheet(check, example), "budget");
 }
 
-function openSheet(opener: HTMLButtonElement, current: () => boolean, title: string, markup: string, calculated: boolean) {
-  const surface = calculated ? "검산표" : "빈 양식";
-  const description = calculated ? "입력한 금액과 합계만 인쇄됩니다. 제출·결재용으로 사용할 수 없습니다."
+function openSheet(opener: HTMLButtonElement, current: () => boolean, title: string, markup: string, kind: "blank" | "budget" | "time") {
+  const surface = kind === "time" ? "대조표" : kind === "budget" ? "검산표" : "빈 양식";
+  const description = kind === "time" ? "원문 줄 번호와 대조 결과만 인쇄됩니다. 임시 코드와 활동일은 인쇄하지 않습니다."
+    : kind === "budget" ? "입력한 금액과 합계만 인쇄됩니다. 제출·결재용으로 사용할 수 없습니다."
     : "A4 한 장 · 조회한 자료와 개인 정보는 인쇄되지 않습니다.";
   const root = opener.closest<HTMLElement>(".workflow-entry");
   if (!root || !current() || root.querySelector("dialog[open]")) return;
