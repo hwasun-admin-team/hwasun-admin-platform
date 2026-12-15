@@ -420,8 +420,11 @@ test.describe("receiving from the purchasing menu", () => {
     await expect(guide).toContainText("원문 연번 3 누락 가능");
     await expect(receipt.names).toHaveCount(6);
     const ordinals = page.locator(".si-receipt-line .si-sheet-source-number");
+    const positions = page.locator(".si-receipt-line .si-sheet-source-location");
+    const pageRows = ["1쪽 3행", "1쪽 4행", "1쪽 5행", "2쪽 3행", "2쪽 4행", "2쪽 5행"];
     const printed = [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n);
     await expect(ordinals).toHaveText(printed);
+    await expect(positions).toHaveText(pageRows);
     await showOriginalComparison(page);
     const preload = guide.getByRole("button", { name: "남은 칸만 먼저 대조", exact: true });
     if (await preload.isVisible()) await preload.click();
@@ -449,6 +452,7 @@ test.describe("receiving from the purchasing menu", () => {
     }
     await expect(guide).toHaveAttribute("data-pending", "0");
     await expect(ordinals).toHaveText(printed);
+    await expect(positions).toHaveText(pageRows);
     expect(await receipt.names.evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))).toEqual(multipageTitles);
     await expect(guide).toContainText("원문 연번 3 누락 가능");
     await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");

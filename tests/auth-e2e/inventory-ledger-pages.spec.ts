@@ -39,8 +39,7 @@ test("searches all ledger pages, prints a selection across pages and exports the
   let data = "";
   for await (const part of csv!) data += part.toString();
   expect(data).toContain("추가 문구 60");
-  await more.click();
-  await ledger.getByRole("button", { name: "인쇄할 라벨 선택", exact: true }).click();
+  await ledger.getByRole("button", { name: "라벨 선택", exact: true }).click();
   await rows.first().getByRole("checkbox").check();
   await group.getByRole("button", { name: "다음", exact: true }).click();
   await expect(group.getByText("62종 중 31–60")).toBeVisible();
@@ -54,11 +53,14 @@ test("searches all ledger pages, prints a selection across pages and exports the
   await expect(rows.first()).toContainText(reviewNames[0]);
   await expect(rows.first().getByRole("checkbox")).toBeChecked();
   await search.fill("");
-  await ledger.getByRole("button", { name: "선택 2종 인쇄" }).click();
+  await ledger.getByRole("button", { name: "출력 대상 확인 · 2종" }).click();
   const dialog = page.getByRole("dialog", { name: "라벨 출력 대상 확인" });
   await expect(dialog.locator("tbody tr")).toHaveCount(2);
   await expect(dialog).toContainText(reviewNames[0]);
   await page.keyboard.press("Escape");
+  await expect(ledger.getByRole("button", { name: "출력 대상 확인 · 2종" })).toBeFocused();
+  await expect(rows.first().getByRole("checkbox")).toBeChecked();
+  await page.locator("#si-tab-items").click();
   const labels = page.locator("#si-panel-items");
   await labels.getByRole("searchbox").fill("가위 선반");
   await expect(labels.locator(".si-label-catalog caption")).toHaveText("검색 결과 1종");

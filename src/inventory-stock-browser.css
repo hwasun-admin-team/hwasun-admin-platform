@@ -217,6 +217,11 @@
 .smart-inventory .si-stock-detail > .si-actions,
 .smart-inventory .si-stock-detail > .si-stock-expiries { padding-inline: 14px; margin-block: 10px; }
 .smart-inventory .si-stock-detail > .si-actions button { margin: 0; }
+.smart-inventory .si-stock-detail > .si-stock-row-actions button { min-height: 44px; }
+@container (max-width: 450px) {
+  .smart-inventory .si-stock-detail > .si-stock-row-actions { padding-inline: 10px; gap: 8px; }
+  .smart-inventory .si-stock-detail > .si-stock-row-actions button { flex: 1 1 6rem; padding-inline: 6px; }
+}
 .smart-inventory .si-record-editor {
   --record-title: #233950;
   --record-text: #13293d;

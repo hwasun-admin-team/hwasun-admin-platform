@@ -270,10 +270,10 @@ test.describe("GPT clipboard review", () => {
 
   test("unconfigured reading neither opens a tab nor exports the PDF, prompt or clipboard", async ({ page, context }) => {
     const { id, name } = await attach(page);
-    const action = page.getByRole("region", { name: "PDF 판독" });
-    await expect(action).toContainText(name);
-    await expect(action).toContainText("연결되지 않았습니다");
-    await expect(action.getByRole("button", { name: "GPT 판독 요청" })).toBeDisabled();
+    await expect(page.locator(".si-original-drop")).toContainText(name);
+    await expect(page.locator("#si-gpt-ocr")).toBeEnabled();
+    await expect(page.getByRole("button", { name: "GPT 판독 요청" })).toHaveCount(0);
+    await expect(page.locator("#si-gpt-request-open")).toHaveCount(0);
     await expect(page.locator("a[href*='chatgpt.com']")).toHaveCount(0);
     await openResult(page, name);
     await result(page).fill("합성-비공개-입력");

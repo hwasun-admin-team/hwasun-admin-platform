@@ -314,7 +314,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
         {writable && onReceive && selected.current && selected.remaining > 0 && selected.active && <button type="button" className="si-primary" disabled={locked} onClick={() => startReceipt(selected)}>입고 검수</button>}</div>
       {selected.received > 0 && <div className="si-actions">
         {onOpenLedger && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenLedger(selected.order.itemId); }}>입고 대장 보기</button>}
-        {onPrintLabel && <button type="button" disabled={locked} onClick={() => { setDialog(null); onPrintLabel(selected.order.itemId); }}>QR 라벨 인쇄</button>}
+        {onPrintLabel && <button type="button" disabled={locked} onClick={() => { setDialog(null); onPrintLabel(selected.order.itemId); }} aria-haspopup="dialog">QR 라벨 확인</button>}
         {onOpenStorage && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenStorage(selected.order.itemId); }}>보관 위치 확인</button>}
       </div>}
       {message && <p role="status">{message}</p>}{copyManually && <label className="si-field"><span>복사할 발주서</span><textarea rows={8} readOnly value={slip(selected)} onFocus={e => e.target.select()}/></label>}

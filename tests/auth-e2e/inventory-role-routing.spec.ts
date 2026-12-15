@@ -96,7 +96,7 @@ test("education inventory read-only bookmark survives login and opens the curren
   await expect(inventory.locator("#si-stock-lookup-open")).toBeEnabled();
 
   await inventory.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
-  await expect(inventory.getByRole("button", { name: "물품 등록", exact: true })).toBeDisabled();
+  await expect(inventory.getByRole("button", { name: "물품 정보만 등록", exact: true })).toBeDisabled();
   await expect(inventory.getByRole("button", { name: "간편 실물 확인", exact: true })).toBeDisabled();
   await inventory.getByRole("tab", { name: "배부", exact: true }).click();
   await expect(inventory.getByText("물품 수정과 수령인 확인 권한이 있어야 물품 배부를 진행할 수 있습니다.")).toBeVisible();
@@ -116,7 +116,7 @@ test("education inventory read and write open the same current tools from the wo
   await expect(inventory.getByRole("tab", { name: "작업 홈", exact: true })).toHaveAttribute("aria-selected", "true");
   await inventory.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
   await expect(inventory.getByRole("button", { name: "간편 실물 확인", exact: true })).toBeEnabled();
-  await inventory.getByRole("button", { name: "물품 등록", exact: true }).click();
+  await inventory.getByRole("button", { name: "물품 정보만 등록", exact: true }).click();
   const editor = inventory.getByRole("dialog", { name: "새 물품 등록", exact: true });
   await expect(editor.getByRole("textbox", { name: "물품명", exact: true })).toBeEnabled();
   await editor.getByRole("button", { name: "작성 닫기", exact: true }).click();

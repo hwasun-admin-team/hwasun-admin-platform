@@ -17,7 +17,7 @@ type ReceiptRow = {
 type EditableField = Exclude<InventoryScanField, "amount">;
 type Props<T extends ReceiptRow> = {
   lines: readonly T[];
-  pdfSources?: boolean;
+  showSourceRows?: boolean;
   actions?: ReactNode;
   locked: boolean;
   pendingReview: ReadonlySet<string>;
@@ -92,7 +92,7 @@ const fieldPlaceholders: Record<EditableField, string> = {
 };
 
 export function InventoryReceiptTable<T extends ReceiptRow>({
-  lines, pdfSources, actions, locked, pendingReview, onEdit, onEditUnit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
+  lines, showSourceRows, actions, locked, pendingReview, onEdit, onEditUnit, onFinishIdentity, onUnlink, numberFor, onScanCell, scanDisabledReason, activeScan,
   onRemove, renderWarning, renderDetails, renderSource,
 }: Props<T>) {
   const [panel, setPanel] = useState<{ key: string; kind: "details" | "warning" } | null>(null);
@@ -143,7 +143,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
               <button id={prefix + "details"} type="button" className="si-receipt-toggle" aria-expanded={expanded}
                 aria-label={rowLabel + (expanded ? " 상세 닫기" : " 상세 보기")} aria-controls={expanded ? prefix + "panel" : undefined}
                 onClick={() => setPanel(expanded ? null : { key: line.key, kind: "details" })}>{rowLabel} {expanded ? "접기" : "상세"}</button>
-              {pdfSources && line.evidence?.source.page && <small className="si-sheet-source-number">
+              {showSourceRows && line.evidence?.source.page && <small className="si-sheet-source-location">
                 {line.evidence.source.page}쪽 {line.evidence.source.row}행</small>}
               {printedNumber && <small className="si-sheet-source-number">원문 연번 {printedNumber}</small>}
               {(!printedNumber || itemNumber || line.itemId) &&
@@ -185,7 +185,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                 {!!warning && <button type="button" className="si-row-warning" id={prefix + "warning"} aria-label={rowLabel + " 원본 확인"}
                   title={rowLabel + " 원본 확인"} aria-expanded={showingWarning} aria-controls={showingWarning ? prefix + "checks" : undefined}
                   onClick={() => setPanel(showingWarning ? null : { key: line.key, kind: "warning" })}>!</button>}
-              </div> : line.fromGpt && !line.itemId && (field === "name" || field === "spec")
+              </div> : (line.fromGpt || showSourceRows) && !line.itemId && (field === "name" || field === "spec")
                 ? <span className="si-sheet-wrapped">{control}<span aria-hidden="true">{line[field]}</span></span>
                 : control}
               {field === "name" && line.evidence?.productCode && <small className="si-sheet-source-code">매장 상품코드 {line.evidence.productCode}</small>}
@@ -195,12 +195,15 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
               {field === "quantity" && ((line.fromGpt || line.inlineUnit) && !line.itemId ? <>
                 <input id={prefix + "unit"} type="text" data-field="unit" aria-label="단위" placeholder="단위" maxLength={30}
                   value={line.unit} disabled={locked || !onEditUnit} title={line.unit || undefined}
+                  aria-invalid={!!line.unitConcern || undefined}
+                  aria-describedby={line.unitConcern || line.unitSuggested || line.unitFromCatalog ? prefix + "unit-note" : undefined}
                   onChange={event => onEditUnit?.(line.key, event.target.value)} />
-                {line.unitSuggested && <small>기본값 · 수정 가능</small>}
-                {line.unitFromCatalog && <small>대장 단위</small>}
-                {line.unitConcern && <small className="si-receipt-unread">{line.unitConcern}</small>}
+                {line.unitConcern ? <small id={prefix + "unit-note"} className="si-receipt-unread">{line.unitConcern}</small> :
+                  (line.unitSuggested || line.unitFromCatalog) && <small className="si-unit-origin" id={prefix + "unit-note"}>
+                    {line.unitSuggested ? "기본값 · 수정 가능" : "대장 단위"}
+                  </small>}
                 {line.unitConcern && line.unit && <button type="button" className="si-check-unit" disabled={locked || !onEditUnit}
-                  onClick={() => onEditUnit?.(line.key, line.unit)}>단위 확인</button>}
+                  aria-label={rowLabel + " 단위 확인"} onClick={() => onEditUnit?.(line.key, line.unit)}>단위 확인</button>}
               </> : line.unit ? <small>{line.unit}{line.unitFromCatalog ? " · 대장" : line.unitSuggested && " · 기본값"}</small> :
                 receiptValueUnread(line.evidence, "unit", line.unit) &&
                   <small className="si-receipt-unread">{line.fromGpt ? line.gptCaution ? "GPT 단위 확인 필요" : "GPT 단위 미기재" : "단위를 읽지 못함"}</small>)}

@@ -56,12 +56,15 @@ export function LedgerDispatchPanel({ workspace: w, snapshot, draft, locked }: {
     {rows.length > limit && <p className="si-ledger-dispatch-issue" role="alert">한 번에 {limit}건까지 배부할 수 있습니다. 배부 행을 줄여 주세요.</p>}
     {!rows.length && <p className="si-empty">물품 대장에서 배부할 물품을 선택하세요.</p>}
     {!!rows.length && <ol className="si-ledger-dispatch-lines" data-mode={review ? "review" : draft.assignment}>{rows.map((row, index) => <li key={row.id}>
-      <div><strong>{row.name}</strong>{row.item && <small>보유 수량 {row.stock.toLocaleString("ko-KR")} {row.item.data.unit}</small>}</div>
+      <div><strong>{row.name}</strong>{row.item && <small id={"si-dispatch-stock-" + index}>
+        {row.item.data.spec && <>{row.item.data.spec} · </>}보유 수량 {row.stock.toLocaleString("ko-KR")} {row.item.data.unit}
+      </small>}</div>
       {review ? <div><strong>{row.quantity} {row.item?.data.unit}</strong>
         {row.recipient && <small>{row.recipient.name} · 기관번호 {row.recipient.institutionNumber}</small>}</div> :
-        <label className="si-field"><span>배부 수량</span>
+        <label className="si-field"><span>배부 수량{row.item && ` (${row.item.data.unit})`}</span>
           <input value={draft.lines[index].quantity} inputMode="numeric" type="number" min={1}
             max={Math.min(row.stock, 1000000)} step={1} disabled={locked || !row.item}
+            aria-describedby={row.item ? "si-dispatch-stock-" + index : undefined}
             aria-label={row.name + " 배부 수량 " + (index + 1)} aria-invalid={!!row.issue && !row.quantity}
             onChange={e => update(value => { value.lines[index].quantity = e.target.value; })} />
         </label>}
@@ -79,16 +82,16 @@ export function LedgerDispatchPanel({ workspace: w, snapshot, draft, locked }: {
       {row.issue && <p className="si-ledger-dispatch-issue">{row.issue}</p>}
     </li>)}</ol>}
     <div className="si-actions">
+      <button type="button" disabled={locked} onClick={() => w.chooseLedgerItems()}>
+        {rows.length ? "대장으로 돌아가기" : "물품 대장에서 선택"}
+      </button>
       {review ? <>
         <button type="button" disabled={locked} onClick={() => update(value => { value.step = "entry"; })}>배부 내용 수정</button>
         <button type="button" className="si-primary" disabled={locked || !ready || needsReview} onClick={() => void w.confirmLedgerDispatch()}>배부 확정</button>
       </> : <>
-        {rows.length < limit && <button type="button" disabled={locked} onClick={() => w.chooseLedgerItems()}>
-          {rows.length ? "물품 대장에서 더 선택" : "물품 대장에서 선택"}
-        </button>}
         <button type="button" className="si-primary" disabled={locked || !ready} onClick={() => update(value => { value.reviewKey = reviewKey; value.step = "review"; })}>배부 내용 확인</button>
       </>}
-      <button type="button" className="si-text-button" disabled={locked} onClick={() => w.finishLedgerDispatch("scan")}>배부 선택 취소</button>
+      <button type="button" className="si-text-button" disabled={locked} onClick={() => w.finishLedgerDispatch("scan")}>배부 입력 취소</button>
     </div>
     {choosingFor && <InventoryDialog title="배부 수령인 선택" closeDisabled={locked} onClose={() => setChoosingFor(undefined)}>
       <DispatchRecipientChoices id="si-ledger-recipient-search" search={search} rows={recipients} selectedId={chosen} locked={locked}

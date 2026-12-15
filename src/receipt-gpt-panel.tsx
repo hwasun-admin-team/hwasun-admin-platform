@@ -156,7 +156,6 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
     {copy && <p role="status">{copy === "copied" ? "작업요청서를 복사했습니다." :
       "자동 복사가 차단됐습니다. 아래 요청서 전체를 직접 복사하세요."}</p>}
     <div className="si-gpt-actions si-gpt-backup">
-
       <button id="si-gpt-open" className="si-gpt-link" ref={opener} type="button" aria-expanded={open} aria-controls={open ? "si-gpt-editor" : undefined}
         onClick={() => {
           setView(open ? null : "result");

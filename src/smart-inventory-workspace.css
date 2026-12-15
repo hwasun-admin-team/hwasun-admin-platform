@@ -315,6 +315,10 @@
 .smart-inventory .si-quick-details .si-line-grid { margin: 0; gap: 8px; }
 .smart-inventory .si-quick .si-receive-meta { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin: 8px 0; padding: 0; background: transparent; border: 0; }
 .smart-inventory .si-quick .si-receive-meta input { width: 100%; min-width: 0; }
+.smart-inventory .si-guide { color: var(--si-muted); font-size: .84rem; line-height: 1.5; margin: 0; align-self: center; }
+.smart-inventory .si-registration-entry { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-bottom: 8px; }
+.smart-inventory .si-registration-entry h2 { margin: 0; }
+.smart-inventory .si-registration-entry .si-guide { flex: 1 1 19rem; }
 .smart-inventory .si-quick-confirmation {
   display: flex;
   flex-wrap: wrap;
