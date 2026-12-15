@@ -1,4 +1,5 @@
 import { escapePageText as esc } from "../role-page-groups";
+import { amountSummary, budgetTable, lastRowNote, type ReconciledBudget } from "./budget-check";
 import type { Guide } from "./types";
 import styles from "./worksheet.css?inline";
 
@@ -33,23 +34,66 @@ export function blankWorksheet({ plan, sheet }: Guide) {
     </main></body></html>`;
 }
 
+/** Only validated whole-won values are formatted here. No clipboard source or record text. */
+export function budgetCheckSheet(check: ReconciledBudget, example = false) {
+  const perPage = 12;
+  const count = Math.ceil(check.rows.length / perPage);
+  const pages = Array.from({ length: count }, (_, index) => {
+    const offset = index * perPage;
+    const last = index === count - 1;
+    return `<section class="sheet">
+      <header><div class="bar"><span>화순장애인평생교육원</span><span>${example ? "예시 · " : ""}금액 검산용 · ${index + 1} / ${count}쪽</span></div>
+        <h1>예산 편성·변경 대비표</h1><p>기존액과 증감액을 더한 값이 입력한 변경액과 일치합니다.</p></header>
+      <div class="fields"><div>회계연도 · 사업 · 재원</div><div>근거 판본 · 대조일</div></div>
+      <h2>${lastRowNote(check.lastRow)}입력 순서별 대조</h2>
+      ${budgetTable(check.rows.slice(offset, offset + perPage), offset)}
+      <footer>${last ? `<p><strong>전체 ${check.rows.length}줄</strong>${amountSummary(check.sums)}</p>`
+        : "<p>전체 입력액의 합계는 마지막 쪽에 있습니다.</p>"}
+        <p>입력한 숫자만 더한 검토안입니다. 승인 여부와 적용일, 재원과 세목은 원본을 확인하세요. 이 표로 집행할 수 없습니다.</p>
+      </footer>
+    </section>`;
+  }).join("");
+  return `<!doctype html><html lang="ko"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>예산 편성·변경 대비표 · 금액 검산용</title><style>${styles}
+  .fields { margin-top: 12px; } .sheet + .sheet { break-before: page; }
+  .budget-numbers td { padding-inline: 7px; text-align: right; font-variant-numeric: tabular-nums; }
+  @media screen and (max-width: 590px) { .budget-numbers td::before { float: left; margin-right: 7px; } }
+  @media print {
+    .budget-numbers td { height: 10mm; font-size: 10pt; }
+    .budget-numbers th:first-child { width: 3.7em; }
+    footer p:first-child { display: flex; flex-wrap: wrap; }
+  }</style></head><body>${pages}</body></html>`;
+}
+
 export function showWorksheet(opener: HTMLButtonElement, guide: Guide, current: () => boolean) {
+  openSheet(opener, current, guide.plan.form, blankWorksheet(guide), false);
+}
+
+export function showBudgetWorksheet(opener: HTMLButtonElement, check: ReconciledBudget, current: () => boolean, example: boolean) {
+  openSheet(opener, current, "예산 편성·변경 대비표 금액 검산용", budgetCheckSheet(check, example), true);
+}
+
+function openSheet(opener: HTMLButtonElement, current: () => boolean, title: string, markup: string, calculated: boolean) {
+  const surface = calculated ? "검산표" : "빈 양식";
+  const description = calculated ? "입력한 금액과 합계만 인쇄됩니다. 제출·결재용으로 사용할 수 없습니다."
+    : "A4 한 장 · 조회한 자료와 개인 정보는 인쇄되지 않습니다.";
   const root = opener.closest<HTMLElement>(".workflow-entry");
   if (!root || !current() || root.querySelector("dialog[open]")) return;
   const dialog = document.createElement("dialog");
   dialog.className = "workflow-preview";
   dialog.setAttribute("aria-labelledby", "workflow-preview-title");
   dialog.innerHTML = `<div class="workflow-preview-head">
-    <h2 id="workflow-preview-title">빈 양식 미리보기</h2>
-    <div><button type="button" class="admin-button is-primary" disabled data-print-worksheet>빈 양식 인쇄</button>
+    <h2 id="workflow-preview-title">${surface} 미리보기</h2>
+    <div><button type="button" class="admin-button is-primary" disabled data-print-worksheet>${surface} 인쇄</button>
       <button type="button" class="admin-button" data-close-worksheet autofocus>닫기</button></div>
-    <p role="status">A4 한 장 · 조회한 자료와 개인 정보는 인쇄되지 않습니다.</p>
+    <p role="status">${description}</p>
     </div>`;
   const print = dialog.querySelector<HTMLButtonElement>("[data-print-worksheet]")!;
   const close = dialog.querySelector<HTMLButtonElement>("[data-close-worksheet]")!;
   const status = dialog.querySelector<HTMLElement>("[role=status]")!;
   const frame = document.createElement("iframe");
-  frame.title = guide.plan.form;
+  frame.title = title;
   frame.referrerPolicy = "no-referrer";
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.onload = () => {
@@ -60,7 +104,7 @@ export function showWorksheet(opener: HTMLButtonElement, guide: Guide, current: 
     }
     print.disabled = false;
   };
-  frame.srcdoc = blankWorksheet(guide);
+  frame.srcdoc = markup;
   print.onclick = () => {
     if (!current() || !dialog.open || !frame.contentWindow || print.disabled) return;
     try { frame.contentWindow.print(); }

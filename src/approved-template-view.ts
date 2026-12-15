@@ -76,6 +76,15 @@ export class ApprovedTemplateShelf {
     return token === this.generation && !!this.root?.isConnected && this.same(this.access());
   }
 
+  searchFor(term: "시설" | "봉사") {
+    if (!this.current(this.generation)) return;
+    const field = this.root?.querySelector<HTMLInputElement>("[data-templates-query]");
+    if (!field) return;
+    field.value = term;
+    this.query = term;
+    this.paint();
+  }
+
   bind(host: HTMLElement | null) {
     const scope = host && this.access();
     if (!host || !scope || !this.reader) { this.clear(); return; }

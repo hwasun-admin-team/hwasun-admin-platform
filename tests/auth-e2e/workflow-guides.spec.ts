@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { loginAccessActor } from "../account-access-route-fixture";
+import { approvedSample } from "../template-scenario";
 import { workflowFixture } from "../workflow-fixture";
 import { goTo, revealAccount } from "../ui-navigation";
 
@@ -42,6 +43,35 @@ test("공문수발에서 키보드로 필요한 원본을 찾고 빈 양식만 �
   expect([fixture.mutations, fixture.files, fixture.policy.commands]).toEqual([[], [], []]);
 });
 
+test("시설 양식을 한 번에 찾고, 봉사 활동에서 원본 권한을 잃으면 추가로 조회하지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await workflowFixture(page, [
+    approvedSample(1, "시설 점검표"), approvedSample(2, "자원봉사 시간 확인서"), approvedSample(3, "출강 확인서"),
+  ]);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "시설·안전");
+  const lookup = page.locator("#main [data-find-template]");
+  await expect(lookup).toBeVisible();
+  expect(fixture.reads).toHaveLength(0);
+  await lookup.press("Enter");
+  const shelf = page.locator("[data-template-shelf]");
+  await expect(shelf.getByRole("searchbox")).toHaveValue("시설");
+  await expect(shelf.locator("[data-copy-template]")).toHaveCount(1);
+  await expect(shelf).toContainText("시설 점검표");
+  await shelf.getByRole("searchbox").fill("");
+  await expect(shelf.locator("[data-copy-template]")).toHaveCount(3);
+  await page.goBack();
+  await expect(lookup).toBeVisible();
+  await goTo(page, "자원봉사");
+  await expect(lookup).toContainText("봉사");
+  fixture.policy.blockedPages.set("operator", ["foundation-data"]);
+  await lookup.click();
+  await expect(page.getByText("현재 업무와 승인 양식의 열람 권한을 다시 확인해 주세요.", { exact: true }).first()).toBeVisible();
+  await expect(shelf).toHaveCount(0);
+  expect(fixture.reads).toHaveLength(1);
+  expect([fixture.mutations, fixture.files, fixture.policy.commands]).toEqual([[], [], []]);
+});
+
 test.describe("휴대폰 터치", () => {
   test.use({ hasTouch: true });
   test("직원에게 허용된 시설 점검 안내만 연다. 휴대폰에서 미리보기와 닫기 동작은 하단 메뉴에 가리지 않는다", async ({ page }) => {
@@ -53,6 +83,8 @@ test.describe("휴대폰 터치", () => {
     const screen = page.locator(".workflow-entry");
     await expect(screen.getByRole("tab", { name: "정기 점검" })).toBeVisible();
     await expect(page.locator("main [data-go='결재·문서정책']")).toHaveCount(0);
+    await expect(screen.locator("[data-find-template]")).toHaveCount(0);
+    expect(fixture.reads).toHaveLength(0);
     await screen.getByRole("tab", { name: "정기 점검" }).click();
     await expect(screen.getByRole("tabpanel")).toContainText("미점검");
     await screen.getByRole("button", { name: "빈 양식 보기" }).tap();

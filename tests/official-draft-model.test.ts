@@ -1,3 +1,4 @@
+import { issuedNumberRows } from "../src/official-number-list";
 import { describe, it, expect } from "vitest";
 import {
   copyOfficialDraft,
@@ -105,4 +106,22 @@ it("cuts a separate dispatch label without requiring trailing whitespace and ide
   expect(data.kind).toBe("external");
   expect(data.recipient).toBe("SYNTHETIC 기관");
   expect(data.attachments).toBe("SYNTHETIC ATTACHMENT");
+});
+
+it("번호 찾기에는 검증한 발급본의 제목과 번호만 쓰고 검색어로 본문·첨부를 드러내지 않는다", () => {
+  const source = parseOfficialDraft({
+    id, revision: 3, number: "교육팀2026-031", sequence: 31,
+    data: { ...newOfficialDraft(), year: 2026, date: "2026-11-01", title: "합성 <직원> 자료",
+      body: "합성 비공개 본문", attachments: "합성 확인서", kind: "external", recipient: "열람대상" },
+    createdBy: actor, updatedAt: "2026-11-02T00:00:00Z",
+  });
+  const original = structuredClone(source);
+  const draft = { ...source, id: actor, sequence: null, number: null, data: { ...source.data, title: "미발급 제목" } };
+  const result = issuedNumberRows([draft, source], "교육팀 2026-031");
+  expect(result).toContain("합성 &lt;직원&gt; 자료");
+  expect(result).not.toMatch(/원고|미발급 제목|비공개 본문|합성 확인서|열람대상|<직원>|<button|<a\b/);
+  expect(issuedNumberRows([draft, source], "")).toContain("발급번호 1건");
+  expect(issuedNumberRows([draft, source], "합성 확인서")).not.toContain("교육팀2026-031");
+  expect(issuedNumberRows([draft], "")).toContain("확인된 발급 번호가 없습니다");
+  expect(source).toEqual(original);
 });

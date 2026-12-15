@@ -1,3 +1,4 @@
+import { issuedNumberRows, numberLookupView, type NumberLookup } from "./official-number-list";
 import institutionLogo from "./assets/official-print-logo.png";
 import {
   copyOfficialDraft,
@@ -52,6 +53,7 @@ export class OfficialDraftWorkspace {
   private staff: DraftStaff[] = [];
   private closeHangulEditor: (() => void) | null = null;
   private routing = new Map<string, { author: string; approver: string; collaborator: string; approvalDate?: string }>();
+  private numberLookup: NumberLookup | null = null;
   private search = "";
   private team = "";
   private kind = "";
@@ -82,6 +84,7 @@ export class OfficialDraftWorkspace {
     this.staff = [];
     this.routing.clear();
     this.selected = "";
+    this.numberLookup = null;
     this.search = "";
     this.team = "";
     this.kind = "";
@@ -126,7 +129,26 @@ export class OfficialDraftWorkspace {
     this.paint();
     if (!this.loaded && this.context.scope) void this.refresh();
   }
+  openNumberLookup(source: NumberLookup["source"], allowed: () => boolean) {
+    this.sync();
+    if (!this.context.scope || !this.repo || this.pending || this.busy || this.closeHangulEditor) return false;
+    // Re-read on entry. Leave the regular list's filters, editor and local drafts untouched.
+    this.numberLookup = { source, allowed, search: "" };
+    this.loaded = false;
+    this.snapshot = null;
+    this.message = this.error = "";
+    return true;
+  }
   leave() {
+    if (this.numberLookup && !this.pending) {
+      // Only a lookup can be abandoned here. The write guard below is unchanged.
+      this.numberLookup = null;
+      if (this.busy) {
+        this.generation++;
+        this.repo?.invalidate();
+        this.loaded = this.busy = false;
+      }
+    }
     if (this.busy || this.pending) {
       this.message = "진행 중인 저장 결과를 확인한 뒤 이동해 주세요.";
       this.paint();
@@ -226,7 +248,7 @@ export class OfficialDraftWorkspace {
   private async refresh() {
     this.sync();
     const scope = this.context.scope;
-    if (!scope || !this.repo || this.busy || this.pending) return;
+    if (!scope || !this.repo || this.busy || this.pending || (this.numberLookup && !this.numberLookup.allowed())) return;
     const token = this.generation;
     this.busy = true;
     this.error = "";
@@ -234,6 +256,10 @@ export class OfficialDraftWorkspace {
     try {
       const snapshot = await this.repo.read(scope);
       if (token !== this.generation) return;
+      if (this.numberLookup && !this.numberLookup.allowed()) {
+        this.deny("현재 기관과 문서 권한을 다시 확인해 주세요.");
+        return;
+      }
       this.snapshot = snapshot;
       this.loaded = true;
       this.message = "현재 프로젝트의 기안 문서를 확인했습니다.";
@@ -577,6 +603,11 @@ export class OfficialDraftWorkspace {
     }
   }
   private content() {
+    if (this.numberLookup) {
+      if (!this.context.scope || !this.numberLookup.allowed())
+        return '<p class="od-note" role="alert">발급번호를 볼 수 없습니다. 현재 기관과 문서 권한을 확인하세요.</p>';
+      return numberLookupView(this.numberLookup, this.snapshot?.documents ?? null, this.error);
+    }
     const d = this.current(),
       canSave =
         !!this.context.scope && this.context.canWrite && !!this.snapshot,
@@ -694,7 +725,31 @@ export class OfficialDraftWorkspace {
       if (footer) footer.outerHTML = this.routingFooter(this.selected);
     };
   }
+  private bindNumberLookup(lookup: NumberLookup) {
+    const root = this.root!;
+    const valid = () => this.numberLookup === lookup && root.isConnected && !!this.context.scope && lookup.allowed();
+    const input = root.querySelector<HTMLInputElement>("#od-number-filter");
+    if (input) input.oninput = () => {
+      const area = root.querySelector<HTMLElement>("#od-number-results");
+      if (!area || !valid() || !this.snapshot) return;
+      lookup.search = input.value;
+      area.innerHTML = issuedNumberRows(this.snapshot.documents, lookup.search);
+    };
+    root.querySelector("#od-number-back")?.addEventListener("click", () => {
+      if (valid()) window.history.back();
+    });
+    root.querySelector("#od-number-retry")?.addEventListener("click", () => {
+      if (valid()) void this.refresh();
+    });
+    root.querySelector("#od-number-compose")?.addEventListener("click", () => {
+      if (!valid() || this.busy || this.pending) return;
+      this.numberLookup = null;
+      this.paint();
+      root.querySelector<HTMLButtonElement>("[data-od-tab][aria-pressed=true]")?.focus();
+    });
+  }
   private bind() {
+    if (this.numberLookup) return this.bindNumberLookup(this.numberLookup);
     this.bindCollaborator();
     const root = this.root!;
     root.querySelector<HTMLButtonElement>("#od-hangul")?.addEventListener("click", () => void this.openHangul());

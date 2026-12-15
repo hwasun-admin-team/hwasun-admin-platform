@@ -21,6 +21,8 @@ export function pendingWorkflowGuide(page: string) {
 type Binding = {
   current: () => boolean;
   attendance?: AttendanceBinding;
+  issuedNumbers?: boolean;
+  templateKeyword?: "시설" | "봉사";
   mayOpen: (page: string) => boolean;
   bindLinks: (host: HTMLElement) => void;
 };
@@ -52,7 +54,7 @@ function bindPreview(root: HTMLElement, current: () => boolean) {
 }
 
 /** Load the guide text when the corresponding page opens, never at login. */
-export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLinks, attendance }: Binding) {
+export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLinks, attendance, issuedNumbers, templateKeyword }: Binding) {
   const host = root.querySelector<HTMLElement>("[data-guide-page]");
   if (!host) {
     bindPreview(root, current);
@@ -66,7 +68,17 @@ export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLin
     try {
       const { guideContent, bindPerformance } = await import("./workflow-guides/page");
       if (!live()) return;
-      host.innerHTML = guideContent(id, mayOpen, !!attendance && attendance.current());
+      host.innerHTML = guideContent(id, mayOpen, { showAttendance: !!attendance && attendance.current(), issuedNumbers, templateKeyword });
+      const budget = host.querySelector<HTMLElement>("[data-budget-review]");
+      if (budget) {
+        void import("./workflow-guides/budget-review").then(({ budgetReviewCard, bindBudgetReview }) => {
+          if (!live() || !budget.isConnected) return;
+          budget.innerHTML = budgetReviewCard();
+          bindBudgetReview(budget, live);
+        }).catch(() => {
+          if (live() && budget.isConnected) budget.textContent = "검산 도구를 열지 못했습니다. 아래 빈 양식은 계속 사용할 수 있습니다.";
+        });
+      }
       if (attendance) bindPerformance(host, attendance);
       bindAdministrationScreen(host);
       bindLinks(host);

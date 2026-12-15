@@ -368,9 +368,26 @@ function setFinanceAddress(caseId: string | null) {
 export function StaffPurchaseFinanceQueue(props: Common) {
   const requested = useRef(new URLSearchParams(window.location.search).get("purchaseExecution"));
   const [selected, setSelected] = useState<{ api: StaffPurchaseApi; row: StaffPurchaseFinanceItem } | null>(null);
-  const [open, setOpen] = useState(!!requested.current), [retry, setRetry] = useState(0), [pending, setPending] = useState(false);
+  const [fromFinance] = useState(() => !requested.current && window.history.state?.openPurchaseQueue === true &&
+    new URLSearchParams(window.location.search).get("dutyPanel") === "archive");
+  const [open, setOpen] = useState(!!requested.current || fromFinance), [retry, setRetry] = useState(0), [pending, setPending] = useState(false);
   const [absent, setAbsent] = useState(false);
   const opener = useRef<HTMLElement | null>(null), summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!fromFinance || !window.history.state?.openPurchaseQueue || !props.active()) return;
+    const frame = requestAnimationFrame(() => {
+      const target = summary.current;
+      if (!target?.isConnected || !props.active() || !window.history.state?.openPurchaseQueue) return;
+      // Consume the one-shot navigation intent. A subsequent visit is collapsed as before.
+      const state = { ...window.history.state };
+      delete state.openPurchaseQueue;
+      window.history.replaceState(state, "");
+      if (document.activeElement !== document.body && document.activeElement?.id !== "main") return;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fromFinance, props.active]);
   const load = useCallback(() => props.api.queue(), [props.api]);
   const result = useRead(load, retry + (props.reloadToken ?? 0), open);
   useEffect(() => {
