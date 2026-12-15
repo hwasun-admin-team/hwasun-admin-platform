@@ -490,7 +490,12 @@ function currentStaffDutyScope() {
 function sharedAgendaAccess() {
   const policy = currentPagePolicy();
   const scope = currentStaffDutyScope();
-  if (!policy || !scope || !canOpenPage(tab) || !withinBusinessScope(tab) ||
+  // A project dashboard role is presentation only. The institution calendar RPC
+  // requires an active staff account or an approved operator (staff_duty_people).
+  const mode = cloud?.accountAccess?.mode;
+  const member = mode === "staff" || (policy?.canManage &&
+    (mode === "operator" || (!mode && cloud?.role === "coordinator")));
+  if (!member || !policy || !scope || !canOpenPage(tab) || !withinBusinessScope(tab) ||
       policy.blockedPages.includes("academic-schedule") || policy.blockedPages.includes("operations-plans")) return null;
   return { projectId: scope.projectId, userId: scope.userId, revision: policy.revision };
 }
