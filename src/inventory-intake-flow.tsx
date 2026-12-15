@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { InventoryLineEvidence, ReceiptCellSources } from "./inventory-receipt";
 import "./inventory-intake-flow.css";
+import { hasReceiptPacking, printedPackChoice } from "./receipt-review-unit";
 import { inventorySheetColumns } from "./inventory-sheet-columns";
 
 export type IntakeStage = "upload" | "review" | "confirm";
@@ -40,15 +41,26 @@ export function ReceiptExpiryDate({ value, onChange, id, collapsible }: {
 }
 
 type SummaryLine = { key: string; itemId: string; newId: string; name: string; spec: string; unit: string; quantity: string; unitPrice: string; expiresOn?: string; unitSuggested?: boolean; unitFromCatalog?: boolean; unitConcern?: string; evidence?: InventoryLineEvidence;
-  cellSources?: ReceiptCellSources; reviewOriginal?: { unit?: string } };
+  cellSources?: ReceiptCellSources; reviewOriginal?: { unit?: string; spec?: string }; fromGpt?: boolean };
+
+export const actualReceiptFieldId = (key: string, field: "quantity" | "unit") => "si-actual-" + key + "-" + field;
 
 const receiptUnits = ["개", "팩", "세트", "박스", "장", "권"];
+function actualUnitOptions(line: SummaryLine) {
+  const pack = printedPackChoice(line);
+  if (!pack || receiptUnits.includes(pack)) return receiptUnits;
+  if (/^BOX$/iu.test(pack)) return receiptUnits.map(unit => unit === "박스" ? pack : unit);
+  return [pack, ...receiptUnits];
+}
+
 /** Only a genuinely absent unit is eligible. Unreadable, previously edited
  * and catalogue-linked cells need separate review. */
 export function unprintedUnitRows(lines: readonly SummaryLine[]) {
   return lines.filter(line => line.name.trim() && !line.itemId && line.evidence &&
     line.reviewOriginal?.unit === "" && !line.unit && !line.unitConcern && !line.cellSources?.unit &&
-    !line.evidence.unconfirmedFields?.includes("unit"));
+    !line.evidence.unconfirmedFields?.includes("unit") &&
+    // Clearing a previously chosen BOX must not turn a packed row into a bulk default.
+    !hasReceiptPacking(line.name, line.spec, line.reviewOriginal.spec));
 }
 
 function receiptLineAmount(line: Pick<SummaryLine, "quantity" | "unitPrice">) {
@@ -74,9 +86,9 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
   lines: readonly SummaryLine[]; date: string; vendor: string; serialFor: (id: string) => number | undefined; onReview: () => void;
 }) {
   // Keep the original gaps mounted while the user types, even after the first valid digit.
-  const [gaps] = useState(() => new Map<string, { quantity: boolean; unit: boolean }>(lines.flatMap(line => {
+  const [gaps] = useState(() => new Map<string, { quantity: boolean; unit: boolean; options: string[] }>(lines.flatMap(line => {
     const quantity = !line.quantity.trim(), unit = !line.itemId && !line.unit.trim();
-    return quantity || unit ? [[line.key, { quantity, unit }] as const] : [];
+    return quantity || unit ? [[line.key, { quantity, unit, options: actualUnitOptions(line) }] as const] : [];
   })));
   const [proposed, setProposed] = useState({ scope: "", unit: "" });
   const missing = onUnits ? unprintedUnitRows(lines) : [];
@@ -109,14 +121,19 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
         const gap = gaps.get(line.key);
         if (!gap) return null;
         const row = `${index + 1}행`;
+        const unitNote = line.unitConcern ? actualReceiptFieldId(line.key, "unit") + "-note" : undefined;
         return <div key={line.key}>
-          <strong>{row} · {line.name}</strong>
+          <strong>{row} · {line.name}
+            {gap.unit && line.spec && <small>규격 {line.spec}</small>}
+            {gap.unit && line.unitConcern && <small className="si-unit-caution" id={unitNote}>{line.unitConcern}</small>}
+          </strong>
           {gap.quantity && <label className="si-field"><span>실수령 수량{line.unit && ` (${line.unit})`}</span>
-            <input type="number" inputMode="numeric" min={1} max={1000000} step={1} required aria-label={row + " 실수령 수량"}
+            <input id={actualReceiptFieldId(line.key, "quantity")} type="number" inputMode="numeric"
+              min={1} max={1000000} step={1} required aria-label={row + " 실수령 수량"}
               value={line.quantity} onChange={event => onComplete(line.key, "quantity", event.target.value)} />
           </label>}
           {gap.unit && !line.itemId && <label className="si-field"><span>단위</span>
-            <input required maxLength={30} aria-label={row + " 실수령 단위"}
+            <input id={actualReceiptFieldId(line.key, "unit")} aria-describedby={unitNote} required maxLength={30} aria-label={row + " 실수령 단위"}
               value={line.unit} onChange={event => onComplete(line.key, "unit", event.target.value)} />
           </label>}
           {gap.quantity && <div className="si-actual-picks" role="group" aria-label={row + " 실제 수량 선택"}>
@@ -125,8 +142,8 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
             <button type="button" disabled={Number(line.quantity) >= 1000000} aria-label={row + " 실제 수량 1 늘리기"}
               onClick={() => onComplete(line.key, "quantity", String(Number(line.quantity) + 1))}>+1</button>
           </div>}
-          {gap.unit && !line.itemId && <div className="si-actual-picks" role="group" aria-label={row + " 실제 단위 선택"}>
-            {receiptUnits.map(unit =>
+          {gap.unit && !line.itemId && <div className="si-actual-picks si-unit-options" role="group" aria-label={row + " 실제 단위 선택"}>
+            {gap.options.map(unit =>
               <button type="button" key={unit} aria-pressed={line.unit === unit}
                 onClick={() => onComplete(line.key, "unit", unit)}>{unit}</button>)}
           </div>}

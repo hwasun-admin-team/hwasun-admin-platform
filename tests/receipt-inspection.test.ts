@@ -315,6 +315,7 @@ describe("isolated original-cell comparison", () => {
     const candidate = { ...source, newId: "new", unit: "", reviewOriginal: { name: source.name, spec: "", unit: "" }, cellSources: {} };
     const rows = [candidate, { ...candidate, unit: "박스" }, { ...candidate, itemId: "linked" },
       { ...candidate, cellSources: source.cellSources }, { ...candidate, reviewOriginal: { ...candidate.reviewOriginal, unit: "세트" } },
+      { ...candidate, spec: "5,000매/BOX" }, { ...candidate, reviewOriginal: { spec: "5,000매/BOX", unit: "" } },
       { ...candidate, evidence: { ...source.evidence!, unconfirmedFields: ["unit" as const] } }];
     expect(unprintedUnitRows(rows)).toEqual([candidate]);
     expect(candidate.unit).toBe("");
