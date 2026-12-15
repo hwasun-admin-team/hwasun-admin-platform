@@ -104,7 +104,7 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
     {showRecurrence && <DutyRecurrenceFields value={value} onChange={onChange} dueOn={dueOn} showSchedule={!dutyId} />}
     <div className="shared-calendar-colors" role="group" aria-labelledby={colorHeading}>
       <strong id={colorHeading}>업무 색상</strong>
-      <small>띠 색은 주관에 따라 자동 적용됩니다. 지정한 업무 색상은 띠 아래 표시와 점 업무에 사용합니다.</small>
+      <small>주관 팀을 선택하면 띠와 점에 팀 대표색이 적용됩니다.</small>
       <div className="shared-calendar-defaults">
         <button type="button" className="shared-calendar-default-color" aria-pressed={!color} aria-label="업무 기본색"
           onClick={() => onChange({ ...value, color: null })}>
@@ -124,7 +124,7 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
           value={custom ? color : base ?? presets[2][1]} onChange={event => choose(event.currentTarget.value)} />
       </div>
       <div className="shared-calendar-code-row">
-        <label>색상 코드<input type="text" placeholder={base ?? "#RRGGBB"} autoCapitalize="off" autoComplete="off" spellCheck={false}
+        <label>색상 코드{custom && <span className="shared-calendar-base-sample" aria-hidden="true" style={{ backgroundColor: color, display: "inline-block", marginLeft: 6 }} />}<input type="text" placeholder={base ?? "#RRGGBB"} autoCapitalize="off" autoComplete="off" spellCheck={false}
           maxLength={7} pattern="#[0-9A-Fa-f]{6}" aria-invalid={!!color && !custom || undefined}
           aria-describedby={color && !custom ? hexHelp : undefined}
           value={color} onChange={event => onChange({ ...value, color: event.currentTarget.value.toLowerCase() || null })} /></label>

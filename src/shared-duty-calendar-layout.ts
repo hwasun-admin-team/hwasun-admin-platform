@@ -1,7 +1,7 @@
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import { dutyDateAdd, isDutyScheduledDate } from "./staff-duty-progress";
 import type { DutySchedule } from "./staff-duty-progress-types";
-import { dutyDefaultColor, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
+import { dutyBandPalette, dutyDefaultColor, resolveDutyCalendarColor } from "./shared-duty-calendar-colors";
 
 type Importance = "normal" | "high" | "low";
 export type CalendarInterval = {
@@ -102,6 +102,8 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
   }
   const overrides = task.datePresence?.filter(change => (change.childIndex ?? undefined) === childIndex);
   function applyLinkColors(intervals: CalendarInterval[]) {
+    const scope = task.calendar?.bandScope;
+    if (childIndex === undefined && scope && scope !== "personal" && task.calendar?.color === dutyBandPalette[scope].color) return intervals;
     const links = task.linkedDotColors?.filter(link => link.childIndex === (childIndex ?? null));
     if (!links?.length) return intervals;
     return intervals.map(interval => {

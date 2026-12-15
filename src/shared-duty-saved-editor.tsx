@@ -4,7 +4,7 @@ import { DutyBudgetFields, DutyNotesField, DutyOwnerField, DutyScheduleFields, c
 import { dutyColorLabel, SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { dutyCalendarInterval, dutyChecklistShape, dutyDatePlan } from "./shared-duty-calendar-layout";
-import { dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyDefaultColor, dutyLeadTeamForBandScope } from "./shared-duty-calendar-colors";
+import { calendarWithOwner, dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyDefaultColor, dutyLeadTeamForBandScope } from "./shared-duty-calendar-colors";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import { dutyStageSnapshot, type DutyStageSnapshot } from "./shared-duty-detail-overview";
 import type { WorkflowDetails, WorkflowCaseSummary } from "./staff-workflow-model";
@@ -93,7 +93,7 @@ export function SavedDutyEditor(p:Props) {
   const titles = [ownerLabel,draft.section,child ? "" : dutyColorLabel(draft.calendar)].filter(Boolean);
   const changeOwner = (bandScope: DutyBandScope) => setDraft(current => ({
     ...current,
-    calendar: { ...current.calendar, bandScope },
+    calendar: calendarWithOwner(current.calendar, bandScope),
     metadata: { ...current.metadata, leadTeam: dutyLeadTeamForBandScope(bandScope) },
   }));
   const rows:DutyEditorRow[] = [
