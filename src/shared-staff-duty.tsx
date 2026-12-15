@@ -2019,6 +2019,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           pinStorageKey={`hwasun:calendar-pins:${projectId}:${userId}`}
           selectionStorageKey={`hwasun:staff-duty-calendar-date:${projectId}:${userId}`}
           memoScope={{ client, projectId }}
+          onRemoveTaskMemo={task => task.metadata && !task.completedAt
+            ? editDetails(task, { metadata: { ...task.metadata, memo: "" } }) : Promise.resolve(false)}
           canEditQuick={canEditRailTask} onEditQuick={editRailTask}
           canToggleQuickDate={task => !teamOnly && (task.kind === "template" ? canCreateForSelf : !!task.canPlace)}
           onToggleQuickDate={toggleRailDate}

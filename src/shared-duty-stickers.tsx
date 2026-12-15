@@ -1,11 +1,17 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, useRef, useState } from "react";
+import { calendarNotes, NoteCard, NoteList, NotePin, useNotePins } from "./shared-duty-note-list";
+import type { SharedDuty } from "./shared-staff-duty-api";
 import { seoulToday } from "./directory-presentation";
 import { stickerColors, type Sticker, type useCalendarMemos } from "./shared-duty-calendar-memos";
 import { WorkflowActionIcon } from "./workflow-action-button";
+import { StickerEditor } from "./shared-duty-sticker-editor";
 import "./shared-duty-stickers.css";
 
 type Props = {
+  tasks: readonly SharedDuty[];
+  openTask?: (id: string, childIndex: undefined, opener: HTMLElement) => void;
+  canRemoveTaskMemo?: (task: SharedDuty) => boolean;
+  removeTaskMemo?: (task: SharedDuty) => Promise<boolean>;
   memo: ReturnType<typeof useCalendarMemos>;
   openDay: (date: string, opener: HTMLButtonElement) => void;
 };
@@ -14,63 +20,32 @@ function blankSticker(): Sticker {
   return { id: crypto.randomUUID(), text: "", color: "yellow", createdAt: new Date().toISOString(), revision: 0 };
 }
 
-function NoteList({ memo, select, close }: {
-  memo: Props["memo"];
-  select: (note: Sticker | string) => void;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [query, setQuery] = useState("");
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    node.querySelector("input")?.focus();
-    return () => node.close();
-  }, []);
-  const items = [
-    ...(memo.stickers ?? []).map(note => ({ id: note.id, date: seoulToday(new Date(note.createdAt)),
-      text: note.text, color: note.color, target: note as Sticker | string })),
-    ...Array.from(memo.notes, ([date, text]) => ({ id: date, date, text, color: "day", target: date })),
-  ].filter(item => (item.text + " " + item.date).toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => b.date.localeCompare(a.date));
-
-  return createPortal(<dialog className="duty-note-list" aria-label="메모 목록" ref={dialog}
-    onCancel={event => { event.preventDefault(); close(); }}>
-    <header><h2>메모 목록</h2>
-      <button type="button" aria-label="목록 닫기" onClick={close}><WorkflowActionIcon icon="close" /></button>
-    </header>
-    <input type="search" aria-label="메모 검색" placeholder="내용 또는 날짜 검색" value={query}
-      onChange={event => setQuery(event.currentTarget.value)} />
-    <div className="duty-note-results">
-      {!items.length && <p>{query.trim() ? "검색 결과가 없습니다." : "저장한 메모가 없습니다."}</p>}
-      {items.map(item => <button key={item.id} type="button" data-paper={item.color} onClick={() => select(item.target)}>
-        <span><small>{item.color === "day" ? "날짜 메모" : "스티커"}</small>
-          <time dateTime={item.date}>{item.date}</time></span>
-        <span>{item.text}</span>
-      </button>)}
-    </div>
-  </dialog>, document.body);
-}
-
-export function CalendarStickers({ memo, openDay }: Props) {
+export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTaskMemo, removeTaskMemo }: Props) {
   const scope = memo.scope!;
   const key = "hwasun:calendar-sticker:" + scope.projectId + ":" + scope.userId;
   const [draft, setDraft] = useState(() => {
-    let pinned: string | null = null;
-    try { pinned = localStorage.getItem(key); } catch { /* Use the newest note. */ }
-    return memo.stickers?.find(note => note.id === pinned) ?? memo.stickers?.[0] ?? blankSticker();
+    let lastOpened: string | null = null;
+    try { lastOpened = localStorage.getItem(key); } catch { /* Use the newest note. */ }
+    return memo.stickers?.find(note => note.id === lastOpened) ?? memo.stickers?.[0] ?? blankSticker();
   });
   const [panel, setPanel] = useState<"options" | "delete" | "list" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const [reset, setReset] = useState(0);
   const listButton = useRef<HTMLButtonElement>(null);
   const original = memo.stickers?.find(note => note.id === draft.id);
-  const dirty = original ? draft.text !== original.text || draft.color !== original.color : !!draft.text.trim();
-  const count = (memo.stickers?.length ?? 0) + memo.notes.size;
+  const hasContent = !!draft.text.trim() || !!draft.content?.images.length;
+  const dirty = original ? draft.text !== original.text || draft.color !== original.color || draft.content !== original.content : hasContent;
+  const tooLong = draft.text.length > 1000;
+  const pins = useNotePins(key + ":pins");
+  const items = useMemo(() => calendarNotes(memo.stickers ?? [], memo.notes, tasks), [memo.stickers, memo.notes, tasks]);
+  const active = items.find(item => item.id === draft.id);
+  const pinned = pins.ids.flatMap(id => items.find(item => item.id === id && id !== draft.id) ?? []);
   const date = seoulToday(new Date(draft.createdAt));
 
   function show(note: Sticker) {
+    setReset(n => n + 1);
     setDraft(note);
     setPanel(null);
     setError("");
@@ -79,12 +54,36 @@ export function CalendarStickers({ memo, openDay }: Props) {
     }
   }
 
+  function select(item: typeof items[number]) {
+    setPanel(null);
+    const target = item.target;
+    if (typeof target === "string") openDay(target, listButton.current!);
+    else if ("assigneeId" in target) openTask?.(target.id, undefined, listButton.current!);
+    else {
+      show(target);
+      requestAnimationFrame(() => field.current?.focus());
+    }
+  }
+
+  async function removeItem(item: typeof items[number]) {
+    const target = item.target;
+    if (typeof target === "string") await memo.save(target, null, item.text);
+    else if ("assigneeId" in target) {
+      if (!await removeTaskMemo?.(target)) throw new Error("업무 메모를 삭제하지 못했습니다.");
+    } else {
+      await memo.saveSticker(target, true);
+      if (draft.id === target.id) show(memo.stickers?.find(note => note.id !== target.id) ?? blankSticker());
+    }
+    pins.setPinned(item.id, false);
+  }
+
   async function commit(remove = false) {
     if (saving) return false;
     setSaving(true);
     setError("");
     try {
       const saved = await memo.saveSticker(draft, remove);
+      if (remove) pins.setPinned(draft.id, false);
       show(saved ?? memo.stickers?.find(note => note.id !== draft.id) ?? blankSticker());
       return true;
     } catch (problem) {
@@ -96,7 +95,7 @@ export function CalendarStickers({ memo, openDay }: Props) {
   }
 
   async function switchNote(list: boolean) {
-    if (dirty && (!draft.text.trim() || !await commit())) return;
+    if (dirty && (!hasContent || tooLong || !await commit())) return;
     if (list) setPanel("list");
     else {
       show(blankSticker());
@@ -104,8 +103,8 @@ export function CalendarStickers({ memo, openDay }: Props) {
     }
   }
 
-  const cannotSwitch = saving || (dirty && !draft.text.trim());
-  return <section className="duty-sticker" data-paper={draft.color} aria-label="스티커 메모">
+  const cannotSwitch = saving || (dirty && (!hasContent || tooLong));
+  return <><section className="duty-sticker" data-paper={draft.color} aria-label="스티커 메모">
     <h4>
       <button type="button" aria-label="새 스티커 메모" title="새 스티커 메모" disabled={!memo.stickers || cannotSwitch}
         onClick={() => void switchNote(false)}><WorkflowActionIcon icon="add" /></button>
@@ -131,27 +130,30 @@ export function CalendarStickers({ memo, openDay }: Props) {
       <button type="button" disabled={saving} onClick={() => setPanel(null)}>취소</button>
       <button type="button" disabled={saving} onClick={() => void commit(true)}>삭제 확인</button>
     </div>}
-    {memo.stickers ? <textarea aria-label="스티커 메모 내용" ref={field} rows={5} maxLength={1000}
-      disabled={saving || panel === "delete"} value={draft.text} placeholder="메모를 입력하세요"
-      onChange={event => { setDraft({ ...draft, text: event.currentTarget.value }); setPanel(null); }} />
+    {memo.stickers ? <StickerEditor key={reset} draft={draft} field={field} disabled={saving || panel === "delete"}
+      loading={setSaving} report={setError} onChange={next => { setDraft(next); setPanel(null); setError(""); }} />
       : <p>스티커 저장 기능을 준비 중입니다.</p>}
+    {tooLong && <p role="alert">내용을 1,000자 이내로 줄여 주세요.</p>}
+    {dirty && !hasContent && panel !== "delete" && <p>내용을 입력하거나 더보기에서 메모를 삭제해 주세요.</p>}
     {error && <p role="alert">{error}</p>}
     {dirty && panel !== "delete" && <div className="duty-sticker-actions">
       <button type="button" disabled={saving} onClick={() => show(original ?? blankSticker())}>취소</button>
-      <button type="button" disabled={saving || !draft.text.trim()} onClick={() => void commit()}>{saving ? "저장 중" : "저장"}</button>
+      <button type="button" disabled={saving || !hasContent || tooLong} onClick={() => void commit()}>{saving ? "저장 중" : "저장"}</button>
     </div>}
     <div className="duty-sticker-bottom">
       <button type="button" ref={listButton} aria-haspopup="dialog" disabled={cannotSwitch || panel === "delete"}
-        onClick={() => void switchNote(true)}><WorkflowActionIcon icon="checklist" />메모 목록 {count}</button>
+        onClick={() => void switchNote(true)}><WorkflowActionIcon icon="checklist" />메모 목록 {items.length}</button>
+      {active && pins.ids.includes(active.id) && <NotePin item={active} pins={pins} />}
       {original && <time title="작성일" dateTime={date}>{date.replaceAll("-", ".")}</time>}
     </div>
-    {panel === "list" && <NoteList memo={memo} close={() => setPanel(null)} select={target => {
-      setPanel(null);
-      if (typeof target === "string") openDay(target, listButton.current!);
-      else {
-        show(target);
-        requestAnimationFrame(() => field.current?.focus());
-      }
-    }} />}
-  </section>;
+    {panel === "list" && <NoteList items={items} pins={pins} close={() => setPanel(null)} select={select}
+      canRemove={({ target }) => typeof target === "string" || !("assigneeId" in target) ||
+        !!removeTaskMemo && !target.completedAt && !!canRemoveTaskMemo?.(target)}
+      remove={removeItem} />}
+  </section>
+  {pinned.length > 0 && <section className="duty-note-pinned" aria-label="고정한 메모">
+    {pinned.map(item => <NoteCard key={item.id} item={item} pins={pins} disabled={cannotSwitch || panel === "delete"}
+      select={async next => { if (!dirty || await commit()) select(next); }} />)}
+  </section>}
+  </>;
 }

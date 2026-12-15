@@ -82,6 +82,7 @@ type Props = {
   personalFilterActive?: boolean;
   requestedDay?: { date: string };
   memoScope?: CalendarMemoScope;
+  onRemoveTaskMemo?: (task: SharedDuty) => Promise<boolean>;
   categoryHistory?: ReadonlyMap<string, readonly CalendarHistoryItem[]>;
   onComplete: (task: SharedDuty, childIndex?: number) => void | Promise<boolean | void>;
   canEditTask?: (task: SharedDuty, childIndex?: number) => boolean;
@@ -403,7 +404,7 @@ function keepToolbarFocusVisible(target: HTMLElement) {
 }
 
 export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadStageHelp, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
-  categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, canEditTask, canDeleteTask,
+  categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, handoffInbox, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, onRemoveTaskMemo, canEditTask, canDeleteTask,
   onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteShape, historyIsolation, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
@@ -1433,7 +1434,8 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       panels={{
         cooperation: cooperationInbox ? <InboxCalendarContext.Provider value={inboxCalendar}>{cooperationInbox}</InboxCalendarContext.Provider> : undefined,
         memo: memo.enabled ? memo.ready && memo.scope
-          ? <CalendarStickers key={memo.scope.projectId + ":" + actorId} memo={memo} openDay={openMemo} />
+          ? <CalendarStickers key={memo.scope.projectId + ":" + actorId} memo={memo} openDay={openMemo}
+            tasks={tasks} openTask={onOpenTask} canRemoveTaskMemo={canEditDetails} removeTaskMemo={onRemoveTaskMemo} />
           : <section className="shared-calendar-sidebar-card" aria-label="스티커 메모">
             <p role="status">{memo.error ?? "메모 확인 중"}</p>
             {memo.error && <button type="button" disabled={busy} onClick={memo.retry}>다시 조회</button>}

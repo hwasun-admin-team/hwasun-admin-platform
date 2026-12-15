@@ -138,4 +138,16 @@ it("keeps multiple stickers per day private, stable across edits and safe on ret
   await save(id,null,2);
   expect(await readMemos(owner)).toMatchObject({stickers:[{id:second}]});
   await save(second,null,1);
+  const content = {blocks:[["ul",["li",["b","준비"]]]],images:["data:image/jpeg;base64,YWJj"]};
+  const write = (body: string, data: unknown, rev: number) => asActor(owner,
+    "select public.portal_staff_duty_sticker_set_v1($1,$2,$3,$4,$5,$6,$7) result",
+    [project,owner,id,body,"pink",rev,JSON.stringify(data)]);
+  await write("준비", content, 0);
+  expect(await readMemos(owner)).toMatchObject({stickers:[{content}]});
+  await expect(write("준비", {...content,images:[]}, 0)).rejects.toMatchObject({code:"40001"});
+  await expect(write("", {...content,images:["https://invalid.example"]}, 1)).rejects.toMatchObject({code:"22023"});
+  await expect(write("", {...content,images:Array(5).fill(content.images[0])}, 1)).rejects.toMatchObject({code:"22023"});
+  await write("", {...content,blocks:[]}, 1);
+  expect(await readMemos(owner)).toMatchObject({stickers:[{text:"",content:{images:content.images}}]});
+  await save(id,null,2);
 });

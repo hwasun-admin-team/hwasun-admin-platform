@@ -1,3 +1,4 @@
+import { validContent, type StickerContent } from "./shared-duty-sticker-content";
 import { notifyCalendarSaved } from "./shared-duty-calendar-changes";
 import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -12,13 +13,14 @@ export type CalendarMemoScope = { client: SupabaseClient; projectId: string };
 type Note = { date: string; text: string | null };
 type MemoScope = CalendarMemoScope & { userId: string };
 export const stickerColors = { yellow: "노랑", green: "초록", blue: "파랑", pink: "분홍" };
-export type Sticker = { id: string; text: string; color: keyof typeof stickerColors; createdAt: string; revision: number };
+export type Sticker = { content?: StickerContent | null; id: string; text: string; color: keyof typeof stickerColors; createdAt: string; revision: number };
 type MemoState = { scope: MemoScope; attempt: number; notes: ReadonlyMap<string, string>; stickers?: Sticker[]; error?: string };
 
 function isSticker(value: unknown): value is Sticker {
   if (!value || typeof value !== "object") return false;
   const row = value as Partial<Sticker>;
-  return opsUUID(row.id) && typeof row.text === "string" && !!row.text.trim() && row.text.length <= 1000 &&
+  return opsUUID(row.id) && typeof row.text === "string" && row.text.length <= 1000 &&
+    (row.content == null || validContent(row.content)) && (!!row.text.trim() || !!row.content?.images.length) &&
     typeof row.color === "string" && Object.hasOwn(stickerColors, row.color) &&
     typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) &&
     typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision > 0;
@@ -112,12 +114,14 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
     if (!scope || scope !== liveScope.current || !ready || !current.stickers) throw new Error("메모를 다시 열어 주세요.");
     const { data, error } = await scope.client.rpc("portal_staff_duty_sticker_set_v1", {
       p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_id: draft.id,
-      p_color: draft.color, p_text: remove ? null : draft.text, p_revision: draft.revision,
+      p_content: remove ? null : draft.content ?? null, p_color: draft.color, p_text: remove ? null : draft.text, p_revision: draft.revision,
     });
     if (scope !== liveScope.current) throw new Error("계정이나 기관이 변경되었습니다.");
     if (error?.code === "40001") throw new Error("다른 창에서 변경됐습니다. 내용을 복사한 뒤 새로고침해 주세요.");
     if (error || data?.id !== draft.id || (remove ? data.deleted !== true :
-      !isSticker(data) || data.text !== draft.text || data.color !== draft.color)) throw new Error(badResponse);
+      !isSticker(data) || data.text !== draft.text || data.color !== draft.color ||
+      JSON.stringify(data.content?.blocks) !== JSON.stringify(draft.content?.blocks) ||
+      JSON.stringify(data.content?.images) !== JSON.stringify(draft.content?.images))) throw new Error(badResponse);
     const saved: Sticker | null = remove ? null : data;
     setState(previous => {
       if (previous?.scope !== scope || previous.attempt !== attempt || !previous.stickers) return previous;
