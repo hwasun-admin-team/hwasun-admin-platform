@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inventoryEvidenceColumn } from "./inventory-evidence-parser";
 import { ReceiptRegionExcerpt } from "./receipt-region-editor";
-import { probeChoices, probeLabels, receiptProbeLimit, type inspectReceipt, type ReceiptProbeReader,
+import { comparePrintedTitle } from "./receipt-printed-title";
+import { probeChoices, probeLabels, receiptProbeLimit, unreadTitle, type inspectReceipt, type ReceiptProbeReader,
   type ReceiptProbeReading, type ReviewTarget } from "./receipt-inspection";
 import "./receipt-inspection.css";
 
@@ -26,7 +27,12 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const pair = useRef<HTMLDivElement>(null);
   const batch = useRef<HTMLDetailsElement>(null);
   const [previews, setPreviews] = useState(new Set<string>());
-  const previewReady = useCallback((key: string, ready: boolean) => {
+  const [crop, setCrop] = useState<{ stamp: string; canvas: HTMLCanvasElement }>();
+  const previewReady = useCallback((key: string, ready: boolean, canvas?: HTMLCanvasElement) => {
+    if (!key.startsWith("batch/")) {
+      if (ready && canvas) setCrop({ stamp: key, canvas });
+      else setCrop(prior => prior?.stamp === key ? undefined : prior);
+    }
     setPreviews(previous => {
       if (previous.has(key) === ready) return previous;
       const next = new Set(previous);
@@ -40,17 +46,21 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const [selected, select] = useState("");
   const [page, setPage] = useState(1);
   const [showChecks, setShowChecks] = useState(() => targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
+  const handledJump = useRef<typeof request>(undefined);
   useEffect(() => {
-    if (!request) return;
-    select(request.id);
-    setShowChecks(true);
-    const frame = requestAnimationFrame(() => {
-      const element = pair.current ?? guide.current;
-      element?.focus({ preventScroll: true });
-      element?.scrollIntoView({ block: "center" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [request]);
+    if (!request || handledJump.current === request) return;
+    // The previous pair can survive until React commits the new selection.
+    // Focus once after the selected control mounts.
+    if (selected !== request.id || !showChecks) {
+      select(request.id);
+      setShowChecks(true);
+      return;
+    }
+    handledJump.current = request;
+    const element = pair.current ?? guide.current;
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "center" });
+  }, [request, selected, showChecks]);
   const controller = useRef<AbortController | null>(null);
   const active = targets.filter(t => !t.held);
   const held = targets.filter(t => t.held);
@@ -111,10 +121,31 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const position = sorted.indexOf(target);
   const unfound = !!target && !result && !target.fixed && !!target.region && !target.ambiguous;
   const reading = !!target && next.includes(target) && waiting;
+  // Do not delay the other cells. Start only after both original reads have
+  // failed to produce a name and its own picture is available to the reviewer.
+  const readingForTitle = result?.result;
+  const checkShape = showChecks && !disabled && target?.emptyTitle && !candidates.length &&
+    readingForTitle && readingForTitle.glyph === undefined && unreadTitle(readingForTitle.reads) &&
+    /^image\/(?:jpeg|png|webp)$/iu.test(file.type);
+  const visibleTitle = checkShape && crop?.stamp === target.stamp ? crop.canvas : undefined;
+  useEffect(() => {
+    if (!visibleTitle || !readingForTitle) return;
+    const abort = new AbortController();
+    const { id } = readingForTitle;
+    void comparePrintedTitle(visibleTitle, abort.signal).then(glyph => {
+      if (abort.signal.aborted) return;
+      setCache(prior => {
+        const entry = prior[id];
+        if (entry?.result !== readingForTitle) return prior;
+        return { ...prior, [id]: { ...entry, result: { ...readingForTitle, glyph } } };
+      });
+    });
+    return () => abort.abort();
+  }, [file, visibleTitle, readingForTitle]);
   // After an explicit decision the previous control can disappear. Do not
   // move focus if the file changed or the reviewer already went elsewhere.
-  function focusNextTitle(from?: Element | null) {
-    if (!brief) return;
+  function focusAfterReview(from?: Element | null) {
+    if (!brief && !target?.emptyTitle && !held.length) return;
     requestAnimationFrame(() => {
       if (!guide.current?.isConnected || (document.activeElement !== document.body && document.activeElement !== from)) return;
       const next = pair.current ?? batch.current ?? document.getElementById("si-receipt-heading");
@@ -125,13 +156,17 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   function confirmGroup() {
     if (disabled || !groupReady || waiting || !batch.current?.open) return;
     onDecide(group);
-    focusNextTitle();
+    focusAfterReview();
   }
   function decide(action: Decision["action"], value?: string) {
-    const next = sorted[position + 1] ?? sorted[0];
+    // At the end of the active list, wrap to the next unresolved cell before
+    // returning to held ones. Manual navigation still includes every hold.
+    const adjacent = sorted[position + 1];
+    const next = adjacent && !adjacent.held ? adjacent
+      : sorted.find(item => !item.held && item !== target) ?? adjacent ?? sorted[0];
     onDecide([{ action, target, value, reading: result?.result }]);
     if (action !== "resume") select(next?.id ?? "");
-    if (action !== "resume") focusNextTitle();
+    focusAfterReview();
   }
   return <section id="si-receipt-probes" ref={guide} tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
     data-issues={count} data-pending={active.length} data-held={held.length}>
@@ -166,7 +201,7 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
       </nav>}
       {!onlyGroup && <div className="si-ocr-pair" key={target.id} ref={pair} tabIndex={-1}
         role="group" aria-label={label(target) + " 원본 대조"}
-        data-pdf-title-review={!disabled && brief}>
+        data-pdf-title-review={!disabled && brief} data-empty-title={target.emptyTitle}>
         <div>
           <strong>{label(target)}{target.originalNumber ? " · 원문 " + target.originalNumber + "번" : ""}</strong>
           <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목 · " :
@@ -186,7 +221,9 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
             {candidates.length > 1 && <p>판독 결과가 다릅니다. 원본과 맞는 후보만 선택하세요.</p>}
             {!reading && candidates.map(({ value, methods }) => <button key={value} disabled={disabled || imagePending} type="button"
               onClick={() => decide("choose", value)}><strong>{value}</strong> 확인 <small>{methods.join(" · ")}</small></button>)}
-            {!reading && !candidates.length && !unfound && (!target.value || target.badGlyph) &&
+            {visibleTitle && <button type="button" disabled aria-busy="true">글자 모양 대조 중
+              <small>원본과 직접 대조</small></button>}
+            {!checkShape && !imagePending && !reading && !candidates.length && !unfound && (!target.value || target.badGlyph) &&
               <p>판독 불가 · 원본을 다시 촬영하거나 다른 증빙을 확인하세요.</p>}
             {target.value && !target.badGlyph && !candidates.some(c => c.value === target.value) &&
               <button type="button" disabled={disabled || reading || imagePending} onClick={() => decide("keep")}>
@@ -199,7 +236,7 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
         open={groupOpen} onToggle={event => {
           if (event.currentTarget !== batch.current || event.currentTarget.open === groupOpen) return;
           setGroupView({ id: groupId, open: event.currentTarget.open });
-          if (onlyGroup && !event.currentTarget.open) focusNextTitle(event.currentTarget.querySelector("summary"));
+          if (onlyGroup && !event.currentTarget.open) focusAfterReview(event.currentTarget.querySelector("summary"));
         }}>
         <summary>같게 읽힌 글자 {group.length}칸 · {onlyGroup ? "한 칸씩 보기" : groupOpen ? "원본 접기" : "원본과 함께 보기"}</summary>
         <ul>{group.map(d => <li key={d.target.id}>

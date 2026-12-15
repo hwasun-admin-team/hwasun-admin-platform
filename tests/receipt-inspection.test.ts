@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { distinctGlyph, glyphShape } from "../src/receipt-glyph";
 import { comparePdfNames } from "../src/receipt-pdf-check";
 import { unprintedUnitRows } from "../src/inventory-intake-flow";
 import { createInventoryRegionReader } from "../src/inventory-evidence-reader";
@@ -358,6 +359,53 @@ describe("isolated original-cell comparison", () => {
     line.unit = "개";
     expect(inspectionStamp(line, "amount")).not.toBe(printed);
   });
+  it("offers an isolated printed glyph only for its own unresolved numbered name", () => {
+    const source = { page: 1, row: 13, printedNumber: "13", region };
+    const name = { region, weak: true, raw: "", ambiguous: false };
+    const line: InspectionLine = { key: "row-13", itemId: "", name: "", spec: "", unit: "개",
+      quantity: "2", unitPrice: "2400", cellSources: { name },
+      evidence: { productCode: "8851234500112", source, unconfirmedFields: ["name"], lineAmount: 4800, warnings: [],
+        supplyAmount: null, taxAmount: null, amountBasis: "unspecified", unitPriceSource: "explicit" } };
+    const get = (input: InspectionLine) => inspectReceipt([input], []).targets.find(t => t.field === "name");
+    const target = get(line)!;
+    const result = { id: target.id, glyph: "붓",
+      reads: [{ mode: "7" as const, raw: "p=", clear: false }, { mode: "6" as const, raw: "=\nx", clear: false }] };
+    expect(target.emptyTitle).toBe(true);
+    expect(probeChoices(target, result)).toMatchObject({ unanimous: false, candidates: [{ value: "붓" }] });
+    for (const other of [
+      { ...target, held: true }, { ...target, originalNumber: undefined }, { ...target, fixed: true },
+      { ...target, ambiguous: true }, { ...target, field: "quantity" as const }, { ...target, field: "unit" as const },
+      { ...target, value: "검수한 품명" }, { ...target, tableReading: "원문 후보" }, { ...target, otherReading: "봇" },
+    ]) expect(probeChoices(other, result).candidates.map(c => c.value)).not.toContain("붓");
+    for (const raw of ["8", "B", "2매", "2300", "봇", "ABC="]) {
+      const reads = [{ ...result.reads[0], raw }, result.reads[1]];
+      expect(probeChoices(target, { ...result, reads }).candidates.map(c => c.value)).not.toContain("붓");
+    }
+    for (const changed of [
+      { ...result, id: "different" }, { ...result, reads: [result.reads[0], result.reads[0]] },
+      { ...result, reads: [{ ...result.reads[0], clear: true }, result.reads[1]] },
+      ...["개입", "8", "B", "₩"].map(glyph => ({ ...result, glyph })),
+    ]) expect(probeChoices(target, changed).candidates.map(c => c.value)).not.toContain(changed.glyph);
+    const missingCode = { ...line.evidence!, productCode: undefined };
+    expect(get({ ...line, evidence: missingCode })?.emptyTitle).not.toBe(true);
+    const shifted = { ...name, region: { ...region, x: region.x + .01 } };
+    expect(get({ ...line, cellSources: { name: shifted } })?.emptyTitle).not.toBe(true);
+    expect(line.name).toBe("");
+  });
+
+  it("abstains on blank, clipped, close or competing printed glyphs", () => {
+    expect(glyphShape(new Uint8ClampedArray(48 * 48 * 4), 48, 48)).toBeUndefined();
+    const paper = new Uint8ClampedArray(48 * 48 * 4).fill(255);
+    for (let y = 2; y <= 31; y++) for (let x = 0; x < 30; x += 3) {
+      paper.fill(0, 4 * (y * 48 + x), 4 * (y * 48 + x) + 3);
+    }
+    expect(glyphShape(paper, 48, 48)).toBeUndefined();
+    expect(distinctGlyph("붓", .31, .35)).toBe("");
+    expect(distinctGlyph("봇", .04, .067)).toBe("");
+    expect(distinctGlyph("붓", .01, Infinity)).toBe("");
+    expect(distinctGlyph("붓", .05, .132)).toBe("붓");
+  });
+
   it("limits bulk confirmation to unchanged, independently matching descriptions", async () => {
     const page = sheet();
     page.tokens.find(t => t.text === "봉투")!.confidence = 78;

@@ -111,18 +111,18 @@ export function useReceiptPreview(file: File, page: number, attempt: number, reg
 }
 
 export function ReceiptRegionExcerpt({ file, region, stamp, onReady, compactLabel }: {
-  file: File; region: ReceiptRegion; compactLabel?: string; stamp?: string; onReady?: (stamp: string, ready: boolean) => void;
+  file: File; region: ReceiptRegion; compactLabel?: string; stamp?: string; onReady?: (stamp: string, ready: boolean, canvas?: HTMLCanvasElement) => void;
 }) {
   const uid = useId();
   const [attempt, setAttempt] = useState(0);
   const [enlarged, setEnlarged] = useState(false);
   const { current } = useReceiptPreview(file, region.page, attempt, region);
-  const ready = !!current && "preview" in current;
+  const canvas = current && "preview" in current ? current.preview.canvas : undefined;
   useEffect(() => {
-    if (!ready || !stamp || !onReady) return;
-    onReady(stamp, true);
+    if (!canvas || !stamp || !onReady) return;
+    onReady(stamp, true, canvas);
     return () => onReady(stamp, false);
-  }, [stamp, ready, onReady]);
+  }, [stamp, canvas, onReady]);
   return <figure className="receipt-region-excerpt" aria-labelledby={uid}>
     <figcaption id={uid}>{region.page}{compactLabel ? "쪽 원본" : "쪽에서 선택한 원본 영역"}</figcaption>
     {!current ? <p role="status">원본 영역을 준비하고 있습니다.</p> : "error" in current ? <div role="alert">

@@ -3834,7 +3834,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     }
     if (firstIssue?.row != null && (firstIssue.field === "lines" || firstIssue.field === "name")) {
       const target = inspection?.targets.find(t => t.row === firstIssue.row &&
-        (firstIssue.field === "lines" || t.field === "name" && t.pdfReads && t.region && !t.fixed));
+        (firstIssue.field === "lines" || t.field === "name" && (t.pdfReads || t.emptyTitle && w.options.compareEvidenceCells) && t.region && !t.fixed));
       if (target) { setProbeRequest({ id: target.id }); return; }
     }
     if (document.getElementById(sourceCheckId ?? issueTarget) || firstIssue?.row == null) focus();
