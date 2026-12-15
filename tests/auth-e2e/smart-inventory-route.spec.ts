@@ -829,6 +829,8 @@ test("내장 판독을 키보드로 취소하면 늦은 응답은 초안을 바�
   await again.click();
   await expect(status).toContainText("내장 판독 중");
   await reader.release();
+  await expect(page.locator("#si-ready-title")).toBeFocused({ timeout: 18000 });
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).press("Enter");
   await expect(page.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PDF_ITEM", { timeout: 18000 });
   await expect(page.getByText("합성 시험 · 문서를 읽지 못했습니다.", { exact: true })).toHaveCount(0);
   await expect(page.locator("#si-receipt-heading")).toBeFocused();
@@ -861,6 +863,8 @@ for (const [width, height] of [[1366, 768], [360, 640]]) {
     await retry.dblclick();
     await expect(page.locator("#si-reader-status")).toContainText("내장 판독 중");
     await reader.release();
+    await expect(page.locator("#si-ready-title")).toBeFocused({ timeout: 18000 });
+    await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
     const first = page.locator(".si-receipt-line").first();
     await expect(first.getByLabel("물품명", { exact: true })).toHaveValue("SYNTHETIC_PDF_ITEM", { timeout: 18000 });
     await expect(page.locator("#si-receipt-heading")).toBeFocused();
@@ -2502,6 +2506,142 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1366, 768]])
       await page.screenshot({ path: info.outputPath("matched-ledger.png") });
       expect(api.attempts).toHaveLength(1);
     }
+    expectNoUnexpected(api);
+  });
+}
+
+// The action counter starts after selecting an original. The final click
+// itself acknowledges actual delivery. No separate approval or typing.
+function countReceiptActions(page: Page) {
+  return page.evaluateHandle(() => {
+    const result = { actions: 0, inputs: 0 };
+    document.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest("button,input[type=checkbox],summary")) result.actions++;
+    }, true);
+    document.addEventListener("input", () => result.inputs++, true);
+    return result;
+  });
+}
+
+for (const [width, height] of [[360, 640], [1366, 768]]) {
+  test("원문에 없는 선택 정보는 비워 두고 실수령 확인 한 번으로 직접 입고 " + width, async ({ page, context }, info) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockInventory(page);
+    const omitPrice = width === 1366;
+    const file = { name: "합성-일반.pdf", mimeType: "application/pdf",
+      buffer: Buffer.from(await syntheticStatementPdf({ omitSpec: true, omitPrice })) };
+    const archive = await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at);
+    await openInventoryHome(page);
+    await page.locator("#si-tab-receive").click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await chooser).setFiles(file);
+    const card = page.getByRole("region", { name: "받은 물품을 확인하세요" });
+    const post = card.getByRole("button", { name: "실수령 확인 · 입고 확정", exact: true });
+    await expect(post).toBeEnabled({ timeout: 17000 });
+    await expect(page.locator("#si-ready-title")).toBeFocused();
+    await expectUncovered(page.locator("#si-ready-title"));
+    await expectUncovered(card.getByRole("button", { name: "검수표 수정" }));
+    await expect(page.locator(".si-receipt-line")).toHaveCount(0);
+    await expect(card).toContainText("SYNTHETIC_PDF_ITEM");
+    await expect(card).toContainText("3 개");
+    await expect(card).toContainText("기본 단위");
+    await expect(card).toContainText("규격 미기재");
+    await expect(card).toContainText(omitPrice ? "단가 미기재" : "3,600원");
+    await expect(page.locator(".si-row-warning")).toHaveCount(0);
+    expect(context.pages()).toHaveLength(1);
+    expect(api.attempts).toHaveLength(0);
+    expect(archive.steps).toEqual([]);
+    const layout = await card.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+    });
+    expect(layout).toBe(true);
+    await page.screenshot({ path: info.outputPath("ready.png") });
+    await expectUncovered(post);
+    const counts = await countReceiptActions(page);
+    api.holdNextResponse();
+    try {
+      if (width === 360) await post.dblclick();
+      else await post.press("Enter");
+      await expect.poll(api.responseHeld).toBe(true);
+      await expect(page.locator("#si-saved-ledger")).toHaveCount(0);
+      expect(api.attempts).toHaveLength(1);
+      await expect(page.locator("#si-post-reviewed")).toBeDisabled();
+      expect(await counts.evaluate(value => value)).toEqual({ actions: 1, inputs: 0 });
+    } finally { api.releaseResponse(); }
+    await expect(page.locator("#si-receipt-saved")).toBeFocused();
+    const jump = page.locator("#si-saved-ledger");
+    await expectUncovered(jump);
+    expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+    expect(api.attempts[0].command).toMatchObject({ type: "receive", evidenceId: archive.itemId,
+      lines: [{ item: { name: "SYNTHETIC_PDF_ITEM", unit: "개", spec: "" }, quantity: 3, unitPrice: omitPrice ? null : 1200 }] });
+    await jump.click();
+    const command = api.attempts[0].command;
+    if (command.type !== "receive") throw Error("Expected a single delivery");
+    const row = page.locator('#si-panel-stock tbody[data-item-id="' + command.lines[0].itemId + '"]');
+    await expect(row.locator(".si-stock-item > summary")).toBeFocused();
+    await expect(row.locator(".si-stock-item-qty")).toContainText(/3\s*개/);
+    expect(api.attempts).toHaveLength(1);
+    expectNoUnexpected(api);
+  });
+}
+
+for (const [width, height] of [[320, 568], [390, 844]]) {
+  test("실수령 한 칸만 직접 선택하고 다른 준비 행을 유지한다 " + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockInventory(page);
+    const quantity = width === 320;
+    const table = [
+      "물품명,규격,단위,수량,거래처,취득일,분류",
+      "문구류,소형,개,2,합성문구,2031-04-09,사무용품",
+      quantity ? "색연필,파랑,팩,,합성문구,2031-04-09,미술용품" :
+        '복사용지,"5,000매/BOX",매,2,합성문구,2031-04-09,사무용품',
+    ].join("\n");
+    const file = { name: "합성-수령표.csv", mimeType: "text/csv", buffer: Buffer.from(table) };
+    const archive = await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at);
+    await openInventoryHome(page);
+    await page.locator("#si-tab-receive").click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await chooser).setFiles(file);
+    const card = page.locator(".si-ready-review");
+    const post = page.locator("#si-post-reviewed");
+    await expect(card).toContainText("2행 중 1행 확인 필요");
+    await expect(card.getByRole("listitem").first()).toContainText("2행");
+    const counts = await countReceiptActions(page);
+    await expect(post).toBeDisabled();
+    await expect(card).toContainText("문구류");
+    const pick = card.getByRole("button", { name: quantity ? "2 팩" : "2 BOX", exact: true });
+    await expect(pick).toHaveAttribute("aria-pressed", "false");
+    await expectUncovered(pick);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath("choose.png") });
+    if (quantity) {
+      await expect(card.getByRole("textbox")).toHaveValue("");
+    } else {
+      await expect(card.getByRole("button", { name: "2 매", exact: true })).toHaveAttribute("aria-pressed", "false");
+      await expect(card).toContainText("5,000매/BOX");
+    }
+    const previousBottom = await pick.evaluate(el => el.getBoundingClientRect().bottom);
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    await expect(post).toBeEnabled();
+    expect(api.attempts).toHaveLength(0);
+    expect(archive.steps).toEqual([]);
+    await expectUncovered(post);
+    await expectUncovered(pick);
+    expect(await post.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThan(previousBottom + 12);
+    await page.screenshot({ path: info.outputPath("confirmed-unit.png") });
+    await post.click();
+    expect(await counts.evaluate(value => value)).toEqual({ actions: 2, inputs: 0 });
+    await expect(page.locator("#si-receipt-saved")).toBeFocused();
+    expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+    expect(api.attempts).toHaveLength(1);
+    expect(api.attempts[0].command).toMatchObject({ type: "receive", evidenceId: archive.itemId, lines: [
+      { item: { name: "문구류", unit: "개" }, quantity: 2, unitPrice: null },
+      { item: { unit: quantity ? "팩" : "BOX" }, quantity: 2, unitPrice: null },
+    ] });
     expectNoUnexpected(api);
   });
 }

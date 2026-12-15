@@ -93,6 +93,9 @@ export function reviewedReceiptSpelling(line: ReviewLine, field: "name" | "spec"
 }
 
 /** Structural checks for OCR proposals. A reconciled amount cannot verify a spelling. */
+export const incompleteAmountNotice = (count: number) => `품목 ${count}행의 수량·단가·금액을 모두 대조할 수 없습니다.`;
+export const missingTotalNotice = "문서 합계를 대조할 수 없습니다. 원본에서 합계와 품목 수를 확인하세요.";
+
 export function assessReceiptPreview(preview: InventoryReceiptPreview): string[] {
   const reasons: string[] = [];
   if (preview.warnings.includes(overlappingReceiptWarning)) reasons.push(overlappingReceiptWarning);
@@ -106,12 +109,12 @@ export function assessReceiptPreview(preview: InventoryReceiptPreview): string[]
   if (reversed.length) reasons.push(`품목 ${reversed.length}행의 수량·단가 순서를 원본에서 확인하세요.`);
   const incomplete = preview.lines.filter(line => !Number.isSafeInteger(line.quantity) || (line.quantity ?? 0) < 1
     || !Number.isSafeInteger(line.unitPrice) || (line.unitPrice ?? -1) < 0 || line.evidence?.lineAmount == null);
-  if (incomplete.length) reasons.push(`품목 ${incomplete.length}행의 수량·단가·금액을 모두 대조할 수 없습니다.`);
+  if (incomplete.length) reasons.push(incompleteAmountNotice(incomplete.length));
   const arithmetic = preview.lines.filter(line => line.quantity != null && line.unitPrice != null && line.evidence?.lineAmount != null
     && line.quantity * line.unitPrice !== line.evidence.lineAmount);
   if (arithmetic.length) reasons.push(`품목 ${arithmetic.length}행에서 수량×단가와 기재 금액이 다릅니다.`);
   if (preview.warnings.includes(posReviewWarning)) reasons.push(posReviewWarning);
   if (preview.evidence?.reconciliation === "mismatch") reasons.push("품목 금액과 원문 금액 대조에서 차이가 있습니다. 할인·합계와 누락된 품목을 확인하세요.");
-  else if (preview.evidence?.reconciliation !== "matched") reasons.push("문서 합계를 대조할 수 없습니다. 원본에서 합계와 품목 수를 확인하세요.");
+  else if (preview.evidence?.reconciliation !== "matched") reasons.push(missingTotalNotice);
   return reasons;
 }

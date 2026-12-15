@@ -34,7 +34,7 @@ export function matchesRecordedIntake(preview: InventoryReceiptPreview, rows: re
   });
 }
 
-function isStructuredFile({ fileName, fileType, preview }: IntakeReviewInput) {
+export function isStructuredFile({ fileName, fileType, preview }: Pick<IntakeReviewInput, "fileName" | "fileType" | "preview">) {
   const extension = fileName.split(".").pop()?.toLowerCase();
   const mime = fileType?.split(";")[0].trim().toLowerCase();
   const generic = !mime || mime === "application/octet-stream";

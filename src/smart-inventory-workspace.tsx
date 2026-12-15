@@ -40,6 +40,8 @@ import { parseInventoryPaste } from "./inventory-paste-intake";
 import { clipboardFailure, evidenceFromPaste } from "./inventory-evidence-clipboard";
 import { ReceiptRowSource, ReceiptSourcePreview } from "./receipt-row-source";
 import { canSimplifyIntakeReview, matchesRecordedIntake } from "./inventory-intake-readiness";
+import { needsHistoryReview, singleReceiptFacts, type ReceiptQuestion } from "./inventory-single-receipt";
+import { ReceiptReadyReview } from "./inventory-ready-review";
 import { ReceiptMetadataReview, type ReceiptMetadataReader } from "./receipt-metadata-review";
 import { receiptMergePlan, mergeReceiptRows, tableReadings } from "./receipt-region-merge";
 import { probeText, inspectReceipt, inspectionStamp, probeChoices, probeLabels, type InspectionLine, type ReceiptProbeReader } from "./receipt-inspection";
@@ -142,6 +144,7 @@ type ReceiptLine = {
   kind: OpsItem["kind"]; location: string; quantity: string; unitPrice: string;
   acquisitionDate: string; expiresOn: string; raw: string; specNotPrinted?: boolean;
   nameBeforeSpecEdit?: string;
+  blankSpecSource?: boolean; unpricedSource?: boolean; catalogAmbiguous?: boolean;
   fromGpt?: boolean;
   gptCalculated?: string;
   gptCaution?: boolean;
@@ -170,7 +173,14 @@ function reviewVersion(draft: ReceiveDraft) {
 }
 type EvidenceStatus = "attached" | "queued" | "reading" | "ready" | "error" | "saved";
 const evidenceStatusLabels: Record<EvidenceStatus, string> = { attached: "원본 연결", queued: "읽기 대기", reading: "읽는 중", ready: "검수 초안", error: "확인 필요", saved: "입고 완료" };
+// This proof belongs only to the exact full-file read. It is never an approval
+// or part of a receive command, and cannot be reused by another draft.
+type SingleRead = {
+  baseline: string; project: string; actor: string; revision: number; writable: boolean; archive: boolean;
+  question?: ReceiptQuestion;
+};
 type EvidenceDocument = {
+  singleRead?: SingleRead;
   gptInput?: string;
   gptApplied?: string;
   tableAccepted?: boolean;
@@ -658,6 +668,41 @@ export class SmartInventoryWorkspace {
     const fieldId = "si-line-" + line.key + "-quantity";
     requestAnimationFrame(() => this.host?.querySelector<HTMLInputElement>("#" + fieldId)?.focus());
   }
+  archivesReceiptOriginal() {
+    return this.canWrite() && this.options.canUploadEvidence?.() !== false && !!this.options.uploadEvidence;
+  }
+  singleReadCurrent(document: EvidenceDocument, proof: SingleRead) {
+    const snapshot = this.snapshot(), d = this.ui.receive;
+    return this.mounted && this.ui.tab === "receive" && this.ui.intakeStage === "review" &&
+      this.ui.documents.length === 1 && this.ui.documents[0] === document &&
+      this.ui.activeDocumentId === document.id && this.ui.file === document.file &&
+      document.singleRead === proof && document.status === "ready" && document.firstRead === "completed" &&
+      document.draft === d && !document.gptApplied && !document.gptInput?.trim() && !d.gptSummary &&
+      !d.linkedOrder && !this.suggestedReceiptOrderId && !this.ui.pendingEvidenceOrderId &&
+      !document.regionRead && !document.regionResult && !document.pendingCells?.length && !document.cellMarks?.length &&
+      !document.sourceGrid?.groups.some(group => group.pending) && !document.sourceGrid?.unmatchedKeys.size &&
+      snapshot?.projectId === proof.project && snapshot.actorId === proof.actor && snapshot.revision === proof.revision &&
+      !!this.activeInventoryScope() && this.canReadInventory() && this.canReceive() &&
+      this.canWrite() === proof.writable && this.archivesReceiptOriginal() === proof.archive &&
+      !needsHistoryReview(d, snapshot.transactions) && JSON.stringify(d) === proof.baseline;
+  }
+  answerReceiptQuestion(document: EvidenceDocument, proof: SingleRead, value: string) {
+    const question = proof.question;
+    if (!question || !this.canPrepareEvidence() || this.locked() || !this.singleReadCurrent(document, proof)) return;
+    const draft = this.ui.receive, line = draft.lines[question.row];
+    if (!line) return;
+    if (question.field === "quantity") {
+      if (value !== "" && !/^(?:[1-9]\d{0,5}|1000000)$/u.test(value)) return;
+      line.quantity = value;
+    } else {
+      if (line.itemId || !question.options.includes(value)) return;
+      setReviewedUnit(line, value);
+    }
+    // Preserve the original evidence. Invalidate the previous button's closure.
+    draft.confirmed = false;
+    document.singleRead = { ...proof, baseline: JSON.stringify(draft) };
+    this.notify();
+  }
   scannedReceiptChecks() {
     const result: { line: ReceiptLine; index: number; missingSpec: boolean; missingAmount: boolean; calculatedAmount: number | null }[] = [];
     if (!this.ui.receive.gptSummary && (!this.ui.file || !supportsRegion(this.ui.file))) return result;
@@ -665,7 +710,12 @@ export class SmartInventoryWorkspace {
       const quantity = Number(line.quantity), price = Number(line.unitPrice);
       const calculable = !!line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 &&
         Number.isSafeInteger(quantity) && quantity > 0 && Number.isSafeInteger(quantity * price);
-      const missingSpec = !line.spec.trim(), needsOriginalAmount = line.evidence?.lineAmount == null;
+      // The original typed table had no such value. Do not ask the reviewer
+      // to attest to an absence, or mark a blank price as a free purchase.
+      const missingSpec = !line.spec.trim() && !(line.blankSpecSource && !line.fromGpt &&
+        !line.reviewOriginal?.spec && !line.cellSources?.spec && !line.evidence?.unconfirmedFields?.includes("spec"));
+      const needsOriginalAmount = line.evidence?.lineAmount == null &&
+        !(line.unpricedSource && !line.fromGpt && !line.unitPrice && !line.evidence?.unconfirmedFields?.includes("unitPrice"));
       if (missingSpec || needsOriginalAmount) result.push({
         line, index, missingSpec, missingAmount: needsOriginalAmount && !calculable,
         calculatedAmount: needsOriginalAmount && calculable ? quantity * price : null,
@@ -1268,7 +1318,7 @@ export class SmartInventoryWorkspace {
         const productCode = line.evidence?.productCode;
         const vendorSource = isDistinctReceiptVendorCode(productCode, codes)
           ? { name: line.name, spec: line.spec, unit: line.unit, productCode } : undefined;
-        return { ...newLine(), cellSources: line.cellSources, vendorSource, itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, name: line.name, spec: item?.data.spec ?? line.spec, unit: item?.data.unit ?? resolved.unit,
+        return { ...newLine(), catalogAmbiguous: !item && !!candidates.length, cellSources: line.cellSources, vendorSource, itemId: item?.id ?? "", expectedRevision: item?.revision ?? 0, name: line.name, spec: item?.data.spec ?? line.spec, unit: item?.data.unit ?? resolved.unit,
           unitSuggested: resolved.suggested, unitConcern: resolved.concern, unitFromCatalog: resolved.catalog,
           inlineUnit: !!(resolved.suggested || resolved.concern || resolved.catalog), kind: item?.data.kind ?? "consumable", location: item?.data.location ?? line.location ?? "", category: (item ? this.categoryOf(item.id) : "") || line.category, categorySource: item && this.categoryOf(item.id) ? "explicit" : line.categorySource, quantity: line.quantity == null ? "" : String(line.quantity), unitPrice: line.unitPrice == null ? "" : String(line.unitPrice), acquisitionDate: line.acquisitionDate, raw: line.raw, reviewOriginal: { name: line.name, spec: line.spec, unit: line.unit, quantity: String(line.quantity ?? ""), unitPrice: String(line.unitPrice ?? ""), amount: String(line.evidence?.lineAmount ?? "") }, evidence: line.evidence ? structuredClone(line.evidence) : undefined };
       }) };
@@ -1718,9 +1768,27 @@ export class SmartInventoryWorkspace {
         delete document.pendingCells;
         delete document.tableRegions;
         delete document.tableAccepted;
-        document.baseline = JSON.stringify(document.draft);
+        delete document.singleRead;
         const ledger = this.snapshot();
         const alreadyRecorded = ledger ? matchesRecordedIntake(preview, document.draft.lines, ledger.transactions) : undefined;
+        const facts = document.resumeStatus === "attached" || document.draft.evidenceId ? undefined : singleReceiptFacts(file, preview, document.draft.lines);
+        if (facts) {
+          for (const line of document.draft.lines) {
+            if (!line.spec) line.blankSpecSource = true;
+            if (facts.noPrices) line.unpricedSource = true;
+          }
+        }
+        document.baseline = JSON.stringify(document.draft);
+        const potentialMatch = facts && ledger && new Set(ledger.operations.items.filter(row => row.data.active)
+          .map(row => receiptSkuKey({ ...row.data, unit: "" })));
+        if (facts && ledger && !alreadyRecorded && !needsHistoryReview(document.draft, ledger.transactions) &&
+            !document.draft.lines.some(line => !line.itemId && potentialMatch?.has(receiptSkuKey({ ...line, unit: "" }))) &&
+            this.ui.documents.length === 1 && !document.draft.lines.some(line => line.catalogAmbiguous) &&
+            !this.suggestedReceiptOrderId && !document.draft.linkedOrder &&
+            !inspectReceipt(document.draft.lines, [], preview.ocrReview).notices.length) {
+          document.singleRead = { ...facts, baseline: document.baseline, project: ledger.projectId,
+            actor: ledger.actorId, revision: ledger.revision, writable: this.canWrite(), archive: this.archivesReceiptOriginal() };
+        }
         document.message = alreadyRecorded ? "같은 증빙번호 또는 품목·수량·단가로 등록된 입고 이력이 있습니다. 최근 입출고에서 거래와 취소 여부를 확인하세요." : !preview.lines.length
           ? "문서는 읽었지만 품목 후보가 없습니다. 주문 상세나 거래명세서를 확인하거나 원문 표에서 품목 행과 열을 지정하세요."
           : preview.ocrReview?.length
@@ -1732,6 +1800,11 @@ export class SmartInventoryWorkspace {
               canSimplifyIntakeReview({ fileName: file.name, fileType: file.type, documentCount: this.ui.documents.length,
                 preview, alreadyRecorded, rows: document.draft.lines, issues: this.receiptIssues() })) {
             document.message = "원문과 물품 대장이 일치합니다. 물품명과 실수령 수량을 검수한 뒤 입고를 확정하세요.";
+          }
+          if (document.singleRead?.question) {
+            document.message = "한 칸만 확인해 주세요. 나머지 물품은 준비됐습니다.";
+          } else if (document.singleRead && !this.receiptIssues().length) {
+            document.message = "판독 완료 · 실제로 받은 물품과 수량을 확인한 뒤 입고를 확정하세요.";
           }
           this.say(document.message);
         }
@@ -1792,7 +1865,7 @@ export class SmartInventoryWorkspace {
       await this.postReviewedReceipt(draft, "orderReceive");
     } catch (error) { this.say((error as Error).message, true); }
   }
-  async receive(printAfterSave = true) {
+  async receive(printAfterSave = true, singleRead?: SingleRead) {
     if (this.locked() || !this.canReceive()) return;
     if (!this.canWrite() && this.ui.receive.linkedOrder) return;
     if (this.suggestedReceiptOrderId && this.suggestedReceiptOrderId !== this.ui.receive.linkedOrder?.orderId) {
@@ -1818,14 +1891,24 @@ export class SmartInventoryWorkspace {
     const d = this.ui.receive, token = this.generation;
     try {
       for (const line of d.lines) if (line.nameBeforeSpecEdit !== undefined) this.finishReceiptIdentity(line.key);
-      if (!d.confirmed) throw new Error("분류·물품·규격·수량·취득일을 확인한 뒤 검수 확인을 선택하세요.");
+      // A click on the labelled, visible receipt is the explicit confirmation.
+      // Never pre-check a form, persist consent or infer it from a file read.
+      if (singleRead) {
+        if (printAfterSave || !document || !this.canPrepareEvidence() || !this.singleReadCurrent(document, singleRead))
+          throw new Error("확인한 증빙이나 원장이 바뀌었습니다. 현재 검수표를 다시 확인하세요.");
+      } else if (!d.confirmed) throw new Error("분류·물품·규격·수량·취득일을 확인한 뒤 검수 확인을 선택하세요.");
       const issues = this.receiptIssues();
       if (issues.length) throw new Error(issues.map(issue => (issue.row == null ? "" : String(issue.row + 1) + "행 · ") + issue.message).join(" / "));
       if (d.lines.some(line => line.acquisitionDate && line.acquisitionDate !== d.date)) throw new Error("취득일이 다른 행은 날짜별 입고 건으로 나누어 등록하세요.");
       if (this.ui.file && !d.evidenceId && this.canWrite() && this.options.canUploadEvidence?.() !== false && this.options.uploadEvidence) {
         this.ui.localBusy = true; this.ui.progress = "원본을 보호 보관함에 연결합니다."; this.notify();
-        d.evidenceId = await this.options.uploadEvidence(this.ui.file, d.evidenceOperationId);
+        const evidenceId = await this.options.uploadEvidence(this.ui.file, d.evidenceOperationId);
         if (!this.current(token)) return;
+        if (singleRead && (!document || !this.singleReadCurrent(document, singleRead) || this.receiptIssues().length))
+          throw new Error("원본 보관 중 확인한 내용이 바뀌었습니다. 입고하지 않았습니다. 검수표를 다시 확인하세요.");
+        d.evidenceId = evidenceId;
+        // Bind only the original we just archived. A retry must use the same evidence.
+        if (singleRead && document) document.singleRead = { ...singleRead, baseline: JSON.stringify(d) };
       }
       this.ui.localBusy = false; this.ui.progress = "";
       await this.postReviewedReceipt(d, "receive", printAfterSave);
@@ -3646,12 +3729,13 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
         !feedback?.contains(document.activeElement) && document.activeElement?.id !== "si-reader-status") return;
     const comparison = readingResult ? document.querySelector<HTMLElement>('#si-receipt-probes [data-pdf-title-review="true"]') : null;
     const target = saved ? document.getElementById("si-receipt-saved")
-      : readingResult ? comparison ?? document.getElementById("si-receipt-heading")
+      : readingResult ? document.getElementById("si-ready-title") ?? comparison ?? document.getElementById("si-receipt-heading")
       : justRead && (status === "error" || status === "queued") ? document.getElementById("oi-run-ocr")
       : started || justRead ? feedback : null;
     const landmark = target ?? stage;
     landmark?.focus({ preventScroll: true });
-    landmark?.scrollIntoView({ block: readingResult && !comparison ? "start" : target ? "center" : "nearest" });
+    const visible = landmark?.closest<HTMLElement>(".si-ready-review") ?? landmark;
+    visible?.scrollIntoView({ block: readingResult && !comparison ? "start" : target ? "center" : "nearest" });
   }, [current, active?.id, reading, status, posted]);
   return <ReceiptDraftPanel key={w.ui.receive.id} w={w} s={s} stage={current}
     setStage={stage => { if (stage !== "confirm" && !w.activeDocumentSaved()) w.ui.receive.confirmed = false; w.ui.intakeStage = stage; w.notify(); }} orderPicker={orderPicker} />;
@@ -3661,6 +3745,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   w: SmartInventoryWorkspace; s: InventorySnapshot; stage: IntakeStage; setStage: (stage: IntakeStage) => void; orderPicker: ReactNode;
 }) {
   const d = w.ui, r = d.receive, locked = !w.canPrepareEvidence() || w.activeDocumentSaved();
+  const [editing, setEditing] = useState(false);
   const activeDocument = d.documents.find(row => row.id === d.activeDocumentId);
   const metadataCurrent = () => w.mounted && w.ui.tab === "receive" && w.ui.activeDocumentId === (activeDocument?.id ?? null)
     && w.ui.receive === r && w.canPrepareEvidence() && !w.activeDocumentSaved();
@@ -3986,15 +4071,48 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     target === "upload" ? w.evidenceBlockReason(true) :
     target === "review" ? reviewBlocked :
     stage === "upload" && !w.activeDocumentSaved() ? reviewBlocked || "2단계 품목 검수에서 물품명을 먼저 확인하세요." :
-    w.activeDocumentSaved() ? w.evidenceBlockReason() : confirmBlocked;
+    w.activeDocumentSaved() ? w.evidenceBlockReason() : oneReview ? pendingReviewAction : confirmBlocked;
   const openStage = (target: IntakeStage) => {
     if (target === stage) return;
     const reason = blockStage(target);
     if (reason) { w.say(reason, true); return; }
+    // The short review already contains the final, explicit action. Stage
+    // navigation may focus it, but must never submit or ask for consent twice.
+    if (oneReview && target === "confirm") {
+      const targetControl = issues.length
+        ? document.querySelector<HTMLElement>(".si-ready-choice button:enabled")
+        : document.getElementById("si-post-reviewed");
+      targetControl?.focus({ preventScroll: true });
+      targetControl?.scrollIntoView({ block: "center" });
+      return;
+    }
     setScanTarget(null);
     setStage(target);
   };
   const submitBlocked = !!confirmBlocked || !!issues.length || !r.confirmed || locked || w.locked() || !w.canReceive();
+  const proof = activeDocument?.singleRead;
+  const question = proof?.question;
+  const offer = !editing && stage === "review" && activeDocument && proof && !scanning && !tableOpen &&
+    issues.every(issue => question && issue.row === question.row && issue.field === question.field) &&
+    !pendingOrder && !inspection?.targets.length && !inspection?.notices.length &&
+    w.singleReadCurrent(activeDocument, proof);
+  const oneReview = offer && <ReceiptReadyReview draft={r} filename={activeDocument.file.name}
+    question={question} onAnswer={value => w.answerReceiptQuestion(activeDocument, proof, value)}
+    needsAnswer={!!issues.length} disabled={locked || w.locked() || !!pendingReviewAction}
+    saving={w.viewState().busy || w.ui.localBusy}
+    archivesOriginal={proof.archive}
+    onEdit={() => {
+      setEditing(true);
+      requestAnimationFrame(() => {
+        if (!metadataCurrent() || w.ui.intakeStage !== "review") return;
+        const heading = document.getElementById("si-receipt-heading");
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({ block: "start" });
+      });
+    }}
+    onPost={() => {
+      if (metadataCurrent() && !issues.length && !pendingReviewAction && !w.locked()) void w.receive(false, proof);
+    }} />;
   const commonSpecCheck = commonSpecs && <label className="si-check"><input type="checkbox" id="si-common-unprinted"
     checked={confirmedSpecs === missingSpecs.length}
     ref={input => { if (input) input.indeterminate = confirmedSpecs > 0 && confirmedSpecs < missingSpecs.length; }}
@@ -4172,7 +4290,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     <IntakeSteps stage={stage} blockStage={blockStage} onSelect={openStage} />
     {stage === "upload" && reviewBlocked !== missingItems &&
       <p className="si-intake-hint">{reviewBlocked || "증빙을 추가하거나 기존 검수표로 돌아가세요."}</p>}
-    {reviewCaption && <p className="si-read-status" role="status" aria-label="문서 판독·검수 상태">
+    {oneReview || reviewCaption && <p className="si-read-status" role="status" aria-label="문서 판독·검수 상태">
       {activeDocument?.regionResult ? "2차 선택 영역 재판독 완료 · 적용할 품목을 확인하세요." : reviewCaption}
     </p>}
     {stage === "upload" ? <div className="si-intake-start">
@@ -4190,8 +4308,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
           if (!metadataCurrent() || !activeDocument?.gptApplied || !r.gptReview) return;
           w.change(() => { if (r.gptReview) r.gptReview.checkedFor = checked ? reviewVersion(r) : undefined; });
         }} />}
-      {!scanning && orderPicker}
-      {stage === "confirm" && w.activeDocumentSaved()
+      {!oneReview && !scanning && orderPicker}
+      {!oneReview && (stage === "confirm" && w.activeDocumentSaved()
         ? activeDocument?.savedLabels?.length
           ? <SavedRackLabels w={w} labels={activeDocument.savedLabels} caption="선택한 증빙의 입고 물품" />
           : <p role="status">{receiptSaved}</p>
@@ -4199,7 +4317,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
           {stage === "review" && scanning && scanTools}
           {stage === "review" && reviewSheet}
           {reviewForm}
-        </>}
+        </>)}
     </>}
   </section>;
 }
