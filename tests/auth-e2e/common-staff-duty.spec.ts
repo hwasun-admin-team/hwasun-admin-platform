@@ -29,6 +29,7 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
   const commands: SharedDutyCommand[] = [];
   let createdCount = 0;
   const memos = new Map<string, Map<string, string>>();
+  const stickers = new Map<string, Map<string, { id: string; text: string; color: string; revision: number; createdAt: string }>>();
   const defaults = new Map<string, SyntheticDefaults>();
   const people = [
     { id: ids.operator, name: managerName, team: null },
@@ -86,7 +87,20 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
       await page.route(dutiesUrl + "memo_read_v1", route => {
         requestArgs(route);
         const saved = memos.get(actor.id);
-        return route.fulfill({ json: { memos: Array.from(saved ?? [], ([date, text]) => ({ date, text })) } });
+        return route.fulfill({ json: { memos: Array.from(saved ?? [], ([date, text]) => ({ date, text })),
+          stickers: Array.from(stickers.get(actor.id)?.values() ?? []) } });
+      });
+      await page.route(dutiesUrl + "sticker_set_v1", route => {
+        const { p_id: id, p_text: text, p_color: color, p_revision: revision, p_content: content } = requestArgs(route);
+        const saved = stickers.get(actor.id) ?? new Map();
+        stickers.set(actor.id, saved);
+        if (text === null) {
+          saved.delete(id);
+          return route.fulfill({ json: { id, deleted: true } });
+        }
+        const row = { id, text, color, content, revision: revision + 1, createdAt: saved.get(id)?.createdAt ?? new Date().toISOString() };
+        saved.set(id, row);
+        return route.fulfill({ json: row });
       });
       await page.route(dutiesUrl + "memo_set_v1", route => {
         const { p_date: date, p_text: text, p_expected_text: expected } = requestArgs(route);
@@ -144,6 +158,7 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
         if (command.op === "editDetails") {
           expect(isManager || task.assigneeId === actor.id).toBe(true);
           expect(command.expectedRevision).toBe(task.revision ?? 1);
+          if (command.metadata) task.metadata = command.metadata;
           if (command.title !== undefined) {
             if (command.childIndex === null) task.title = command.title;
             else task.structure!.checklist[command.childIndex].title = command.title;
@@ -1485,6 +1500,148 @@ test("history isolation preserves records, survives reload and restores the orig
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("calendar note list keeps closed drafts, shows pins and retains input on failed saves", async ({ page }) => {
+  const fixture = sharedDutiesFixture([]);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const sticker = page.getByRole("region", { name: "스티커 메모", exact: true });
+  const editor = sticker.getByRole("textbox");
+  const button = (name: string) => sticker.getByRole("button", { name, exact: true });
+  const close = button("임시저장 후 닫기");
+  const list = page.getByRole("dialog", { name: "메모 목록" });
+  await expect(close).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  await button("사이드바 설정 열기").click();
+  await page.getByRole("button", { name: "설정 닫기", exact: true }).click();
+  await button("새 스티커 메모").click();
+  await close.click();
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(0);
+  await list.getByRole("button", { name: "목록 닫기" }).click();
+  await button("새 스티커 메모").click();
+  await editor.fill("작성 중인 메모");
+  await editor.press("Control+a");
+  await button("굵게").click();
+  await page.route(dutiesUrl + "sticker_set_v1", route => route.fulfill({
+    status: 409, json: { code: "40001", message: "Synthetic conflict" },
+  }), { times: 1 });
+  await close.click();
+  await expect(sticker.getByRole("alert")).toContainText("다른 창");
+  await expect(editor).toHaveText("작성 중인 메모");
+  await close.click();
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list.getByRole("article")).toContainText("임시저장");
+  await list.getByRole("button", { name: /사이드바에 고정/ }).click();
+  await list.getByText("작성 중인 메모").click();
+  await expect(editor.locator("b")).toHaveText("작성 중인 메모");
+  await editor.fill("수정된 메모");
+  await close.click();
+  const pinned = page.getByRole("region", { name: "고정한 메모" });
+  await expect(pinned.getByRole("article")).toHaveCount(1);
+  await pinned.getByText("수정된 메모").click();
+  await button("저장").click();
+  await close.click();
+  await expect(pinned).toContainText("수정된 메모");
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list.getByText("임시저장")).toHaveCount(0);
+});
+
+test("calendar note list restores rich stickers and supports image preview, download and removal", async ({ page }) => {
+  const fixture = sharedDutiesFixture([]);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const sticker = page.getByRole("region", { name: "스티커 메모", exact: true });
+  const editor = sticker.getByRole("textbox");
+  const button = (name: string) => sticker.getByRole("button", { name, exact: true });
+  await button("새 스티커 메모").click();
+  await editor.fill("회의 자료");
+  await editor.press("Control+a");
+  for (const label of ["굵게", "기울임꼴", "밑줄", "취소선", "글머리 기호 전환"]) await button(label).click();
+  const png = await editor.screenshot();
+  const add = () => sticker.locator('input[type="file"]').setInputFiles({name:"자료.png", mimeType:"image/png", buffer:png});
+  await add();
+  await expect(button("이미지 1 메뉴")).toBeVisible();
+  await add();
+  await expect(button("이미지 2 메뉴")).toBeVisible();
+  await button("저장").click();
+  await expect(button("저장")).toHaveCount(0);
+  await page.reload();
+  await button("스티커 메모 열기").click();
+  for (const tag of ["b", "i", "u", "strike", "ul li"]) await expect(editor.locator(tag)).toHaveText("회의 자료");
+  await button("이미지 1 메뉴").click({button:"right"});
+  await button("이미지 보기").click();
+  const viewer = page.getByRole("dialog", { name:"이미지 보기" });
+  await expect(viewer.getByRole("img")).toBeVisible();
+  await viewer.getByRole("button", {name:"닫기"}).click();
+  await button("이미지 2 메뉴").click();
+  const download = page.waitForEvent("download");
+  await sticker.getByRole("link", { name: "장치에 저장" }).click();
+  expect((await download).suggestedFilename()).toBe("메모-2.png");
+  await button("이미지 1 메뉴").click();
+  await button("이미지 삭제").click();
+  await button("저장").click();
+  await expect(button("저장")).toHaveCount(0);
+  await page.reload();
+  await button("스티커 메모 열기").click();
+  await expect(button("이미지 1 메뉴")).toBeVisible();
+  await expect(button("이미지 2 메뉴")).toHaveCount(0);
+  await expect(editor).toHaveText("회의 자료");
+});
+
+test("calendar note list pins multiple tasks, opens their details and clears only the selected memo", async ({ page }) => {
+  const today = seoulToday();
+  const base: SharedDuty = {
+    id: taskId, title: "합성 교구 점검", assigneeId: ids.staff, assigneeName: staffName, assignedByName: managerName,
+    assignedAt: now, dueOn: today, visibility: "private", completedAt: null, completedByName: null, structure: null, revision: 1,
+    calendar: { ...defaultSharedDutyCalendar, importance: "high" },
+    metadata: { leadTeam: "교육팀", expenditure: null, amount: null, paymentMethod: null, budgetSource: null, memo: "재고 확인" },
+  };
+  const fixture = sharedDutiesFixture([base, { ...base, id: "98000000-0000-4000-8000-000000000002",
+    title: "합성 수업 준비", calendar: { ...defaultSharedDutyCalendar, importance: "low" },
+    metadata: { ...base.metadata!, memo: "수업자료 출력" } }]);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const open = page.getByRole("button", { name: /메모 목록/ });
+  await open.click();
+  const list = page.getByRole("dialog", { name: "메모 목록" });
+  const band = list.getByRole("article", { name: base.title });
+  const dot = list.getByRole("article", { name: "합성 수업 준비" });
+  await expect(band).toContainText("띠 업무");
+  await expect(dot).toContainText("점 업무");
+  for (const row of [band, dot]) await row.getByRole("button", { name: /사이드바에 고정/ }).click();
+  await dot.getByText("수업자료 출력").click();
+  const drawer = page.getByRole("dialog", { name: "합성 수업 준비", exact: true });
+  await expect(drawer.getByText("수업자료 출력")).toBeVisible();
+  await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.reload();
+  const pinned = page.getByRole("region", { name: "고정한 메모" });
+  await expect(pinned.getByRole("article")).toHaveCount(2);
+  await pinned.getByRole("button", { name: "사이드바 고정 해제 · 합성 수업 준비" }).click();
+  await expect(pinned.getByRole("article")).toHaveCount(1);
+  await open.click();
+  const more = band.getByRole("button", { name: "메모 더보기" });
+  await more.hover();
+  await expect(more.locator("svg")).toBeVisible();
+  await more.click();
+  await band.getByRole("button", { name: "메모 삭제" }).click();
+  await list.getByRole("button", { name: "삭제 확인" }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  expect(fixture.commands[0]).toMatchObject({ op: "editDetails", id: taskId, metadata: { memo: "", leadTeam: "교육팀" } });
+  await open.click();
+  await expect(band).toHaveCount(0);
+  await expect(dot).toContainText("수업자료 출력");
+});
+
 test("calendar day memos persist across browsers and are visible only to their author", async ({ browser, page }) => {
   const fixture = sharedDutiesFixture();
   const today = seoulToday();
@@ -1508,17 +1665,41 @@ test("calendar day memos persist across browsers and are visible only to their a
     const day = workCalendar.locator(`[data-shared-calendar-date="${today}"]`);
     await day.click();
     const sidebar = workCalendar.getByRole("complementary", { name: "캘린더 사이드바", exact: true });
-    const sidebarMemo = sidebar.getByRole("region", { name: "선택일 메모", exact: true });
+    const sidebarMemo = sidebar.getByRole("region", { name: "스티커 메모", exact: true });
     const settings = sidebar.locator(".shared-calendar-sidebar-settings");
     const widgetOrder = () => sidebar.locator("[data-calendar-sidebar-widget]:visible").evaluateAll(widgets =>
       widgets.map(widget => widget.getAttribute("data-calendar-sidebar-widget")));
-    await sidebarMemo.getByRole("button", { name: "메모 작성", exact: true }).click();
+    await workCalendar.getByRole("button", { name: /메모하기/ }).click();
     const editor = page.getByRole("dialog", { name: "날짜 메모", exact: true });
     await editor.getByRole("textbox", { name: "메모", exact: true }).fill(note);
     await editor.getByRole("button", { name: "저장", exact: true }).click();
     await expect(editor).toBeHidden();
-    await expect(sidebarMemo).toContainText("교육 교구 수량 재확인");
-    await expect(sidebarMemo.getByRole("button", { name: "메모 수정", exact: true })).toBeFocused();
+    const sticky = sidebarMemo.getByRole("textbox");
+    await sidebarMemo.getByRole("button", { name: "새 스티커 메모" }).click();
+    await expect(sticky).toHaveText("");
+    await expect(sidebarMemo).toHaveAttribute("data-paper", "yellow");
+    await sticky.fill("교구 발주");
+    await sidebarMemo.getByRole("button", { name: "메모 색상 및 삭제" }).click();
+    await expect(sidebarMemo.getByRole("group", { name: "메모 색상" }).getByRole("button")).toHaveCount(4);
+    await sidebarMemo.getByRole("button", { name: "초록" }).click();
+    await sidebarMemo.getByRole("button", { name: "저장", exact: true }).click();
+    await sidebarMemo.getByRole("button", { name: "새 스티커 메모" }).click();
+    await sticky.fill("전화 회신");
+    await sidebarMemo.getByRole("button", { name: /메모 목록/ }).click();
+    const list = page.getByRole("dialog", { name: "메모 목록" });
+    await expect(list.getByText("합성 날짜 메모", { exact: false })).toBeVisible();
+
+    await list.getByRole("searchbox").fill("발주");
+    await expect(list.getByText("전화 회신")).toHaveCount(0);
+    await list.getByText("교구 발주", { exact: true }).click();
+    await expect(sticky).toHaveText("교구 발주");
+    await expect(sidebarMemo).toHaveAttribute("data-paper", "green");
+
+    await sidebarMemo.getByRole("button", { name: /메모 목록/ }).click();
+    await list.getByText("합성 날짜 메모", { exact: false }).click();
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "취소" }).click();
+    await expect(sticky).toHaveText("교구 발주");
     await expect(day).toHaveAccessibleName(/메모 있음/);
     await marker(page).hover();
     await expect(page.getByRole("tooltip")).toContainText("교육 교구 수량 재확인");
@@ -1537,6 +1718,10 @@ test("calendar day memos persist across browsers and are visible only to their a
 
     await Promise.all([openAs(mobile, "staff"), openAs(manager, "operator")]);
     await expect(marker(mobile)).toBeVisible();
+    await mobile.getByRole("button", {name: "스티커 메모 열기"}).tap();
+    await manager.getByRole("button", {name: "스티커 메모 열기"}).click();
+    await expect(mobile.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveText("교구 발주");
+    await expect(manager.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveText("");
     await expect(marker(manager)).toHaveCount(0);
     await marker(mobile).tap();
     const mobileEditor = mobile.getByRole("dialog", { name: "날짜 메모", exact: true });
@@ -1548,6 +1733,12 @@ test("calendar day memos persist across browsers and are visible only to their a
     await Promise.all([memoReload, page.reload()]);
     await expect(day).toBeVisible();
     await expect(marker(page)).toHaveCount(0);
+    await sidebarMemo.getByRole("button", {name: "스티커 메모 열기"}).click();
+    await expect(sticky).toHaveText("교구 발주");
+    await sidebarMemo.getByRole("button", { name: "메모 색상 및 삭제" }).click();
+    await sidebarMemo.getByRole("button", { name: "메모 삭제" }).click();
+    await sidebarMemo.getByRole("button", { name: "삭제 확인" }).click();
+    await expect(sticky).toHaveText("전화 회신");
     await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "사이드바 기본값 복원", exact: true }).click();

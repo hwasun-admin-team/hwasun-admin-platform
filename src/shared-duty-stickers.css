@@ -1,0 +1,257 @@
+[data-paper="yellow"] { --note-paper: #fff7ce; --note-bar: #ffed94; }
+[data-paper="green"] { --note-paper: #e3f8dc; --note-bar: #a4e79c; }
+[data-paper="pink"] { --note-paper: #ffe3ef; --note-bar: #ffafcf; }
+[data-paper="blue"] { --note-paper: #dff3ff; --note-bar: #9fdcff; }
+[data-paper="day"] { --note-paper: #f1f6fa; --note-bar: #c6dbe8; }
+
+.shared-duty-calendar .duty-sticker {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--note-paper);
+  color: #392f21;
+  border: 1px solid #41341121;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px #372e1712;
+}
+.shared-duty-calendar .duty-sticker h4,
+.duty-sticker-bottom, .duty-note-list header, .duty-note-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.shared-duty-calendar .duty-sticker h4 {
+  background: var(--note-bar);
+  font-size: .86rem;
+  color: inherit;
+  padding: 2px;
+}
+.shared-duty-calendar .duty-sticker button, .duty-note-list header button {
+  min-width: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  padding: 4px;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.shared-duty-calendar .duty-sticker button:hover, .duty-note-list header button:hover { background: #44330712; }
+.shared-duty-calendar .duty-sticker .duty-sticker-text {
+  display: block;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+  font-size: .9rem;
+  line-height: 1.55;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 7.5rem;
+  max-height: 22rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  resize: vertical;
+}
+.shared-duty-calendar .duty-sticker :focus-visible { outline: 2px solid #235379; outline-offset: -2px; }
+.shared-duty-calendar .duty-sticker .duty-sticker-text:focus-visible { outline: 1px solid #64572e88; outline-offset: -3px; box-shadow: none; }
+.duty-sticker p { padding: 4px 8px; margin: 0; font-size: .82rem; }
+.duty-sticker p[role="alert"], .shared-duty-calendar .duty-sticker button.duty-sticker-delete { color: #992d1b; }
+.duty-sticker-bottom { border-top: 1px solid #513f121c; padding: 2px 7px 2px 4px; }
+.duty-sticker-bottom time, .duty-note-results small, .duty-note-results time { font-size: .75rem; color: #565149; }
+.duty-sticker-bottom svg { width: 15px; }
+.duty-sticker-actions, .duty-sticker-confirm { padding: 4px; text-align: right; }
+.shared-duty-calendar .duty-sticker :is(.duty-sticker-actions, .duty-sticker-confirm) button { padding-inline: 10px; }
+.shared-duty-calendar .duty-sticker .duty-sticker-actions button:last-child { background: #413a2b; color: white; }
+.shared-duty-calendar .duty-sticker .duty-sticker-confirm button:last-child { background: #992d1b; color: white; }
+.duty-sticker-colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.shared-duty-calendar .duty-sticker .duty-sticker-colors button {
+  background: var(--note-bar);
+  border-radius: 0;
+  min-width: 0;
+}
+.duty-sticker-colors button:hover { box-shadow: inset 0 0 0 2px #463f3666; }
+.duty-note-list {
+  width: min(23rem, 94vw);
+  max-height: 82dvh;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 14px;
+  background: white;
+  border: 1px solid #dae0e7;
+  border-radius: 10px;
+  color: #203447;
+  box-shadow: 0 14px 42px #19243233;
+}
+.duty-note-list[open] { display: flex; flex-direction: column; gap: 12px; }
+.duty-note-list::backdrop { background: #13283850; }
+.duty-note-list h2 { font-size: 1.13rem; margin: 0; }
+.duty-note-list input {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  font-size: .94rem;
+  width: 100%;
+  background: #f1f3f5;
+  border: 1px solid #d9e0e6;
+  border-radius: 5px;
+  padding: 9px 10px;
+}
+.duty-note-results { overflow-y: auto; display: grid; gap: 9px; overscroll-behavior: contain; }
+.duty-note-card {
+  position: relative;
+  min-width: 0;
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--note-bar) 50%, #fff 50%) bottom right / 13px 13px no-repeat, var(--note-paper);
+  font: inherit;
+  font-size: .92rem;
+  color: #312f29;
+  text-align: left;
+  padding: 2px 8px 10px;
+  cursor: pointer;
+}
+.duty-note-card button:is(:hover, :focus-visible) { outline: 2px solid #44647e; outline-offset: -2px; }
+.duty-note-card .duty-note-open > span {
+  margin-top: 6px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: pre-wrap;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .shared-duty-calendar .duty-sticker button, .duty-note-list header button { min-height: 44px; }
+}
+@media print { .duty-sticker, .duty-note-list { display: none !important; } }
+.shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) > .duty-sticker:first-child > h4 {
+  margin-inline-end: 0;
+  min-height: 44px;
+}
+/* When the memo is first, its own gear opens the same settings panel. */
+.shared-calendar-sidebar-settings:not([open]):has(~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) > .duty-sticker .duty-sticker-settings) {
+  display: none;
+}
+.shared-duty-calendar .duty-sticker h4 {
+  display: grid;
+  grid-template-columns: minmax(24px, 32px) minmax(max-content, 1fr) repeat(3, minmax(24px, 32px));
+  box-sizing: border-box;
+  min-height: 44px;
+  text-align: center;
+}
+.shared-duty-calendar .duty-sticker h4 button {
+  min-width: 0;
+  padding: 0;
+  font-size: inherit;
+  white-space: nowrap;
+  font-weight: inherit;
+}
+.shared-duty-calendar .duty-sticker h4 button:nth-last-child(-n + 3) svg { color: #444; }
+.shared-duty-calendar .duty-sticker h4 .duty-sticker-settings svg { width: 18px; height: 18px; }
+.shared-duty-calendar .duty-sticker h4 button:disabled { cursor: default; }
+.shared-duty-calendar .duty-sticker h4 .duty-sticker-close:disabled { opacity: 1; }
+.duty-note-pinned { display: grid; min-width: 0; gap: 8px; }
+.duty-note-pinned .duty-note-card { border: 1px solid #4438151c; }
+.duty-note-card .duty-note-top { display: flex; align-items: center; justify-content: flex-start; gap: 4px; position: relative; }
+.duty-note-card .duty-note-top > time, .duty-note-top .duty-note-more { margin-inline-start: auto; }
+.duty-note-card :is(time, small) { color: #565149; font-size: .75rem; }
+.duty-note-card button, .shared-duty-calendar .duty-note-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  border-radius: 4px;
+}
+.duty-note-card .duty-note-pin { margin-left: -5px; }
+.duty-note-card button.duty-note-open, .shared-duty-calendar .duty-note-card button.duty-note-open {
+  display: block;
+  text-align: start;
+  width: 100%;
+  padding: 3px 5px 7px;
+  overflow-wrap: anywhere;
+  font-size: .91rem;
+  line-height: 1.45;
+}
+.duty-note-card button.duty-note-pin[aria-pressed="true"], .shared-duty-calendar button.duty-note-pin[aria-pressed="true"] { color: #13568b; }
+.duty-note-card .duty-note-open > strong { display: block; }
+.duty-note-card .duty-note-more { min-width: 5.5rem; justify-content: end; gap: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .duty-note-more:has(time):not(:hover,:focus-visible,[aria-expanded="true"]) svg { display: none; }
+  .duty-note-more:is(:hover,:focus-visible,[aria-expanded="true"]) time { display: none; }
+}
+.duty-note-popover {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 1;
+  padding: 4px 10px;
+  border: 1px solid #d5dbe1;
+  background: white;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px #23354520;
+}
+.duty-note-popover button { gap: 4px; color: #9d2619; font-size: .9rem; }
+.duty-note-confirm { overflow-wrap: anywhere; }
+.duty-note-confirm > div { display: flex; justify-content: end; gap: 8px; }
+.duty-note-confirm button { padding: 8px 16px; border: 1px solid #ccc; border-radius: 6px; background: white; color: inherit; font: inherit; cursor: pointer; }
+.duty-note-confirm button:last-child { color: white; background: #932e22; border-color: #932e22; }
+@media print { .duty-note-pinned { display: none; } }
+.duty-sticker-text:empty::before { content: "메모를 입력하세요"; color: #655e54; pointer-events: none; }
+.duty-sticker-text ul { margin: 0; padding-left: 1.3em; list-style: disc; }
+.duty-sticker-text li { display: list-item; }
+.duty-sticker-text p { padding: 0; font: inherit; }
+.duty-sticker-tools {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 2px;
+  border-top: 1px solid #513f121c;
+}
+.shared-duty-calendar .duty-sticker .duty-sticker-tools button { min-width: 0; font-size: .95rem; padding: 0; }
+.shared-duty-calendar .duty-sticker .duty-sticker-tools button[aria-pressed="true"] { background: var(--note-bar); box-shadow: inset 0 0 0 1px #594d3638; }
+.duty-sticker-tools input[hidden] { display: none; }
+.duty-sticker-images { display: flex; gap: 3px; padding: 6px; position: relative; }
+.shared-duty-calendar .duty-sticker .duty-sticker-images > button { flex: 1; padding: 0; overflow: hidden; min-width: 0; }
+.duty-sticker-images > button img { width: 100%; height: 4.7rem; object-fit: cover; }
+.duty-note-thumbs img { vertical-align: middle; width: 24%; height: 3rem; object-fit: cover; margin-right: 1%; }
+.duty-image-options {
+  position: absolute;
+  z-index: 2;
+  right: 6px;
+  top: 85%;
+  background: white;
+  padding: 4px;
+  display: grid;
+  border: 1px solid #0002;
+  border-radius: 6px;
+  box-shadow: 0 3px 14px #0002;
+}
+.shared-duty-calendar .duty-sticker .duty-image-options :is(a, button) {
+  display: flex; align-items: center; padding: 4px 12px; justify-content: flex-start;
+  min-height: 32px; text-decoration: none; font: inherit; font-size: .86rem; color: inherit;
+}
+.duty-image-options a:hover { background: #44330712; }
+.shared-duty-calendar .duty-sticker .duty-image-options button:last-of-type { color: #992d1b; }
+.duty-image-view { margin: auto; border: none; border-radius: 8px; padding: 12px; text-align: center; background: white; }
+.duty-image-view img { display: block; max-width: 88vw; max-height: 76dvh; object-fit: contain; }
+.duty-image-view::backdrop { background: #0b151eba; }
+.duty-image-view button { margin-top: 10px; padding: 7px 18px; cursor: pointer; }

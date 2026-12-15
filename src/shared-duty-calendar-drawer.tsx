@@ -474,6 +474,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {current.workType && <div><dt>업무 구분</dt><dd><span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span></dd></div>}
         {(repeatAction?.selected ?? schedule.recurring) && <div><dt>반복</dt><dd>{schedule.repeat ? dutyRepeatLabels[schedule.repeat] : "필요한 날에 사용"}</dd></div>}
       </dl>}
+      {!child && !action && task.metadata?.memo.trim() && <dl className="shared-duty-summary-facts">
+        <div className="shared-duty-fact-wide"><dt>업무 메모</dt>
+          <dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{task.metadata.memo}</dd></div>
+      </dl>}
       {!action && !workflow && connections && <div className="shared-duty-overview-actions">
         <button type="button" ref={companionFallback} aria-expanded={showingCompanion?.kind === "records"}
           aria-controls={showingCompanion ? companionId : undefined} disabled={blocked || workflowBusy}
