@@ -59,13 +59,14 @@ export function sharedAgenda() {
   let pending: AbortController | null = null;
   let body = "";
   let period: EventPeriod;
+  let lastReadDay = "";
   let expanded = false;
 
   function clear() {
     pending?.abort();
     pending = null;
     target?.replaceChildren();
-    token = body = "";
+    token = body = lastReadDay = "";
     target = null;
     expanded = false;
   }
@@ -75,12 +76,12 @@ export function sharedAgenda() {
     if (!host || !access || !client) { clear(); return; }
     const today = seoulToday();
     const month = host.dataset.sharedAgenda === "month";
-    const key = [access.projectId, access.userId, access.revision, month, today].join("/");
+    const key = [access.projectId, access.userId, access.revision, month].join("/");
     const initial = key !== token;
     if (initial) {
       clear();
       token = key;
-      period = month ? eventMonth(today) : upcomingPeriod(today);
+      if (month) period = eventMonth(today);
     }
     target = host;
     const active = () => {
@@ -94,6 +95,8 @@ export function sharedAgenda() {
       results.setAttribute("aria-busy", String(!!pending));
       results.innerHTML = body;
       target.querySelector("[data-agenda-refresh]")!.setAttribute("aria-disabled", String(!!pending));
+      const horizon = target.querySelector("[data-agenda-period]");
+      if (horizon) horizon.textContent = `오늘부터 ${dateLabel(period.to, period.to.slice(0, 4) !== period.from.slice(0, 4))}까지`;
       const monthLabel = target.querySelector("[data-month-label]");
       if (monthLabel) {
         const [year, mm] = period.from.split("-").map(Number);
@@ -110,6 +113,9 @@ export function sharedAgenda() {
       if (!active() || !client || !access) return;
       pending?.abort();
       const request = pending = new AbortController();
+      // The dashboard can stay open overnight. A chosen month stays selected.
+      const readDay = lastReadDay = seoulToday();
+      if (!month) period = upcomingPeriod(readDay);
       body = '<p role="status">공유 행사를 불러오고 있습니다.</p>';
       showResult();
       const timeout = window.setTimeout(() => {
@@ -122,7 +128,7 @@ export function sharedAgenda() {
       }, 15000);
       try {
         const events = await readSharedEvents(client, access, period, active, request.signal);
-        if (pending === request && active()) body = resultBody(events, month, today);
+        if (pending === request && active()) body = resultBody(events, month, readDay);
       } catch {
         if (pending === request && active()) body = '<p role="alert">공유 행사를 불러오지 못했습니다. 연결과 권한을 확인하고 새로고침해 주세요.</p>';
       } finally {
@@ -139,7 +145,7 @@ export function sharedAgenda() {
       ${month ? `<button type="button" data-month-shift="-1">이전 달</button>
         <strong data-month-label aria-live="polite"></strong>
         <button type="button" data-month-shift="1">다음 달</button>`
-        : `<span>오늘부터 ${dateLabel(period.to, period.to.slice(0, 4) !== today.slice(0, 4))}까지</span>`}
+        : '<span data-agenda-period></span>'}
       <button type="button" data-agenda-refresh aria-label="공유 행사 새로고침">새로고침</button>
     </div><div class="shared-agenda-results" aria-live="polite"></div>`;
     host.querySelectorAll<HTMLButtonElement>("[data-month-shift]").forEach(button => {
@@ -153,7 +159,7 @@ export function sharedAgenda() {
     });
     const reload = host.querySelector<HTMLButtonElement>("[data-agenda-refresh]")!;
     reload.onclick = () => { if (!pending && active()) void refresh(); };
-    if (initial) void refresh();
+    if (initial || lastReadDay !== today) void refresh();
     else showResult();
   }
   return { bind, clear };

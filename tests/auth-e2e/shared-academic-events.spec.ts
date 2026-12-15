@@ -106,6 +106,64 @@ test("원장은 월별 보기에서 기간을 바꾸고, 조회 실패와 실제
   await expect(page.locator("#academic-schedule [data-action=print]")).toBeVisible();
 });
 
+test("새해 첫날 업무홈에서 새로고침하면 오늘부터 다음 달 말까지 다시 읽는다", async ({ page }) => {
+  // Use the same UTC day on both sides of midnight in Seoul.
+  await page.clock.setFixedTime(new Date("2026-12-31T14:58:00Z"));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await synthetic(page);
+  const periods: string[][] = [];
+  const events = [
+    sample(11, "송년 전시", "2026-12-31"), sample(12, "새해 인사", "2027-01-01"),
+    sample(13, "다음 달 작품전", "2027-02-28"),
+  ];
+  await page.route(rpc, route => {
+    const { p_from, p_to } = route.request().postDataJSON();
+    periods.push([p_from, p_to]);
+    return route.fulfill({ json: response(ids.staff, events.filter(e => e.start >= p_from && e.end <= p_to)) });
+  });
+  await loginAccessActor(page, "staff");
+  await goTo(page, "직원 대시보드");
+  const card = page.locator(".shared-agenda");
+  await expect(card).toContainText("송년 전시");
+  await expect(card).not.toContainText("다음 달 작품전");
+  expect(periods.at(-1)).toEqual(["2026-12-31", "2027-01-31"]);
+  periods.length = 0;
+  await page.clock.setFixedTime(new Date("2026-12-31T15:04:00Z"));
+  const refresh = card.getByRole("button", { name: "공유 행사 새로고침" });
+  await refresh.press("Enter");
+  await expect(card).toContainText("다음 달 작품전");
+  await expect(card).not.toContainText("송년 전시");
+  await expect(card).toContainText("오늘부터 2월 28일까지");
+  await expect(card.locator("li").filter({ hasText: "새해 인사" })).toContainText("오늘");
+  await expect(refresh).toBeFocused();
+  expect(periods).toEqual([["2027-01-01", "2027-02-28"]]);
+});
+
+test("날짜가 바뀐 뒤 월별 보기를 새로고침해도 직접 고른 달을 유지한다", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-31T14:56:00Z"));
+  await synthetic(page);
+  const periods: string[][] = [];
+  const november = [sample(14, "가을 전시", "2026-11-05")];
+  await page.route(rpc, route => {
+    const { p_from, p_to } = route.request().postDataJSON();
+    periods.push([p_from, p_to]);
+    return route.fulfill({ json: response(ids.operator, november) });
+  });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "월중계획·행사");
+  const card = page.locator(".shared-agenda");
+  await expect(card).toContainText("2026년 12월");
+  await card.getByRole("button", { name: "이전 달" }).click();
+  await expect(card).toContainText("가을 전시");
+  await expect(card.locator(".shared-agenda-today")).toHaveCount(0);
+  await page.clock.setFixedTime(new Date("2026-12-31T15:03:00Z"));
+  periods.length = 0;
+  await card.getByRole("button", { name: "공유 행사 새로고침" }).click();
+  await expect(card).toContainText("가을 전시");
+  await expect(card).toContainText("2026년 11월");
+  expect(periods).toEqual([["2026-11-01", "2026-11-30"]]);
+});
+
 test("통합 업무분장이 차단된 직원은 행사 제목과 건수 및 조회 요청이 없다", async ({ page }) => {
   await synthetic(page, true);
   let reads = 0;
