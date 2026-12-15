@@ -115,6 +115,33 @@ test.describe("GPT review only", () => {
       await expect(quantity(page)).toHaveValue("2");
       await expect(review.getByRole("checkbox")).not.toBeChecked();
       await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      if (!ambiguous) {
+        const noticeCheck = review.getByRole("checkbox");
+        const advance = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+        await page.locator("#oi-purchase-date").fill("2031-01-07");
+        await page.locator("#oi-purchase-vendor").fill("합성공급처");
+        const jump = page.locator(".si-confirm-block").getByRole("button", { name: "확인 위치로", exact: true });
+        await jump.click({ timeout: 4500 });
+        await expect(noticeCheck).toBeFocused();
+        await expect(noticeCheck).not.toBeChecked();
+        await noticeCheck.check();
+        await expect(advance).toBeEnabled();
+        await quantity(page, 0).fill("3");
+        await expect(noticeCheck).not.toBeChecked();
+        await expect(review).toContainText(text);
+        await expect(price(page, 0)).toHaveValue("");
+        await expect(advance).toBeDisabled();
+        await jump.click({ timeout: 4500 });
+        await expect(noticeCheck).toBeFocused();
+        await noticeCheck.check();
+        await advance.click({ timeout: 4500 });
+        await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
+        await expect(page.getByRole("button", { name: "라벨 없이 입고 확정", exact: true })).toBeDisabled();
+        await page.getByRole("button", { name: "검수표 수정", exact: true }).click();
+        await expect(review).toContainText(text);
+        await expect(price(page, 0)).toHaveValue("");
+        await expect(quantity(page, 0)).toHaveValue("3");
+      }
       await checkDraft(page, id);
     });
   }
