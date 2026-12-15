@@ -25,6 +25,89 @@ describe("GPT 대조와 검수 단가", () => {
     },
   );
 
+  it.each(["\t", ",", "|"])("keeps warnings embedded in document labels (%#)", sep => {
+    const lines = [["품명", "수량", "단가", "금액"], ["공책", "2", "미기재", "6000"], ["연필", "2", "3000", "6000"]]
+      .map(cells => cells.join(sep));
+    for (const text of ["영수증 1행의 단가 확인 필요", "거래명세서 1행 수량 재확인", "전표 1행의 단가 확인 요망"]) {
+      for (const source of [[text, ...lines], [...lines, text], [...lines, "", text]]) {
+        const { preview } = readGptTable(source.join("\n"));
+        expect(preview.gptNotices).toEqual([{ text, row: null, fields: [] }]);
+        expect(preview.lines.map(row => [row.quantity, row.unitPrice])).toEqual([[2, null], [2, 3000]]);
+        expect(JSON.stringify([preview.rawText, preview.lines, preview.evidence])).not.toContain(text);
+      }
+    }
+    for (const text of ["거래일: 2031-01-07 / 1행 단가 불명", "1행 단가 모름", "1행 단가 확인 요망",
+      "1행 단가 3,000원은 숫자가 흐려 원본 확인 필요", "1행 | 단가 | 확인 필요"]) {
+      for (const price of ["3000", "미기재"]) {
+        const { preview } = readGptTable([lines[0], lines[1].replace("미기재", price), lines[2], text].join("\n"));
+        expect(preview.gptNotices).toEqual([{ text, row: 1, fields: ["unitPrice"] }]);
+        expect(preview.lines.map(row => row.unitPrice)).toEqual([null, 3000]);
+        expect(preview.lines[0].evidence?.unconfirmedFields).toContain("unitPrice");
+      }
+    }
+  });
+
+  it("does not confuse a trailing caution with a vendor, document number or ordinary total", () => {
+    const meta = "#증빙 거래일=2031-04-09 공급처=합성 공급상점";
+    const text = "1행 단가 불명";
+    const { preview } = readGptTable([meta + " / " + text, table, footer].join("\n"));
+    expect(preview).toMatchObject({ date: "2031-04-09", vendor: "합성 공급상점" });
+    expect(preview.gptNotices).toEqual([{ text, row: 1, fields: ["unitPrice"] }]);
+    expect(preview.lines[0].unitPrice).toBeNull();
+    expect(() => readGptTable([meta + " " + text, table].join("\n"))).toThrow(/주의/u);
+    expect(() => readGptTable(["주문번호: A1", table, "영수증 1행 단가 미확인", "주문번호: A2"].join("\n"))).toThrow(/한 건/u);
+    for (const prefix of ["카드번호: 1234", "주소: 합성로", "영수증 1행 연락처: 000-0000-0000"]) {
+      expect(() => readGptTable([table, prefix + " / " + text].join("\n"))).toThrow(/개인정보/u);
+    }
+    const clean = readGptTable(["#증빙 거래일=미확인 공급처=미확인", table, "합계\t10000", footer].join("\n"));
+    expect(clean.preview.lines[0].unitPrice).toBe(2500);
+    expect(clean.preview.gptNotices).toBeUndefined();
+  });
+
+  it.each(["단가 주의: 1, 2행 구분 어려움", "확인 필요 | 1행 | 수량 | 2행의 단가도 불확실"])(
+    "keeps mixed warnings visible without picking the first of two lines (%#)", text => {
+      const { preview } = readGptTable(["품명,수량,단가,금액", "공책,2,미기재,6000", "연필,2,미기재,6000", text].join("\n"));
+      expect(preview.gptNotices).toEqual([{ text, row: null, fields: [] }]);
+      expect(preview.lines.map(row => [row.quantity, row.unitPrice])).toEqual([[2, null], [2, null]]);
+    },
+  );
+
+  it.each(["확인 요청", "읽지 못함", "확실치 않음", "잘림", "불확정", "보류", "판별 어려움"])(
+    "retains document row references even outside the normal caution vocabulary (%s)", reason => {
+      const text = "영수증 1행 단가 " + reason;
+      const { preview } = readGptTable([table, text].join("\n"));
+      expect(preview.lines[0].unitPrice).toBeNull();
+      expect(preview.gptNotices).toEqual([{ text, row: null, fields: [] }]);
+    },
+  );
+
+  it("distinguishes a repeated field label from a second warning inside a reason", () => {
+    const one = "확인 필요 | 1행 | 단가 | 인쇄된 단가가 흐립니다.";
+    const two = "확인 필요 | 1행 | 단가 | 2행 가격도 확인 필요";
+    const lines = ["품명,수량,단가,금액", "공책,2,3000,6000", "연필,2,미기재,6000"];
+    const single = readGptTable([...lines, one].join("\n")).preview;
+    expect(single.gptNotices).toEqual([{ text: one, row: 1, fields: ["unitPrice"] }]);
+    expect(single.lines.map(row => row.unitPrice)).toEqual([null, 3000]);
+    for (const text of [two, "확인 필요 | 1행 | 단가 | 2행도 희미", "1행 단가가 불분명, 2행 수량도 확인 필요"]) {
+      const { preview } = readGptTable([...lines, text].join("\n"));
+      expect(preview.gptNotices).toEqual([{ text, row: null, fields: [] }]);
+      expect(preview.lines.map(row => row.unitPrice)).toEqual([3000, null]);
+    }
+  });
+
+  it("keeps the metadata suffix outside the item table and rejects mixed contact or payment details", () => {
+    const meta = "#증빙 거래일=2031-04-09 공급처=합성";
+    const mixed = meta + " / 1행 단가 확인 필요 · 연락처: 합성번호";
+    for (const note of [mixed, "확인 필요 | 1행 | 단가 | 카드번호: 합성번호", "영수증 1행 단가 불명 · test@example.invalid"]) {
+      expect(() => readGptTable([table, note].join("\n"))).toThrow(/개인정보/u);
+    }
+    expect(() => readGptTable(["품명,수량,단가,금액", "공책,2,3000,6000",
+      meta + " / 품목 단가 확인 필요,2,3000,6000"].join("\n"))).toThrow(/주의/u);
+    const clean = readGptTable(["#증빙 거래일=미확인 공급처=단가상점", table].join("\n")).preview;
+    expect(clean.vendor).toBe("단가상점");
+    expect(clean.lines[0].unitPrice).toBe(2500);
+  });
+
   it("keeps a conflicting price note separate from an adjacent held cell", () => {
     const text = "1행 단가가 흐려서 확인 필요";
     const { preview } = readGptTable(["품명\t수량\t단가\t금액", "공책\t2\t미기재\t6000",
