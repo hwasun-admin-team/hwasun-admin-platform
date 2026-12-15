@@ -791,8 +791,12 @@ for (const width of [1366, 360]) {
     await expect(page.locator(".si-receipt-line")).toHaveCount(1, { timeout: 65_000 });
     await expect(page.locator(".si-read-status")).toContainText("모의 판독 결과");
     await expect(page.locator(".si-gpt-notices")).toContainText("1쪽 1행");
-    await expect(page.locator(".si-gpt-notices")).toBeFocused();
+    const warning = page.locator(".si-gpt-notices");
+    await expect(warning).toBeFocused();
+    await expect(warning).toBeInViewport();
     const row = page.locator(".si-receipt-line");
+    await expect(row).toContainText("모의 판독 수량 확인 필요");
+    await expect(row).not.toContainText("GPT");
     const unit = row.getByLabel("단위", { exact: true });
     // Real local OCR on this deliberately misaligned raster shifts the amount into
     // the unit column. Keep discrepancies empty until reviewed against the scan.

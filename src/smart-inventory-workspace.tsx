@@ -1737,18 +1737,6 @@ export class SmartInventoryWorkspace {
       !!this.activeInventoryScope() && this.canReceive() && this.ui.intakeStage !== "confirm";
     delete doc.pdfError;
     this.notify();
-    const showDraft = () => {
-      const draft = ui.receive;
-      requestAnimationFrame(() => {
-        if (this.ui !== ui || ui.receive !== draft || !this.mounted || ui.intakeStage !== "review" ||
-            ui.activeDocumentId !== id || ui.tab !== "receive" || !this.current(token)) return;
-        const heading = this.host?.querySelector<HTMLElement>("#si-receipt-heading");
-        const warnings = this.host?.querySelector<HTMLElement>("#si-panel-receive .si-gpt-notices");
-        const target = warnings ?? heading;
-        target?.focus({ preventScroll: true });
-        target?.scrollIntoView({ block: "center" });
-      });
-    };
     try {
       const { pdf, digest, pages } = await preflightPdf(file);
       if (!current() || this.pdfReadReason(doc)) return;
@@ -1764,7 +1752,6 @@ export class SmartInventoryWorkspace {
       if (this.localReadingSufficient(doc)) {
         ui.intakeStage = "review";
         this.say("내장 판독 완료 · 외부 전송 없이 검수표에서 확인하세요.");
-        showDraft();
         return;
       }
       if (this.pdfReadReason(doc)) return;
@@ -1782,7 +1769,6 @@ export class SmartInventoryWorkspace {
       const notices = reconcilePdfRows(preview, local, unread, heldUnits);
       this.installGptDraft(id, { preview: { ...preview, ...(notices.length ? { gptNotices: notices } : {}) },
         summary: { rows: preview.lines.length, unread } }, true);
-      showDraft();
     } catch (error) {
       if (!current()) return;
       doc.pdfError = (error instanceof PdfReviewError ? error : new PdfReviewError("unavailable")).message;
@@ -3760,11 +3746,21 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
   const status = active?.status;
   const reading = status === "reading" && !active?.readingRegion;
   const posted = w.ui.message === savedWithoutPrinting || w.ui.message === receiptSaved;
-  const previous = useRef({ current, id: active?.id, reading, posted });
+  const pdfId = active?.draft.pdfDocumentId;
+  const previous = useRef({ current, id: active?.id, reading, posted, pdfId });
   useEffect(() => {
     const before = previous.current;
-    previous.current = { current, id: active?.id, reading, posted };
+    previous.current = { current, id: active?.id, reading, posted, pdfId };
     const sameFile = !!active && active.id === before.id;
+    // Wait for React to mount the new draft. A frame callback can still see the previous table.
+    if (sameFile && current === "review" && pdfId && pdfId === active.id && pdfId !== before.pdfId &&
+        w.ui.receive === active.draft) {
+      const warnings = document.querySelector<HTMLElement>("#si-panel-receive .si-gpt-notices");
+      const target = warnings ?? document.getElementById("si-receipt-heading");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center" });
+      return;
+    }
     const justRead = !reading && sameFile && before.reading;
     const saved = posted && !before.posted;
     const started = reading && !before.reading;
@@ -3782,7 +3778,7 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
     const landmark = target ?? stage;
     landmark?.focus({ preventScroll: true });
     landmark?.scrollIntoView({ block: readingResult ? "start" : target ? "center" : "nearest" });
-  }, [current, active?.id, reading, status, posted]);
+  }, [current, active?.id, reading, status, posted, pdfId, w]);
   return <ReceiptDraftPanel key={w.ui.receive.id} w={w} s={s} stage={current}
     setStage={stage => { if (stage !== "confirm" && !w.activeDocumentSaved()) w.ui.receive.confirmed = false; w.ui.intakeStage = stage; w.notify(); }} orderPicker={orderPicker} />;
 }
@@ -3979,8 +3975,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   const namedReceiptLines = r.lines.filter(line => line.name.trim());
   const namedLines = namedReceiptLines.length;
   const pendingCellKeys = new Set(activeDocument?.pendingCells?.map(cell => cell.lineKey));
+  const importLabel = r.pdfDocumentId && w.options.receiptPdfReader?.mode === "synthetic" ? "모의 판독" : "GPT";
   const reviewCaption = activeDocument?.status === "attached" ? "" : r.gptSummary
-    ? (r.pdfDocumentId && w.options.receiptPdfReader?.mode === "synthetic" ? "모의 판독 결과" : "GPT 판독 결과") +
+    ? (importLabel === "GPT" ? "GPT 판독 결과" : "모의 판독 결과") +
       " · 검수표 " + namedLines + "품목" + (activeDocument?.gptInput?.trim() ? " · 반영 전 입력 있음" : "")
     : activeDocument && inventoryScanReviewCaption({
     firstRead: activeDocument.status === "reading" && !activeDocument.readingRegion ? "reading" : activeDocument.firstRead ?? "queued",
@@ -4020,8 +4017,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         {index + 1}행 {line.name} · {receiptValueUnread(line.evidence, "spec", line.spec) ? "규격 판독 불가 · 빈칸으로 유지" : "원본에도 규격 미기재"}</label>}
       {missingUnit && <p>수량 아래에 실수령 단위를 입력하세요.{" "}
         <button type="button" onClick={() => document.getElementById("si-line-" + line.key + "-unit")?.focus()}>단위 입력</button></p>}
-      {difference && <p>수량 × 단가가 GPT 금액과 다릅니다. 원본의 수량과 단가, 할인 내역을 확인하세요.</p>}
-      {check?.calculatedAmount != null && <p>{line.fromGpt ? "GPT" : "원문"} 금액 미확인 · 단가×수량 {money(check.calculatedAmount)}</p>}
+      {difference && <p>수량 × 단가가 {importLabel} 금액과 다릅니다. 원본의 수량과 단가, 할인 내역을 확인하세요.</p>}
+      {check?.calculatedAmount != null && <p>{line.fromGpt ? importLabel : "원문"} 금액 미확인 · 단가×수량 {money(check.calculatedAmount)}</p>}
       {(check?.missingAmount || missingPrice) && <p>{line.fromGpt ? "수량과 단가를 모두 입력한 행만 검수 합계에 포함됩니다." : "원문 금액 미확인 · 단가를 비워 두면 합계에서 제외됩니다."}{" "}
         <button type="button" onClick={() => document.getElementById("si-line-" + line.key + "-unitPrice")?.focus()}>단가 입력</button></p>}
       {pending && <button type="button" onClick={() => openScan(pending)}>미반영 판독값 확인</button>}
@@ -4158,6 +4155,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         if (metadataCurrent() && w.ui.intakeStage === "review" && !r.linkedOrder && !r.evidenceId) w.change(work);
       }} />}
     <InventoryReceiptTable key={`table:${d.activeDocumentId ?? "manual"}`} lines={r.lines} locked={locked} showSourceRows={!!photographic && (!r.gptSummary || !!r.pdfDocumentId)}
+      importLabel={importLabel}
       pendingReview={new Set(exceptions.map(({ line, issue }) => line.key + "/" + issue.field))}
       numberFor={line => itemNumbers.get(line.itemId || line.newId)}
       renderSource={rowSource && (line => rowSource(line))} renderWarning={lineWarning}
