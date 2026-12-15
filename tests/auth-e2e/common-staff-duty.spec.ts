@@ -739,7 +739,10 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
     await expect(date).toHaveAttribute("aria-pressed", "true");
   }
   if (mobile) await page.getByRole("button", {name:"전체 메뉴 열기",exact:true}).click();
-  await calendarTab(workspace).press("ArrowDown");
+  const shortcuts = page.getByRole("group", { name: "통합 업무분장 바로가기" });
+  await expect(shortcuts.getByRole("button")).toHaveText(["내 캘린더", "공유 업무 보관함", "공유 업무 지도", "업무분장표"]);
+  await expect(workspace.getByRole("tablist", { name: "통합 업무분장 화면" }).getByRole("tab")).toHaveText(["내 캘린더", "업무분장표"]);
+  await calendarTab(workspace).press("End");
   const publishedBoard = boardPanel(page);
   await expect(openBoard).toHaveAttribute("aria-pressed", "true");
   await expect(workspace.getByRole("tab", { name: "업무분장표", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -748,7 +751,7 @@ for (const mobile of [false, true]) test(`approved staff open common duties with
   await expect(publishedBoard.locator('#dp-save, [contenteditable="true"], [draggable="true"]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   if (mobile) await page.getByRole("button", {name:"전체 메뉴 열기",exact:true}).click();
-  await openBoard.press("ArrowUp");
+  await openBoard.press("Home");
   if (mobile) await expect(page.getByRole("tabpanel", {name:"내 캘린더",exact:true})).toBeFocused();
   else await expect(calendarTab(workspace)).toBeFocused();
   await expect(publishedBoard).toBeHidden();

@@ -2,8 +2,13 @@
 .admin-app .admin-institution-logo { display: block; width: 100%; height: auto; object-fit: contain; }
 .admin-app .admin-nav-submenu { display: grid; gap: 3px; margin: 0 0 8px 21px; padding-left: 13px; border-left: 1px solid #cbded7; }
 .admin-app .admin-nav-submenu button { min-height: 38px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #3a5a56; text-align: left; font-size: 13px; }
-.admin-app .admin-nav-submenu button:hover, .admin-app .admin-nav-submenu button[aria-current=page] { background: #e8f2ef; color: #174e44; font-weight: 700; }
+.admin-app .admin-nav-submenu button:hover { background: #eff5f2; color: #174e44; }
+.admin-app .admin-nav-submenu button[aria-current=page] { background: #e1f1eb; box-shadow: inset 3px 0 #18766b; color: #174e44; font-weight: 700; }
 .admin-app .admin-nav-submenu button:focus-visible, .admin-app .admin-brand:focus-visible { outline: 3px solid #225b76; outline-offset: 3px; }
+.admin-app .admin-menu-section { display: grid; gap: 1px; min-width: 0; }
+.admin-app .admin-menu-section + .admin-menu-section { padding-top: 4px; border-top: 1px solid #d9e5e0; }
+.admin-app .admin-menu-section-name { padding: 4px 10px 1px; color: #4c6965; font-size: 12px; line-height: 1.4; font-weight: 650; }
+.admin-app .admin-menu-section button { min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
 @media (max-width: 640px) {
   .admin-app .admin-brand { width: min(205px, 56vw); flex-shrink: 1; }
   .admin-app .admin-topbar:has(#identity) { flex-wrap: wrap; }
@@ -571,6 +576,12 @@
     box-shadow: 0 .5rem 1.1rem #193b461c;
   }
   .admin-app.admin-menu-open #admin-sidebar > nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .admin-app.admin-menu-open #admin-sidebar > nav > :is(.admin-nav-caption, .admin-nav-submenu) { grid-column: 1 / -1; }
+  .admin-app.admin-menu-open #admin-sidebar > nav > .admin-nav-caption { padding-top: 8px; }
+  .admin-app .admin-nav-submenu { margin: 0 0 6px; padding-left: 6px; border-left: 2px solid #97bdb1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-app .admin-menu-section { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+  .admin-app .admin-menu-section-name, .admin-app .admin-menu-section button:only-of-type { grid-column: 1 / -1; }
+  .admin-app .admin-nav-submenu button { min-height: 44px; min-width: 0; padding-inline: 8px; }
   .admin-workspace-label { display: none; }
   .admin-nav-divider { margin-block: 3px; }
   .admin-sidebar-bottom { display: none; }

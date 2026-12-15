@@ -1,4 +1,5 @@
 import { staffHelpNotifications } from "./staff-workflow-help-notifications";
+import { focusMenuPage, preserveMenuPosition } from "./administration-menu-state";
 import { ApprovedTemplateShelf, templateEntry } from "./approved-template-view";
 import { evaluationEntry } from "./evaluation-guide";
 import { bindWorkflowGuide, pendingWorkflowGuide } from "./workflow-guide-route";
@@ -228,6 +229,7 @@ let pendingWorkspacePage = "";
 let previewBusinessRole: BusinessRole = roleForDashboard(tab) || "director";
 let previewStaffFocus: StaffFocus = "education";
 let renderedAdministrationContext = "";
+let lastMenuRender = { page: "", entry: -1, revision: -1 };
 let renderedAccountMode = "legacy";
 const tabs = [
   "안내",
@@ -1223,13 +1225,12 @@ function restoreRouteSearch(focus: ReturnType<typeof routeSearchFocus>) {
   }
 }
 
-function focusNavigationTarget(entry: number, target: HTMLElement | null) {
+function focusNavigationTarget(entry: number, target: HTMLElement | null, menu = false) {
   if (entry !== navigationSequence || routeSearchDraft !== null && document.activeElement?.closest(".admin-search")) return;
   const results = completedHandoff && target?.id === "main" ? target.querySelector<HTMLElement>("[data-handoff-results]") : null;
-  if (results) {
-    results.focus({ preventScroll: true });
-    results.scrollIntoView({ block: "start" });
-  } else target?.focus();
+  if (results) focusMenuPage(results, entry);
+  else if (menu && target) focusMenuPage(target, entry);
+  else target?.focus();
 }
 function libraryTabScroll(): number | null {
   const strip = app.querySelector<HTMLElement>("#main > .admin-tabs");
@@ -1271,7 +1272,7 @@ function refreshDocumentShell(context: AdministrationContext) {
   search?.setAttribute("aria-expanded", "false");
   bindAdministrationShell(app, context, workspacePages, page => { void navigateWorkspace(page); }, () => {});
   app.querySelectorAll<HTMLElement>(".admin-sidebar [data-go],.admin-breadcrumb [data-go],.admin-tabs [data-go],.admin-mobile-nav [data-go]").forEach(button => {
-    button.onclick = event => { event.preventDefault(); void navigateWorkspace(button.dataset.go || "안내"); };
+    button.onclick = event => { event.preventDefault(); openWorkspaceLink(button); };
   });
   bindWorkspacePicker();
   restoreRouteSearch(searchFocus);
@@ -1343,6 +1344,15 @@ function render() {
   }
   const searchFocus = routeSearchFocus();
   closeLibrary();
+  // A verified page policy can precede business-profile hydration. Preserve position only when
+  // the same user, project, policy revision, roles and grants remain visible after that read.
+  const restoreMenu = canPreserveWorkspace && connected && context.verified && !!context.pagePolicy &&
+    !authBusy && !saving && lastMenuRender.page === tab && lastMenuRender.entry === navigationSequence &&
+    lastMenuRender.revision === context.pagePolicy.revision &&
+    (contextKey === renderedAdministrationContext ||
+      JSON.stringify({ ...context, verified: false, pagePolicy: policySignature(context.pagePolicy) }) === renderedAdministrationContext)
+    ? preserveMenuPosition(app, navigationSequence) : undefined;
+  lastMenuRender = { page: tab, entry: navigationSequence, revision: context.pagePolicy?.revision ?? -1 };
   const previousLibraryScroll = libraryTabScroll();
   const localBusiness = tab === "예산 작업실";
   const scheduleBusiness = isSchedulePage(tab);
@@ -1383,6 +1393,7 @@ function render() {
   syncStageNotifications();
   restoreRouteSearch(searchFocus);
   restoreLibraryTabScroll(previousLibraryScroll);
+  restoreMenu?.();
   // Restore the selected mobile tab horizontally without moving the page vertically.
   for (const [strip, selector] of [[".workflow-track", "[aria-selected=true]"], [".area-tabs", "[aria-current=page]"]] as const) {
     const container = document.querySelector<HTMLElement>(strip);
@@ -1794,7 +1805,13 @@ async function verifyNavigation(id: number): Promise<boolean> {
     if (checkingNavigation === id) checkingNavigation = 0;
   }
 }
-async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false, fromHandoff = false) {
+function openWorkspaceLink(button: HTMLElement) {
+  const origin = button.hasAttribute("data-completed-handoff") ? "handoff"
+    : button.closest("#admin-sidebar, .admin-tabs") ? "menu" : undefined;
+  void navigateWorkspace(button.dataset.go || "안내", "", false, origin);
+}
+
+async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false, origin?: "menu" | "handoff") {
   if (sessionShielded()) return;
   if (page === "기관·기준정보") page = "기관·조직";
   if (!workspacePages.includes(page)) return;
@@ -1843,12 +1860,12 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     document.querySelector<HTMLButtonElement>("#shared-duty-view-calendar")?.click();
   }
   legacyPlanningTool = false;
-  completedHandoff = fromHandoff && tab === "인수인계·변경이력" && page === "작업 보드" &&
+  completedHandoff = origin === "handoff" && tab === "인수인계·변경이력" && page === "작업 보드" &&
     !!verified && [tab, page].every(destination => canOpenPage(destination) && withinBusinessScope(destination));
   tab = page;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(page)) && currentPagePolicy() && canOpenPage(page) && withinBusinessScope(page)) {
     await reload(verified);
-    focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
+    focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"), origin === "menu");
     return;
   }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
@@ -1858,7 +1875,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
       ? sampleTarget
       : "";
   render();
-  focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"));
+  focusNavigationTarget(entry, document.querySelector<HTMLElement>("#main"), origin === "menu");
   if (isDocumentPage(tab) && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy) void documents.refresh();
 }
 function hasUnfinishedPortalWork(reason: "leave" | "logout" = "leave") {
@@ -1951,7 +1968,7 @@ function bindOperationsNavigation(host: HTMLElement) {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-go]") : null;
     if (!target || !host.contains(target) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    void navigateWorkspace(target.dataset.go || "안내", "", false, target.hasAttribute("data-completed-handoff"));
+    openWorkspaceLink(target);
   });
 }
 function bind() {
@@ -2229,7 +2246,7 @@ function bind() {
     button.onclick = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      navigateWorkspace(button.dataset.go || "안내");
+      openWorkspaceLink(button);
     };
   });
   const identitySelect = document.querySelector<HTMLSelectElement>("#identity");
