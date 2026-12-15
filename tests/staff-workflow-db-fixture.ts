@@ -68,14 +68,14 @@ export async function openStaffWorkflowDatabase() {
   }
 }
 
-export async function asActor<T>(actor: string, query: string, args: unknown[]) {
-  await db.exec("set role authenticated");
+export async function asActor<T>(actor: string, query: string, args: unknown[], instance: PGlite = db) {
+  await instance.exec("set role authenticated");
   try {
-    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
-    const result = await db.query<{result: T}>(query, args);
+    await instance.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+    const result = await instance.query<{result: T}>(query, args);
     return result.rows[0].result;
   } finally {
-    await db.exec("reset role");
+    await instance.exec("reset role");
   }
 }
 

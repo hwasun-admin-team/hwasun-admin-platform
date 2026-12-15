@@ -1,0 +1,14 @@
+.budget-review .budget-numbers { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+.budget-review .budget-numbers :is(th,td) { padding: 8px; border: 1px solid #b7ceca; overflow-wrap: anywhere; }
+.budget-review .budget-numbers th { text-align: center; background: #f1f6f5; color: var(--admin-ink); }
+.budget-review .budget-numbers th:first-child { width: 4.5em; }
+.budget-review .budget-numbers td { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) {
+  .budget-review .budget-numbers thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .budget-review .budget-numbers, .budget-review .budget-numbers :is(tbody,tr,th,td) { display: block; }
+  .budget-review .budget-numbers tr + tr { margin-top: 8px; }
+  .budget-review .budget-numbers th:first-child { width: auto; text-align: left; }
+  .budget-review .budget-numbers th:first-child::before { content: "순번 "; }
+  .budget-review .budget-numbers td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; border-top: none; }
+  .budget-review .budget-numbers td::before { content: attr(data-label); font-weight: 500; }
+}

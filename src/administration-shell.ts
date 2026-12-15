@@ -1,4 +1,6 @@
 import { staffDutyPage } from "./staff-duty-access";
+import { setMenuOpen } from "./administration-menu-state";
+import { menuChoices, menuSections } from "./administration-menu";
 import { pageAccessException, policyShowsPage } from "./role-page-navigation";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { institutionLogoUrl } from "./institution-brand";
@@ -100,22 +102,44 @@ function currentGroup(page: string) {
   return ({ budget: "finance", instructors: "people", meals: "operations", inventory: "operations", internal: "approval" } as Record<string, string>)[legacy?.id || ""] || legacy?.id || "";
 }
 
+function submenu(label: string, sections: ReturnType<typeof menuSections>, page: string, context: AdministrationContext) {
+  const entries = sections.map(({ title, screens: items }) => {
+    const links = items.map(screen => {
+      const name = sidebarPageTitle(screen, screenTitle(screen, context));
+      const selected = screen.page === page || (screen.id === "EDU-08" && page === "월중행사표");
+      return `<button type="button" data-go="${esc(screen.page)}"${selected ? ' aria-current="page"' : ""}>${esc(name)}</button>`;
+    }).join("");
+    if (sections.length === 1 || context.role === "instructor") return links;
+    // A one-button section can name itself. Do not repeat 급간식 or 공유자료 above its button.
+    const caption = title && (items.length !== 1 || title !== screenTitle(items[0], context))
+      ? `<span class="admin-menu-section-name" aria-hidden="true">${esc(title)}</span>` : "";
+    const group = caption ? ` role="group" aria-label="${esc(title)}"` : "";
+    return `<div class="admin-menu-section"${group}>${caption}${links}</div>`;
+  }).join("");
+  return `<div class="admin-nav-submenu" role="group" aria-label="${esc(label)} 하위 메뉴">${entries}</div>`;
+}
+
 export function administrationNavigation(page: string, context: AdministrationContext): string {
   const active = currentGroup(page);
   let commonHeadingShown = false;
   const menu = (section: "work" | "extra") => navigationGroups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
-    const screens = groupScreens(group.key, context);
+    const groupPages = groupScreens(group.key, context);
+    // Monthly editing/printing stays inside 학사일정. Preserve standalone access if it is the only grant.
+    const screens = groupPages.some(item => item.id === "EDU-08") ? groupPages.filter(item => item.id !== "EDU-09") : groupPages;
     if (!screens.length) return "";
     const commonHeading = isCommonWorkGroup(group.key) && !commonHeadingShown;
     if (commonHeading) commonHeadingShown = true;
     const extraDashboards = group.key === "dashboard" && screens.some(screen => pageAccessException(context.pagePolicy, screen.page));
-    const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
+    const sections = menuSections(group.key, screens);
+    const first = sections[0].screens[0];
+    const destination = group.key === "dashboard" && !extraDashboards ? "안내" : first.page;
     const children = group.key === "duty" && page === staffDutyPage
       ? '<div id="admin-duty-submenu"></div>'
-      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(sidebarPageTitle(screen, screenTitle(screen, context)))}</button>`).join("")}</div>` : "";
+      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key
+        ? submenu(group.label, sections, page, context) : "";
     const caption = (group.key === "education" || group.key === "hr" || commonHeading)
       ? `<p class="admin-nav-caption">${esc(sidebarGroupCaption(group.key))}</p>` : "";
-    return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
+    return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination && !children ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
     ? `<button type="button" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${esc(label)}</button>` : "";
@@ -173,12 +197,12 @@ export function administrationTabs(page: string, context: AdministrationContext)
   }
   const group = groupForPage(page);
   if (!group || ["auth", "personal"].includes(group.key)) return "";
-  const screens = groupScreens(group.key, context);
+  const screens = menuSections(group.key, groupScreens(group.key, context)).flatMap(section => section.screens);
   return `<nav class="admin-tabs" aria-label="${esc(group.label)} 세부 탭">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`).join("")}</nav>`;
 }
 
 export function administrationMobileNavigation(page: string, context: AdministrationContext, availablePages: readonly string[]): string {
-  const screens = navigationCatalog.filter(screen => administrationVisible(screen, context));
+  const screens = menuChoices(navigationCatalog.filter(screen => administrationVisible(screen, context)));
   const picks = context.role === "instructor" ? [["안내", "오늘 수업"], ["출결", "출결"], ["교육일지 작업실", "교육일지"], ["내 계정", "내정보"]] : [["안내", "업무 홈"], ["진행·반려", "내 문서"], ["시간표", "일정"], ["알림", "알림"]];
   const pageOptions = [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...(context.developmentAccess ? availablePages.filter(destination => !findScreen(destination) || destination === "공동 교육일지 DEV") : [])])].filter(destination => destination === staffDutyPage ? context.staffDutyAccess : policyShowsPage(context.pagePolicy, destination));
   return `<div class="mobile-workspace-nav admin-mobile-picker"><label for="workspace-route">업무 메뉴<select id="workspace-route" aria-label="업무 메뉴">${pageOptions.map(destination => `<option value="${esc(destination)}" ${destination === page ? "selected" : ""}>${esc(destination === "공동 교육일지 DEV" ? "이전 파일 편집·보관" : context.approvedVolunteer && destination === businessHomePages.staff ? "내 업무 홈" : findScreen(destination)?.title || destination)}</option>`).join("")}</select></label><button type="button" id="workspace-go">이동</button></div><nav class="admin-mobile-nav" aria-label="빠른 업무 메뉴">${picks.filter(([destination]) => policyShowsPage(context.pagePolicy, destination)).map(([destination, label]) => `<button type="button" data-go="${destination}" ${destination === page || (destination === "안내" && !!roleForDashboard(page)) ? 'aria-current="page"' : ""}>${adminIcon(destination === "안내" ? "dashboard" : destination === "시간표" || destination === "출결" ? "education" : "documents")}<span>${label}</span></button>`).join("")}</nav>`;
@@ -227,16 +251,7 @@ export function bindAdministrationShell(root: HTMLElement, context: Administrati
     pin.title = pinTopbarTitle(pinned);
   };
   const toggle = root.querySelector<HTMLButtonElement>("#admin-menu-toggle");
-  const sidebar = root.querySelector<HTMLElement>("#admin-sidebar");
-  function showMenu(open: boolean) {
-    toggle?.setAttribute("aria-expanded", String(open));
-    toggle?.setAttribute("aria-label", open ? "전체 메뉴 닫기" : "전체 메뉴 열기");
-    root.classList.toggle("admin-menu-open", open);
-    if (open && sidebar) {
-      const top = toggle?.closest("header")?.getBoundingClientRect().bottom ?? 0;
-      sidebar.style.setProperty("--admin-menu-top", Math.max(0, top) + "px");
-    }
-  }
+  const showMenu = (open: boolean) => setMenuOpen(root, open);
   if (toggle) toggle.onclick = () => showMenu(toggle.getAttribute("aria-expanded") !== "true");
   const focus = root.querySelector<HTMLSelectElement>("#admin-staff-focus");
   if (focus) focus.onchange = () => changeStaffFocus(focus.value === "finance" ? "finance" : "education");

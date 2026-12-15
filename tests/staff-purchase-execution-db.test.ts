@@ -1,3 +1,4 @@
+import { PGlite } from "@electric-sql/pglite";
 import { loadPurchaseExecutionDatabase } from "./staff-purchase-execution-db.fixture";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -211,3 +212,41 @@ it("keeps calendar budget edits outside the purchase register while linking and 
   expect((await plan()).metadata).toMatchObject({expenditure:true,budgetSource:"교육청",paymentMethod:"카드",amount:0});
   expect((await get(owner,caseId)).execution).toMatchObject({state:"paid",lines:[{received:0}]});
 },30000);
+
+it("restores a synthetic purchase in isolation with its original receipt, access boundaries and no extra payment", async () => {
+  const caseId = await createCase(), order = await purchase();
+  const link = { op: "link", caseId, requestId: order.sourceId, channel: "online" };
+  const key = randomUUID(), receipt = await exec(owner, link, key);
+  const queue = (actor: string, instance: PGlite) => asActor<{ cases: { caseId: string; requestId: string; canPay: boolean }[] }>(
+    actor, "select public.portal_staff_purchase_queue_v1($1,$2) result", [project, actor], instance);
+  const before = await queue(colleague, db);
+  expect(before.cases.filter(row => row.caseId === caseId)).toEqual([
+    expect.objectContaining({ requestId: order.sourceId, canPay: true }),
+  ]);
+  expect(await queue(owner, db)).toEqual({ cases: [] });
+
+  // No disk, object store, external URL or live database. A second, disposable
+  // SQL instance receives only the in-memory data of the synthetic fixture.
+  const image = await db.dumpDataDir("none");
+  const restored = new PGlite({ loadDataDir: image });
+  try {
+    await restored.waitReady;
+    expect(await queue(colleague, restored)).toEqual(before);
+    expect(await queue(owner, restored)).toEqual({ cases: [] });
+    const replay = (actor: string, request: string, command: Command) =>
+      asActor(actor, "select public.portal_staff_purchase_execution_command_v1($1,$2,$3,$4) result",
+        [project, actor, request, JSON.stringify(command)], restored);
+    expect(await replay(owner, key, link)).toEqual(receipt);
+    const payment = { op: "pay", caseId, expectedRevision: 1, paidOn: "2026-11-01", note: "합성 사본 대조" };
+    await expect(replay(owner, randomUUID(), payment)).rejects.toMatchObject({ code: "42501" });
+    const confirmation = randomUUID();
+    const paid = await replay(colleague, confirmation, payment);
+    expect(paid).toMatchObject({ caseId, requestId: order.sourceId, revision: 2 });
+    expect(await replay(colleague, confirmation, payment)).toEqual(paid);
+    expect((await queue(colleague, restored)).cases).toEqual(before.cases.filter(row => row.caseId !== caseId));
+    expect(await queue(colleague, db)).toEqual(before);
+    expect((await get(owner, caseId)).execution).toMatchObject({ state: "requested", lines: [{ received: 0 }] });
+  } finally {
+    await restored.close();
+  }
+}, 30000);

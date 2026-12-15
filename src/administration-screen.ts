@@ -79,9 +79,27 @@ function filterField(screen: AdministrationScreen, label: string, index: number)
   return `<label class="admin-field" for="${id}"><span>${esc(label)}</span><input id="${id}" type="search" data-admin-filter data-filter-label="${esc(label)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`;
 }
 
-function shortcuts(screen: AdministrationScreen): string {
-  const links = availableLinks[screen.menu] ?? [documentLink];
+export function availableShortcuts(screen: AdministrationScreen, allowed: (page: string) => boolean = () => true): string {
+  const links = (availableLinks[screen.menu] ?? [documentLink]).filter(link => allowed(link.page));
+  if (!links.length) return "";
   return `<section class="admin-card" aria-labelledby="admin-links-${screen.id}"><header class="admin-card-header"><div><h2 class="admin-card-title" id="admin-links-${screen.id}">지금 이용할 수 있는 기능</h2><p class="admin-card-description">기존 작업을 이어서 이용할 수 있습니다.</p></div></header><div class="admin-card-body admin-available-links">${links.map((link) => `<div class="admin-available-link"><button type="button" class="admin-button is-subtle" data-go="${esc(link.page)}">${esc(link.label)} <span aria-hidden="true">↗</span></button><p>${esc(link.description)}</p></div>`).join("")}</div></section>`;
+}
+
+/** These are links to existing workspaces. Never query a shared directory here. */
+export function sharedDocumentStart(archiveHref: string | null, templates: boolean, editor: boolean) {
+  const routes = [
+    archiveHref && `<a class="admin-button" href="${esc(archiveHref)}">공유 업무 보관함</a><p>지난 업무에 제출한 증빙과 첨부 자료를 찾습니다.</p>`,
+    templates && '<button type="button" class="admin-button" data-go="문서양식">승인 양식 찾기</button><p>승인된 빈 양식을 확인하고 작성용 사본을 받습니다.</p>',
+    editor && '<button type="button" class="admin-button" data-go="교육일지 작업실">문서 작업실 열기</button><p>보유한 문서의 원본과 수정본을 확인합니다.</p>',
+  ].filter(Boolean);
+  return `<section class="admin-screen admin-document-start" aria-labelledby="shared-documents-title">
+    <header class="admin-heading"><div class="admin-heading-copy">
+      <h1 id="shared-documents-title">공유자료</h1>
+      <p>${routes.length ? "어떤 자료를 찾으세요?" : "현재 계정에서 바로 열 수 있는 자료 화면이 없습니다."}</p>
+    </div></header>
+    ${routes.length ? `<div class="admin-available-links">${routes.map(route => `<div class="admin-available-link">${route}</div>`).join("")}</div>` : ""}
+    <p class="admin-status-note">공유 폴더는 아직 연결되지 않았습니다. 이 화면에서는 파일을 등록하거나 공개 범위를 바꿀 수 없습니다.</p>
+  </section>`;
 }
 
 /** Renders new business pages only. A null result leaves existing controllers untouched. */
@@ -108,14 +126,14 @@ export function administrationScreen(page: string, dataRequirement?: string): st
       <p class="admin-status-note" data-admin-filter-summary data-admin-data-state="${esc(dataState)}" aria-live="polite">전체 조건 · ${dataState}</p>
       <div class="admin-table-wrap" tabindex="0" role="region" aria-label="${esc(screen.title)} 목록"><table class="admin-table"><caption class="sr-only">${esc(screen.title)} 목록 · ${esc(dataState)}</caption><thead><tr>${screen.columns.map((column) => `<th scope="col">${esc(column)}</th>`).join("")}</tr></thead><tbody><tr><td colspan="${screen.columns.length}"><div class="admin-empty"><span class="admin-empty-icon" aria-hidden="true">▤</span><h3 class="admin-empty-title">${esc(emptyTitle)}</h3><p class="admin-empty-description">${esc(emptyDescription)}</p><p class="admin-status-note" id="${noteId}">${dataRequirement ? esc(screen.scope) : "자료가 연결되기 전에는 등록·저장·결재를 처리하지 않습니다. 현재 기록 건수와 금액도 표시하지 않습니다."}</p></div></td></tr></tbody></table></div>
     </section>
-    ${shortcuts(screen)}
+    ${availableShortcuts(screen)}
   </section>`;
 }
 
 const boundScreens = new WeakSet<HTMLElement>();
 
 /** View tabs and list conditions stay local; they never write or pretend to load records. */
-export function bindAdministrationScreen(root: HTMLElement): void {
+export function bindAdministrationScreen(root: HTMLElement, restoreTab?: string): void {
   const screens = Array.from(root.querySelectorAll<HTMLElement>("[data-admin-screen]"));
   if (root.matches("[data-admin-screen]")) screens.unshift(root);
   for (const screen of screens) {
@@ -144,8 +162,13 @@ export function bindAdministrationScreen(root: HTMLElement): void {
       }
       if (title) title.textContent = selected.dataset.adminTab ?? "전체";
       if (panel) panel.setAttribute("aria-labelledby", selected.id);
+      panel?.querySelectorAll<HTMLElement>("[data-workflow-step]").forEach(item => {
+        item.hidden = item.dataset.workflowStep !== selected.dataset.adminTab;
+      });
       if (focus) selected.focus();
     };
+    const previous = restoreTab && tabs.find(tab => tab.dataset.adminTab === restoreTab);
+    if (previous) selectTab(previous);
     for (const tab of tabs) {
       tab.addEventListener("click", () => selectTab(tab));
       tab.addEventListener("keydown", (event) => {

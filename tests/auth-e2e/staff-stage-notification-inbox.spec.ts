@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { goTo } from "../ui-navigation";
 import type { StageHelpRequest } from "../../src/staff-workflow-stage-help-api";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { activeId, scenario, seedStep } from "./staff-workflow-fixture";
@@ -14,7 +15,7 @@ function request(number: number, fields: Partial<StageHelpRequest>): StageHelpRe
   };
 }
 
-async function enterInbox(page: Page, getRows: () => StageHelpRequest[], unavailable = () => false) {
+async function enterInbox(page: Page, getRows: () => StageHelpRequest[], unavailable = () => false, home = false) {
   await scenario(page, "operator", [], {
     helpAlertsRpc: route => route.fulfill({ json: { count: 2, alerts: [] } }),
     helpRpc: (route, rpc) => {
@@ -25,10 +26,26 @@ async function enterInbox(page: Page, getRows: () => StageHelpRequest[], unavail
       return route.fulfill({ json: id ? getRows().filter(row => row.id === id) : getRows() });
     },
   });
-  await page.goto("/?view=notifications&dutyView=personal");
+  if (home) {
+    await goTo(page, "원장 대시보드");
+    const bell = page.locator(".admin-topbar .admin-notification");
+    await expect(bell).toHaveAttribute("data-stage-help-count", "2");
+    await bell.click();
+  } else await page.goto("/?view=notifications&dutyView=personal");
   await expect(page.getByRole("heading", { name: "업무 단계 알림", exact: true })).toBeVisible();
   return page.locator("[data-stage-notification-list]");
 }
+
+for (const width of [1366, 390]) test("업무홈 상단 알림에서 답변할 요청을 먼저 확인한다 · " + width, async ({ page }) => {
+  await page.setViewportSize({ width, height: 780 });
+  const pending = request(6, { caseTitle: "합성 행사 명세" });
+  const other = request(7, { caseTitle: "합성 교실 배치" });
+  const inbox = await enterInbox(page, () => [pending, other], undefined, true);
+  const replies = inbox.getByRole("region", { name: "답변할 요청", exact: true });
+  await expect(replies.getByRole("article")).toHaveCount(2);
+  await expect(replies.getByRole("link", { name: "답변하기 · 합성 행사 명세", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
 
 test("stage notifications prioritize replies and preserve inbox filters across refresh", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });

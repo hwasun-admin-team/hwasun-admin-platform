@@ -9,7 +9,7 @@
 .purchase-states dd { font-weight: 600; margin: .25rem 0 0; }
 .purchase-lines { padding-inline-start: 1.25rem; }
 .staff-purchase-execution.purchase-finance { padding: 0 .8rem; }
-.purchase-finance > summary { padding-block: .7rem; line-height: 1.5; }
+.purchase-finance > summary { scroll-margin-block-start: 6rem; padding-block: .7rem; line-height: 1.5; }
 .purchase-finance > summary small {
   display: inline-block;
   margin-left: .65rem;

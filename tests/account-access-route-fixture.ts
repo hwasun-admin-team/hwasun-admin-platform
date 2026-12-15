@@ -678,6 +678,10 @@ export async function mockAccountAccessRoutes(
     if (actor !== ids[active]) return denied();
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
+    if (path === "/rest/v1/rpc/portal_institution_calendar_read_v1") {
+      if (projectId !== ids.project || active !== "operator" && (!usable() || account()?.kind !== "staff")) return denied();
+      return ok({ projectId, actorId: ids[active], canManage: active === "operator", events: [] });
+    }
     if (isStageHelpSummaryPath(path)) {
       if (projectId !== ids.project || active !== "operator" && (!usable() || account()?.kind !== "staff")) return denied();
       return replyEmptyStageHelpSummary(route, ids[active], projectId);

@@ -112,6 +112,36 @@ describe("budget request and execution separation", () => {
 });
 
 describe("budget revision and data integrity", () => {
+  it("reconciles a returned, revised and partly cancelled request from the same saved copy", () => {
+    let state = submit(budgetSeed());
+    const note = "수정 견적 대조 필요";
+    state = actBudgetRequest(state, "REQ-DEMO", "반려", reviewer, state.revision, selected(state).revision, note);
+    state = saveBudgetRequest(state, { ...input(state), amount: 45000, evidence: "가상 견적 2판" },
+      writer, "REQ-DEMO", state.revision, selected(state).revision);
+    state = approve(state);
+    const totals = () => budgetTotals(state, "CAT-DEMO");
+    expect(totals()).toMatchObject({ approved: 45000, executed: 0, remaining: 100000 });
+    state = recordBudgetExecution(state, execution("EX-PART-A", 20000), reviewer, state.revision);
+    expect(totals().remaining).toBe(80000);
+    state = recordBudgetExecution(state, { ...execution("EX-PART-B", 25000), reference: "가상 증빙 참조 B" }, reviewer, state.revision);
+    expect(totals().remaining).toBe(55000);
+    const reversal = { id: "COR-B", executionId: "EX-PART-B", date: "2026-11-06", reason: "가상 취소 전표" };
+    state = cancelBudgetExecution(state, reversal, reviewer, state.revision);
+    const restored = validateBudgetState(JSON.parse(JSON.stringify(state)));
+    expect(restored).toEqual(state);
+    expect(selected(restored).submissions.map(draft => draft.amount)).toEqual([50000, 45000]);
+    expect(selected(restored).history).toContainEqual(expect.objectContaining({ action: "반려", note }));
+    expect(selected(restored).approvedSnapshot?.amount).toBe(45000);
+    expect(restored.executions.map(row => row.amount)).toEqual([20000, 25000]);
+    expect(restored.cancellations).toEqual([reversal]);
+    expect(budgetTotals(restored, "CAT-DEMO")).toMatchObject({ approved: 45000, executed: 20000, remaining: 80000 });
+    expect(() => cancelBudgetExecution(restored, { ...reversal, id: "COR-AGAIN" }, reviewer, restored.revision)).toThrow();
+    const damaged = structuredClone(restored);
+    damaged.executions[0].requestId = "missing";
+    expect(() => validateBudgetState(damaged)).toThrow();
+  });
+
+
   it("rejects stale state and request revisions without changing the saved state", () => {
     const state = budgetSeed();
     const updated = saveBudgetCategory(state, { year: 2026, name: "가상 행사비", allocated: 50000 }, "CAT-02", state.revision);

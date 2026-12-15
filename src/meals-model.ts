@@ -1,4 +1,21 @@
 export type MealTab = "applications" | "photos" | "menu";
+export type MealDestination = MealTab | "archive";
+export const mealFormLabels: Record<MealTab, string> = {
+  applications: "급간식 신청 현황",
+  photos: "월별 급식 사진",
+  menu: "급식 식단표",
+};
+export function validMealMonth(value: string) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= "2000-01" && value <= "2200-12";
+}
+/** Only records created by the monthly PDF archive writer belong here.
+ * A reference prefix alone could also describe source photos or a different bundle. */
+export function isMealsArchive(month: string, meta: { bundleId: string; documentKind: string; referenceLocation?: string }) {
+  if (!validMealMonth(month) || meta.bundleId !== "operations") return false;
+  const prefix = "meals/v1/" + month + "/";
+  return meta.documentKind === "personalRecord" && meta.referenceLocation === prefix + "applications" ||
+    meta.documentKind === "evidence" && (meta.referenceLocation === prefix + "photos" || meta.referenceLocation === prefix + "menu");
+}
 export type MealApplicant = {
   id: string;
   name: string;

@@ -118,11 +118,17 @@ type CalendarDrawer = {
 };
 type CalendarShape = "bar" | "dot";
 type DutyDisplay = "calendar" | "list" | "archive" | "map" | "category";
+const mapLink = { view: "map", icon: "map", label: "공유 업무 지도", short: "업무 지도" } as const;
+const archiveLink = { view: "archive", icon: "archive", label: "공유 업무 보관함", short: "보관함" } as const;
 const displayLinks = [
   { view: "list", icon: "checklist", label: "목록·완료 체크", short: "목록" },
-  { view: "map", icon: "map", label: "공유 업무 지도", short: "업무 지도" },
-  { view: "archive", icon: "archive", label: "공유 업무 보관함", short: "보관함" },
+  mapLink, archiveLink,
 ] as const;
+const calendarLink = { view: "calendar", label: "내 캘린더" } as const;
+const boardLink = { view: "board", label: "업무분장표" } as const;
+const dutyShortcuts = [calendarLink, archiveLink, mapLink, boardLink] as const;
+const dutyTabs = [calendarLink, boardLink] as const;
+type DutyShortcut = (typeof dutyShortcuts)[number]["view"];
 type CategoryHistoryEntry = { id: string; title: string; completedOn: string; completedAt: string };
 type Draft = DutyHierarchyDraft & {
   metadata?: DutyMetadata;
@@ -1266,10 +1272,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     setCalendarRegistration(true);
     setFormOpen(true);
   }
-  function selectDutyTab(board: boolean) {
-    if (!onBoardChange || archiveBusy || writing.current || attempt || formOpen || calendarDrawer || inlineWorkflow) return;
+  function selectDutyTab(next: DutyShortcut) {
+    if (!onBoardChange || tabLocked || writing.current || archiveWriting.current || !active()) return;
+    const board = next === "board";
     if (onBoardChange(board) === false) return;
-    if (!board && display !== "calendar") changeDisplay("calendar");
+    if (next !== "board" && display !== next) changeDisplay(next);
     const menu = navigationHost && document.querySelector<HTMLButtonElement>('#admin-menu-toggle[aria-expanded="true"]');
     if (menu) {
       menu.click();
@@ -1837,14 +1844,18 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     return <div className={shortcuts ? "admin-nav-submenu shared-duty-sidebar-tabs" : "shared-duty-main-tabs"}
       role={shortcuts ? "group" : "tablist"} aria-label={shortcuts ? "통합 업무분장 바로가기" : "통합 업무분장 화면"}
       onKeyDown={navigateDutyTabs}>
-      {([false, true] as const).map(board => {
-        const selected = board === boardOpen;
-        const id = (shortcuts ? "shared-duty-shortcut-" : "shared-duty-view-") + (board ? "board" : "calendar");
+      {(shortcuts ? dutyShortcuts : dutyTabs).map(({ view, label }) => {
+        const board = view === "board";
+        const inner = view === "archive" || view === "map";
+        const current = shortcuts && (display === "archive" || display === "map") ? display : "calendar";
+        const selected = boardOpen ? board : view === current;
+        const id = (shortcuts ? "shared-duty-shortcut-" : "shared-duty-view-") + view;
         return <button key={id} type="button" id={id} role={shortcuts ? undefined : "tab"}
           aria-controls={board ? "common-staff-duty-board" : calendarPanelId}
+          aria-label={inner ? label + " 바로가기" : undefined}
           aria-pressed={shortcuts ? selected : undefined} aria-selected={shortcuts ? undefined : selected}
           tabIndex={shortcuts || selected ? 0 : -1} disabled={tabLocked}
-          onClick={() => selectDutyTab(board)}>{board ? "업무분장표" : "내 캘린더"}</button>;
+          onClick={() => selectDutyTab(view)}>{label}</button>;
       })}
     </div>;
   }

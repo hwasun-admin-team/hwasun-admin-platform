@@ -289,6 +289,8 @@ for (const scenario of [
     await login(page, "a@example.invalid");
     await expect(page).toHaveURL(new RegExp(`view=dashboard-${scenario.role}(?:&|$)`));
     await expect(page.locator(".admin-dashboard")).toHaveAttribute("data-business-role", scenario.role);
+    // A presentation role does not enroll a development member in the institution calendar.
+    await expect(page.locator("[data-shared-agenda]")).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1, name: scenario.heading, exact: true })).toBeVisible();
     await expect(page.locator(".account-state")).toHaveText(`${scenario.label} 업무`);
     await expect(page.locator(".admin-role-tabs")).toHaveCount(0);
