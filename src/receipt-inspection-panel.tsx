@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inventoryEvidenceColumn } from "./inventory-evidence-parser";
 import { ReceiptRegionExcerpt } from "./receipt-region-editor";
 import { comparePrintedTitle } from "./receipt-printed-title";
-import { probeChoices, probeLabels, receiptProbeLimit, unreadTitle, type inspectReceipt, type ReceiptProbeReader,
+import { firstBlankTitle, probeChoices, probeLabels, receiptProbeLimit, unreadTitle, type inspectReceipt, type ReceiptProbeReader,
   type ReceiptProbeReading, type ReviewTarget } from "./receipt-inspection";
 import "./receipt-inspection.css";
 
@@ -46,6 +46,9 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const [selected, select] = useState("");
   const [page, setPage] = useState(1);
   const [showChecks, setShowChecks] = useState(() => targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
+  const [entryTitle] = useState(() =>
+    showChecks && read && !afterTable && !firstFailed && !request && /^image\/(?:jpeg|png|webp)$/iu.test(file.type)
+      && typeof IntersectionObserver !== "undefined" ? firstBlankTitle(report, names) : undefined);
   const handledJump = useRef<typeof request>(undefined);
   useEffect(() => {
     if (!request || handledJump.current === request) return;
@@ -109,8 +112,17 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const sorted = brief && groupOpen
     ? [...active.filter(t => !group.some(d => d.target === t)), ...group.map(d => d.target), ...held]
     : [...active, ...held];
-  const target = sorted.find(t => t.id === selected) ?? sorted[0];
+  const target = sorted.find(t => t.id === (selected || entryTitle)) ?? sorted[0];
   const result = target && lookup(target);
+  // Removing the transient progress bar above the crop otherwise pulls
+  // navigation behind the mobile header. Never take focus back from a user.
+  const entered = !!(result && entryTitle && target?.id === entryTitle && !selected && !request && !paused);
+  useLayoutEffect(() => {
+    const element = pair.current;
+    if (!entered || !element || document.activeElement !== element) return;
+    const rect = element.getBoundingClientRect();
+    if (rect.top < innerHeight && rect.bottom > 0) element.scrollIntoView({ block: "center" });
+  }, [entered]);
   const headingReads = target?.heading && result?.result?.id === target.id ? result.result.reads : [];
   const headingAgrees = headingReads.length === 2 && new Set(headingReads.map(r => r.mode)).size === 2 &&
     headingReads.every(r => r.clear && inventoryEvidenceColumn(r.raw) === target.field);
@@ -132,20 +144,35 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     if (!visibleTitle || !readingForTitle) return;
     const abort = new AbortController();
     const { id } = readingForTitle;
-    void comparePrintedTitle(visibleTitle, abort.signal).then(glyph => {
+    const start = () => {
       if (abort.signal.aborted) return;
-      setCache(prior => {
-        const entry = prior[id];
-        if (entry?.result !== readingForTitle) return prior;
-        return { ...prior, [id]: { ...entry, result: { ...readingForTitle, glyph } } };
+      void comparePrintedTitle(visibleTitle, abort.signal).then(glyph => {
+        if (abort.signal.aborted) return;
+        setCache(prior => {
+          const entry = prior[id];
+          if (entry?.result !== readingForTitle) return prior;
+          return { ...prior, [id]: { ...entry, result: { ...readingForTitle, glyph } } };
+        });
       });
-    });
+    };
+    if (id === entryTitle) {
+      // If the reviewer moved away during the read, do not run a comparison
+      // on an offscreen crop. Changing document or cell cancels this work.
+      const observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .5)) return;
+        observer.disconnect();
+        start();
+      }, { threshold: .5 });
+      observer.observe(visibleTitle);
+      return () => { observer.disconnect(); abort.abort(); };
+    }
+    start();
     return () => abort.abort();
-  }, [file, visibleTitle, readingForTitle]);
+  }, [file, visibleTitle, readingForTitle, entryTitle]);
   // After an explicit decision the previous control can disappear. Do not
   // move focus if the file changed or the reviewer already went elsewhere.
   function focusAfterReview(from?: Element | null) {
-    if (!brief && !target?.emptyTitle && !held.length) return;
+    if (!entryTitle && !brief && !target?.emptyTitle && !held.length) return;
     requestAnimationFrame(() => {
       if (!guide.current?.isConnected || (document.activeElement !== document.body && document.activeElement !== from)) return;
       const next = pair.current ?? batch.current ?? document.getElementById("si-receipt-heading");
@@ -201,11 +228,13 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
       </nav>}
       {!onlyGroup && <div className="si-ocr-pair" key={target.id} ref={pair} tabIndex={-1}
         role="group" aria-label={label(target) + " 원본 대조"}
-        data-pdf-title-review={!disabled && brief} data-empty-title={target.emptyTitle}>
+        data-pdf-title-review={!disabled && brief} data-empty-title={target.emptyTitle}
+        data-entry-title={!disabled && !!entryTitle && target.id === entryTitle && !selected}>
         <div>
           <strong>{label(target)}{target.originalNumber ? " · 원문 " + target.originalNumber + "번" : ""}</strong>
-          <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목 · " :
-            target.field === "name" && target.badGlyph ? "" : (names[target.row] || "물품명 미확인") + " · "}{target.reason}</p>
+          {entryTitle && <small className="si-ocr-progress" role="status">{target.emptyTitle ? "빈 품명" : "원본 대조"} · 남은 {active.length}칸{held.length > 0 && " · 보류 " + held.length + "칸"}</small>}
+          {!(entryTitle && target.emptyTitle) && <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목 · " :
+            target.field === "name" && (target.badGlyph || target.emptyTitle) ? "" : (names[target.row] || "물품명 미확인") + " · "}{target.reason}</p>}
           {(target.region || target.source) && <ReceiptRegionExcerpt file={file} region={(target.region ?? target.source)!} stamp={target.stamp} onReady={previewReady} />}
         </div>
         <div className="si-ocr-choice">

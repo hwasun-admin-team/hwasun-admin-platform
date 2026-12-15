@@ -9,7 +9,7 @@ import { attachReceiptRowRegions } from "../src/receipt-row-regions";
 import { numberedPosTable } from "../src/inventory-numbered-pos";
 import { parseNumberedInventoryReceipt } from "../src/inventory-evidence-parser";
 import { numberedTableSignal, preferNumberedTable } from "../src/receipt-numbered-contrast";
-import { inspectReceipt, probeChoices, probeText, inspectionStamp, type InspectionLine } from "../src/receipt-inspection";
+import { firstBlankTitle, inspectReceipt, probeChoices, probeText, inspectionStamp, type InspectionLine } from "../src/receipt-inspection";
 import { receiptMergePlan, mergeReceiptRows, tableReadings } from "../src/receipt-region-merge";
 
 const region = { page: 1, x: .1, y: .15, width: .8, height: .7 };
@@ -371,6 +371,13 @@ describe("isolated original-cell comparison", () => {
     const result = { id: target.id, glyph: "붓",
       reads: [{ mode: "7" as const, raw: "p=", clear: false }, { mode: "6" as const, raw: "=\nx", clear: false }] };
     expect(target.emptyTitle).toBe(true);
+    const clear = { targets: [target], notices: [], count: 1, headingCount: 0, needTable: false };
+    expect(firstBlankTitle(clear, ["", "색종이", "가위"])).toBe(target.id);
+    expect(firstBlankTitle(clear, ["", "", "가위"])).toBeUndefined();
+    expect(firstBlankTitle(clear, ["수정한 이름"])).toBeUndefined();
+    expect(firstBlankTitle({ ...clear, needTable: true }, [""])).toBeUndefined();
+    expect(firstBlankTitle({ ...clear, notices: ["연번 누락"] }, [""])).toBeUndefined();
+    expect(firstBlankTitle({ ...clear, targets: [{ ...target, held: true }] }, [""])).toBeUndefined();
     expect(probeChoices(target, result)).toMatchObject({ unanimous: false, candidates: [{ value: "붓" }] });
     for (const other of [
       { ...target, held: true }, { ...target, originalNumber: undefined }, { ...target, fixed: true },

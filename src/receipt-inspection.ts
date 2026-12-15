@@ -184,6 +184,16 @@ export function inspectReceipt(lines: readonly InspectionLine[],
   return { targets, notices: [...notices], count: flagged.size, headingCount: headings.size, needTable };
 }
 
+// A single missing name takes precedence over populated cells. This only
+// changes where an already open comparison starts, never which values pass.
+export function firstBlankTitle(report: ReturnType<typeof inspectReceipt>, names: readonly string[]) {
+  if (report.needTable || report.notices.length || report.headingCount || report.targets.length > receiptProbeLimit ||
+      report.targets.some(t => t.held || t.ambiguous || t.badGlyph || t.heading || t.fixed || t.tableReading || t.pdfReads) ||
+      names.filter(name => !name.trim()).length !== 1) return;
+  const target = report.targets.find(t => t.emptyTitle && t.region);
+  if (target && names[target.row]?.trim() === "") return target.id;
+}
+
 /** Reject payment metadata, isolated codes, unsafe formulas and ambiguous numbers.
  * A quantity must appear literally in that cell. Never derive it from costs. */
 export function probeText(field: ReceiptProbeField, raw: string): string {

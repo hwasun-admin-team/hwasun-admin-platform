@@ -3712,6 +3712,23 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
   const status = active?.status;
   const reading = status === "reading" && !active?.readingRegion;
   const posted = w.ui.message === savedWithoutPrinting || w.ui.message === receiptSaved;
+  // A successful read replaces the keyed draft, including its stage buttons.
+  // Track a deliberate move during the read, before those controls unmount.
+  const readingStep = useRef<string | null>(null);
+  useEffect(() => {
+    if (!reading) return;
+    readingStep.current = null;
+    const remember = (event: Event) => {
+      const el = event.target instanceof Element ? event.target.closest(".si-intake-stages button") : null;
+      readingStep.current = el?.id ?? null;
+    };
+    document.addEventListener("focusin", remember);
+    document.addEventListener("pointerdown", remember);
+    return () => {
+      document.removeEventListener("focusin", remember);
+      document.removeEventListener("pointerdown", remember);
+    };
+  }, [reading, active?.id]);
   const previous = useRef({ current, id: active?.id, reading, posted });
   useEffect(() => {
     const before = previous.current;
@@ -3724,10 +3741,14 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
     const stage = document.getElementById("si-intake-step-" + current);
     const readingResult = justRead && current === "review" && status === "ready" && active?.draft.lines.some(line => line.name.trim());
     const feedback = document.getElementById("si-reader-status");
+    if (justRead && readingStep.current && document.activeElement === document.body) {
+      const prior = document.getElementById(readingStep.current);
+      if (prior) { prior.focus({ preventScroll: true }); return; }
+    }
     // If someone moved to another control while a slow read was in progress, leave their focus there.
     if (justRead && document.activeElement !== document.body && document.activeElement !== stage &&
         !feedback?.contains(document.activeElement) && document.activeElement?.id !== "si-reader-status") return;
-    const comparison = readingResult ? document.querySelector<HTMLElement>('#si-receipt-probes [data-pdf-title-review="true"]') : null;
+    const comparison = readingResult ? document.querySelector<HTMLElement>('#si-receipt-probes :is([data-pdf-title-review="true"], [data-entry-title="true"])') : null;
     const target = saved ? document.getElementById("si-receipt-saved")
       : readingResult ? document.getElementById("si-ready-title") ?? comparison ?? document.getElementById("si-receipt-heading")
       : justRead && (status === "error" || status === "queued") ? document.getElementById("oi-run-ocr")
