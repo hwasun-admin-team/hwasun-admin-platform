@@ -159,10 +159,10 @@
   white-space: nowrap;
   font-weight: inherit;
 }
-.shared-duty-calendar .duty-sticker h4 .duty-sticker-settings { color: var(--shared-duty-accent, #235379); }
+.shared-duty-calendar .duty-sticker h4 button:nth-last-child(-n + 3) svg { color: #444; }
 .shared-duty-calendar .duty-sticker h4 .duty-sticker-settings svg { width: 18px; height: 18px; }
 .shared-duty-calendar .duty-sticker h4 button:disabled { cursor: default; }
-.shared-duty-calendar .duty-sticker h4 .duty-sticker-close:disabled { opacity: .5; }
+.shared-duty-calendar .duty-sticker h4 .duty-sticker-close:disabled { opacity: 1; }
 .duty-note-pinned { display: grid; min-width: 0; gap: 8px; }
 .duty-note-pinned .duty-note-card { border: 1px solid #4438151c; }
 .duty-note-card .duty-note-top { display: flex; align-items: center; justify-content: flex-start; gap: 4px; position: relative; }
