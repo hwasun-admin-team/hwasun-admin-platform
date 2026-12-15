@@ -29,6 +29,7 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
   const commands: SharedDutyCommand[] = [];
   let createdCount = 0;
   const memos = new Map<string, Map<string, string>>();
+  const stickers = new Map<string, Map<string, { id: string; text: string; color: string; revision: number; createdAt: string }>>();
   const defaults = new Map<string, SyntheticDefaults>();
   const people = [
     { id: ids.operator, name: managerName, team: null },
@@ -86,7 +87,20 @@ function sharedDutiesFixture(initialTasks: SharedDuty[] = [], publishedPlan?: Du
       await page.route(dutiesUrl + "memo_read_v1", route => {
         requestArgs(route);
         const saved = memos.get(actor.id);
-        return route.fulfill({ json: { memos: Array.from(saved ?? [], ([date, text]) => ({ date, text })) } });
+        return route.fulfill({ json: { memos: Array.from(saved ?? [], ([date, text]) => ({ date, text })),
+          stickers: Array.from(stickers.get(actor.id)?.values() ?? []) } });
+      });
+      await page.route(dutiesUrl + "sticker_set_v1", route => {
+        const { p_id: id, p_text: text, p_color: color, p_revision: revision } = requestArgs(route);
+        const saved = stickers.get(actor.id) ?? new Map();
+        stickers.set(actor.id, saved);
+        if (text === null) {
+          saved.delete(id);
+          return route.fulfill({ json: { id, deleted: true } });
+        }
+        const row = { id, text, color, revision: revision + 1, createdAt: saved.get(id)?.createdAt ?? new Date().toISOString() };
+        saved.set(id, row);
+        return route.fulfill({ json: row });
       });
       await page.route(dutiesUrl + "memo_set_v1", route => {
         const { p_date: date, p_text: text, p_expected_text: expected } = requestArgs(route);
@@ -1508,17 +1522,40 @@ test("calendar day memos persist across browsers and are visible only to their a
     const day = workCalendar.locator(`[data-shared-calendar-date="${today}"]`);
     await day.click();
     const sidebar = workCalendar.getByRole("complementary", { name: "캘린더 사이드바", exact: true });
-    const sidebarMemo = sidebar.getByRole("region", { name: "선택일 메모", exact: true });
+    const sidebarMemo = sidebar.getByRole("region", { name: "스티커 메모", exact: true });
     const settings = sidebar.locator(".shared-calendar-sidebar-settings");
     const widgetOrder = () => sidebar.locator("[data-calendar-sidebar-widget]:visible").evaluateAll(widgets =>
       widgets.map(widget => widget.getAttribute("data-calendar-sidebar-widget")));
-    await sidebarMemo.getByRole("button", { name: "메모 작성", exact: true }).click();
+    await workCalendar.getByRole("button", { name: /메모하기/ }).click();
     const editor = page.getByRole("dialog", { name: "날짜 메모", exact: true });
     await editor.getByRole("textbox", { name: "메모", exact: true }).fill(note);
     await editor.getByRole("button", { name: "저장", exact: true }).click();
     await expect(editor).toBeHidden();
-    await expect(sidebarMemo).toContainText("교육 교구 수량 재확인");
-    await expect(sidebarMemo.getByRole("button", { name: "메모 수정", exact: true })).toBeFocused();
+    const sticky = sidebarMemo.getByRole("textbox");
+    await expect(sticky).toHaveValue("");
+    await expect(sidebarMemo).toHaveAttribute("data-paper", "yellow");
+    await sticky.fill("교구 발주");
+    await sidebarMemo.getByRole("button", { name: "메모 색상 및 삭제" }).click();
+    await expect(sidebarMemo.getByRole("group", { name: "메모 색상" }).getByRole("button")).toHaveCount(4);
+    await sidebarMemo.getByRole("button", { name: "초록" }).click();
+    await sidebarMemo.getByRole("button", { name: "저장", exact: true }).click();
+    await sidebarMemo.getByRole("button", { name: "새 스티커 메모" }).click();
+    await sticky.fill("전화 회신");
+    await sidebarMemo.getByRole("button", { name: /메모 목록/ }).click();
+    const list = page.getByRole("dialog", { name: "메모 목록" });
+    await expect(list.getByRole("button", { name: /교육 교구 수량 재확인/ })).toBeVisible();
+
+    await list.getByRole("searchbox").fill("발주");
+    await expect(list.getByText("전화 회신")).toHaveCount(0);
+    await list.getByRole("button", { name: /교구 발주/ }).click();
+    await expect(sticky).toHaveValue("교구 발주");
+    await expect(sidebarMemo).toHaveAttribute("data-paper", "green");
+
+    await sidebarMemo.getByRole("button", { name: /메모 목록/ }).click();
+    await list.getByRole("button", { name: /교육 교구 수량 재확인/ }).click();
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "취소" }).click();
+    await expect(sticky).toHaveValue("교구 발주");
     await expect(day).toHaveAccessibleName(/메모 있음/);
     await marker(page).hover();
     await expect(page.getByRole("tooltip")).toContainText("교육 교구 수량 재확인");
@@ -1537,6 +1574,8 @@ test("calendar day memos persist across browsers and are visible only to their a
 
     await Promise.all([openAs(mobile, "staff"), openAs(manager, "operator")]);
     await expect(marker(mobile)).toBeVisible();
+    await expect(mobile.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveValue("교구 발주");
+    await expect(manager.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveValue("");
     await expect(marker(manager)).toHaveCount(0);
     await marker(mobile).tap();
     const mobileEditor = mobile.getByRole("dialog", { name: "날짜 메모", exact: true });
@@ -1548,6 +1587,11 @@ test("calendar day memos persist across browsers and are visible only to their a
     await Promise.all([memoReload, page.reload()]);
     await expect(day).toBeVisible();
     await expect(marker(page)).toHaveCount(0);
+    await expect(sticky).toHaveValue("교구 발주");
+    await sidebarMemo.getByRole("button", { name: "메모 색상 및 삭제" }).click();
+    await sidebarMemo.getByRole("button", { name: "메모 삭제" }).click();
+    await sidebarMemo.getByRole("button", { name: "삭제 확인" }).click();
+    await expect(sticky).toHaveValue("전화 회신");
     await expect.poll(widgetOrder).toEqual(["recurring", "memo"]);
     await settings.locator("summary").click();
     await settings.getByRole("button", { name: "사이드바 기본값 복원", exact: true }).click();

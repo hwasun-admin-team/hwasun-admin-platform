@@ -1,0 +1,138 @@
+[data-paper="yellow"] { --note-paper: #fff7ce; --note-bar: #ffed94; }
+[data-paper="green"] { --note-paper: #e3f8dc; --note-bar: #a4e79c; }
+[data-paper="pink"] { --note-paper: #ffe3ef; --note-bar: #ffafcf; }
+[data-paper="blue"] { --note-paper: #dff3ff; --note-bar: #9fdcff; }
+[data-paper="day"] { --note-paper: #f1f6fa; --note-bar: #c6dbe8; }
+
+.shared-duty-calendar .duty-sticker {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--note-paper);
+  color: #392f21;
+  border: 1px solid #41341121;
+  border-radius: 5px;
+  box-shadow: 0 2px 4px #372e1712;
+}
+.shared-duty-calendar .duty-sticker h4,
+.duty-sticker-bottom, .duty-note-list header, .duty-note-results button > span:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.shared-duty-calendar .duty-sticker h4 {
+  background: var(--note-bar);
+  font-size: .86rem;
+  color: inherit;
+  padding: 2px;
+}
+.shared-duty-calendar .duty-sticker button, .duty-note-list header button {
+  min-width: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  padding: 4px;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.shared-duty-calendar .duty-sticker button:hover, .duty-note-list header button:hover { background: #44330712; }
+.shared-duty-calendar .duty-sticker textarea {
+  display: block;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+  font-size: .9rem;
+  line-height: 1.55;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 7.5rem;
+  resize: vertical;
+}
+.shared-duty-calendar .duty-sticker :focus-visible { outline: 2px solid #235379; outline-offset: -2px; }
+.shared-duty-calendar .duty-sticker textarea:focus-visible { outline: 1px solid #64572e88; outline-offset: -3px; box-shadow: none; }
+.duty-sticker p { padding: 4px 8px; margin: 0; font-size: .82rem; }
+.duty-sticker p[role="alert"], .shared-duty-calendar .duty-sticker button.duty-sticker-delete { color: #992d1b; }
+.duty-sticker-bottom { border-top: 1px solid #513f121c; padding: 2px 7px 2px 4px; }
+.duty-sticker-bottom time, .duty-note-results small, .duty-note-results time { font-size: .75rem; color: #565149; }
+.duty-sticker-bottom svg { width: 15px; }
+.duty-sticker-actions, .duty-sticker-confirm { padding: 4px; text-align: right; }
+.shared-duty-calendar .duty-sticker :is(.duty-sticker-actions, .duty-sticker-confirm) button { padding-inline: 10px; }
+.shared-duty-calendar .duty-sticker .duty-sticker-actions button:last-child { background: #413a2b; color: white; }
+.shared-duty-calendar .duty-sticker .duty-sticker-confirm button:last-child { background: #992d1b; color: white; }
+.duty-sticker-colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.shared-duty-calendar .duty-sticker .duty-sticker-colors button {
+  background: var(--note-bar);
+  border-radius: 0;
+  min-width: 0;
+}
+.duty-sticker-colors button:hover { box-shadow: inset 0 0 0 2px #463f3666; }
+.duty-note-list {
+  width: min(23rem, 94vw);
+  max-height: 82dvh;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 14px;
+  background: white;
+  border: 1px solid #dae0e7;
+  border-radius: 10px;
+  color: #203447;
+  box-shadow: 0 14px 42px #19243233;
+}
+.duty-note-list[open] { display: flex; flex-direction: column; gap: 12px; }
+.duty-note-list::backdrop { background: #13283850; }
+.duty-note-list h2 { font-size: 1.13rem; margin: 0; }
+.duty-note-list input {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  font-size: .94rem;
+  width: 100%;
+  background: #f1f3f5;
+  border: 1px solid #d9e0e6;
+  border-radius: 5px;
+  padding: 9px 10px;
+}
+.duty-note-results { overflow-y: auto; display: grid; gap: 9px; overscroll-behavior: contain; }
+.duty-note-results button {
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--note-bar) 50%, #fff 50%) bottom right / 13px 13px no-repeat, var(--note-paper);
+  font: inherit;
+  font-size: .92rem;
+  color: #312f29;
+  text-align: left;
+  padding: 9px 12px 16px;
+  cursor: pointer;
+}
+.duty-note-results button:is(:hover, :focus-visible) { outline: 2px solid #44647e; outline-offset: -2px; }
+.duty-note-results button > span:last-child {
+  margin-top: 6px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: pre-wrap;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .shared-duty-calendar .duty-sticker button, .duty-note-list header button { min-height: 44px; }
+}
+@media print { .duty-sticker, .duty-note-list { display: none !important; } }
+.shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) > .duty-sticker h4 {
+  margin-inline-end: 0;
+  padding-inline-end: 38px;
+  min-height: 44px;
+}

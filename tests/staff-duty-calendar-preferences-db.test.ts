@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { asActor, colleague, db, manager, openStaffWorkflowDatabase, owner, project } from "./staff-workflow-db-fixture";
@@ -30,6 +31,7 @@ function setMemo(actor: string, day: string, text: string | null, previous: stri
 
 beforeAll(async () => {
   await openStaffWorkflowDatabase();
+  await db.exec(readFileSync("supabase/migrations/20261215105941_staff_calendar_sticky_notes.sql", "utf8"));
   await asActor(manager, "select public.portal_staff_duty_board_save_v1($1,$2,null,$3,$4) result",
     [project,manager,revision,JSON.stringify(testPlan)]);
 }, 30000);
@@ -72,9 +74,9 @@ it("stores a private memo per date with retry-safe stale-save detection, even fr
   const day = "2026-12-03";
   const memo = "검수 사진 확인\n오후 회신";
   expect(await setMemo(owner,day,memo,null)).toEqual({date:day,text:memo});
-  expect(await readMemos(owner)).toEqual({memos:[{date:day,text:memo}]});
-  expect(await readMemos(colleague)).toEqual({memos:[]});
-  expect(await readMemos(manager)).toEqual({memos:[]});
+  expect(await readMemos(owner)).toEqual({stickers:[],memos:[{date:day,text:memo}]});
+  expect(await readMemos(colleague)).toEqual({stickers:[],memos:[]});
+  expect(await readMemos(manager)).toEqual({stickers:[],memos:[]});
   await expect(readMemos(manager,project,owner)).rejects.toMatchObject({code:"42501"});
   await expect(readMemos(owner,randomUUID())).rejects.toMatchObject({code:"42501"});
   expect(await setMemo(owner,day,memo,null)).toEqual({date:day,text:memo});
@@ -83,8 +85,8 @@ it("stores a private memo per date with retry-safe stale-save detection, even fr
   await expect(setMemo(owner,day,"가".repeat(1001),memo)).rejects.toMatchObject({code:"22023"});
   expect(await setMemo(colleague,day,"다른 직원 메모",null)).toEqual({date:day,text:"다른 직원 메모"});
   expect(await setMemo(owner,day,null,memo)).toEqual({date:day,text:null});
-  expect(await readMemos(owner)).toEqual({memos:[]});
-  expect(await readMemos(colleague)).toEqual({memos:[{date:day,text:"다른 직원 메모"}]});
+  expect(await readMemos(owner)).toEqual({stickers:[],memos:[]});
+  expect(await readMemos(colleague)).toEqual({stickers:[],memos:[{date:day,text:"다른 직원 메모"}]});
 });
 
 it("classifies quick-created calendar work under a published board domain without accepting arbitrary labels", async () => {
@@ -114,4 +116,26 @@ it("exposes only authenticated RPCs and never exposes direct table privileges", 
     expect(result.rows).toEqual([{defaults_table:false,memo_table:false,defaults_read:authenticated,
       defaults_write:authenticated,memo_read:authenticated,memo_write:authenticated}]);
   }
+});
+
+it("keeps multiple stickers per day private, stable across edits and safe on retries", async () => {
+  const id = randomUUID(), second = randomUUID();
+  function save(key: string, text: string | null, revision: number, actor = owner, expected = actor) {
+    return asActor<{createdAt: string; revision: number}>(actor,
+      "select public.portal_staff_duty_sticker_set_v1($1,$2,$3,$4,$5,$6) result",
+      [project,expected,key,text,"green",revision]);
+  }
+  const first = await save(id,"first",0);
+  expect(await save(id,"first",0)).toEqual(first);
+  await save(second,"second",0);
+  expect(await readMemos(owner)).toMatchObject({stickers: expect.arrayContaining([first,expect.objectContaining({id:second})])});
+  expect(await readMemos(manager)).toMatchObject({stickers:[]});
+  await expect(save(id,"other",1,manager,owner)).rejects.toMatchObject({code:"42501"});
+  await expect(save(id,"other",1,colleague)).rejects.toMatchObject({code:"40001"});
+  expect(await save(id,"edited",1)).toMatchObject({createdAt:first.createdAt,revision:2});
+  await expect(save(id,null,1)).rejects.toMatchObject({code:"40001"});
+  await expect(save(id," ",2)).rejects.toMatchObject({code:"22023"});
+  await save(id,null,2);
+  expect(await readMemos(owner)).toMatchObject({stickers:[{id:second}]});
+  await save(second,null,1);
 });

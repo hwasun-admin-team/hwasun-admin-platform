@@ -23,6 +23,7 @@ import { dutyDateAdd } from "./staff-duty-progress";
 import { CalendarShareMark } from "./shared-duty-calendar-share-mark";
 import { CalendarSharedSummary, calendarSharedSources, receivedCalendarRows } from "./shared-duty-calendar-summary";
 import { CalendarOverflowPopover } from "./shared-duty-calendar-overflow";
+import { CalendarStickers } from "./shared-duty-stickers";
 import { CalendarMemoDialog, CalendarMemoMarker, useCalendarMemos, type CalendarMemoScope } from "./shared-duty-calendar-memos";
 import { CalendarQuickRail, calendarTemplateDragType } from "./shared-duty-calendar-quick-rail";
 import { CalendarSidebar, calendarCooperationInboxRequested, calendarSharedInboxRequested } from "./shared-duty-calendar-sidebar";
@@ -1078,7 +1079,6 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
     if (busy || !reminders.get(day)?.some(plan => plan.id === id)) return;
     return () => { selectDate(day); setSpotlight({ id: "followup:" + id, day, fallback: () => openDotAssignment(id) }); };
   } };
-  const memoText = memo.ready ? memo.notes.get(date) : undefined;
   const sharedSources = useMemo(() => calendarSharedSources(tasks,
     sharedTasks ?? tasks.filter(task => task.visibility === "team"), actorId), [tasks, sharedTasks, actorId]);
   const receivedRows = useMemo(() => receivedCalendarRows(sharedSources, actorId, today, date, signalFilters, filterTask),
@@ -1432,16 +1432,12 @@ export function SharedDutyCalendar({ institutionEvents, onInstitutionEvent, onPe
       forceCooperation={calendarCooperationInboxRequested(window.location.search)}
       panels={{
         cooperation: cooperationInbox ? <InboxCalendarContext.Provider value={inboxCalendar}>{cooperationInbox}</InboxCalendarContext.Provider> : undefined,
-        memo: memo.enabled ? <section className="shared-calendar-sidebar-card" aria-label="선택일 메모">
-          <h4><WorkflowActionIcon icon="memo" />선택일 메모</h4>
-          <p><time dateTime={date}>{shortDate.format(new Date(date))}</time> · 나만 보기</p>
-          {memo.error ? <><p role="status">{memo.error}</p><button type="button" disabled={busy} onClick={memo.retry}>다시 조회</button></>
-            : memoText ? <p className="shared-calendar-sidebar-note">{memoText}</p>
-              : <p>{memo.ready ? "저장한 메모가 없습니다." : "메모 확인 중"}</p>}
-          {!memo.error && <button type="button" disabled={busy || !memo.ready} onClick={event => openMemo(date, event.currentTarget)}>
-            {memoText ? "메모 수정" : "메모 작성"}
-          </button>}
-        </section> : undefined,
+        memo: memo.enabled ? memo.ready && memo.scope
+          ? <CalendarStickers key={memo.scope.projectId + ":" + actorId} memo={memo} openDay={openMemo} />
+          : <section className="shared-calendar-sidebar-card" aria-label="스티커 메모">
+            <p role="status">{memo.error ?? "메모 확인 중"}</p>
+            {memo.error && <button type="button" disabled={busy} onClick={memo.retry}>다시 조회</button>}
+          </section> : undefined,
         shared: onOpenTask || handoffInbox ? <>
           <InboxCalendarContext.Provider value={inboxCalendar}>{handoffInbox}</InboxCalendarContext.Provider>
         </> : undefined,

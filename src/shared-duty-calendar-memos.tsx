@@ -3,7 +3,7 @@ import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { opsDate } from "./operations-model";
+import { opsDate, opsUUID } from "./operations-model";
 import { placeCalendarPanel } from "./shared-duty-calendar-actions";
 import "./shared-duty-calendar-memos.css";
 
@@ -11,7 +11,18 @@ export type CalendarMemoScope = { client: SupabaseClient; projectId: string };
 
 type Note = { date: string; text: string | null };
 type MemoScope = CalendarMemoScope & { userId: string };
-type MemoState = { scope: MemoScope; attempt: number; notes: ReadonlyMap<string, string>; error?: string };
+export const stickerColors = { yellow: "노랑", green: "초록", blue: "파랑", pink: "분홍" };
+export type Sticker = { id: string; text: string; color: keyof typeof stickerColors; createdAt: string; revision: number };
+type MemoState = { scope: MemoScope; attempt: number; notes: ReadonlyMap<string, string>; stickers?: Sticker[]; error?: string };
+
+function isSticker(value: unknown): value is Sticker {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Partial<Sticker>;
+  return opsUUID(row.id) && typeof row.text === "string" && !!row.text.trim() && row.text.length <= 1000 &&
+    typeof row.color === "string" && Object.hasOwn(stickerColors, row.color) &&
+    typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt)) &&
+    typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision > 0;
+}
 const noMemos: ReadonlyMap<string, string> = new Map();
 const memoLimit = 1000;
 const badResponse = "메모 저장 결과를 확인해 주세요.";
@@ -60,7 +71,9 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
         if (!note?.text || notes.has(note.date)) return reportError();
         notes.set(note.date, note.text);
       }
-      setState({ scope: target, attempt, notes });
+      const stickers = data.stickers;
+      setState({ scope: target, attempt, notes,
+        stickers: Array.isArray(stickers) && stickers.every(isSticker) ? stickers : undefined });
     }
     void load().catch(reportError);
     return () => cancel.abort();
@@ -92,10 +105,30 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
       const notes = new Map(previous.notes);
       if (note.text === null) notes.delete(date);
       else notes.set(date, note.text);
-      return { scope, attempt, notes };
+      return { ...previous, notes };
     });
   }
+  async function saveSticker(draft: Sticker, remove = false) {
+    if (!scope || scope !== liveScope.current || !ready || !current.stickers) throw new Error("메모를 다시 열어 주세요.");
+    const { data, error } = await scope.client.rpc("portal_staff_duty_sticker_set_v1", {
+      p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_id: draft.id,
+      p_color: draft.color, p_text: remove ? null : draft.text, p_revision: draft.revision,
+    });
+    if (scope !== liveScope.current) throw new Error("계정이나 기관이 변경되었습니다.");
+    if (error?.code === "40001") throw new Error("다른 창에서 변경됐습니다. 내용을 복사한 뒤 새로고침해 주세요.");
+    if (error || data?.id !== draft.id || (remove ? data.deleted !== true :
+      !isSticker(data) || data.text !== draft.text || data.color !== draft.color)) throw new Error(badResponse);
+    const saved: Sticker | null = remove ? null : data;
+    setState(previous => {
+      if (previous?.scope !== scope || previous.attempt !== attempt || !previous.stickers) return previous;
+      const others = previous.stickers.filter(item => item.id !== draft.id);
+      return { ...previous, stickers: saved ? [saved, ...others] : others };
+    });
+    notifyCalendarSaved(scope);
+    return saved;
+  }
   return { enabled: !!settings, ready, notes: latest ? current.notes : noMemos,
+    stickers: latest ? current.stickers : undefined, saveSticker,
     error: latest ? current.error : undefined, scope, retry, save };
 }
 
