@@ -1,0 +1,57 @@
+/* Same source for the preview and the isolated A4 print document. */
+@page { size: A4 portrait; margin: 14mm 15mm; }
+* { box-sizing: border-box; }
+html { color: #193b46; background: #edf2f0; font: 14px/1.5 "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+body, p, h1, h2 { margin: 0; }
+.sheet { max-width: 210mm; margin: 0 auto; padding: 26px 32px; background: white; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; color: #22645f; border-bottom: 2px solid; font-size: .95em; font-weight: 700; padding-bottom: 8px; }
+h1 { font-size: 1.85em; padding: 12px 0 4px; letter-spacing: -.04em; line-height: 1.35; }
+h2 { font-size: 1.14em; margin: 16px 0 8px; }
+.references { border-left: 3px solid #256b65; background: #f1f7f5; padding: 9px 12px; margin-block: 14px; }
+.references p, footer p:first-child { display: grid; grid-template-columns: 5.3em 1fr; gap: 6px; }
+.references p + p { margin-top: 4px; }
+.fields, .notes { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); border: 1px solid #778e92; }
+.fields div, .notes div { padding: 6px 9px; min-height: 60px; font-size: .93em; font-weight: 600; }
+.fields div:nth-child(2n), .notes div + div { border-left: 1px solid #778e92; }
+.fields div:nth-child(n+3) { border-top: 1px solid #778e92; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th, td { border: 1px solid #778e92; }
+th { background: #e8f1ee; font-size: .93em; padding: 7px 4px; text-align: center; line-height: 1.4; }
+th:first-child { width: 3em; }
+tbody th { font-weight: 500; background: white; }
+td { height: 55px; }
+ul { margin: 6px 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; font-size: .98em; }
+li { display: flex; align-items: baseline; gap: 6px; }
+li::before { content: ""; display: block; width: .9em; height: .9em; flex-shrink: 0; border: 1px solid #3d585e; }
+.notes div { min-height: 80px; }
+footer { border-top: 1.5px solid #256b65; margin-top: 16px; padding-top: 10px; font-size: .95em; }
+footer p + p { margin-top: 8px; color: #425e64; font-size: .93em; }
+@media screen and (max-width: 590px) {
+  .sheet { padding: 14px; }
+  h1 { font-size: 1.45em; }
+  .fields, .notes { grid-template-columns: 100%; }
+  .fields div:nth-child(2n), .notes div + div { border-left: none; border-top: 1px solid #778e92; }
+  table, tbody, tr, td, th { display: block; }
+  table { border: none; }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  tbody tr { border: 1px solid #778e92; margin-bottom: 12px; }
+  tbody th:first-child { background: #e8f1ee; width: 100%; text-align: left; border: 0; padding: 5px 9px; }
+  tbody th::before { content: "순번 "; }
+  td { padding: 6px 9px; border: 0; border-top: 1px solid #b7c7c6; height: auto; min-height: 36px; }
+  td::before { content: attr(data-label); font-weight: 600; }
+}
+@media print {
+  html { background: white; color: #152f35; font-size: 11pt; }
+  /* Keep the last column inside Chromium’s fractional A4 printable edge. */
+  .sheet { width: auto; margin: 0; padding: 0 .6mm; }
+  .bar { padding-bottom: 2mm; }
+  h1 { padding: 3mm 0 1mm; }
+  h2 { margin: 3.8mm 0 1.8mm; }
+  .references { padding: 2mm 3mm; margin: 3mm 0; }
+  .fields div { min-height: 16mm; }
+  td { height: 14.5mm; }
+  .notes div { min-height: 23mm; }
+  ul { margin: 2mm 0 3mm; }
+  footer { margin-top: 4mm; padding-top: 2.5mm; }
+  section, table, tr, .fields, footer { break-inside: avoid; }
+}

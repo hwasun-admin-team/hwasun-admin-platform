@@ -39,7 +39,10 @@ export function workflowEntry(screen: AdministrationScreen, plan: WorkflowPlan, 
     ${actions}
     <section class="admin-card workflow-steps" aria-label="업무별 작성 안내">
       <div class="workflow-instructions"><span>양식 검토안</span>
-        <h2>${esc(plan.form)}</h2><p>${esc(plan.owner)}</p></div>
+        <h2>${esc(plan.form)}</h2>
+        <button class="admin-button" type="button" data-workflow-form="${esc(screen.id)}" aria-haspopup="dialog">빈 양식 보기</button>
+        <p>${esc(plan.owner)}</p></div>
+      <p role="status" data-workflow-error></p>
       <div class="admin-status-tabs" role="tablist" aria-label="${esc(screen.title)} 보기">${tabs.map((tab, index) =>
         `<button type="button" role="tab" id="${id}-tab-${index}" data-admin-tab="${esc(tab)}" aria-controls="${id}-panel"
           aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" class="${index === 0 ? "is-active" : ""}">${esc(tab)}</button>`).join("")}</div>

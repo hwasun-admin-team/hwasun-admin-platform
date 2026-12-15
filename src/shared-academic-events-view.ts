@@ -4,6 +4,9 @@ import { escapePageText } from "./role-page-groups";
 import {
   eventMonth, readSharedEvents, upcomingPeriod, type EventPeriod, type SharedCalendarAccess, type SharedEvent,
 } from "./shared-academic-events";
+import { findScreen } from "./administration-catalog";
+import { agendaPlan } from "./monthly-events-guide";
+import { workflowEntry } from "./workflow-entry";
 import "./shared-academic-events.css";
 
 export function upcomingEventsCard(monthLink: boolean) {
@@ -17,12 +20,11 @@ export function upcomingEventsCard(monthLink: boolean) {
 }
 
 export function monthlyEventsPage() {
-  return `<section class="admin-card shared-agenda" aria-labelledby="shared-month-title">
-    <header class="admin-card-header"><div><h1 class="admin-card-title" id="shared-month-title">월중계획·행사</h1>
-      <p class="admin-card-description">학사일정에서 교육원에 공유한 행사만 표시합니다.</p></div>
-    </header>
+  const calendar = `<section class="admin-card shared-agenda" aria-labelledby="shared-month-title">
+    <header class="admin-card-header"><h2 class="admin-card-title" id="shared-month-title">월별 공유 행사</h2></header>
     <div data-shared-agenda="month"></div>
   </section>`;
+  return workflowEntry(findScreen("OPS-01")!, agendaPlan, calendar);
 }
 
 function dateLabel(date: string, year: boolean) {

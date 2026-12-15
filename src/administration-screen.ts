@@ -79,8 +79,9 @@ function filterField(screen: AdministrationScreen, label: string, index: number)
   return `<label class="admin-field" for="${id}"><span>${esc(label)}</span><input id="${id}" type="search" data-admin-filter data-filter-label="${esc(label)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`;
 }
 
-function shortcuts(screen: AdministrationScreen): string {
-  const links = availableLinks[screen.menu] ?? [documentLink];
+export function availableShortcuts(screen: AdministrationScreen, allowed: (page: string) => boolean = () => true): string {
+  const links = (availableLinks[screen.menu] ?? [documentLink]).filter(link => allowed(link.page));
+  if (!links.length) return "";
   return `<section class="admin-card" aria-labelledby="admin-links-${screen.id}"><header class="admin-card-header"><div><h2 class="admin-card-title" id="admin-links-${screen.id}">지금 이용할 수 있는 기능</h2><p class="admin-card-description">기존 작업을 이어서 이용할 수 있습니다.</p></div></header><div class="admin-card-body admin-available-links">${links.map((link) => `<div class="admin-available-link"><button type="button" class="admin-button is-subtle" data-go="${esc(link.page)}">${esc(link.label)} <span aria-hidden="true">↗</span></button><p>${esc(link.description)}</p></div>`).join("")}</div></section>`;
 }
 
@@ -108,7 +109,7 @@ export function administrationScreen(page: string, dataRequirement?: string): st
       <p class="admin-status-note" data-admin-filter-summary data-admin-data-state="${esc(dataState)}" aria-live="polite">전체 조건 · ${dataState}</p>
       <div class="admin-table-wrap" tabindex="0" role="region" aria-label="${esc(screen.title)} 목록"><table class="admin-table"><caption class="sr-only">${esc(screen.title)} 목록 · ${esc(dataState)}</caption><thead><tr>${screen.columns.map((column) => `<th scope="col">${esc(column)}</th>`).join("")}</tr></thead><tbody><tr><td colspan="${screen.columns.length}"><div class="admin-empty"><span class="admin-empty-icon" aria-hidden="true">▤</span><h3 class="admin-empty-title">${esc(emptyTitle)}</h3><p class="admin-empty-description">${esc(emptyDescription)}</p><p class="admin-status-note" id="${noteId}">${dataRequirement ? esc(screen.scope) : "자료가 연결되기 전에는 등록·저장·결재를 처리하지 않습니다. 현재 기록 건수와 금액도 표시하지 않습니다."}</p></div></td></tr></tbody></table></div>
     </section>
-    ${shortcuts(screen)}
+    ${availableShortcuts(screen)}
   </section>`;
 }
 
