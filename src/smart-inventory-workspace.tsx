@@ -3644,13 +3644,14 @@ function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: In
     // If someone moved to another control while a slow read was in progress, leave their focus there.
     if (justRead && document.activeElement !== document.body && document.activeElement !== stage &&
         !feedback?.contains(document.activeElement) && document.activeElement?.id !== "si-reader-status") return;
+    const comparison = readingResult ? document.querySelector<HTMLElement>('#si-receipt-probes [data-pdf-title-review="true"]') : null;
     const target = saved ? document.getElementById("si-receipt-saved")
-      : readingResult ? document.getElementById("si-receipt-heading")
+      : readingResult ? comparison ?? document.getElementById("si-receipt-heading")
       : justRead && (status === "error" || status === "queued") ? document.getElementById("oi-run-ocr")
       : started || justRead ? feedback : null;
     const landmark = target ?? stage;
     landmark?.focus({ preventScroll: true });
-    landmark?.scrollIntoView({ block: readingResult ? "start" : target ? "center" : "nearest" });
+    landmark?.scrollIntoView({ block: readingResult && !comparison ? "start" : target ? "center" : "nearest" });
   }, [current, active?.id, reading, status, posted]);
   return <ReceiptDraftPanel key={w.ui.receive.id} w={w} s={s} stage={current}
     setStage={stage => { if (stage !== "confirm" && !w.activeDocumentSaved()) w.ui.receive.confirmed = false; w.ui.intakeStage = stage; w.notify(); }} orderPicker={orderPicker} />;
@@ -3831,8 +3832,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       requestAnimationFrame(focus);
       return;
     }
-    if (firstIssue?.field === "lines" && firstIssue.row != null) {
-      const target = inspection?.targets.find(t => t.row === firstIssue.row);
+    if (firstIssue?.row != null && (firstIssue.field === "lines" || firstIssue.field === "name")) {
+      const target = inspection?.targets.find(t => t.row === firstIssue.row &&
+        (firstIssue.field === "lines" || t.field === "name" && t.pdfReads && t.region && !t.fixed));
       if (target) { setProbeRequest({ id: target.id }); return; }
     }
     if (document.getElementById(sourceCheckId ?? issueTarget) || firstIssue?.row == null) focus();

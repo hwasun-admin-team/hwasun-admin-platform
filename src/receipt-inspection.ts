@@ -245,7 +245,11 @@ export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading)
   const choice = candidates[0];
   // Never bulk-confirm a number, unit, conflicting reading, or a replacement for an edited value.
   const unanimous = candidates.length === 1 && (target.field === "name" || target.field === "spec") &&
-    !target.held && !target.badGlyph && !target.otherReading && !target.tableReading && choice.methods.length === 3 && reads.length === 2 && reads.every(r => r.clear) &&
+    !target.held && !target.badGlyph && !target.otherReading && !target.tableReading && choice.methods.length === 3 &&
+    // A single glyph can be confused with a digit. Keep it in the individual comparison.
+    (target.field !== "name" || Array.from(choice.value).length > 1) &&
+    reads.length === 2 && reads[0].mode !== reads[1].mode &&
+    reads.every(r => r.clear && probeText(target.field, r.raw) === choice.value) &&
     (!target.value || target.value === choice.value);
   return { candidates, unanimous };
 }

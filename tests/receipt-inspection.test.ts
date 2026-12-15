@@ -367,6 +367,13 @@ describe("isolated original-cell comparison", () => {
     expect(target.reason).toContain("흐리");
     const readings = { id: target.id, reads: [{ mode: "7" as const, raw: "봉투", clear: true }, { mode: "6" as const, raw: "봉투", clear: true }] };
     expect(probeChoices(target, readings).unanimous).toBe(true);
+    const short = { ...target, value: "풀", raw: "풀" };
+    const shortReads = { id: short.id, reads: readings.reads.map(r => ({ ...r, raw: "풀" })) };
+    expect(probeChoices(short, shortReads)).toMatchObject({ candidates: [{ value: "풀" }], unanimous: false });
+    // A PDF title and one reading must not count as two independent votes.
+    const pdf = { ...target, pdfTitle: target.value };
+    const duplicate = { id: target.id, reads: [readings.reads[0], readings.reads[0]] };
+    expect(probeChoices(pdf, duplicate).unanimous).toBe(false);
     expect(probeChoices({ ...target, value: "수정한 물품" }, readings).unanimous).toBe(false);
     expect(probeChoices({ ...target, held: true }, readings).unanimous).toBe(false);
     const weakConflict = probeChoices({ ...target, otherReading: "yoy", otherWeak: true }, readings);
