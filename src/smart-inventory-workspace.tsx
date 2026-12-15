@@ -3705,7 +3705,7 @@ function ReceiptReadStatus({ w, state }: { w: SmartInventoryWorkspace; state: No
   const { row, reading } = state;
   const cancelled = !reading && row.message === cancelledRead;
   const failed = !cancelled && row.status === "error";
-  const assisting = w.pdfReadPhase(row.id) === "service";
+  const assisting = !!w.pdfReadPhase(row.id);
   const retry = useRef<{ id: string; time: number; x: number; y: number } | undefined>(undefined);
   return <div className="si-receipt-feedback" id="si-reader-status" tabIndex={-1} data-error={failed || undefined}>
     <div role="status" aria-atomic="true" id={failed && w.ui.message === row.message ? "si-notice" : undefined}>

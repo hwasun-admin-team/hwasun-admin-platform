@@ -125,6 +125,25 @@ describe("institutional PDF reader · in-memory fixtures only", () => {
       await expect(cancelled).rejects.toThrow();
     } finally { vi.useRealTimers(); }
   });
+  it("keeps a previous BOX unit and numeric values out of a different product on the same row", async () => {
+    const req = await request();
+    const reply = await readReceiptPdf(server(), req, signal());
+    for (const changed of [{ name: "합성 파일" }, { spec: "B4" }, { ordinal: "9" }]) {
+      const { preview } = verifiedPdfPreview(reply, req);
+      const local = structuredClone(preview);
+      const prior = local.lines[0];
+      prior.unit = "BOX";
+      if (changed.name) prior.name = changed.name;
+      if (changed.spec) prior.spec = changed.spec;
+      if (changed.ordinal) prior.evidence!.source.printedNumber = changed.ordinal;
+      const notes = reconcilePdfRows(preview, local, 0);
+      const line = preview.lines[0];
+      expect(line).toMatchObject({ unit: "", quantity: null, unitPrice: null, evidence: { lineAmount: null } });
+      expect(receiptUnitResolver([])(line)).toMatchObject({ unit: "", concern: expect.stringContaining("확인") });
+      expect(notes.some(note => note.text.includes("1쪽 1행"))).toBe(true);
+      expect(prior).toMatchObject({ unit: "BOX", quantity: 2, unitPrice: 3000 });
+    }
+  });
   it("cannot release a disputed local number or a unit by replacing the draft", async () => {
     const req = await request();
     const reply = await readReceiptPdf(server(), req, signal());

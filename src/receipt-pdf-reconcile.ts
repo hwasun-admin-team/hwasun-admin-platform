@@ -30,8 +30,12 @@ export function reconcilePdfRows(preview: InventoryReceiptPreview, local: Invent
       if (heldUnits.has(id)) held.add("unit");
       const old = oldRows[id], previous = old.evidence;
       if (old.name && normalized(old.name) !== normalized(line.name) ||
+          old.spec && line.spec && normalized(old.spec) !== normalized(line.spec) ||
           previous?.source.printedNumber && position.printedNumber && previous.source.printedNumber !== position.printedNumber) {
-        notices.push({ row: null, fields: [], text: position.page + "쪽 " + position.row + "행 · 처음 읽은 품명이나 연번과 다릅니다." });
+        // A shared location or serial alone does not prove that these are the same item.
+        // In particular, never transfer a previous BOX unit to a different product.
+        for (const field of fields) held.add(field);
+        notices.push({ row: null, fields: [], text: position.page + "쪽 " + position.row + "행 · 처음 읽은 품명·규격·연번을 대조하세요." });
       }
       for (const key of fields) {
         const before = key === "lineAmount" ? previous?.lineAmount : old[key];
