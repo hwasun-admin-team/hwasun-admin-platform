@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inventoryEvidenceColumn } from "./inventory-evidence-parser";
 import { ReceiptRegionExcerpt } from "./receipt-region-editor";
-import { probeChoices, probeLabels, receiptProbeLimit, type inspectReceipt, type ReceiptProbeReader,
+import { probeChoices, probeLabels, receiptProbeBatch, receiptProbeLimit, type inspectReceipt, type ReceiptProbeReader,
   type ReceiptProbeReading, type ReviewTarget } from "./receipt-inspection";
 import "./receipt-inspection.css";
 
@@ -35,11 +35,16 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState("");
   const [selected, select] = useState("");
-  const [page, setPage] = useState(1);
-  const [showChecks, setShowChecks] = useState(() => targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
+  const [more, setMore] = useState(false);
+  // Offer the full table first when much of it is missing. For a few
+  // uncertain cells or an accepted table, start with the source beside them.
+  const [showChecks, setShowChecks] = useState(() => targets.some(t =>
+    t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading ||
+    (read && (!needTable || afterTable || !onTable) && t.region && !t.fixed && !t.ambiguous)));
   useEffect(() => {
     if (!request) return;
     select(request.id);
+    setForced(true);
     setShowChecks(true);
     const frame = requestAnimationFrame(() => document.getElementById("si-receipt-probes")?.focus());
     return () => cancelAnimationFrame(frame);
@@ -53,13 +58,14 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const lookup = (item: ReviewTarget): ReadState | undefined => item.pdfReads
     ? { stamp: item.stamp, result: { id: item.id, reads: item.pdfReads } }
     : cache[item.id]?.stamp === item.stamp ? cache[item.id] : undefined;
-  const next = eligible.slice(0, page * receiptProbeLimit).filter(t => !lookup(t)).slice(0, receiptProbeLimit);
+  const unread = eligible.filter(t => !lookup(t));
+  const next = receiptProbeBatch(eligible, unread, target, more);
   const waitForTable = !!onTable && needTable && !afterTable && !forced;
   const waiting = showChecks && !!read && !paused && !waitForTable && !disabled && !!next.length;
-  const requestKey = waiting ? JSON.stringify(next.map(({ id, stamp, region }) => ({ id, stamp, region }))) : "";
+  const requestKey = waiting ? JSON.stringify(next.map(({ id, stamp, region, shortTitle }) => ({ id, stamp, region, shortTitle }))) : "";
   useEffect(() => {
     if (!requestKey || !read) { setProgress(""); return; }
-    const items: { id: string; stamp: string; region: NonNullable<ReviewTarget["region"]> }[] = JSON.parse(requestKey);
+    const items: { id: string; stamp: string; region: NonNullable<ReviewTarget["region"]>; shortTitle?: boolean }[] = JSON.parse(requestKey);
     const abort = controller.current = new AbortController();
     const current = () => !abort.signal.aborted && controller.current === abort;
     const finish = (results: ReceiptProbeReading[]) => {
@@ -69,11 +75,12 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
         const result = results.find(value => value.id === item.id);
         records[item.id] = { stamp: item.stamp, result, failed: !result };
       }
+      setMore(false);
       setCache(prior => ({ ...prior, ...records }));
       setProgress("");
     };
     setProgress("남은 칸을 원본에서 다시 읽고 있습니다.");
-    void read(file, items.map(({ id, region }) => ({ id, region })), e => {
+    void read(file, items.map(({ id, region, shortTitle }) => ({ id, region, ...(shortTitle ? { shortTitle } : {}) })), e => {
       if (current()) setProgress(e.status);
     }, abort.signal).then(finish, () => finish([]));
     return () => { abort.abort(); };
@@ -94,6 +101,25 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const position = sorted.indexOf(target);
   const unfound = !!target && !result && !target.fixed && !!target.region && !target.ambiguous;
   const reading = !!target && next.includes(target) && waiting;
+  // Opening the comparison is an explicit request. Don't scroll on upload
+  // or pull the user back if they move elsewhere before OCR finishes.
+  const pair = useRef<HTMLDivElement>(null);
+  const reveal = useRef("");
+  useLayoutEffect(() => {
+    if (!showChecks || !target || target.id !== reveal.current || !pair.current) return;
+    const box = pair.current;
+    box.scrollIntoView({ block: "center", behavior: "instant" });
+    const cancel = () => { reveal.current = ""; };
+    if (!waiting && !imagePending) {
+      cancel();
+      return;
+    }
+    const cancelOnInput = new AbortController();
+    for (const event of ["pointerdown", "touchstart", "wheel", "keydown"]) {
+      window.addEventListener(event, cancel, { capture: true, passive: true, signal: cancelOnInput.signal });
+    }
+    return () => cancelOnInput.abort();
+  }, [showChecks, target?.id, waiting, imagePending]);
   function decide(action: Decision["action"], value?: string) {
     const next = sorted[position + 1] ?? sorted[0];
     onDecide([{ action, target, value, reading: result?.result }]);
@@ -102,10 +128,16 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   return <section id="si-receipt-probes" tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
     data-issues={count} data-pending={active.length} data-held={held.length}>
     <div className="si-ocr-step">
-      {(!names.length || firstFailed) && <span>품목이 보이는 영역을 선택하거나 직접 입력하세요.</span>}
+      {(!names.some(n => n.trim()) || firstFailed)
+        ? <span>품목을 읽지 못했습니다. 품목표가 없으면 거래명세서나 주문 상세를 확인하세요.</span>
+        : onTable && needTable && !afterTable && <span>확인할 행이 많습니다. 같은 원본에서 품목표 전체를 한 번 선택하세요.</span>}
       {onTable && <button type="button" id="si-read-table" className={needTable ? "si-primary" : undefined}
-        disabled={disabled} onClick={onTable}>2차 · 선택 영역 재판독</button>}
-      {target && <button type="button" aria-expanded={showChecks} onClick={() => setShowChecks(value => !value)}>
+        disabled={disabled} onClick={onTable}>2차 · 품목표 한 번에 읽기</button>}
+      {target && <button type="button" aria-expanded={showChecks} onClick={() => {
+        reveal.current = showChecks ? "" : target.id;
+        if (!showChecks) setForced(true);
+        setShowChecks(value => !value);
+      }}>
         {showChecks ? "대조 접기" : "원본 대조 " + targets.length + "건"}{held.length ? " · 보류 " + held.length : ""}
       </button>}
       <div className="si-ocr-stash">
@@ -115,13 +147,15 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     </div>
     {!!notices.length && <ul className="si-ocr-notices">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
     {target && showChecks && <section className="si-ocr-recheck" aria-label="3차 원본 대조" aria-busy={waiting}>
-      <div className="si-ocr-step"><strong>원본 대조</strong>
+      <div className="si-ocr-step"><strong>3차 · 한 번 확인해 주세요</strong>
         <span>확인 {active.length}건 · 보류 {held.length}건</span></div>
       <div role="status">{waiting && (progress || "원본 대조 준비 중")}
         {waiting && <button type="button" onClick={() => { controller.current?.abort(); setPaused(true); }}>재판독 멈추기</button>}
-        {!!read && !!eligible.length && !waiting && (waitForTable || paused || eligible.length > receiptProbeLimit * page) &&
-          <button type="button" disabled={disabled} onClick={() => { setForced(true); setPaused(false);
-            if (!next.length) setPage(n => n + 1); }}>{waitForTable ? "남은 칸만 먼저 대조" : paused ? "재판독 계속" : "다음 칸 재판독"}</button>}
+        {!!read && !!unread.length && !waiting && (waitForTable || paused || !next.length) &&
+          <button type="button" disabled={disabled} onClick={() => {
+            if (waitForTable || paused) reveal.current = target.id;
+            setForced(true); setPaused(false);
+            if (!next.length) setMore(true); }}>{waitForTable ? "남은 칸만 먼저 대조" : paused ? "재판독 계속" : "다음 칸 재판독"}</button>}
       </div>
       {sorted.length > 1 && <nav className="si-ocr-jump" aria-label="확인 항목 이동">
         <button type="button" onClick={() => select(sorted[(position + sorted.length - 1) % sorted.length].id)}>이전</button>
@@ -130,7 +164,7 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
         </select>
         <button type="button" onClick={() => select(sorted[(position + 1) % sorted.length].id)}>다음</button>
       </nav>}
-      <div className="si-ocr-pair" key={target.id}>
+      <div className="si-ocr-pair" ref={pair} key={target.id}>
         <div>
           <strong>{label(target)}{target.originalNumber ? " · 원문 " + target.originalNumber + "번" : ""}</strong>
           <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목" : names[target.row] || "물품명 미확인"} · {target.reason}</p>

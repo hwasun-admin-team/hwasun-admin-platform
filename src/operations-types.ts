@@ -31,6 +31,7 @@ export type ReceiptLayoutToken = {
  * the upright OCR canvas. The first reading stays in the original page text. */
 export type ReceiptTitleRead = {
   row: number; uncertain: boolean; candidate?: string;
+  shape?: "narrowLatin" | "mixedHangul" | "overlap";
   left: number; top: number; width: number; height: number;
 };
 export type ReceiptPosFigure = {

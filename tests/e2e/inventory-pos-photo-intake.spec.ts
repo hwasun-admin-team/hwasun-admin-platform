@@ -339,6 +339,39 @@ for (const receipt of [restaurant, packs, singlePack, office]) {
   });
 }
 
+test("a misread initial and a run of symbols never silently shift the adjacent till rows", async ({ page }) => {
+  test.setTimeout(125000);
+  await mountReader(page);
+  const labels = ["끈", "천", "젓", "귤", "돌", "잣", "솔", "쌈", "국", "면", "북", "닭", "햄", "틀", "상", "줄"];
+  const products = office.products.map((item, index) => ({ ...item, name: labels[index], code: String(8851234500100 + index) }));
+  const { file } = await thermalPhoto(page, { ...office, filename: "합성-한글자.jpg", products });
+  await page.locator("#oi-receipt-file").setInputFiles(file);
+  await expect.poll(() => page.evaluate(() => (window as unknown as PhotoWindow).evidenceHarness.previews.length),
+    { timeout: 105000 }).toBe(1);
+  const scan = await page.evaluate(() => {
+    const { previews, calls, uploads } = (window as unknown as PhotoWindow).evidenceHarness;
+    return { lines: previews[0].lines, commands: calls.length, uploads: uploads.length };
+  });
+  expect([scan.commands, scan.uploads]).toEqual([0, 0]);
+  expect(scan.lines).toHaveLength(products.length);
+  for (const [i, line] of scan.lines.entries()) {
+    const item = products[i];
+    // A placeholder with no readable letter must not use up a later crop's attempt.
+    if ([11, 12, 13, 14].includes(i)) expect(line.name).toBe(item.name);
+    expect([line.evidence?.productCode, line.quantity, line.unitPrice]).toEqual([item.code, item.quantity, item.price]);
+    const ordinal = line.evidence?.source.printedNumber;
+    // A damaged final title lacks a following anchor. Its code and figures still stand alone.
+    if (i < products.length - 1 || ordinal) expect(ordinal).toBe(String(i + 1).padStart(2, "0"));
+    if (line.name === item.name) continue;
+    expect(line.name).not.toMatch(/^[A-Za-z]$/u);
+    if (ordinal) {
+      expect(line.cellSources?.name?.region.page).toBe(1);
+      expect(line.cellSources?.name?.weak).toBe(true);
+    }
+    if (!line.name) expect(line.evidence?.unconfirmedFields).toContain("name");
+  }
+});
+
 test("keeps mixed store codes separate from names and quantities on the first local photo reading", async ({ page }) => {
   test.setTimeout(125000);
   await mountReader(page);

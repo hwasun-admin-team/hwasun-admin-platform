@@ -117,7 +117,7 @@ function SourceSheet({ tables, filename, date, scope, vendor, disabled, onApply,
   return <div className="si-source-body">
     {regionPage
       ? <p>품명 열과 가져올 행을 확인하세요. 적용하면 물품 검수표에 바로 추가됩니다.</p>
-      : <p>물품명 열을 확인하고 검수표에 넣을 행을 선택하세요. 원문 연번이 있으면 수량은 검수할 때 입력할 수 있습니다.</p>}
+      : <p>물품명 열을 확인하고 검수표에 넣을 행을 선택하세요. 수량이 불명확하면 보류한 뒤 실제 받은 수량과 단위를 확인하세요.</p>}
     <div className="si-source-controls">
       {tables.length > 1 && <label>원문 표<select aria-label="원문 표 선택" value={tableIndex} onChange={e => update({ ...draft, tableIndex: Number(e.target.value) })}>
         {tables.map((t, i) => <option key={i} value={i}>{selectName(t, i)} · {t.rows[0]?.row}–{t.rows.at(-1)?.row}행</option>)}</select></label>}

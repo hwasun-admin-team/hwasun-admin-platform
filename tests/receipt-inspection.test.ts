@@ -8,7 +8,7 @@ import { attachReceiptRowRegions } from "../src/receipt-row-regions";
 import { numberedPosTable } from "../src/inventory-numbered-pos";
 import { parseNumberedInventoryReceipt } from "../src/inventory-evidence-parser";
 import { numberedTableSignal, preferNumberedTable } from "../src/receipt-numbered-contrast";
-import { inspectReceipt, probeChoices, probeText, inspectionStamp, type InspectionLine } from "../src/receipt-inspection";
+import { inspectReceipt, probeChoices, probeText, inspectionStamp, receiptProbeBatch, type InspectionLine } from "../src/receipt-inspection";
 import { receiptMergePlan, mergeReceiptRows, tableReadings } from "../src/receipt-region-merge";
 
 const region = { page: 1, x: .1, y: .15, width: .8, height: .7 };
@@ -62,6 +62,89 @@ describe("numbered store slip evidence", () => {
     expect(table.itemRows[1]).toMatchObject({ row: 4, numberedValuesRow: 5, unreadableName: true });
     for (const broken of [lines.slice(0, 5), lines.map(s => s.replace("13 2", "19 2")), lines.map(s => s.replace("14 가위", "17 가위"))]) {
       expect(numberedPosTable(broken.join("\n"))!.itemRows.some(r => r.printedNumber === "13" && r.unreadableName)).toBe(false);
+    }
+  });
+
+  it("keeps each printed ordinal, code and amount through a run of damaged names", () => {
+    const lines = ["번호 코드 품명 수량 단가 금액", "08 종이", "S8 2 100 200", "09 =", "S9 1 300 300",
+      "10 ®", "S10 2 400 800", "11 2", "S11 3 500 1,500", "12 가위", "S12 1 600 600"];
+    const table = numberedPosTable(lines.join("\n"))!;
+    expect(table.unclear).toBe(true);
+    expect(table.itemRows.map(r => r.printedNumber)).toEqual(["08", "09", "10", "11", "12"]);
+    expect(table.itemRows.slice(1, 4)).toEqual([
+      { row: 4, numberedValuesRow: 5, printedNumber: "09", cells: ["", "", "1", "300", "300", "S9"], unreadableName: true },
+      { row: 6, numberedValuesRow: 7, printedNumber: "10", cells: ["", "", "2", "400", "800", "S10"], unreadableName: true },
+      { row: 8, numberedValuesRow: 9, printedNumber: "11", cells: ["", "", "3", "500", "1,500", "S11"], unreadableName: true },
+    ]);
+    const preview = parseNumberedInventoryReceipt(lines.join("\n"))!;
+    expect(preview.lines.map(line => line.name)).toEqual(["종이", "", "", "", "가위"]);
+    expect(preview.lines.map(line => line.evidence?.productCode)).toEqual(["S8", "S9", "S10", "S11", "S12"]);
+    for (const broken of [lines.slice(0, -2), lines.slice(1), ...[
+      ["번호 코드", "코드"], ["10 ®", "13 ®"], ["10 ®", "09 ®"], ["10 ®", "10 9000"], ["10 ®", "10 ₩"],
+      ["10 ®", "10 02-123-4567"], ["10 ®", "10 승인번호"], ["10 ®", ""],
+      ["S10 2 400 800", "S10 2 800"], ["S10 2 400 800", "S10 ? 400 800"], ["12 가위", "19 가위"],
+      ["S8 2 100 200", "S8 2 100 200\nS99 2 200 400"],
+    ].map(([from, to]) => lines.map(s => s.replace(from, to)))]) {
+      const rows = numberedPosTable(broken.join("\n"))?.itemRows ?? [];
+      expect(rows.some(r => r.unreadableName && r.printedNumber === "09"), broken.join(" / ")).toBe(false);
+    }
+  });
+
+  it("keeps a visible ordinal in the middle of damaged names, without inventing a name or renumbering", () => {
+    const rows = ["번호 코드 품명 수량 단가 금액", "11 연필", "S11 1 100 100", "12 ©", "S12 2 200 400", "13",
+      "S13 1 300 300", "14 5", "S14 2 400 800", "15 떡", "S15 4 500 2,000"];
+    const parsed = numberedPosTable(rows.join("\n"))!;
+    expect(parsed.itemRows.map(r => [r.printedNumber, r.cells[0], r.cells[5]])).toEqual([
+      ["11", "연필", "S11"], ["12", "", "S12"], ["13", "", "S13"], ["14", "", "S14"], ["15", "떡", "S15"],
+    ]);
+    expect(parsed.itemRows[2]).toMatchObject({ row: 6, numberedValuesRow: 7, unreadableName: true });
+    for (const [index, out] of [[5, ""], [5, "15"], [5, "13 ₩"], [6, "S13 300"], [7, "13 5"],
+      [7, "결제금액 14"], [9, "19 칼"], [0, "코드 품명 수량 단가 금액"]] as const) {
+      const variant = rows.slice();
+      variant[index] = out;
+      const items = numberedPosTable(variant.join("\n"))?.itemRows ?? [];
+      expect(items.some(r => r.printedNumber === "13" && r.cells[5] === "S13"), variant.join(" / ")).toBe(false);
+    }
+  });
+
+  it("binds a damaged first title to its own detail only with the numbered header and two immediate witnesses", () => {
+    const text = "번호 코드 품명 단가 수량 금액\n01 2\nA1 800 3 2400\n02 종이\nA2 300 1 300\n03 연필\nA3 200 1 200";
+    const rows = numberedPosTable(text)!.itemRows;
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toEqual({ row: 2, numberedValuesRow: 3, printedNumber: "01",
+      cells: ["", "", "3", "800", "2400", "A1"], unreadableName: true });
+    for (const broken of [text.replace("번호 ", ""), text.replace("01 2", "03 2"), text.replace("03 연필", "04 연필"),
+      text.replace("03 연필", "03 3"), text.replace("A1 800 3 2400", "A1 800 ? 2400"),
+      text.replace("01 2", "주문번호 1234\n01 2")]) {
+      expect(numberedPosTable(broken)!.itemRows.some(row => row.printedNumber === "01" && row.unreadableName)).toBe(false);
+    }
+  });
+
+  it("keeps a damaged last title only when every ordinal, item extension and printed merchandise total agree", () => {
+    const rows = ["번호 코드 품명 수량 단가 금액", "01 펜", "S1 2 100 200", "02 테이프", "S2 1 300 300",
+      "03 #", "S3 3 200 600", "상품합계 1,100", "결제금액 1,100"];
+    const items = (raw: string[]) => numberedPosTable(raw.join("\n"))!.itemRows;
+    expect(items(rows).at(-1)).toEqual({ row: 6, numberedValuesRow: 7, printedNumber: "03",
+      cells: ["", "", "3", "200", "600", "S3"], unreadableName: true });
+    const broken = [rows.slice(0, -2), rows.slice(0, -1), rows.slice(1), ...[
+      ["01 펜", "11 펜"], ["02 테이프", "02 #"], ["03 #", "04 #"], ["S2 1 300 300", "S2 2 300 300"],
+      ["S3 3 200 600", "S3 2 200 600"], ["상품합계 1,100", "상품합계 1,900"],
+      ["상품합계", "승인번호"], ["결제금액 1,100", "결제금액 1,900"],
+    ].map(([from, to]) => rows.map(s => s.replace(from, to)))];
+    for (const raw of broken) expect(items(raw).some(r => r.printedNumber === "03" && r.unreadableName), raw.join(" / ")).toBe(false);
+  });
+
+  it("leaves a doubtful thousands mark for review even when the position and printed digits agree", () => {
+    const line = "번호 코드 품명 수량 단가 금액\n04 종이\nR4 1 200 200\n05 =\nR5 3 1,600 4.800\n06 펜\nR6 1 300 300";
+    const rows = numberedPosTable(line)!.itemRows;
+    expect(rows[1]).toEqual({ row: 4, numberedValuesRow: 5, printedNumber: "05",
+      cells: ["", "", "3", "1,600", "4.800", "R5"], unreadableName: true, uncertainCells: [4] });
+    const item = parseNumberedInventoryReceipt(line)!.lines[1];
+    expect(item).toMatchObject({ name: "", quantity: 3, unitPrice: 1600, evidence: { productCode: "R5" } });
+    expect(item.evidence?.lineAmount).toBeNull();
+    expect(item.evidence?.unconfirmedFields).toContain("lineAmount");
+    for (const bad of ["4.80", "4.900", "4.8", "?.800"]) {
+      expect(numberedPosTable(line.replace("4.800", bad))!.itemRows.some(row => row.printedNumber === "05")).toBe(false);
     }
   });
 
@@ -207,6 +290,29 @@ describe("same-file table recovery", () => {
 });
 
 describe("isolated original-cell comparison", () => {
+  it("uses two bounded batches for 13 original cells, not one extra worker per decision", () => {
+    const queue = Array.from({ length: 13 }, (_, i) => i);
+    const done = new Set<number>(), sizes: number[] = [];
+    while (queue.length) {
+      const batch = receiptProbeBatch(queue, queue.filter(i => !done.has(i)), queue[0], false);
+      if (batch.length) sizes.push(batch.length);
+      for (const i of batch) { expect(done.has(i)).toBe(false); done.add(i); }
+      expect(done.has(queue[0])).toBe(true);
+      queue.shift();
+    }
+    expect(sizes).toEqual([8, 5]);
+  });
+
+  it("honours an explicit preload or a jump to an unread cell outside the first batch", () => {
+    const cells = Array.from({ length: 13 }, (_, i) => i);
+    expect(receiptProbeBatch(cells, cells, 12, false)).toEqual([0, 1, 2, 3, 4, 5, 6, 12]);
+    const rest = cells.slice(7, 12);
+    expect(receiptProbeBatch(cells, rest, 12, false)).toEqual([]);
+    expect(receiptProbeBatch(cells, rest, 12, true)).toEqual(rest);
+    expect(receiptProbeBatch(cells, rest, 9, false)).toEqual(rest);
+    expect(receiptProbeBatch(cells, [], 2, true)).toEqual([]);
+  });
+
   it("keeps word order across baseline jitter without joining overlapping columns or separate lines", () => {
     const left = word("자석", 30, 76), right = word("클립", 245, 75.5);
     expect(clearReceiptCell([right, left], "자석 클립")).toBe(true);
@@ -341,6 +447,29 @@ describe("isolated original-cell comparison", () => {
     lines[0].cellSources!.quantity!.header!.region.page = 2;
     expect(inspectReceipt(lines, []).headingCount).toBe(1);
   });
+  it("keeps reviewed names when the missing spec column is acknowledged, with no reuse for changed or printed values", () => {
+    const cell = { raw: "볼펜", weak: true, ambiguous: false, region };
+    const line: InspectionLine = {
+      key: "supply", itemId: "", name: "볼펜", spec: "", quantity: "1", unit: "", unitPrice: "500",
+      cellSources: { name: cell }, reviewOriginal: { name: "볼펜", spec: "" },
+    };
+    const stamp = inspectionStamp(line, "name"), spec = inspectionStamp(line, "spec");
+    line.inspection = { name: { stamp, choice: "keep" } };
+    line.specNotPrinted = true;
+    expect(inspectionStamp(line, "name")).toBe(stamp);
+    expect(inspectionStamp(line, "spec")).not.toBe(spec);
+    expect(inspectReceipt([line], []).targets).toEqual([]);
+    for (const change of [{ spec: "2개입" }, { itemId: "new" }, { name: "다른 볼펜" },
+      { cellSources: { name: cell, spec: { ...cell, raw: "2개입" } } },
+      { tableChoices: { spec: { raw: "2개입", region } } },
+      { reviewOriginal: { name: "볼펜", spec: "2개입" } },
+      { cellSources: { name: { ...cell, region: { ...region, page: 2 } } } }]) {
+      expect(inspectionStamp({ ...line, ...change }, "name")).not.toBe(stamp);
+    }
+    line.inspection.name = { stamp, choice: "hold" };
+    expect(inspectReceipt([line], []).targets[0]).toMatchObject({ field: "name", held: true });
+  });
+
   it("retains a checked amount when giving stock its absent unit but rechecks printed data and quantities", () => {
     const line: InspectionLine = { key: "money", itemId: "", name: "교육 도구", spec: "", unit: "", quantity: "2",
       unitPrice: "500", reviewOriginal: { name: "교육 도구", spec: "", unit: "" } };

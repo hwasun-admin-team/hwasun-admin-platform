@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createInventoryEvidenceReader } from "../src/inventory-evidence-reader";
 import { numberedReceiptTitleRegions, positionedReceiptTable, preservesTitleAnchors, receiptDescriptionWords } from "../src/receipt-layout-table";
+import { inspectReceipt, probeChoices, probeText } from "../src/receipt-inspection";
 import { receiptCellReview } from "../src/receipt-review-quality";
 import { suggestedReceiptRows } from "../src/receipt-source-selection";
 import type { ReceiptLayoutPage, ReceiptLayoutToken } from "../src/operations-types";
@@ -218,6 +219,147 @@ describe("borderless receipt evidence", () => {
     expect(result.lines[0].evidence?.warnings.join(" ")).toContain("품명 글자 확인 필요");
     expect(result.lines[1].evidence?.warnings.join(" ")).not.toContain("품명 글자 확인 필요");
     expect(result.sourceTables?.[0].rows.flatMap(row => row.cells).join(" ")).toContain("=H");
+  });
+
+  it("keeps a printed initial out of the general name parser and accepts only an anchored, corroborated individual option", async () => {
+    const text = "번호 코드 품명 수량 단가 금액\n01 연필\nK1 1 100 100\n02 B\nK2 2 150 300\n03 봇\nK3 3 200 600";
+    const tokens = text.split("\n").flatMap((line, y) => line.split(" ").map((part, x) =>
+      ({ ...word(part, 10 + x * 56, 15 + y * 24), confidence: part === "봇" ? 89 : 93 })));
+    const page: ReceiptLayoutPage = { page: 1, width: 400, height: 190, text, tokens,
+      sourceFrame: { x: 0, y: 0, width: 1, height: 1 } };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions.map(r => r.original)).toEqual(["B", "봇"]);
+    page.titleReads = regions.map(({ row, left, top, width, height }) => ({ row, left, top, width, height, uncertain: false }));
+    const draft = await read([page]);
+    expect(draft.lines.map(r => r.name)).toEqual(["연필", "", "봇"]);
+    const items = draft.lines.map((line, i) => ({ ...line, key: String(i), itemId: "", quantity: String(line.quantity), unitPrice: String(line.unitPrice) }));
+    const issues = items.flatMap((line, row) => receiptCellReview(line).map(issue => ({ issue, row })));
+    expect(issues.filter(i => i.issue.field === "name").map(i => i.row)).toEqual([1, 2]);
+    expect(issues.find(i => i.row === 2)?.issue.reason).toContain("한 글자");
+    const report = inspectReceipt(items, issues);
+    const initial = report.targets.find(t => t.row === 1 && t.field === "name")!;
+    const syllable = report.targets.find(t => t.row === 2 && t.field === "name")!;
+    expect(initial.raw).toBe("B");
+    expect(initial.region).toMatchObject({ page: 1 });
+    expect(probeText("name", "B")).toBe("");
+    const reads = [{ mode: "6" as const, raw: "B", clear: true }, { mode: "7" as const, raw: "B", clear: true }];
+    const match = { id: initial.id, reads };
+    expect(probeChoices(initial, match)).toMatchObject({ candidates: [{ value: "B" }], unanimous: false });
+    expect(probeChoices(initial, { ...match, id: "stale" }).candidates).toEqual([]);
+    expect(probeChoices(initial, { ...match, reads: [reads[0], reads[0]] }).candidates).toEqual([]);
+    for (const change of [{ originalNumber: "" }, { ambiguous: true }, { region: undefined }, { fixed: true }, { raw: "X" }]) {
+      expect(probeChoices({ ...initial, ...change }, match).candidates).toEqual([]);
+    }
+    const faint = { ...match, reads: reads.map(r => ({ ...r, clear: false })) };
+    // Two low-quality readings of a Hangul glyph can both resemble a letter.
+    expect(probeChoices(initial, faint).candidates).toEqual([]);
+    const raw = (text: string, mode: "7" | "13", scale: 1 | .75 | .5, clear = true) => ({ raw: text, mode, scale, clear });
+    const sizes = [raw("못", "13", 1), raw("못", "13", .5)];
+    const empty = { ...initial, raw: "", printedInitial: false };
+    const noisy = { ...faint, reads: reads.map(r => ({ ...r, raw: "=", clear: false })) };
+    expect(probeChoices(empty, { ...noisy, sizes })).toMatchObject({ candidates: [{ value: "못" }], unanimous: false });
+    const latin = [raw("B", "13", 1), raw("B", "13", .5), raw("B", "7", .5), raw("B", "7", .75)];
+    expect(probeChoices(initial, { ...faint, sizes: latin })).toMatchObject({ candidates: [{ value: "B" }], unanimous: false });
+    for (const sizeReads of [latin.slice(1), latin.map(r => ({ ...r, raw: "X" })), latin.map(r => ({ ...r, clear: false }))]) {
+      expect(probeChoices(initial, { ...faint, sizes: sizeReads }).candidates).toEqual([]);
+    }
+    for (const sizeReads of [[sizes[0]], [sizes[0], sizes[0]], [sizes[0], raw("붓", "13", .5)],
+      [sizes[0], raw("못", "13", .5, false)], [raw("9", "7", .5), raw("9", "7", .75)],
+      [raw("A", "13", .5), raw("A", "13", 1)], [raw("못박기", "7", .5), raw("못박기", "7", .75)]]) {
+      expect(probeChoices(empty, { ...noisy, sizes: sizeReads }).candidates).toEqual([]);
+    }
+    for (const invalid of [{ field: "unit" as const }, { field: "amount" as const }, { field: "quantity" as const },
+      { shortTitle: false }, { originalNumber: "" }, { region: undefined }, { badGlyph: true }, { ambiguous: true },
+      { fixed: true }, { held: true }]) {
+      expect(probeChoices({ ...empty, ...invalid }, { ...noisy, sizes }).candidates).toEqual([]);
+    }
+    expect(probeChoices(empty, { ...noisy, sizes, id: "other" }).candidates).toEqual([]);
+    const untrusted = { ...match, reads: reads.map(r => ({ ...r, raw: "X" })) };
+    expect(probeChoices(initial, untrusted).candidates).toEqual([]);
+    const same = { id: syllable.id, reads: reads.map(r => ({ ...r, raw: "봇" })) };
+    expect(probeChoices(syllable, same)).toMatchObject({ candidates: [{ value: "봇" }], unanimous: false });
+    const digital = await read([{ ...page, titleReads: undefined, tokens: tokens.map(({ confidence: _c, ...w }) => w) }]);
+    expect(digital.lines.map(l => l.name)).toEqual(["연필", "B", "봇"]);
+    expect(digital.lines.some(l => l.evidence?.warnings.some(w => w.includes("한 글자")))).toBe(false);
+  });
+
+  it("keeps an overlapping weak title in individual review when the crop agrees at a high score", async () => {
+    const text = "번호 코드 품명 수량 단가 금액\n01 봇통\nK1 1 100 100\n02 볼펜\nK2 2 150 300\n03 공책\nK3 3 200 600";
+    const tokens = text.split("\n").flatMap((line, y) => {
+      if (![1, 3, 5].includes(y)) return line.split(" ").map((s, x) =>
+        ({ ...word(s, 10 + 50 * x, y * 24 + 15), confidence: 92 }));
+      const [n, title] = line.split(" "), base = y * 24 + 15;
+      return [{ ...word(n, 10, base), confidence: 96 },
+        { ...word(title[0], 40, base, y === 5 ? 15 : 35), confidence: y === 3 ? 94 : 48 },
+        { ...word(title[1], 60, base, 16), confidence: 93 }];
+    });
+    const page: ReceiptLayoutPage = { page: 1, width: 400, height: 220, text, tokens,
+      sourceFrame: { x: 0, y: 0, width: 1, height: 1 } };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions.map(r => [r.original, r.shape])).toEqual([["봇통", "overlap"], ["공책", undefined]]);
+    // Simulate the same spelling on a second, confident OCR pass.
+    page.titleReads = regions.map(({ row, left, top, width, height, shape }) =>
+      ({ row, left, top, width, height, shape, uncertain: false }));
+    const draft = await read([page]);
+    const lines = draft.lines.map((line, i) => ({ ...line, key: String(i), itemId: "", quantity: String(line.quantity), unitPrice: String(line.unitPrice) }));
+    const issues = lines.flatMap((line, row) => receiptCellReview(line).map(issue => ({ issue, row })));
+    const items = inspectReceipt(lines, issues).targets.filter(t => t.field === "name");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ row: 0, value: "봇통", region: { page: 1 } });
+    expect(items[0].reason).toContain("겹");
+    const reads = (["7", "6"] as const).map(mode => ({ mode, raw: "봇통", clear: true }));
+    expect(probeChoices(items[0], { id: items[0].id, reads }).unanimous).toBe(false);
+  });
+
+  it("compares a compact Latin pair or uneven Hangul grouping even at high scores, never for digital text", async () => {
+    const text = "번호 코드 품명 수량 단가 금액\n01 Hl\nK1 1 100 100\n02 연필까이\nK2 2 150 300\n03 AA\nK3 3 200 600\n04 유성펜\nK4 1 600 600";
+    const tokens = text.split("\n").flatMap((line, y) => {
+      const row = line.split(" ");
+      const parts = y === 3 ? [row[0], "연", "필", "까이"] : y === 7 ? [row[0], "유", "성", "펜"] : row;
+      return parts.map((part, i) => ({ ...word(part, 10 + i * 26, 15 + y * 24, part === "Hl" ? 9 : part === "AA" ? 18 : 14), confidence: 94 }));
+    });
+    const page: ReceiptLayoutPage = { page: 1, width: 400, height: 240, text, tokens,
+      sourceFrame: { x: 0, y: 0, width: 1, height: 1 } };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions.map(r => [r.original, r.shape])).toEqual([["Hl", "narrowLatin"], ["연필까이", "mixedHangul"]]);
+    page.titleReads = regions.map(({ row, left, top, width, height, shape }) => ({ row, left, top, width, height, shape, uncertain: false }));
+    const draft = await read([page]);
+    const lines = draft.lines.map((line, i) => ({ ...line, key: String(i), itemId: "", quantity: String(line.quantity), unitPrice: String(line.unitPrice) }));
+    const issues = lines.flatMap((line, row) => receiptCellReview(line).map(issue => ({ issue, row })));
+    expect(issues.filter(i => i.issue.field === "name").map(i => i.row)).toEqual([0, 1]);
+    const items = inspectReceipt(lines, issues).targets.filter(t => t.field === "name");
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.region?.page).toBe(1);
+      expect(probeChoices(item, { id: item.id, reads: [{ mode: "7", raw: item.value, clear: true },
+        { mode: "6", raw: item.value, clear: true }] }).unanimous).toBe(false);
+    }
+    const digital = { ...page, titleReads: undefined, tokens: tokens.map(({ confidence: _score, ...box }) => box) };
+    expect(numberedReceiptTitleRegions(digital)).toEqual([]);
+    expect(probeText("name", "ᄃ")).toBe("");
+    expect(probeText("name", "ㄷ")).toBe("");
+    expect(probeText("name", "연필")).toBe("연필");
+  });
+
+  it("routes a lone OCR initial through review even with a strong score or an unmatched box", async () => {
+    const text = "번호 코드 품명 수량 단가 금액\n01 연필\nK1 1 100 100\n02 A\nK2 2 150 300\n03 A4\nK3 3 200 600";
+    const tokens = text.split("\n").flatMap((line, y) => line.split(" ").map((part, x) =>
+      ({ ...word(part, 10 + x * 56, 15 + y * 24), confidence: 93 })));
+    const page: ReceiptLayoutPage = { page: 1, width: 400, height: 190, text, tokens,
+      sourceFrame: { x: 0, y: 0, width: 1, height: 1 } };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toMatchObject({ row: 4, original: "A", left: 66, top: 82 });
+    const { row, left, top, width, height } = regions[0];
+    const result = await read([{ ...page, titleReads: [{ row, left, top, width, height, uncertain: true }] }]);
+    expect(result.lines.map(l => l.name)).toEqual(["연필", "", "A4"]);
+    expect(result.lines[1]).toMatchObject({ quantity: 2, unitPrice: 150, evidence: { productCode: "K2", source: { printedNumber: "02" } },
+      cellSources: { name: { region: { page: 1 }, weak: true } } });
+    const partial = await read([{ ...page, tokens: tokens.filter(t => t.text !== "A") }]);
+    expect(partial.lines.map(l => l.name)).toEqual(["연필", "", "A4"]);
+    const digital = { ...page, tokens: tokens.map(({ confidence: _score, ...box }) => box) };
+    expect(numberedReceiptTitleRegions(digital)).toEqual([]);
+    expect((await read([digital])).lines.map(l => l.name)).toEqual(["연필", "A", "A4"]);
   });
 
   it("preserves high-confidence model codes, pack counts and units when judging a new reading", () => {

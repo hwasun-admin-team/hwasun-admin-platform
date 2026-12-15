@@ -1,6 +1,6 @@
 import type { ReceiptLayoutPage, ReceiptLayoutToken, ReceiptPosFigure } from "./operations-types";
 import { inventoryEvidenceColumn, isInventoryItemHeader, isEvidenceFooterLabel, printedReceiptTotal, type InventoryEvidenceTable, type InventoryEvidenceTableRow } from "./inventory-evidence-parser";
-import { numberedPosTable } from "./inventory-numbered-pos";
+import { isolatedPosInitial, numberedPosTable } from "./inventory-numbered-pos";
 import { extractReceiptMetadata } from "./receipt-metadata";
 import { isPosFooter } from "./receipt-parser";
 
@@ -228,10 +228,32 @@ export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
       words.some((word, i) => i > 0 && word.x - end(words[i - 1]) > height(word) * 1.8 && numberCell.test(word.text))) return [];
     const low = words.some(w => w.confidence !== undefined && (w.confidence <= 80 ||
       w.confidence < 85 && (/^[A-Z]{1,2}$/u.test(w.text) || /[=％%\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(w.text))));
-    if (!low && !row.unreadableName) return [];
+    // One Korean syllable has no neighbouring letters to corroborate it.
+    // Retain the box for individual review even if the engine scored it well.
+    const single = !!row.printedNumber && !row.cells[1] && /^[가-힣]$/u.test(row.cells[0]);
+    // A Korean glyph may be split into a pair of narrow Latin letters.
+    // An uneven mix of syllable and word boxes can also mask a lost stroke.
+    // Keep the literal text and ask for an individual image comparison.
+    const narrow = words.length === 1 && /^[A-Za-z]{2}$/u.test(words[0].text) &&
+      words[0].width <= height(words[0]) * 1.25;
+    const uneven = words.length >= 3 && words.every(w => /^[가-힣]+$/u.test(w.text)) &&
+      words.some(w => w.text.length > 1) && words.filter(w => w.text.length === 1).length >= 2;
+    // Two boxes covering most of the same strokes do not corroborate
+    // each other. Keep the first weak reading visible for individual review
+    // even when an isolated pass repeats the spelling at a higher score.
+    const overlap = low && words.some((w, i) => {
+      const prior = words[i - 1];
+      return prior && Math.min(prior.confidence ?? 100, w.confidence ?? 100) <= 80 &&
+        /^[가-힣]+$/u.test(prior.text) && /^[가-힣]+$/u.test(w.text) &&
+        Math.min(end(prior), end(w)) - w.x > .55 * Math.min(prior.width, w.width);
+    });
+    const shape = !row.printedNumber || row.cells[1] ? undefined : overlap ? "overlap" as const :
+      low ? undefined : narrow ? "narrowLatin" as const : uneven ? "mixedHangul" as const : undefined;
+    const previewOnly = !low && (single || !!shape || isolatedPosInitial(row));
+    if (!low && !row.unreadableName && !previewOnly) return [];
     const left = words[0].x, top = Math.min(...words.map(w => w.y - height(w) / 2));
     const right = Math.max(...words.map(end)), bottom = Math.max(...words.map(w => w.y + height(w) / 2));
-    return [{ row: row.row, words, unreadable: !!row.unreadableName, original: title.replace(ordinal?.[0] ?? "", ""),
+    return [{ row: row.row, words, previewOnly, shape, unreadable: !!row.unreadableName, original: title.replace(ordinal?.[0] ?? "", ""),
       left, top, width: right - left, height: bottom - top }];
   });
 }
