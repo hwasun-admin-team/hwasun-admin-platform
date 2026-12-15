@@ -778,11 +778,20 @@ for (const width of [1366, 360]) {
     await page.setViewportSize({ width, height: width > 400 ? 768 : 740 });
     await openInventory(page, false);
     await page.locator("#si-tab-receive").click();
-    await page.locator("#si-gpt-file").setInputFiles(file);
+    const choose = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await choose).setFiles(file);
+    const assist = page.locator("#si-gpt-request-open");
+    await expect(assist).toBeEnabled({ timeout: 65_000 });
     await expect(page.locator(".si-pdf-action")).toContainText("합성 시험");
-    await page.locator("#si-gpt-request-open").click();
+    await expect(page.locator(".si-pdf-action")).toContainText(file.name);
+    expect(service.count).toBe(0);
+    expect(archive.steps).toEqual([]);
+    await assist.click();
     await expect(page.locator(".si-receipt-line")).toHaveCount(1, { timeout: 65_000 });
+    await expect(page.locator(".si-read-status")).toContainText("모의 판독 결과");
     await expect(page.locator(".si-gpt-notices")).toContainText("1쪽 1행");
+    await expect(page.locator(".si-gpt-notices")).toBeFocused();
     const row = page.locator(".si-receipt-line");
     const unit = row.getByLabel("단위", { exact: true });
     // Real local OCR on this deliberately misaligned raster shifts the amount into
@@ -810,8 +819,16 @@ for (const width of [1366, 360]) {
     await receive.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect.poll(() => api.attempts.map(w => w.command.type)).toEqual(["receive"]);
     await expect(page.locator("#oi-purchase-confirm")).toHaveCount(0);
-    await page.locator("#si-tab-stock").click();
-    await expect(page.locator(".si-stock-browser")).toContainText("합성 색연필");
+    await page.locator("#si-saved-ledger").click();
+    const command = api.attempts[0].command;
+    if (command.type !== "receive") throw Error("No receipt");
+    const saved = page.locator('#si-panel-stock tbody[data-item-id="' + command.lines[0].itemId + '"]');
+    await expect(saved).toContainText("합성 색연필");
+    await expect(saved.locator(".si-stock-item-qty")).toContainText(/2\s*개/);
+    await expect(saved.locator(".si-stock-item > summary")).toBeFocused();
+    expect(service.count).toBe(1);
+    expect(context.pages()).toHaveLength(1);
+    expect(await probePdf(page)).toMatchObject({ clicks: 1, clipboard: 0, pastes: 0, fileChoices: 1 });
     expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
     expect(api.attempts.map(w => w.command)).toMatchObject([{ type: "receive", evidenceId: archive.itemId, lines: [
       { quantity: 2, item: { name: "합성 색연필", unit: "개" } },

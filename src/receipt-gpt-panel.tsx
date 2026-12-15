@@ -38,7 +38,7 @@ const fieldLabels = { quantity: "수량", unit: "단위", unitPrice: "단가", l
 export function ReceiptGptNotices({ notices, disabled, checked, onCheck, pdf }: {
   pdf?: boolean; notices: GptNotice[]; disabled: boolean; checked: boolean; onCheck: (value: boolean) => void;
 }) {
-  return <section className="si-gpt-notices" aria-labelledby="si-gpt-notice-heading">
+  return <section className="si-gpt-notices" tabIndex={pdf ? -1 : undefined} aria-labelledby="si-gpt-notice-heading">
     <strong id="si-gpt-notice-heading">{checked ? "원문 대조함" : "확인 필요"} · {pdf ? "PDF 판독" : "붙여넣은 표의"} 주의 {notices.length}건</strong>
     <ul>{notices.map(({ row, fields, text }, index) => <li key={index}>
       <strong>{row === null ? "대상 미지정 · 원본과 표를 대조하세요"

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import { PDFDocument } from "pdf-lib";
-import { type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { readReceiptPdf } from "../../server/receipt-pdf-reader";
 import type { PdfReading, PdfReviewRequest, PdfRow } from "../../src/receipt-pdf-reader";
 import type { EvidenceWindow } from "./inventory-evidence-harness";
@@ -44,16 +44,16 @@ export async function scanFixture(rows: PdfRow[], name = "합성-검수.pdf") {
 
 type Identity = Omit<PdfReviewRequest, "pdf">;
 type Bound = Window & {
-  readSyntheticPdf: (input: Identity) => Promise<unknown>;
   receiptProbe: { clipboard: number; submits: number; fileChoices: number; clicks: number; pastes: number };
 };
 export async function mockPdfService(page: Page, file: Awaited<ReturnType<typeof scanFixture>>, data: PdfReading) {
   const calls: Identity[] = [];
   const control = { count: 0, fail: false, wait: false, release: () => {}, calls };
   const digest = createHash("sha256").update(file.buffer).digest("hex");
-  await page.exposeFunction("readSyntheticPdf", async (identity: Identity) => {
-    // The page passes only random IDs and a hash. The test server already owns the synthetic bytes.
-    if (identity.digest !== digest || Object.keys(identity).length !== 3) throw new Error("wrong synthetic evidence");
+  await page.exposeFunction("readSyntheticPdf", async (identity: Identity, bytes: Uint8Array) => {
+    // Read what the browser selected. The original fixture is an independent comparison only.
+    if (identity.digest !== digest || Object.keys(identity).sort().join() !== "digest,documentId,requestId" ||
+        !(bytes instanceof Uint8Array) || !file.buffer.equals(bytes)) throw new Error("wrong synthetic evidence");
     calls.push(identity);
     return readReceiptPdf({
       authorize: async () => ({ actorId: "fixture-actor", projectId: "fixture-project", mayReceive: true, mayTransferEvidence: true,
@@ -69,7 +69,7 @@ export async function mockPdfService(page: Page, file: Awaited<ReturnType<typeof
         return { status: "completed", output: [{ type: "message", role: "assistant", status: "completed",
           content: [{ type: "output_text", text: JSON.stringify(data) }] }] };
       } },
-    }, { ...identity, pdf: new Blob([new Uint8Array(file.buffer)], { type: "application/pdf" }) }, new AbortController().signal);
+    }, { ...identity, pdf: new Blob([new Uint8Array(bytes)], { type: "application/pdf" }) }, new AbortController().signal);
   });
   await page.addInitScript(() => {
     const probe = (window as unknown as Bound).receiptProbe = { clipboard: 0, submits: 0, fileChoices: 0, clicks: 0, pastes: 0 };

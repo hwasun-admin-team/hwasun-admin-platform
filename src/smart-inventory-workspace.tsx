@@ -1744,8 +1744,9 @@ export class SmartInventoryWorkspace {
             ui.activeDocumentId !== id || ui.tab !== "receive" || !this.current(token)) return;
         const heading = this.host?.querySelector<HTMLElement>("#si-receipt-heading");
         const warnings = this.host?.querySelector<HTMLElement>("#si-panel-receive .si-gpt-notices");
-        if (!warnings) heading?.focus({ preventScroll: true });
-        (warnings ?? heading)?.scrollIntoView({ block: "center" });
+        const target = warnings ?? heading;
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "center" });
       });
     };
     try {
@@ -2997,7 +2998,7 @@ function InventoryApp({ workspace: w }: { workspace: SmartInventoryWorkspace }) 
     </section> : snapshot && <div className="si-desk-layout">
       <InventoryWorkspaceTabs active={d.tab} onSelect={tab => w.tab(tab)} tabs={w.receiptOnly(s) ? receivingTabs : w.receivingRevoked(s) ? tabsWithoutReceiving : undefined} />
       <div className="si-work-area">
-        {localRead && <ReceiptReadStatus w={w} state={localRead} />}
+        {localRead && (!localRead.reading || !w.pdfReadPhase(localRead.row.id)) && <ReceiptReadStatus w={w} state={localRead} />}
         {saved ? <div className="si-receipt-feedback" id="si-receipt-saved" tabIndex={-1}>
           <div role="status" id="si-notice">{notice}</div>
           <ReceivedStockLink w={w} labels={d.savedLabels} />
@@ -3436,7 +3437,11 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
   const pdfAction = w.options.receiptPdfReader && original && stage !== "confirm" && !original.regionResult && !original.gptApplied &&
     /\.pdf$/i.test(original.file.name) && <ReceiptPdfAction file={original.file} phase={pdfPhase}
       reader={w.options.receiptPdfReader} blocked={w.pdfReadReason(original)} error={original.pdfError}
-      onRead={() => void w.readSelectedPdf(original.id)} onCancel={() => w.cancelRecognition()} />;
+      onRead={() => void w.readSelectedPdf(original.id)}
+      onCancel={() => {
+        if (w.pdfReadPhase(original.id) === "service") w.cancelPdfRead();
+        else w.cancelRecognition();
+      }} />;
   const gptPanel = stage !== "confirm" && (preparing || original || provisional || !active && !!d.unboundGptInput) && !active?.regionResult &&
     <ReceiptGptPanel key={original?.id ?? "no-file"} filename={original?.file.name} compact={!preparing}
       disabled={!!pdfPhase || !!w.evidenceBlockReason(true) || !!original?.draft.evidenceId}
@@ -3474,11 +3479,11 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
   </div>;
   return <>
     {preparing && !original && upload}
+    {preparing && pdfAction}
     {preparing && <section className="si-gpt-start" aria-label="기존 품목표 가져오기">
       <strong>이미 작성한 품목표가 있나요?</strong>
       {gptPanel}
       {chooser}
-      {pdfAction}
     </section>}
     {d.documents.length > 0 && <section className="si-evidence-queue" aria-label="문서별 입고 검수 초안">
       <ul ref={fileList} aria-label="증빙 파일 목록">{d.documents.map(row => <li key={row.id} data-active={row.id === d.activeDocumentId}>
@@ -3503,8 +3508,8 @@ function EvidenceImportPanel({ w, stage }: { w: SmartInventoryWorkspace; stage: 
       <div className="si-actions">
         {!preparing && w.canReceiveWithWriteAccess() && <button type="button" id="si-quick-open" disabled={blocked || !!w.suggestedReceiptOrderId} onClick={() => w.openQuickReceive()}>간편 물품 등록</button>}
         <button type="button" disabled={blocked} aria-pressed={!d.activeDocumentId} onClick={() => w.activateDocument(null)}>수기 입력 초안</button>
-        {!localRead && active && active.status !== "attached" && active.status !== "saved" && <button id="oi-run-ocr" type="button" disabled={blocked} onClick={() => void w.recognize()}>문서 다시 읽기</button>}
-        {!localRead && d.readingDocumentId && <button id="si-cancel-evidence" type="button" onClick={() => w.cancelRecognition()}>문서 읽기 취소</button>}
+        {!pdfPhase && !localRead && active && active.status !== "attached" && active.status !== "saved" && <button id="oi-run-ocr" type="button" disabled={blocked} onClick={() => void w.recognize()}>문서 다시 읽기</button>}
+        {!pdfPhase && !localRead && d.readingDocumentId && <button id="si-cancel-evidence" type="button" onClick={() => w.cancelRecognition()}>문서 읽기 취소</button>}
       </div>
     </details>}
     {!preparing && provisional && chooser}
@@ -3700,6 +3705,7 @@ function ReceiptReadStatus({ w, state }: { w: SmartInventoryWorkspace; state: No
   const { row, reading } = state;
   const cancelled = !reading && row.message === cancelledRead;
   const failed = !cancelled && row.status === "error";
+  const assisting = w.pdfReadPhase(row.id) === "service";
   const retry = useRef<{ id: string; time: number; x: number; y: number } | undefined>(undefined);
   return <div className="si-receipt-feedback" id="si-reader-status" tabIndex={-1} data-error={failed || undefined}>
     <div role="status" aria-atomic="true" id={failed && w.ui.message === row.message ? "si-notice" : undefined}>
@@ -3714,7 +3720,7 @@ function ReceiptReadStatus({ w, state }: { w: SmartInventoryWorkspace; state: No
             Math.hypot(event.clientX - last.x, event.clientY - last.y) < 24) return;
         if (w.ui.readingDocumentId === row.id) w.cancelRecognition();
       }}>문서 읽기 취소</button>
-      : <button key="retry" id="oi-run-ocr" type="button" className="si-primary" disabled={!w.canPrepareEvidence()}
+      : <button key="retry" id="oi-run-ocr" type="button" className="si-primary" disabled={assisting || !w.canPrepareEvidence()}
         onClick={event => {
           if (row.id !== w.ui.activeDocumentId || !w.canPrepareEvidence()) return;
           retry.current = { id: row.id, time: event.timeStamp, x: event.clientX, y: event.clientY };
@@ -3974,7 +3980,8 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   const namedLines = namedReceiptLines.length;
   const pendingCellKeys = new Set(activeDocument?.pendingCells?.map(cell => cell.lineKey));
   const reviewCaption = activeDocument?.status === "attached" ? "" : r.gptSummary
-    ? "GPT 판독 결과 · 검수표 " + namedLines + "품목" + (activeDocument?.gptInput?.trim() ? " · 반영 전 입력 있음" : "")
+    ? (r.pdfDocumentId && w.options.receiptPdfReader?.mode === "synthetic" ? "모의 판독 결과" : "GPT 판독 결과") +
+      " · 검수표 " + namedLines + "품목" + (activeDocument?.gptInput?.trim() ? " · 반영 전 입력 있음" : "")
     : activeDocument && inventoryScanReviewCaption({
     firstRead: activeDocument.status === "reading" && !activeDocument.readingRegion ? "reading" : activeDocument.firstRead ?? "queued",
     regionRead: activeDocument.regionRead,

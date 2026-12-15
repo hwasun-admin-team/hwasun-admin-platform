@@ -47,6 +47,7 @@ test("one action reads a scanned PDF, preserves both pages and posts only one re
     { page: 2, number: "3", raw: paperRow.quote, originalUnit: "BOX" }]);
   await expect(page.locator("#si-receipt-heading")).toBeInViewport();
   await expect(lines(page).last()).toContainText("2쪽 1행");
+  await expect(lines(page).last()).toContainText("원문 연번 3");
   expect(service.count).toBe(1);
   expect(context.pages()).toHaveLength(1);
   expect(await probePdf(page)).toEqual({ clicks: 1, clipboard: 0, pastes: 0, fileChoices: 1, submits: 0 });
@@ -121,16 +122,35 @@ test("a payment slip yields no items and cannot progress to posting", async ({ p
 });
 
 test("double click, failure and explicit retry keep one request identity", async ({ page }) => {
-  const service = await start(page, [plainRow]);
-  service.fail = true;
-  await action(page).evaluate((el: HTMLButtonElement) => { el.click(); el.click(); });
+  const file = await scanFixture([plainRow]);
+  const service = await mockPdfService(page, file, reading(plainRow));
+  await openInventoryEvidence(page);
+  await setReader(page);
+  await page.locator("#oi-receipt-file").setInputFiles(file);
+  await expect(page.locator("#oi-run-ocr")).toHaveCount(1);
+  service.fail = service.wait = true;
+  await expect(action(page)).toHaveText("모의 판독 요청");
+  await action(page).dblclick();
+  await expect.poll(() => service.count).toBe(1);
+  await expect(page.locator("#si-pdf-cancel")).toBeFocused();
+  await expect(page.locator("#oi-run-ocr")).toBeDisabled();
+  await expect(page.locator("#si-cancel-evidence")).toHaveCount(0);
+  service.wait = false;
+  service.release();
   await expect(action(page)).toHaveText("다시 판독");
+  await expect(action(page)).toBeFocused();
   expect(service.count).toBe(1);
+  const item = lines(page).getByLabel("물품명", { exact: true });
+  // The regular chooser keeps one empty edit row after a failed local pass.
+  await expect(item).toHaveValue("");
+  expect(await activity(page)).toMatchObject({ writes: 0, uploads: 0, purchases: 0 });
   service.fail = false;
   await action(page).click();
-  await expect(lines(page)).toHaveCount(1);
+  await expect(item).toHaveValue(plainRow.name);
+  await expect(page.locator(".si-read-status")).toContainText("모의 판독 결과");
   expect(service.count).toBe(2);
   expect(service.calls[1]).toEqual(service.calls[0]);
+  expect(await probePdf(page)).toMatchObject({ fileChoices: 1, clipboard: 0, pastes: 0 });
   expect(await activity(page)).toMatchObject({ writes: 0, uploads: 0, reads: 1 });
 });
 
@@ -139,7 +159,7 @@ test("switching the PDF ignores a late response and never mixes or posts either 
   service.wait = true;
   await action(page).click();
   await expect.poll(() => service.count).toBe(1);
-  await expect(status(page)).toContainText("GPT 판독 중");
+  await expect(status(page)).toContainText("모의 판독 중");
   await page.locator("#si-gpt-file").setInputFiles(await scanFixture([paperRow], "합성-교체.pdf"));
   await expect(status(page)).toContainText("합성-교체.pdf");
   service.release();
@@ -251,7 +271,7 @@ test("a printed 팩 conflicting with catalogue BOX needs explicit review, not a 
   await expect(row).toContainText("단위 확인 필요 · 원문 팩 / 대장 BOX");
   await expect(row).not.toContainText("기본값");
   await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
-  await row.getByRole("button", { name: "단위 확인", exact: true }).click();
+  await row.getByRole("button", { name: "1행 단위 확인", exact: true }).click();
   await expect(row).not.toContainText("단위 확인 필요");
   expect(await activity(page)).toMatchObject({ writes: 0, uploads: 0, items: [["합성 색연필", "BOX"]] });
 });
