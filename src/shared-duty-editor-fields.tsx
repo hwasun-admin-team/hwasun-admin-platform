@@ -55,6 +55,7 @@ export function DutyOwnerField({ value, team, onChange, preference }: {
       <legend>주관 팀</legend>
       {(["administration", "education", "institution"] as const).map(scope => <label key={scope}>
         <input type="radio" name={name + "-team"} checked={value === scope}
+          onClick={() => { if (value === scope) onChange(scope); }}
           onChange={() => { setLastTeam(scope); onChange(scope); }} />
         <span className="duty-owner-swatch" aria-hidden="true" style={{ backgroundColor: dutyBandPalette[scope].color }} />
         {dutyBandPalette[scope].label}
