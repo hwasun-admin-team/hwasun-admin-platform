@@ -413,7 +413,7 @@ test.describe("receiving from the purchasing menu", () => {
     expect(receipt.writeAttempts).toEqual([]);
   });
 
-  test("a blank numbered POS name gets an individual pictured choice without changing the next row", async ({ page }) => {
+  async function openNumberedPhoto(page: Page, moveAway = false) {
     const receipt = await openReceiving(page, true);
     const { file } = await thermalPhoto(page, office);
     const workers: string[] = [];
@@ -423,6 +423,13 @@ test.describe("receiving from the purchasing menu", () => {
     const choose = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "문서 파일 선택", exact: true }).tap();
     await (await choose).setFiles(file);
+    const context = page.locator("#si-intake-step-upload");
+    if (moveAway) {
+      await expect(page.locator("#si-reader-status")).toBeFocused();
+      await context.focus();
+      await expect(context).toBeFocused();
+      await context.evaluate(element => element.scrollIntoView({ block: "center" }));
+    }
     await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 60000 });
     await expect(receipt.names).toHaveCount(office.products.length);
     const names = () => receipt.names.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value));
@@ -437,6 +444,42 @@ test.describe("receiving from the purchasing menu", () => {
     const confirm = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
     await expect(confirm).toBeDisabled();
     await expect(guide.getByRole("region", { name: "3차 원본 대조" })).toHaveAttribute("aria-busy", "false", { timeout: 25000 });
+    return { receipt, workers, names, numbers, printed, before, guide, pair, confirm, context };
+  }
+
+  test("the visible missing title comes first without an extra jump or a stock write", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const { receipt, workers, names, numbers, printed, before, guide, pair, confirm } = await openNumberedPhoto(page);
+    const option = pair.getByRole("button", { name: /붓 확인.*글자 모양 후보/u });
+    await expect(pair).toBeFocused();
+    await expect(pair).toContainText("13행 물품명 · 원문 13번");
+    await expect(option).toBeEnabled();
+    const pending = Number(await guide.getAttribute("data-pending"));
+    await expect(pair).toContainText("남은 " + pending + "칸");
+    await expect(receipt.names.nth(12)).toHaveValue("");
+    await expect(confirm).toBeDisabled();
+    const visible = guide.locator(".si-ocr-jump :is(button,select),.si-ocr-pair :is(canvas,button)");
+    await expect(visible).toHaveCount(7);
+    await expect.poll(() => visible.evaluateAll(elements => elements.every(element => {
+      const box = element.getBoundingClientRect();
+      return [box.top + 2, box.bottom - 2].every(y => element.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    }))).toBe(true);
+    await option.tap();
+    await expect(pair).toBeFocused();
+    await expect(pair).toContainText("13행 금액");
+    await expect(guide).toHaveAttribute("data-pending", String(pending - 1));
+    await expect(confirm).toBeDisabled();
+    expect(workers).toHaveLength(1);
+    expect(await names()).toEqual(printed);
+    expect(await numbers()).toEqual(before);
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+
+  test("a blank numbered POS name gets an individual pictured choice without changing the next row", async ({ page }) => {
+    const { receipt, workers, names, numbers, printed, before, guide, pair, confirm, context } = await openNumberedPhoto(page, true);
+    await expect(context).toBeFocused();
+    await expect(pair.locator("canvas")).not.toBeInViewport();
     expect(workers).toHaveLength(0);
     const pending = Number(await guide.getAttribute("data-pending"));
     await page.getByRole("button", { name: "확인할 칸으로", exact: true }).tap();

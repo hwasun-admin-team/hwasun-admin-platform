@@ -40,7 +40,9 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
+.si-ocr-progress { display: block; font-size: .8rem; font-weight: 600; color: var(--si-green); }
 .si-ocr-pair[data-empty-title="true"] { scroll-margin-block-start: 48px; }
+.si-ocr-pair[data-entry-title="true"] { scroll-margin-block-start: 62px; }
 .si-ocr-pair[data-empty-title="true"] .rre-excerpt-scroll[data-enlarged="false"] { justify-content: center; }
 .si-ocr-pair[data-empty-title="true"] .rre-excerpt-scroll[data-enlarged="false"] canvas { min-height: 68px; }
 .si-ocr-pair[data-empty-title="true"] .si-ocr-choice { min-height: 118px; align-content: end; }
