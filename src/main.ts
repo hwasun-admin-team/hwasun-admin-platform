@@ -471,6 +471,9 @@ let appliedPageSettings = "";
 let loadedTables = "";
 let lastVerifiedPages: RolePageAccessSnapshot | null = null;
 let navigationSequence = 0;
+// Only a direct Back from a document number lookup may restore the public guide tab.
+// The browser history never receives filters, account data or document contents.
+let issuedGuideReturn: { source: string; step: string; entry: number; available: () => boolean } | null = null;
 let checkingNavigation = 0;
 let activeProjectReload: Promise<void> | null = null;
 function currentPagePolicy(): RolePageAccessSnapshot | null | undefined {
@@ -945,6 +948,7 @@ function accessEntry(signup: boolean) {
 function discardRestrictedWorkspaces(preserveFoundationDraft = false, discardDocuments = true) {
   projectWorkspacesReady = false;
   academicAgenda.clear();
+  issuedGuideReturn = null;
   templateShelf.clear();
   supportPlan.clearPrivate();
   closeEvaluationReview();
@@ -1876,6 +1880,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     return;
   }
   const entry = ++navigationSequence;
+  issuedGuideReturn = null;
   pendingWorkspacePage = "";
   routeSearchDraft = null;
   const restricted = restrictedStage();
@@ -1934,6 +1939,8 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
       showNotice();
       return;
     }
+    const step = app.querySelector<HTMLElement>('.workflow-entry [data-admin-tab][aria-selected="true"]')?.dataset.adminTab;
+    if (step) issuedGuideReturn = { source, step, entry: entry + 1, available };
   }
   // A successful retry supersedes only the earlier wait notice, never a save error.
   if (notice === waitBeforeNavigation) notice = "";
@@ -1999,6 +2006,8 @@ window.addEventListener("popstate", async () => {
   const requestedHref = window.location.href;
   const destinationHref = normalizeLegacyInventoryUrl(requestedHref, operationalInventory);
   const destination = pageFromUrl(destinationHref);
+  if (tab !== "기안하기" || issuedGuideReturn?.source !== destination || issuedGuideReturn.entry !== entry)
+    issuedGuideReturn = null;
   if (["내 계정", "계정 생성"].includes(tab) && (!accountPasswordWorkspace.leave() || !accountEntryWorkspace.leave()) || isManagementPage() && (!pageSettingsWorkspace.leave() || !accountManagementWorkspace.leave() || !operatorWorkspace.leave()) || isTeacherProgramsPage() && !teacherProgramsWorkspace.leave() || isOrganizationPage() && !organizationWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isHrPage() && !hrWorkspace.leave()) { history.pushState(null, "", activePageUrl()); return; }
   if (isStaffDutyPage() && !commonStaffDuty.leave()) { history.pushState(null, "", activePageUrl()); return; }
@@ -2109,6 +2118,12 @@ function bind() {
       mayOpen: target => current() && workspacePages.includes(target) && canOpenPage(target) && withinBusinessScope(target),
       bindLinks: bindOperationsNavigation,
       issuedNumbers: (page === "공문수발" || page === "문서기록") && mayFindIssuedNumbers(),
+      takeIssuedStep: () => {
+        const point = issuedGuideReturn;
+        if (!point || point.entry !== navigationSequence || point.source !== page) return;
+        issuedGuideReturn = null;
+        return current() && point.available() ? point.step : undefined;
+      },
       templateKeyword: formKeyword(page) && templateSourceScope() ? formKeyword(page) : undefined,
       attendance: cloud && mayReadPerformanceCount() ? {
         source: { client: cloud.client, projectId: cloud.projectId, userId: cloud.userId },

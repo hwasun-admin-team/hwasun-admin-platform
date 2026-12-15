@@ -22,6 +22,7 @@ type Binding = {
   current: () => boolean;
   attendance?: AttendanceBinding;
   issuedNumbers?: boolean;
+  takeIssuedStep?: () => string | undefined;
   templateKeyword?: "시설" | "봉사";
   mayOpen: (page: string) => boolean;
   bindLinks: (host: HTMLElement) => void;
@@ -54,7 +55,7 @@ function bindPreview(root: HTMLElement, current: () => boolean) {
 }
 
 /** Load the guide text when the corresponding page opens, never at login. */
-export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLinks, attendance, issuedNumbers, templateKeyword }: Binding) {
+export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLinks, attendance, issuedNumbers, templateKeyword, takeIssuedStep }: Binding) {
   const host = root.querySelector<HTMLElement>("[data-guide-page]");
   if (!host) {
     bindPreview(root, current);
@@ -90,9 +91,19 @@ export function bindWorkflowGuide(root: HTMLElement, { current, mayOpen, bindLin
         });
       }
       if (attendance) bindPerformance(host, attendance);
-      bindAdministrationScreen(host);
+      const step = issuedNumbers ? takeIssuedStep?.() : undefined;
+      bindAdministrationScreen(host, step);
       bindLinks(host);
       bindPreview(host, live);
+      // Return to a selected subtask, or to the opener when starting from the default tab.
+      if (step && live() && (document.activeElement === document.body || document.activeElement?.id === "main")) {
+        const selected = host.querySelector<HTMLElement>('[data-admin-tab][aria-selected="true"]');
+        if (selected?.dataset.adminTab !== step) return;
+        const target = selected === host.querySelector("[data-admin-tab]") ?
+          host.querySelector<HTMLElement>("[data-issued-numbers]") : selected;
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "center", behavior: "instant" });
+      }
     } catch {
       if (!live()) return;
       host.innerHTML = `<h1>${esc(findScreen(id)?.title ?? "업무 안내")}</h1>

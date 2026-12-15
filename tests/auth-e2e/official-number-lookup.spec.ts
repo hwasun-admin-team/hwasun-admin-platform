@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { newOfficialDraft, type OfficialDraft } from "../../src/official-draft-model";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { workflowFixture } from "../workflow-fixture";
+import { replyRolePageRead } from "../role-page-fixture";
 import { goTo } from "../ui-navigation";
 
 const issued: OfficialDraft = {
@@ -66,6 +67,55 @@ test("문서기록은 발급번호만 보여 주며 기안하기의 검색 조�
   expect(calls).toEqual({ reads: 2, writes: 0 });
 });
 
+for (const [width, source, step] of [
+  [1366, "공문수발", "회신 기한"], [320, "문서기록", "보존·폐기 검토"],
+] as const) test(`번호 확인 후 읽던 ${step} 탭과 키보드 초점으로 돌아간다`, async ({ page }) => {
+  await page.setViewportSize({ width, height: width === 320 ? 640 : 768 });
+  const { calls, open, list } = await setup(page);
+  await goTo(page, source);
+  const guide = page.locator(".workflow-entry");
+  const active = guide.getByRole("tab", { name: step, exact: true });
+  await active.click();
+  await open.press("Enter");
+  await list.getByRole("searchbox").fill("겨울");
+  await expect(list).toContainText("교육팀2026-031");
+  if (width === 1366) await list.getByRole("button", { name: source + " · 돌아가기" }).click();
+  else await page.goBack();
+  await expect(active).toHaveAttribute("aria-selected", "true");
+  await expect(active).toBeFocused();
+  await expect(guide.getByRole("tabpanel", { name: step })).toBeVisible();
+  expect(await active.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return [r.top + 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(r.x + 4, y)));
+  })).toBe(true);
+  await expect(page.locator("body")).not.toContainText("교육팀2026-031");
+  expect(await page.evaluate(() => decodeURIComponent(location.href + JSON.stringify(history.state)))).not.toContain("겨울");
+  await goTo(page, "원장 대시보드");
+  await expect(page.getByRole("region", { name: "원장 업무 대시보드" })).toBeVisible();
+  await goTo(page, source);
+  await expect(guide.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
+  expect(calls).toEqual({ reads: 1, writes: 0 });
+});
+
+test("발급번호를 본 뒤 기안 접근이 사라지면 번호와 이전 탭을 되살리지 않는다", async ({ page }) => {
+  const { policy, calls, open, list } = await setup(page);
+  await goTo(page, "공문수발");
+  const guide = page.locator(".workflow-entry");
+  await guide.getByRole("tab", { name: "회신 기한" }).click();
+  await open.click();
+  await expect(list).toContainText("교육팀2026-031");
+  await page.route("**/rpc/portal_role_page_read_v5", route => replyRolePageRead(route, {
+    actorId: ids.operator, projectId: ids.project, role: "operator", canManage: true,
+    revision: policy.revision + 1, blockedPages: ["approvals-compose"],
+  }));
+  await page.goBack();
+  await expect(guide.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
+  await expect(open).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("교육팀2026-031");
+  expect(calls).toEqual({ reads: 1, writes: 0 });
+});
+
 test("번호 확인 실패와 미발급을 구분하고 원래 공문수발로 돌아간다", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const { calls, open, list } = await setup(page);
@@ -84,6 +134,7 @@ test("번호 확인 실패와 미발급을 구분하고 원래 공문수발로 �
   expect(box!.y + box!.height).toBeLessThan(575);
   await list.getByRole("button", { name: /공문수발.*돌아가기/ }).click();
   await expect(open).toBeVisible();
+  await expect(open).toBeFocused();
   await expect(list).toHaveCount(0);
   await page.route("**/rpc/portal_official_draft_read", route => route.fulfill({ json: { ...reply, documents: [draft] } }), { times: 1 });
   await open.click();

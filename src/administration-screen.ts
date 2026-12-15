@@ -133,7 +133,7 @@ export function administrationScreen(page: string, dataRequirement?: string): st
 const boundScreens = new WeakSet<HTMLElement>();
 
 /** View tabs and list conditions stay local; they never write or pretend to load records. */
-export function bindAdministrationScreen(root: HTMLElement): void {
+export function bindAdministrationScreen(root: HTMLElement, restoreTab?: string): void {
   const screens = Array.from(root.querySelectorAll<HTMLElement>("[data-admin-screen]"));
   if (root.matches("[data-admin-screen]")) screens.unshift(root);
   for (const screen of screens) {
@@ -167,6 +167,8 @@ export function bindAdministrationScreen(root: HTMLElement): void {
       });
       if (focus) selected.focus();
     };
+    const previous = restoreTab && tabs.find(tab => tab.dataset.adminTab === restoreTab);
+    if (previous) selectTab(previous);
     for (const tab of tabs) {
       tab.addEventListener("click", () => selectTab(tab));
       tab.addEventListener("keydown", (event) => {
