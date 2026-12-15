@@ -1990,6 +1990,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             if (manager) setSelectedAssignee("");
             chooseRange(manager ? "institution" : "team");
           }}
+          loadStageHelp={workflowApi.help.inbox}
           loadDotPlans={institution || teamOnly || allCalendar && teamScope ? workflowApi.dotPlans.calendar : workflowApi.dotPlans.mine}
           actorTeam={snapshot.actorTeam} assignees={snapshot.assignees} dotRevision={workflowRevision} focusToggle={!initialCalendarView.detached && <button type="button" ref={fullCalendar.toggle}
             className="shared-calendar-view-toggle" aria-pressed={calendarExpanded}

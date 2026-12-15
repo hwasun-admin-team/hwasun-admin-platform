@@ -1,6 +1,23 @@
 import type { DutyLeadTeam } from "./shared-duty-metadata";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 
+import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
+
+export type StageDirection = Pick<DotSignals, "sent" | "received">;
+
+export function calendarStageDirections(rows: readonly Pick<StageHelpRequest, "caseId" | "stepKey" | "dotKey" | "senderId" | "recipientId">[], actorId: string) {
+  const stages = new Map<string, StageDirection>();
+  for (const row of rows) {
+    if (row.dotKey != null || (row.senderId !== actorId && row.recipientId !== actorId)) continue;
+    const key = row.caseId + ":" + row.stepKey;
+    const direction = stages.get(key) ?? { sent: false, received: false };
+    direction.sent ||= row.senderId === actorId;
+    direction.received ||= row.recipientId === actorId;
+    stages.set(key, direction);
+  }
+  return (plan: Pick<WorkflowDotPlan, "caseId" | "stepKey">) => stages.get(plan.caseId + ":" + plan.stepKey);
+}
+
 export type DotDeadline = "soon" | "overdue" | null;
 export type DotSignals = {
   cooperation: boolean;
@@ -37,11 +54,13 @@ export function calendarCooperation(plan: CooperationPlan | undefined, actorId: 
 }
 
 export function calendarDotSignals(dueOn: string | null, today: string, done: boolean,
-  actorId: string, requesterId?: string, assigneeId?: string | null): DotSignals {
-  const cooperation = !!assigneeId && !!requesterId && requesterId !== assigneeId;
+  actorId: string, requesterId?: string, assigneeId?: string | null, stage?: StageDirection): DotSignals {
+  const direct = !!assigneeId && !!requesterId && requesterId !== assigneeId;
+  const cooperation = direct || !!stage;
   const daysLeft = dueOn && !cooperation ? Math.round((Date.parse(dueOn) - Date.parse(today)) / 86_400_000) : null;
   const deadline = done || daysLeft === null || daysLeft > 3 ? null : daysLeft < 0 ? "overdue" : "soon";
-  return { cooperation, received: cooperation && assigneeId === actorId, sent: cooperation && requesterId === actorId, deadline, daysLeft };
+  return { cooperation, received: !!stage?.received || (direct && assigneeId === actorId),
+    sent: !!stage?.sent || (direct && requesterId === actorId), deadline, daysLeft };
 }
 
 export function calendarDotPriority({ cooperation, deadline }: DotSignals, done: boolean) {
