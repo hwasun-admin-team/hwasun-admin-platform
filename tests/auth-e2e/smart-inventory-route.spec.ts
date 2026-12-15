@@ -2390,9 +2390,11 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1366, 768]])
       "합성 노트,노랑,,2,500,합성 상점,2031-04-09,사무용품",
       '합성 인화지,"5,000매/BOX",매,2,3000,합성 상점,2031-04-09,사무용품',
     ].join("\n");
+    const file = { name: "합성-수량단위.csv", mimeType: "text/csv", buffer: Buffer.from(csv) };
+    const archive = width === 390 ? await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at) : null;
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
-    await (await chooser).setFiles({ name: "합성-수량단위.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await (await chooser).setFiles(file);
     const rows = page.locator(".si-receipt-line");
     await expect(rows).toHaveCount(13);
     const unit = rows.nth(12).getByLabel("단위", { exact: true });
@@ -2475,6 +2477,31 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1366, 768]])
     await expect(reviewed).not.toBeChecked();
     await expect(post).toBeDisabled();
     expect(api.attempts).toHaveLength(0);
+    if (archive) {
+      expect(archive.steps).toEqual([]);
+      await reviewed.check();
+      await post.dblclick();
+      const ledger = page.locator("#si-saved-ledger");
+      await expect(ledger).toBeVisible();
+      expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+      expect(api.attempts).toHaveLength(1);
+      const { command } = api.attempts[0];
+      if (command.type !== "receive") throw Error("Expected one receipt");
+      expect(command.evidenceId).toBe(archive.itemId);
+      expect(command.lines).toHaveLength(13);
+      expect(command.lines[2].quantity).toBe(1);
+      expect(command.lines[10]).toMatchObject({ quantity: 2, item: { unit: "BOX", spec: "5,000매/BOX" } });
+      expect(command.lines[11]).toMatchObject({ quantity: 2, item: { unit: "개" } });
+      expect(command.lines[12]).toMatchObject({ quantity: 2, item: { unit: "매", spec: "5,000매/BOX" } });
+      const single = command.lines[12].itemId;
+      await page.getByLabel("대장에서 확인할 입고 물품").selectOption(single);
+      await ledger.click();
+      const row = page.locator('#si-panel-stock tbody[data-item-id="' + single + '"]');
+      await expect(row.locator(".si-stock-item > summary")).toBeFocused();
+      await expect(row.locator(".si-stock-item-qty")).toContainText(/2\s*매/);
+      await page.screenshot({ path: info.outputPath("matched-ledger.png") });
+      expect(api.attempts).toHaveLength(1);
+    }
     expectNoUnexpected(api);
   });
 }
