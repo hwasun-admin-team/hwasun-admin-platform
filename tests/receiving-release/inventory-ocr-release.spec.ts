@@ -3,6 +3,7 @@ import type { OpsSnapshot } from "../../src/operations-types";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { openReceiptSourceTools, showOriginalComparison } from "../document-support/open-inventory-evidence";
 import { goTo } from "../ui-navigation";
+import { office, thermalPhoto } from "../document-support/receipt-pos-photo";
 import { fadingTitles, multipageTitles, scanBounds, scanPanels, statementItems, syntheticNumberedPages,
   syntheticReleaseCardSlip, syntheticReleaseStatement, syntheticReleaseTwoPanelScan, syntheticThermalTable, wrappedTitles } from "../document-support/receiving-release-fixtures";
 import { inventoryFieldFixtureProjection } from "../inventory-fixture-projection";
@@ -408,6 +409,63 @@ test.describe("receiving from the purchasing menu", () => {
       await expect(row.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("2");
       await expect(row.getByRole("spinbutton", { name: "단가(선택)", exact: true })).toHaveValue("500");
     }
+    await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
+    expect(receipt.writeAttempts).toEqual([]);
+  });
+
+  test("a blank numbered POS name gets an individual pictured choice without changing the next row", async ({ page }) => {
+    const receipt = await openReceiving(page, true);
+    const { file } = await thermalPhoto(page, office);
+    const workers: string[] = [];
+    page.on("worker", worker => {
+      if (worker.url().includes("receipt-glyph")) workers.push(worker.url());
+    });
+    const choose = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).tap();
+    await (await choose).setFiles(file);
+    await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 60000 });
+    await expect(receipt.names).toHaveCount(office.products.length);
+    const names = () => receipt.names.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value));
+    const numbers = () => page.locator(".si-receipt-line").evaluateAll(rows => rows.map(row =>
+      Array.from(row.querySelectorAll<HTMLInputElement>('input[type="number"]'), input => input.value)));
+    const printed = office.products.map(p => p.name);
+    const before = await numbers();
+    expect(before.every(line => line.length >= 2)).toBe(true);
+    expect(await names()).toEqual(printed.map((name, i) => i === 12 ? "" : name));
+    const guide = page.locator("#si-receipt-probes");
+    const pair = guide.locator(".si-ocr-pair");
+    const confirm = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+    await expect(confirm).toBeDisabled();
+    await expect(guide.getByRole("region", { name: "3차 원본 대조" })).toHaveAttribute("aria-busy", "false", { timeout: 25000 });
+    expect(workers).toHaveLength(0);
+    const pending = Number(await guide.getAttribute("data-pending"));
+    await page.getByRole("button", { name: "확인할 칸으로", exact: true }).tap();
+    await expect(pair).toBeFocused();
+    await expect(pair).toContainText("13행 물품명 · 원문 13번");
+    await expect(pair.locator("canvas")).toBeVisible();
+    const option = pair.getByRole("button", { name: /붓 확인.*글자 모양 후보/u });
+    await expect(option).toBeEnabled();
+    await expect(receipt.names.nth(12)).toHaveValue("");
+    await expect(guide.locator(".si-ocr-batch li").filter({ hasText: "13행 물품명" })).toHaveCount(0);
+    await expect(confirm).toBeDisabled();
+    await pair.getByRole("button", { name: "후보 제외 · 보류" }).tap();
+    await expect(guide).toHaveAttribute("data-held", "1");
+    await expect(pair).toContainText("13행 금액");
+    await pair.getByRole("button").filter({ has: page.getByText("4800", { exact: true }) }).tap();
+    await expect(pair).toContainText("5행 금액");
+    await expect(pair).toBeFocused();
+    await expect(receipt.names.nth(12)).toHaveValue("");
+    await expect(confirm).toBeDisabled();
+    await guide.getByRole("combobox", { name: "확인할 원문 칸" }).selectOption({ label: "13행 물품명 · 보류" });
+    await pair.getByRole("button", { name: "보류 해제 후 다시 확인" }).tap();
+    await expect(guide).toHaveAttribute("data-held", "0");
+    await expect(pair).toContainText("13행 물품명");
+    await expect(receipt.names.nth(12)).toHaveValue("");
+    await option.tap();
+    expect(workers).toHaveLength(1);
+    await expect(guide).toHaveAttribute("data-pending", String(pending - 2));
+    expect(await names()).toEqual(printed);
+    expect(await numbers()).toEqual(before);
     await expect(page.locator("body")).not.toHaveAttribute("data-typed", "yes");
     expect(receipt.writeAttempts).toEqual([]);
   });

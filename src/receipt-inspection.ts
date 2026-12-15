@@ -6,6 +6,7 @@ import type { ReceiptCellException } from "./receipt-review-quality";
 export const receiptProbeLimit = 8;
 export type ReceiptProbe = { id: string; region: ReceiptImageRegion };
 export type ReceiptProbeReading = {
+  glyph?: string;
   id: string;
   reads: { mode: "6" | "7"; raw: string; clear: boolean }[];
 };
@@ -27,6 +28,7 @@ export type ReviewTarget = {
   id: string; key: string; row: number; field: ReceiptProbeField; reason: string; value: string;
   source?: ReceiptImageRegion; region?: ReceiptImageRegion; stamp: string; held: boolean;
   pdfReads?: ReceiptProbeReading["reads"]; pdfTitle?: string;
+  emptyTitle?: boolean;
   badGlyph?: boolean; raw: string; tableReading?: string; otherReading?: string; otherWeak?: boolean; ambiguous: boolean; fixed: boolean; originalNumber?: string;
 };
 export const probeLabels: Record<ReceiptProbeField, string> = {
@@ -155,7 +157,17 @@ export function inspectReceipt(lines: readonly InspectionLine[],
       if (badGlyph) reason = "문자 정보가 깨져 있습니다. 원본 그림과 다시 읽은 후보를 대조하세요.";
       if (!reason && !held) continue;
       flagged.add(row);
+      // Only a blank POS title with its own row number, code and exact crop.
+      // An edited name, competing reading or unclear column is not a blank.
+      const emptyTitle = field === "name" && !held && !value && !original && !line.itemId &&
+        !!n && /^\d{1,3}$/u.test(n) && Number(n) > 0 &&
+        !!line.evidence?.productCode && !!line.evidence.unconfirmedFields?.includes("name") &&
+        !!cell?.weak && !cell.ambiguous && !cell.raw && !cell.otherReading && !pdf && !table &&
+        !!source?.region && source.region.page === cell.region.page &&
+        source.region.x === cell.region.x && source.region.y === cell.region.y &&
+        source.region.width === cell.region.width && source.region.height === cell.region.height;
       targets.push({ key: line.key, id: line.key + "/" + field, row, field, reason: reason ?? "검수 보류",
+        ...(emptyTitle ? { emptyTitle } : {}),
         pdfReads: pdf?.pdfReads, pdfTitle: pdf?.pdfTitle,
         source: source?.region, region: table?.region ?? cell?.region, tableReading: table?.raw, stamp, held, value, badGlyph, raw: badGlyph || cell?.ambiguous ? "" : cell?.raw ?? "",
         otherReading: cell?.ambiguous ? undefined : cell?.otherReading, otherWeak: cell?.otherWeak, ambiguous: !table && !!cell?.ambiguous, originalNumber: n, fixed: field === "ordinal" ||
@@ -210,6 +222,19 @@ function pdfWordChoice(target: ReviewTarget, reads: ReceiptProbeReading["reads"]
   return reads.find(r => r.raw.trim() === value);
 }
 
+export function unreadTitle(reads: ReceiptProbeReading["reads"]) {
+  return reads.length === 2 && reads[0].mode !== reads[1].mode &&
+    reads.every(r => {
+      const raw = r.raw.normalize("NFKC").trim();
+      if (r.clear || raw.length > 6) return false;
+      if (!/[\p{L}\p{N}]/u.test(raw)) return true;
+      // A weak fragment such as a single Latin stroke attached to noise
+      // is not a word. Keep bare letters, codes, digits and clear reads out.
+      return /[\p{S}\p{P}]/u.test(raw) &&
+        /^[a-z]$/iu.test(raw.replace(/[\s\p{S}\p{P}]/gu, ""));
+    });
+}
+
 export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading) {
   const votes = new Map<string, Set<string>>();
   const add = (raw: string, label: string) => {
@@ -235,6 +260,11 @@ export function probeChoices(target: ReviewTarget, result?: ReceiptProbeReading)
           r.mode !== read.mode && r.clear && text === probeText(target.field, r.raw)))) continue;
       if (read.clear || text === probeText(target.field, target.raw) ||
           reads.some(r => r.mode !== read.mode && text === probeText(target.field, r.raw))) add(read.raw, read.mode === "7" ? "한 줄" : "명암 보정");
+    }
+    if (!votes.size && target.emptyTitle && target.field === "name" && target.originalNumber && target.region &&
+        !target.held && !target.value && !target.raw && !target.otherReading && !target.tableReading &&
+        !target.badGlyph && !target.pdfReads && unreadTitle(reads) && result?.glyph && /^[가-힣]$/u.test(result.glyph)) {
+      add(result.glyph, "글자 모양 후보 · 원본과 직접 대조");
     }
     const match = pdfWordChoice(target, reads);
     if (match && !votes.has(match.raw.trim())) {

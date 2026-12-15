@@ -40,6 +40,10 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
+.si-ocr-pair[data-empty-title="true"] { scroll-margin-block-start: 48px; }
+.si-ocr-pair[data-empty-title="true"] .rre-excerpt-scroll[data-enlarged="false"] { justify-content: center; }
+.si-ocr-pair[data-empty-title="true"] .rre-excerpt-scroll[data-enlarged="false"] canvas { min-height: 68px; }
+.si-ocr-pair[data-empty-title="true"] .si-ocr-choice { min-height: 118px; align-content: end; }
 .si-ocr-choice button strong { font-size: 1rem; }
 .si-ocr-choice button small { display: block; margin-top: 2px; color: inherit; }
 .si-ocr-common {
@@ -115,7 +119,7 @@
 @media (max-width: 670px) {
   .si-ocr-pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   /* Keep the crop and its controls in view when the page renders after focus. */
-  .si-ocr-pair[data-pdf-title-review="true"] .receipt-region-excerpt > p[role="status"] {
+  .si-ocr-pair:is([data-pdf-title-review="true"],[data-empty-title="true"]) .receipt-region-excerpt > p[role="status"] {
     min-height: 120px;
     margin-block: 0;
     display: grid;
