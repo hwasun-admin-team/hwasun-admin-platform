@@ -157,6 +157,7 @@ export function validateEvidenceSource(tables: readonly InventoryEvidenceTable[]
     }
   }
 }
+export const missingQuantityNotice = "수량이 미확인입니다. 묶음 규격을 주문 수량으로 추정하지 않습니다.";
 export const inventoryProposalNotice = "자동으로 읽은 값은 입고 전 제안입니다. 원본의 물품·수량·규격·단위·날짜·금액을 확인하고 수정하세요.";
 
 export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceTable[], context: InventoryEvidenceContext = {}): InventoryReceiptPreview {
@@ -288,7 +289,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
         price = amount / q; priceSource = "derived"; lineWarnings.push("단가는 원문 거래액÷수량으로 계산한 제안입니다.");
       }
       if (product !== null && amount !== null && product !== amount && product !== supply) { arithmeticMismatch = true; lineWarnings.push("원문 단가×수량과 거래액이 다릅니다. 할인·세금과 금액을 확인하세요."); }
-      if (q === null && columns.includes("quantity")) { unconfirmedFields.push("quantity"); lineWarnings.push("수량이 미확인입니다. 묶음 규격을 주문 수량으로 추정하지 않습니다."); }
+      if (q === null && columns.includes("quantity")) { unconfirmedFields.push("quantity"); lineWarnings.push(missingQuantityNotice); }
       if (price === null && columns.includes("unitPrice")) unconfirmedFields.push("unitPrice");
       if (price === null && q !== null && amount !== null && amount % q !== 0) {
         lineWarnings.push("단가가 미확인입니다. 나누어떨어지지 않는 금액을 반올림하지 않습니다.");

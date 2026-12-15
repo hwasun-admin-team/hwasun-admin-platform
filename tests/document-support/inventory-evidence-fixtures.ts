@@ -1,7 +1,7 @@
 import { PDFDocument, PageSizes, StandardFonts } from "pdf-lib";
 
 /** Invented test evidence, generated in memory and never uploaded as user data. */
-export async function syntheticStatementPdf(): Promise<Uint8Array> {
+export async function syntheticStatementPdf({ omitSpec = false, omitPrice = false } = {}): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   const fixedDate = new Date("2031-04-09T00:00:00.000Z");
   document.setTitle("SYNTHETIC INVENTORY STATEMENT");
@@ -28,10 +28,11 @@ export async function syntheticStatementPdf(): Promise<Uint8Array> {
     { x: 485, header: "amount", value: "3600" },
   ];
   for (const column of columns) {
+    if (omitSpec && column.header === "spec" || omitPrice && ["unitprice", "amount"].includes(column.header)) continue;
     page.drawText(column.header, { x: column.x, y: 702, size: 11, font });
     page.drawText(column.value, { x: column.x, y: 676, size: 11, font });
   }
-  page.drawText("total: 3600", { x: 48, y: 650, size: 11, font });
+  if (!omitPrice) page.drawText("total: 3600", { x: 48, y: 650, size: 11, font });
   return document.save({ useObjectStreams: false });
 }
 

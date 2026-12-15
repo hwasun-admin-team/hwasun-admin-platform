@@ -572,6 +572,7 @@ test("the optional automatic reader and a GPT draft keep separate files, text an
   const file = await syntheticReleaseStatement();
   const automatic = { name: "자동판독-합성.pdf", mimeType: "application/pdf", buffer: Buffer.from(await syntheticStatementPdf()) };
   await page.locator("#oi-receipt-file").setInputFiles(automatic);
+  await page.getByRole("button", { name: "검수표 수정", exact: true }).click({ timeout: 15000 });
   await expect(item(page)).toHaveValue("SYNTHETIC_PDF_ITEM", { timeout: 15000 });
   const originalId = await activeId(page);
   await item(page).fill("자동판독 후 수정");

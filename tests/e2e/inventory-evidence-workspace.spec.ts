@@ -40,6 +40,99 @@ async function editReceipt(page: Page) {
 }
 const bodyField = (page: Page, name: string) => page.locator(".si-receipt-line").getByRole("textbox", { name, exact: true });
 
+async function openQuickReceipt(page: Page, item: string) {
+  await setup(page);
+  const table = ["물품명,규격,단위,수량,거래처,취득일,분류",
+    item + ",합성문구,2031-04-09,사무용품"].join("\n");
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "합성표.csv", mimeType: "text/csv", buffer: Buffer.from(table),
+  });
+  await expect(page.locator(".si-ready-review")).toBeVisible();
+  return page.locator("#si-post-reviewed");
+}
+
+test("one-screen receipt keeps an invalid count blocked and rejects a ledger change during archival", async ({ page }) => {
+  const post = await openQuickReceipt(page, "색연필,파랑,팩,");
+  const quantity = page.getByRole("textbox", { name: "1행 실수령 수량 (팩)", exact: true });
+  await quantity.fill("12");
+  await expect(post).toBeEnabled();
+  for (const invalid of ["0", "1e3", "1000001"]) {
+    await quantity.fill(invalid);
+    await expect(quantity).toHaveAttribute("aria-invalid", "true");
+    await expect(post).toBeDisabled();
+  }
+  await quantity.fill("4");
+  await expect(quantity).toHaveAttribute("aria-invalid", "false");
+  await page.locator("#si-intake-step-confirm").click();
+  await expect(post).toBeFocused();
+  await expect(page.locator("#oi-purchase-confirm")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toHaveLength(0);
+  await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    const upload = h.workspace.options.uploadEvidence!;
+    h.workspace.options.uploadEvidence = async (...args) => {
+      const result = await upload(...args);
+      h.snapshot.revision++;
+      await h.service.refresh();
+      return result;
+    };
+  });
+  await post.click();
+  await expect(page.getByText(/원본 보관 중 확인한 내용이 바뀌었습니다/u).first()).toBeVisible();
+  await expect(post).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return [h.uploads.length, h.calls.length, h.snapshot.operations.purchases.length, h.workspace.ui.receive.lines[0].quantity];
+  })).toEqual([1, 0, 0, "4"]);
+});
+
+test("one-screen receipt cannot post if permissions change with the same ledger revision", async ({ page }) => {
+  const post = await openQuickReceipt(page, "색연필,파랑,팩,2");
+  await expect(post).toBeEnabled();
+  await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    const upload = h.workspace.options.uploadEvidence!;
+    h.workspace.options.uploadEvidence = async (...args) => {
+      const result = await upload(...args);
+      h.snapshot.permissions.write = false;
+      await h.service.refresh();
+      return result;
+    };
+  });
+  await post.click();
+  await expect(post).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return [h.uploads.length, h.calls.length, h.snapshot.operations.purchases.length];
+  })).toEqual([1, 0, 0]);
+});
+
+test("one-screen receipt can keep two sheets instead of boxes, retrying only the original request", async ({ page }) => {
+  const post = await openQuickReceipt(page, '복사용지,"5,000매/BOX",매,2');
+  await expect(post).toBeDisabled();
+  const sheets = page.getByRole("button", { name: "2 매", exact: true });
+  await page.locator("#si-intake-step-confirm").click();
+  await expect(sheets).toBeFocused();
+  await sheets.click();
+  await expect(post).toBeEnabled();
+  await page.evaluate(() => { (window as unknown as EvidenceWindow).evidenceHarness.flags.uncertain = true; });
+  await post.click();
+  const retry = page.getByRole("button", { name: "같은 요청 결과 다시 확인", exact: true });
+  await expect(retry).toBeEnabled();
+  await expect(page.locator("#si-post-reviewed:enabled")).toHaveCount(0);
+  await retry.click();
+  await expect(page.locator("#si-receipt-saved")).toBeVisible();
+  const result = await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return { calls: h.calls, uploads: h.uploads.length, purchases: h.snapshot.operations.purchases.length, labels: h.pdfs.length };
+  });
+  expect(result.calls).toHaveLength(2);
+  expect(result.calls[0]).toEqual(result.calls[1]);
+  expect(result.calls[0].command).toMatchObject({ type: "receive", evidenceId: evidence,
+    lines: [{ quantity: 2, unitPrice: null, item: { unit: "매" } }] });
+  expect(result).toMatchObject({ uploads: 1, purchases: 1, labels: 0 });
+});
+
 test("nine-column receipt keeps same-name stock in the stated location and uses only ledger identifiers", async ({ page }) => {
   await setup(page);
   await page.evaluate(async () => {

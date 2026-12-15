@@ -9,6 +9,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.worker.mjs?url", () => ({
 }));
 import { createInventoryEvidenceReader } from "../src/inventory-evidence-reader";
 import { canSimplifyIntakeReview, matchesRecordedIntake } from "../src/inventory-intake-readiness";
+import { needsHistoryReview, singleReceiptFacts } from "../src/inventory-single-receipt";
 import type { InventoryTransaction } from "../src/smart-inventory-types";
 import type { InventoryReceiptPreview } from "../src/inventory-receipt";
 
@@ -33,6 +34,46 @@ describe("simplified intake review", () => {
     const before = structuredClone(input);
     expect(canSimplifyIntakeReview(input)).toBe(true);
     expect(input).toEqual(before);
+  });
+
+  it("offers only complete original grids with the same printed amounts and units", async () => {
+    const { fileName: name, fileType: type, preview, rows } = await ready();
+    const read = () => singleReceiptFacts({ name, type }, preview, rows);
+    expect(read()).toEqual({ noPrices: false });
+    const original = preview.sourceTables![0].rows.find(row => row.cells.includes("P-2"))!;
+    original.cells[4] = "2?";
+    expect(read()).toBeUndefined();
+    original.cells[4] = "2";
+    rows[0].itemId = rows[1].itemId;
+    expect(read()).toBeUndefined();
+    rows[0].itemId = "existing-0";
+    rows[0].unit = "BOX";
+    expect(read()).toBeUndefined();
+    rows[0].unit = "권";
+    preview.evidence!.documentAmount = 8000;
+    expect(read()).toBeUndefined();
+    preview.evidence!.documentAmount = 8500;
+    expect(read()).toBeDefined();
+    preview.sourceReading = "ocr";
+    expect(read()).toBeUndefined();
+  });
+
+  it("keeps malformed or disputed numbers and more than one missing quantity in detailed review", async () => {
+    const sample = async (first: string, second: string) => {
+      const { fileName: name, fileType: type, preview, rows } = await ready([
+        "물품명,규격,단위,수량,거래처,취득일,분류",
+        "색연필,파랑,팩," + first + ",합성문구,2031-04-09,미술용품",
+        "문구류,소형,개," + second + ",합성문구,2031-04-09,사무용품",
+      ].join("\n"));
+      const actual = rows.map(row => ({ ...row, quantity: row.quantity === "null" ? "" : row.quantity, unitPrice: "" }));
+      return singleReceiptFacts({ name, type }, preview, actual);
+    };
+    expect(await sample("", "2")).toEqual({ noPrices: true, question: { row: 0, field: "quantity" } });
+    expect(await sample("", "")).toBeUndefined();
+    expect(await sample("미확인", "2")).toBeUndefined();
+    expect(await sample("1e3", "2")).toBeUndefined();
+    const { fileName: name, fileType: type, preview, rows } = await ready(csv.replace("2500", "확인 필요"));
+    expect(singleReceiptFacts({ name, type }, preview, rows)).toBeUndefined();
   });
 
   it("allows a single native worksheet or PDF text grid only with all of the same evidence", async () => {
@@ -124,9 +165,13 @@ describe("simplified intake review", () => {
     expect(matches()).toBe(true);
     entry.record.data.lines[0].quantity++;
     expect(matches()).toBe(false);
+    expect(needsHistoryReview(input.preview, [entry])).toBe(true);
     input.preview.reference = "REF-001";
     expect(matches()).toBe(true);
+    input.preview.date = "2026-11-24";
+    expect(needsHistoryReview(input.preview, [entry])).toBe(true);
     entry.record.data.vendor = "다른 상점";
+    expect(needsHistoryReview(input.preview, [entry])).toBe(false);
     expect(matches()).toBe(false);
   });
 
