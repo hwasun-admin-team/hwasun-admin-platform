@@ -414,7 +414,10 @@ test.describe("receiving from the purchasing menu", () => {
 
   test("two pages preserve a gap and allow only original-title choices", async ({ page }) => {
     const receipt = await openReceiving(page, true);
-    await receipt.input.setInputFiles(await syntheticNumberedPages());
+    await page.setViewportSize({ width: 320, height: 568 });
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await chooser).setFiles(await syntheticNumberedPages());
     await expect(receipt.status).toContainText("1차 판독 완료", { timeout: 45000 });
     const guide = page.locator(".si-ocr-guide");
     await expect(guide).toContainText("원문 연번 3 누락 가능");
@@ -425,16 +428,17 @@ test.describe("receiving from the purchasing menu", () => {
     const printed = [1, 2, 4, 5, 6, 7].map(n => "원문 연번 " + n);
     await expect(ordinals).toHaveText(printed);
     await expect(positions).toHaveText(pageRows);
-    await showOriginalComparison(page);
-    const preload = guide.getByRole("button", { name: "남은 칸만 먼저 대조", exact: true });
-    if (await preload.isVisible()) await preload.click();
+    const pair = guide.locator(".si-ocr-pair");
+    await expect(guide).toHaveAttribute("data-pending", "5");
+    await expect(pair).toBeFocused();
     const batch = guide.locator("details").filter({ hasText: /일치한 글자 \d+칸 함께 확인/u });
     await expect(batch).toBeVisible();
-    await batch.locator("summary").click();
+    await expect(batch).toHaveAttribute("open", "");
+    await expect(batch).toHaveAttribute("data-brief", "true");
     const entries = batch.locator("li > span");
     await expect(entries.first()).toBeVisible();
     const labels = await entries.allTextContents();
-    expect(labels.length).toBeGreaterThanOrEqual(2);
+    expect(labels).toEqual([4, 5, 6].map(n => n + "행 물품명 · " + multipageTitles[n - 1]));
     expect(new Set(labels).size).toBe(labels.length);
     for (const text of labels) {
       const match = text.match(/^(\d+)행 물품명 · (.+)$/u);
@@ -442,14 +446,54 @@ test.describe("receiving from the purchasing menu", () => {
       expect(match![2]).toBe(multipageTitles[Number(match![1]) - 1]);
     }
     await expect(batch.locator("canvas")).toHaveCount(labels.length);
-    await batch.getByRole("button", { name: /함께 확인/u }).click();
-    for (let i = 0; i < 6 && await guide.getAttribute("data-pending") !== "0"; i++) {
-      const pair = guide.locator(".si-ocr-pair");
+    // The fixed menu can cover the bottom of a control even when it is visible to Playwright.
+    const unobscured = async (selector: string) => {
+      await expect.poll(() => guide.locator(selector).evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
+        const r = node.getBoundingClientRect();
+        return r.height > 0 && [.08, .5, .92].every(t =>
+          node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + t * r.height)));
+      }))).toBe(true);
+    };
+    for (const n of [1, 2]) {
+      await expect(pair).toBeFocused();
+      await expect(pair).toContainText(n + "행 물품명");
       await expect(pair.getByRole("figure")).toBeVisible();
-      const n = Number((await pair.innerText()).match(/^(\d+)행 물품명/u)![1]);
       const option = pair.getByRole("button").filter({ has: page.getByText(multipageTitles[n - 1], { exact: true }) });
-      await option.click({ timeout: 25000 });
+      await expect(option).toBeEnabled({ timeout: 25000 });
+      await unobscured(".si-ocr-pair :is(canvas,button)");
+      await option.tap();
     }
+    await expect(guide).toHaveAttribute("data-pending", "3");
+    await expect(pair).toHaveCount(0);
+    await expect(batch).toBeFocused();
+    const confirm = batch.getByRole("button", { name: "일치한 글자 3칸 함께 확인" });
+    await expect(confirm).toBeEnabled();
+    await unobscured(".si-ocr-batch :is(canvas,button,summary)");
+    const zoom = batch.getByRole("button", { name: "원본 확대 · 4행 물품명" });
+    await zoom.tap();
+    await expect(zoom).toHaveAttribute("aria-pressed", "true");
+    await zoom.tap();
+    await expect(zoom).toHaveAttribute("aria-pressed", "false");
+    const summary = batch.locator("summary");
+    await summary.press("Enter");
+    await expect(pair).toBeFocused();
+    await expect(pair).toContainText("4행 물품명");
+    await expect(pair.locator("canvas")).toBeVisible();
+    await unobscured(".si-ocr-pair :is(canvas,button)");
+    await pair.getByRole("button", { name: "후보 제외 · 보류" }).tap();
+    await expect(guide).toHaveAttribute("data-held", "1");
+    await expect(guide).toHaveAttribute("data-pending", "2");
+    await expect(guide.locator(".si-ocr-batch")).not.toContainText(multipageTitles[3]);
+    await expect(page.getByRole("button", { name: "입고 확정 단계로", exact: true })).toBeDisabled();
+    await guide.getByRole("combobox", { name: "확인할 원문 칸" }).selectOption({ label: "4행 물품명 · 보류" });
+    await guide.getByRole("button", { name: "보류 해제 후 다시 확인" }).tap();
+    await expect(guide).toHaveAttribute("data-held", "0");
+    await expect(guide).toHaveAttribute("data-pending", "3");
+    if (!await batch.evaluate(e => (e as HTMLDetailsElement).open)) await summary.tap();
+    await expect(entries).toHaveText(labels);
+    await expect(batch.locator("canvas")).toHaveCount(3);
+    await confirm.tap();
+    await expect(page.locator("#si-receipt-heading")).toBeFocused();
     await expect(guide).toHaveAttribute("data-pending", "0");
     await expect(ordinals).toHaveText(printed);
     await expect(positions).toHaveText(pageRows);
@@ -471,6 +515,7 @@ test.describe("receiving from the purchasing menu", () => {
     const checked = new Set<number>();
     for (let i = 0; i < 6 && await guide.getAttribute("data-pending") !== "0"; i++) {
       const pair = guide.locator(".si-ocr-pair");
+      if (!await pair.isVisible()) await guide.locator(".si-ocr-batch[open] summary").click();
       await expect(pair.getByRole("figure")).toBeVisible();
       const index = Number((await pair.innerText()).match(/^(\d+)행 물품명/u)![1]) - 1;
       expect(checked.has(index)).toBe(false);

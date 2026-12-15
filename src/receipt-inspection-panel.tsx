@@ -21,7 +21,10 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const { targets, notices, needTable, count } = report;
   const [cache, setCache] = useState<Record<string, ReadState>>({});
   const [forced, setForced] = useState(false);
-  const [expandedGroup, setExpandedGroup] = useState("");
+  const [groupView, setGroupView] = useState<{ id: string; open: boolean }>();
+  const guide = useRef<HTMLElement>(null);
+  const pair = useRef<HTMLDivElement>(null);
+  const batch = useRef<HTMLDetailsElement>(null);
   const [previews, setPreviews] = useState(new Set<string>());
   const previewReady = useCallback((key: string, ready: boolean) => {
     setPreviews(previous => {
@@ -41,14 +44,16 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     if (!request) return;
     select(request.id);
     setShowChecks(true);
-    const frame = requestAnimationFrame(() => document.getElementById("si-receipt-probes")?.focus());
+    const frame = requestAnimationFrame(() => {
+      const element = pair.current ?? guide.current;
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ block: "center" });
+    });
     return () => cancelAnimationFrame(frame);
   }, [request]);
   const controller = useRef<AbortController | null>(null);
   const active = targets.filter(t => !t.held);
   const held = targets.filter(t => t.held);
-  const sorted = [...active, ...held];
-  const target = sorted.find(t => t.id === selected) ?? sorted[0];
   const eligible = active.filter(t => t.region && !t.fixed && !t.ambiguous && !t.pdfReads);
   const lookup = (item: ReviewTarget): ReadState | undefined => item.pdfReads
     ? { stamp: item.stamp, result: { id: item.id, reads: item.pdfReads } }
@@ -78,28 +83,57 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     }, abort.signal).then(finish, () => finish([]));
     return () => { abort.abort(); };
   }, [read, file, requestKey]);
-  const result = target && lookup(target);
-  const headingReads = target?.heading && result?.result?.id === target.id ? result.result.reads : [];
-  const headingAgrees = headingReads.length === 2 && new Set(headingReads.map(r => r.mode)).size === 2 &&
-    headingReads.every(r => r.clear && inventoryEvidenceColumn(r.raw) === target.field);
-  const { candidates } = target ? probeChoices(target, result?.result) : { candidates: [] };
   const group: Decision[] = active.flatMap(item => {
     const reading = lookup(item)?.result;
     const choice = probeChoices(item, reading);
     return choice.unanimous && item.region ? [{ target: item, reading, action: "choose" as const, value: choice.candidates[0].value }] : [];
   }).slice(0, receiptProbeLimit);
   const groupId = JSON.stringify(group.map(d => d.target.stamp));
-  const groupReady = expandedGroup === groupId && group.every(d => previews.has("batch/" + d.target.stamp));
+  // Only pre-open a short comparison of unchanged PDF titles. Every crop still
+  // has to load and the reviewer must explicitly agree before any decision.
+  const brief = group.length >= 2 && group.length <= 3 && active.length <= receiptProbeLimit &&
+    !held.length && active.every(t => t.field === "name" && t.pdfReads && t.region && !t.fixed) &&
+    group.every(d => d.value === d.target.value);
+  const groupOpen = groupView?.id === groupId ? groupView.open : brief;
+  const groupReady = groupOpen && group.every(d => previews.has("batch/" + d.target.stamp));
+  const sorted = brief && groupOpen
+    ? [...active.filter(t => !group.some(d => d.target === t)), ...group.map(d => d.target), ...held]
+    : [...active, ...held];
+  const target = sorted.find(t => t.id === selected) ?? sorted[0];
+  const result = target && lookup(target);
+  const headingReads = target?.heading && result?.result?.id === target.id ? result.result.reads : [];
+  const headingAgrees = headingReads.length === 2 && new Set(headingReads.map(r => r.mode)).size === 2 &&
+    headingReads.every(r => r.clear && inventoryEvidenceColumn(r.raw) === target.field);
+  const { candidates } = target ? probeChoices(target, result?.result) : { candidates: [] };
+  const onlyGroup = brief && groupOpen && sorted.length === group.length &&
+    !group.some(d => d.target.id === request?.id);
   const imagePending = !!(target?.region || target?.source) && !previews.has(target.stamp);
   const position = sorted.indexOf(target);
   const unfound = !!target && !result && !target.fixed && !!target.region && !target.ambiguous;
   const reading = !!target && next.includes(target) && waiting;
+  // After an explicit decision the previous control can disappear. Do not
+  // move focus if the file changed or the reviewer already went elsewhere.
+  function focusNextTitle(from?: Element | null) {
+    if (!brief) return;
+    requestAnimationFrame(() => {
+      if (!guide.current?.isConnected || (document.activeElement !== document.body && document.activeElement !== from)) return;
+      const next = pair.current ?? batch.current ?? document.getElementById("si-receipt-heading");
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: next === pair.current ? "center" : "start", inline: "nearest" });
+    });
+  }
+  function confirmGroup() {
+    if (disabled || !groupReady || waiting || !batch.current?.open) return;
+    onDecide(group);
+    focusNextTitle();
+  }
   function decide(action: Decision["action"], value?: string) {
     const next = sorted[position + 1] ?? sorted[0];
     onDecide([{ action, target, value, reading: result?.result }]);
     if (action !== "resume") select(next?.id ?? "");
+    if (action !== "resume") focusNextTitle();
   }
-  return <section id="si-receipt-probes" tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
+  return <section id="si-receipt-probes" ref={guide} tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
     data-issues={count} data-pending={active.length} data-held={held.length}>
     <div className="si-ocr-step">
       {(!names.length || firstFailed) && <span>품목이 보이는 영역을 선택하거나 직접 입력하세요.</span>}
@@ -123,17 +157,20 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
           <button type="button" disabled={disabled} onClick={() => { setForced(true); setPaused(false);
             if (!next.length) setPage(n => n + 1); }}>{waitForTable ? "남은 칸만 먼저 대조" : paused ? "재판독 계속" : "다음 칸 재판독"}</button>}
       </div>
-      {sorted.length > 1 && <nav className="si-ocr-jump" aria-label="확인 항목 이동">
+      {!onlyGroup && sorted.length > 1 && <nav className="si-ocr-jump" aria-label="확인 항목 이동">
         <button type="button" onClick={() => select(sorted[(position + sorted.length - 1) % sorted.length].id)}>이전</button>
         <select aria-label="확인할 원문 칸" value={target.id} onChange={e => select(e.currentTarget.value)}>
           {sorted.map(item => <option key={item.id} value={item.id}>{label(item)}{item.held ? " · 보류" : ""}</option>)}
         </select>
         <button type="button" onClick={() => select(sorted[(position + 1) % sorted.length].id)}>다음</button>
       </nav>}
-      <div className="si-ocr-pair" key={target.id}>
+      {!onlyGroup && <div className="si-ocr-pair" key={target.id} ref={pair} tabIndex={-1}
+        role="group" aria-label={label(target) + " 원본 대조"}
+        data-pdf-title-review={!disabled && brief}>
         <div>
           <strong>{label(target)}{target.originalNumber ? " · 원문 " + target.originalNumber + "번" : ""}</strong>
-          <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목" : names[target.row] || "물품명 미확인"} · {target.reason}</p>
+          <p>{target.heading ? target.heading.rows.length + "행에 해당하는 제목 · " :
+            target.field === "name" && target.badGlyph ? "" : (names[target.row] || "물품명 미확인") + " · "}{target.reason}</p>
           {(target.region || target.source) && <ReceiptRegionExcerpt file={file} region={(target.region ?? target.source)!} stamp={target.stamp} onReady={previewReady} />}
         </div>
         <div className="si-ocr-choice">
@@ -157,17 +194,21 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
             <button type="button" disabled={disabled} onClick={() => decide("hold")}>후보 제외 · 보류</button>
           </>}
         </div>
-      </div>
-      {group.length > 1 && <details key={groupId} className="si-ocr-batch"
-        onToggle={event => setExpandedGroup(event.currentTarget.open ? groupId : "")}>
-        <summary>같게 읽힌 글자 {group.length}칸 · 원본과 함께 보기</summary>
+      </div>}
+      {group.length > 1 && <details ref={batch} key={groupId} tabIndex={-1} className="si-ocr-batch" data-brief={brief}
+        open={groupOpen} onToggle={event => {
+          if (event.currentTarget !== batch.current || event.currentTarget.open === groupOpen) return;
+          setGroupView({ id: groupId, open: event.currentTarget.open });
+          if (onlyGroup && !event.currentTarget.open) focusNextTitle(event.currentTarget.querySelector("summary"));
+        }}>
+        <summary>같게 읽힌 글자 {group.length}칸 · {onlyGroup ? "한 칸씩 보기" : groupOpen ? "원본 접기" : "원본과 함께 보기"}</summary>
         <ul>{group.map(d => <li key={d.target.id}>
           <span>{label(d.target)} · {d.value}</span>
-          {expandedGroup === groupId && <ReceiptRegionExcerpt file={file} region={d.target.region!}
-            compact stamp={"batch/" + d.target.stamp} onReady={previewReady} />}
+          {groupOpen && <ReceiptRegionExcerpt file={file} region={d.target.region!}
+            compactLabel={brief ? label(d.target) : undefined} stamp={"batch/" + d.target.stamp} onReady={previewReady} />}
         </li>)}</ul>
         <button type="button" disabled={disabled || !groupReady || waiting}
-          onClick={() => onDecide(group)}>일치한 글자 {group.length}칸 함께 확인</button>
+          onClick={confirmGroup}>일치한 글자 {group.length}칸 함께 확인</button>
       </details>}
     </section>}
   </section>;
