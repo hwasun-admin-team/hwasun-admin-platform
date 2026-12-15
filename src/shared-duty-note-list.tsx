@@ -12,14 +12,14 @@ type NoteItem = {
   text: string;
   date: string;
   color: string;
-  kind: "스티커" | "날짜 메모" | "띠 업무" | "점 업무";
+  kind: "스티커" | "임시저장" | "날짜 메모" | "띠 업무" | "점 업무";
   target: Sticker | SharedDuty | string;
 };
 
 export function calendarNotes(stickers: readonly Sticker[], dates: ReadonlyMap<string, string>, tasks: readonly SharedDuty[]) {
   const items: NoteItem[] = [];
   for (const note of stickers) {
-    items.push({ id: note.id, title: "", text: note.text || "이미지 메모", kind: "스티커", color: note.color,
+    items.push({ id: note.id, title: "", text: note.text || "이미지 메모", kind: note.content?.temporary ? "임시저장" : "스티커", color: note.color,
       date: seoulToday(new Date(note.createdAt)), target: note });
   }
   for (const [date, text] of dates) {

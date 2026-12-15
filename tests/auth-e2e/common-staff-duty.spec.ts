@@ -1500,6 +1500,58 @@ test("history isolation preserves records, survives reload and restores the orig
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("calendar note list keeps closed drafts, shows pins and retains input on failed saves", async ({ page }) => {
+  const fixture = sharedDutiesFixture([]);
+  await rolePageRouteService().attach(page);
+  await fixture.attach(page, false);
+  await loginAccessActor(page, "staff");
+  await goTo(page, staffDutyPage);
+  const sticker = page.getByRole("region", { name: "스티커 메모", exact: true });
+  const editor = sticker.getByRole("textbox");
+  const button = (name: string) => sticker.getByRole("button", { name, exact: true });
+  const close = button("임시저장 후 닫기");
+  const list = page.getByRole("dialog", { name: "메모 목록" });
+  await expect(close).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  await button("사이드바 설정 열기").click();
+  await page.getByRole("button", { name: "설정 닫기", exact: true }).click();
+  await button("새 스티커 메모").click();
+  await close.click();
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(0);
+  await list.getByRole("button", { name: "목록 닫기" }).click();
+  await button("새 스티커 메모").click();
+  await editor.fill("작성 중인 메모");
+  await editor.press("Control+a");
+  await button("굵게").click();
+  await page.route(dutiesUrl + "sticker_set_v1", route => route.fulfill({
+    status: 409, json: { code: "40001", message: "Synthetic conflict" },
+  }), { times: 1 });
+  await close.click();
+  await expect(sticker.getByRole("alert")).toContainText("다른 창");
+  await expect(editor).toHaveText("작성 중인 메모");
+  await close.click();
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list.getByRole("article")).toContainText("임시저장");
+  await list.getByRole("button", { name: /사이드바에 고정/ }).click();
+  await list.getByText("작성 중인 메모").click();
+  await expect(editor.locator("b")).toHaveText("작성 중인 메모");
+  await editor.fill("수정된 메모");
+  await close.click();
+  const pinned = page.getByRole("region", { name: "고정한 메모" });
+  await expect(pinned.getByRole("article")).toHaveCount(1);
+  await pinned.getByText("수정된 메모").click();
+  await button("저장").click();
+  await close.click();
+  await expect(pinned).toContainText("수정된 메모");
+  await button("메모 목록").click();
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list.getByText("임시저장")).toHaveCount(0);
+});
+
 test("calendar note list restores rich stickers and supports image preview, download and removal", async ({ page }) => {
   const fixture = sharedDutiesFixture([]);
   await rolePageRouteService().attach(page);
@@ -1509,6 +1561,7 @@ test("calendar note list restores rich stickers and supports image preview, down
   const sticker = page.getByRole("region", { name: "스티커 메모", exact: true });
   const editor = sticker.getByRole("textbox");
   const button = (name: string) => sticker.getByRole("button", { name, exact: true });
+  await button("새 스티커 메모").click();
   await editor.fill("회의 자료");
   await editor.press("Control+a");
   for (const label of ["굵게", "기울임꼴", "밑줄", "취소선", "글머리 기호 전환"]) await button(label).click();
@@ -1521,6 +1574,7 @@ test("calendar note list restores rich stickers and supports image preview, down
   await button("저장").click();
   await expect(button("저장")).toHaveCount(0);
   await page.reload();
+  await button("스티커 메모 열기").click();
   for (const tag of ["b", "i", "u", "strike", "ul li"]) await expect(editor.locator(tag)).toHaveText("회의 자료");
   await button("이미지 1 메뉴").click({button:"right"});
   await button("이미지 보기").click();
@@ -1536,6 +1590,7 @@ test("calendar note list restores rich stickers and supports image preview, down
   await button("저장").click();
   await expect(button("저장")).toHaveCount(0);
   await page.reload();
+  await button("스티커 메모 열기").click();
   await expect(button("이미지 1 메뉴")).toBeVisible();
   await expect(button("이미지 2 메뉴")).toHaveCount(0);
   await expect(editor).toHaveText("회의 자료");
@@ -1620,6 +1675,7 @@ test("calendar day memos persist across browsers and are visible only to their a
     await editor.getByRole("button", { name: "저장", exact: true }).click();
     await expect(editor).toBeHidden();
     const sticky = sidebarMemo.getByRole("textbox");
+    await sidebarMemo.getByRole("button", { name: "새 스티커 메모" }).click();
     await expect(sticky).toHaveText("");
     await expect(sidebarMemo).toHaveAttribute("data-paper", "yellow");
     await sticky.fill("교구 발주");
@@ -1662,6 +1718,8 @@ test("calendar day memos persist across browsers and are visible only to their a
 
     await Promise.all([openAs(mobile, "staff"), openAs(manager, "operator")]);
     await expect(marker(mobile)).toBeVisible();
+    await mobile.getByRole("button", {name: "스티커 메모 열기"}).tap();
+    await manager.getByRole("button", {name: "스티커 메모 열기"}).click();
     await expect(mobile.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveText("교구 발주");
     await expect(manager.getByRole("textbox", { name: "스티커 메모 내용" })).toHaveText("");
     await expect(marker(manager)).toHaveCount(0);
@@ -1675,6 +1733,7 @@ test("calendar day memos persist across browsers and are visible only to their a
     await Promise.all([memoReload, page.reload()]);
     await expect(day).toBeVisible();
     await expect(marker(page)).toHaveCount(0);
+    await sidebarMemo.getByRole("button", {name: "스티커 메모 열기"}).click();
     await expect(sticky).toHaveText("교구 발주");
     await sidebarMemo.getByRole("button", { name: "메모 색상 및 삭제" }).click();
     await sidebarMemo.getByRole("button", { name: "메모 삭제" }).click();

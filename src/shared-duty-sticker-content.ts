@@ -1,7 +1,7 @@
 // Persist only the text and permitted formatting nodes, never HTML or element attributes.
 const tags = new Set(["b", "strong", "i", "em", "u", "s", "strike", "ul", "li", "div", "p", "br"]);
 type Block = string | [string, ...Block[]];
-export type StickerContent = { blocks: Block[]; images: string[] };
+export type StickerContent = { temporary?: boolean; blocks: Block[]; images: string[] };
 
 function validBlock(value: unknown, depth: number): boolean {
   return typeof value === "string" || (depth < 32 && Array.isArray(value) && tags.has(value[0])
@@ -10,7 +10,8 @@ function validBlock(value: unknown, depth: number): boolean {
 
 export function validContent(value: unknown): value is StickerContent {
   const data = value as Partial<StickerContent> | null;
-  return !!data && Array.isArray(data.blocks) && data.blocks.every(block => validBlock(block, 0)) &&
+  return !!data && (data.temporary === undefined || typeof data.temporary === "boolean") &&
+    Array.isArray(data.blocks) && data.blocks.every(block => validBlock(block, 0)) &&
     Array.isArray(data.images) && data.images.length <= 4 && data.images.every(url =>
       typeof url === "string" && url.length <= 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(url));
 }

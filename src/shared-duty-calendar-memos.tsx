@@ -120,6 +120,7 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
     if (error?.code === "40001") throw new Error("다른 창에서 변경됐습니다. 내용을 복사한 뒤 새로고침해 주세요.");
     if (error || data?.id !== draft.id || (remove ? data.deleted !== true :
       !isSticker(data) || data.text !== draft.text || data.color !== draft.color ||
+      data.content?.temporary !== draft.content?.temporary ||
       JSON.stringify(data.content?.blocks) !== JSON.stringify(draft.content?.blocks) ||
       JSON.stringify(data.content?.images) !== JSON.stringify(draft.content?.images))) throw new Error(badResponse);
     const saved: Sticker | null = remove ? null : data;
