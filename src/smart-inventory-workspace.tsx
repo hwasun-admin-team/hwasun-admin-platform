@@ -81,7 +81,7 @@ import { InventoryShortageWorkspace } from "./inventory-shortage-workspace";
 import { inventorySheetColumns, InventorySheetColumnToggle } from "./inventory-sheet-columns";
 import { StockSheetCells, StockSheetHeadings } from "./inventory-stock-sheet";
 import { InventoryQuarterlyWorkspace } from "./inventory-quarterly-workspace";
-import { IntakeSteps, ReceiptExpiryDate, ReceiptPostingSummary, receiptReviewTotal, unprintedUnitRows, type IntakeStage } from "./inventory-intake-flow";
+import { IntakeSteps, ReceiptExpiryDate, ReceiptPostingSummary, actualReceiptFieldId, receiptReviewTotal, unprintedUnitRows, type IntakeStage } from "./inventory-intake-flow";
 
 type SmartState = {
   phase: "disconnected" | "loading" | "ready" | "denied" | "unavailable";
@@ -3616,6 +3616,13 @@ function ReceivedStockLink({ w, labels }: { w: SmartInventoryWorkspace; labels: 
   </div>;
 }
 
+function focusReceiptField(field: HTMLElement | null) {
+  if (!field || field.matches(":disabled")) return;
+  field.closest("details")?.setAttribute("open", "");
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
 function ReceivePanel({ w, s, orderPicker }: { w: SmartInventoryWorkspace; s: InventorySnapshot; orderPicker: ReactNode }) {
   const current = w.ui.intakeStage;
   const active = w.ui.documents.find(row => row.id === w.ui.activeDocumentId);
@@ -3797,30 +3804,37 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
   });
   const blockingIssue = !w.activeDocumentSaved() && (receiveHasInput(r) || activeDocument)
     ? reviewIssues.find(issue => issue.field === "name") ?? reviewIssues[0] : undefined;
-  // Keep a shortcut to the next empty stock cell even when entry can wait until confirmation.
-  const firstIssue = blockingIssue ?? (stage === "review" && !w.activeDocumentSaved() ? issues[0] : undefined);
+  // A missing quantity or unit may wait until confirmation. Keep its destination
+  // available there, even when there are no issues blocking the review step.
+  const firstIssue = blockingIssue ?? (stage !== "upload" && !w.activeDocumentSaved() ? issues[0] : undefined);
+  const actualField = stage === "confirm" && firstIssue?.row != null &&
+    (firstIssue.field === "quantity" || firstIssue.field === "unit" && !r.lines[firstIssue.row].itemId)
+    ? { id: actualReceiptFieldId(r.lines[firstIssue.row].key, firstIssue.field),
+        label: firstIssue.field === "quantity" ? "실수령 수량" : "실수령 단위",
+        note: r.lines[firstIssue.row][firstIssue.field].trim() ? firstIssue.message :
+          firstIssue.field === "quantity" ? "실수령 수량이 비어 있습니다." : "실수령 단위가 비어 있습니다." }
+    : null;
   const issueTarget = firstIssue?.message === gptReviewMessage ? "si-gpt-reviewed" : firstIssue?.row != null
     ? firstIssue.field === "lines" ? "si-receipt-probes" : "si-line-" + r.lines[firstIssue.row].key + "-" + (firstIssue.field === "date" ? "acquisitionDate" : firstIssue.field)
     : "oi-purchase-" + firstIssue?.field;
   const sourceCheckId = firstIssue?.row != null && firstIssue.field === "spec" && !r.lines[firstIssue.row].spec.trim()
     ? commonSpecs && stage === "review" ? "si-common-unprinted" : "si-not-printed-" + r.lines[firstIssue.row].key : undefined;
   const issueFocus = () => {
+    if (!metadataCurrent() || w.ui.intakeStage !== "review") return;
+    const focus = () => {
+      if (metadataCurrent() && w.ui.intakeStage === "review")
+        focusReceiptField(document.getElementById(sourceCheckId ?? issueTarget));
+    };
     if (sourceCheckId && !document.getElementById(sourceCheckId) && firstIssue?.row != null) {
       const alert = document.getElementById("si-line-" + r.lines[firstIssue.row].key + "-warning");
       if (alert?.getAttribute("aria-expanded") !== "true") alert?.click();
-      requestAnimationFrame(() => document.getElementById(sourceCheckId)?.focus());
+      requestAnimationFrame(focus);
       return;
     }
     if (firstIssue?.field === "lines" && firstIssue.row != null) {
       const target = inspection?.targets.find(t => t.row === firstIssue.row);
       if (target) { setProbeRequest({ id: target.id }); return; }
     }
-    const focus = () => {
-      const field = document.getElementById(sourceCheckId ?? issueTarget);
-      const details = field?.closest("details");
-      if (details) details.open = true;
-      field?.focus();
-    };
     if (document.getElementById(sourceCheckId ?? issueTarget) || firstIssue?.row == null) focus();
     else {
       if (firstIssue.field === "category" || firstIssue.field === "location") document.getElementById("si-receipt-columns")?.click();
@@ -3955,7 +3969,7 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
     (stage === "upload" && w.ui.pendingEvidenceOrderId ? "이 발주에 연결할 증빙 파일을 먼저 추가하세요." : "") ||
     (stage === "upload" && !r.lines.some(line => line.name.trim() || line.evidence) &&
       activeDocument?.status !== "ready" && activeDocument?.status !== "error" && activeDocument?.status !== "saved" ? missingItems : "");
-  const confirmBlocked = w.evidenceBlockReason() ||
+  const pendingReviewAction = w.evidenceBlockReason() ||
     (r.gptSummary && !activeDocument?.gptApplied && !w.activeDocumentSaved() ? "입고 확정 전에 검수표에 원본을 연결하세요." : "") ||
     ((activeDocument ? activeDocument.gptInput : d.unboundGptInput)?.trim() ? "GPT 결과를 검수표에 적용하거나 입력만 지워 주세요." : "") ||
     (pendingOrder ? "검수표에서 발주 연결 여부를 선택하세요." :
@@ -3963,8 +3977,9 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
       scanning ? "현재 품목 영역을 검수표에 반영하거나 닫아 주세요." :
       pendingSource ? "원문 표의 변경을 검수표에 적용하거나 제외하세요." :
       activeDocument?.regionResult ? "영역 판독 결과를 검수표에 반영하거나 닫아 주세요." :
-      activeDocument?.pendingCells?.length ? "미반영 판독값을 검수표에 반영하거나 제외하세요." :
-      blockingIssue ? `${blockingIssue.row == null ? "" : `${blockingIssue.row + 1}행 · `}${blockingIssue.message}` : "");
+      activeDocument?.pendingCells?.length ? "미반영 판독값을 검수표에 반영하거나 제외하세요." : "");
+  const confirmBlocked = pendingReviewAction ||
+    (blockingIssue ? `${blockingIssue.row == null ? "" : `${blockingIssue.row + 1}행 · `}${blockingIssue.message}` : "");
   const blockStage = (target: IntakeStage) => target === stage ? "" :
     target === "upload" ? w.evidenceBlockReason(true) :
     target === "review" ? reviewBlocked :
@@ -4111,18 +4126,26 @@ function ReceiptDraftPanel({ w, s, stage, setStage, orderPicker }: {
         <p>검수표에 적용하지 않은 원문 표 변경이 있습니다. 원문 표에서 선택한 품목을 적용하세요.</p>
         <button type="button" onClick={() => w.change(() => { for (const group of grid.groups) group.pending = false; })}>변경 제외하고 현재 검수표 사용</button>
       </div>}
-      {stage === "review" && confirmBlocked && <span className="si-block-reason si-review-next" role="status">{confirmBlocked}</span>}
+      {stage === "review" && confirmBlocked && <div className="si-block-reason si-review-next">
+        <span role="status">{confirmBlocked}</span>
+        {!pendingReviewAction && blockingIssue && <button type="button" disabled={locked}
+          onClick={issueFocus}>{blockingIssue.row == null ? "확인 위치로" : (blockingIssue.row + 1) + "행 확인 위치로"}</button>}
+      </div>}
       {stage === "review" ? <button type="button" className="si-primary" disabled={!!confirmBlocked}
         onClick={() => openStage("confirm")}>입고 확정 단계로</button> : <>
-        {stage === "confirm" && firstIssue && <p role="status">
-          {firstIssue.row != null && `${firstIssue.row + 1}행 · `}{firstIssue.message}{" "}
-          <button type="button" onClick={() => setStage("review")}>품목 검수로</button>
-        </p>}
         <label className="admin-check-action"><input id="oi-purchase-confirm" type="checkbox" checked={r.confirmed} disabled={!!issues.length}
           onChange={e => { r.confirmed = e.target.checked; w.notify(); }} />실제로 받은 물품명·수량·단위와 입력한 금액을 확인했습니다.</label>
         {w.canWrite() && <ProductLabelOption w={w} id="si-receive-product-option" />}
         {!w.canReceive() && <p>입고를 확정하려면 입고 권한이 필요합니다.</p>}
         {d.file && <small>{w.canWrite() && w.options.canUploadEvidence?.() !== false && w.options.uploadEvidence ? "확정 시 원본을 보호 보관함에 연결합니다." : "현재 계정에서는 원본 공동 보관 없이 확인한 항목만 등록합니다."}</small>}
+        {stage === "confirm" && firstIssue && <div className="si-review-next">
+          <span role="status">{firstIssue.row != null && `${firstIssue.row + 1}행 · `}{actualField?.note ?? firstIssue.message}</span>
+          {actualField ? <button type="button" aria-controls={actualField.id} disabled={locked} onClick={() => {
+            if (!metadataCurrent() || w.ui.intakeStage !== "confirm") return;
+            focusReceiptField(document.getElementById(actualField.id));
+          }}>{actualField.label} 입력칸으로</button> :
+            <button type="button" onClick={() => setStage("review")}>품목 검수로</button>}
+        </div>}
         <div className="si-actions" role="group" aria-label="검수한 물품 입고 확정" aria-busy={w.viewState().busy || undefined}>
           {w.viewState().busy && <span role="status">입고 저장 중…</span>}
           {w.canWrite() || !w.canReceive() ? <>

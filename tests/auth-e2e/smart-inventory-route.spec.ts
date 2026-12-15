@@ -2375,3 +2375,133 @@ test("물품 대장에서 선택한 여러 물품을 QR 없이 배부하고 같�
   expect((await cameraState(page)).attempts).toBe(0);
   expectNoUnexpected(api);
 });
+
+for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1366, 768]]) {
+  test("긴 검수표 하단에서 보류 칸과 실수령 정보로 이동하고 포장 수는 그대로 둔다 " + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    const api = await mockInventory(page);
+    await openInventoryHome(page);
+    await page.locator("#si-tab-receive").click();
+    const csv = [
+      "물품명,규격,단위,수량,단가,거래처,취득일,분류",
+      ...Array.from("가나다라마바사아자차").map(letter =>
+        "합성 문구 " + letter + ",파랑,개,2,500,합성 상점,2031-04-09,사무용품"),
+      '합성 복사용지,"5,000매/BOX",,2,3000,합성 상점,2031-04-09,사무용품',
+      "합성 노트,노랑,,2,500,합성 상점,2031-04-09,사무용품",
+      '합성 인화지,"5,000매/BOX",매,2,3000,합성 상점,2031-04-09,사무용품',
+    ].join("\n");
+    const file = { name: "합성-수량단위.csv", mimeType: "text/csv", buffer: Buffer.from(csv) };
+    const archive = width === 390 ? await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at) : null;
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await chooser).setFiles(file);
+    const rows = page.locator(".si-receipt-line");
+    await expect(rows).toHaveCount(13);
+    const unit = rows.nth(12).getByLabel("단위", { exact: true });
+    const missing = rows.nth(10).getByLabel("단위", { exact: true });
+    await expect(unit).toHaveValue("매");
+    await expect(missing).toHaveValue("");
+    await expect(rows.nth(11).getByLabel("단위", { exact: true })).toHaveValue("개");
+    const qty = rows.nth(2).getByLabel("수량", { exact: true });
+    await qty.fill("");
+    const footer = page.locator(".si-confirm-block");
+    const next = footer.getByRole("button", { name: "입고 확정 단계로" });
+    await expect(next).toBeDisabled();
+    await next.evaluate(el => el.scrollIntoView({ block: "center" }));
+    const jump = footer.getByRole("button", { name: "13행 확인 위치로", exact: true });
+    await expect(footer).toContainText("포장 BOX / 원문 매");
+    await expectUncovered(jump);
+    await page.screenshot({ path: info.outputPath("review-shortcut.png") });
+    if (width > 640) await jump.press("Enter");
+    else await jump.click();
+    await expect(unit).toBeFocused();
+    await expectUncovered(unit);
+    await expect(unit).toHaveValue("매");
+    await expect(qty).toHaveValue("");
+    const usePack = rows.last().getByRole("button", { name: "13행 규격의 BOX 선택" });
+    await expect(rows.last().getByRole("button", { name: "13행 매 유지" })).toBeVisible();
+    await expect(rows.nth(11).getByRole("button", { name: /규격의/ })).toHaveCount(0);
+    await expectUncovered(usePack);
+    await page.screenshot({ path: info.outputPath("unit-choice.png") });
+    const keepPrinted = width === 390;
+    if (keepPrinted) await rows.last().getByRole("button", { name: "13행 매 유지" }).click();
+    else await usePack.click();
+    await expect(unit).toHaveValue(keepPrinted ? "매" : "BOX");
+    await expect(rows.last().getByLabel("수량", { exact: true })).toHaveValue("2");
+    await expect(missing).toHaveValue("");
+    await expect(jump).toHaveCount(0);
+    await goToReceiptConfirmation(page);
+
+    const reviewed = page.locator("#oi-purchase-confirm");
+    const post = footer.getByRole("button", { name: "라벨 없이 입고 확정", exact: true });
+    await expect(reviewed).toBeDisabled();
+    await expect(post).toBeDisabled();
+    await post.evaluate(el => el.scrollIntoView({ block: "center" }));
+    const quantityJump = footer.getByRole("button", { name: "실수령 수량 입력칸으로" });
+    await expect(footer.getByRole("status")).toContainText("3행");
+    await expectUncovered(quantityJump);
+    await page.screenshot({ path: info.outputPath("confirm-shortcut.png") });
+    await quantityJump.click();
+    const actual = page.getByLabel("3행 실수령 수량", { exact: true });
+    await expect(actual).toBeFocused();
+    await expectUncovered(actual);
+    await page.getByRole("button", { name: "3행 실제 수량 1 늘리기", exact: true }).click();
+    await expect(actual).toHaveValue("1");
+    await expect(reviewed).toBeDisabled();
+
+    const unitJump = footer.getByRole("button", { name: "실수령 단위 입력칸으로" });
+    await expect(footer.getByRole("status")).toContainText("11행");
+    await unitJump.click();
+    const actualUnit = page.getByLabel("11행 실수령 단위", { exact: true });
+    await expect(actualUnit).toBeFocused();
+    await expectUncovered(actualUnit);
+    await expect(actualUnit).toHaveValue("");
+    const picks = page.getByRole("group", { name: "11행 실제 단위 선택" });
+    const box = picks.getByRole("button", { name: "BOX", exact: true });
+    await expect(box).toHaveAttribute("aria-pressed", "false");
+    await page.screenshot({ path: info.outputPath("actual-unit.png") });
+    await box.click();
+    await expect(box).toHaveAttribute("aria-pressed", "true");
+    await expect(actualUnit).toHaveValue("BOX");
+    await expect(unitJump).toHaveCount(0);
+    const summary = page.getByRole("region", { name: "실수령 물품 요약표" });
+    for (const name of ["합성 복사용지", "합성 인화지"]) {
+      const row = summary.getByRole("row").filter({ hasText: name });
+      await expect(row.getByRole("cell", { name: "5,000매/BOX", exact: true })).toBeVisible();
+      const received = keepPrinted && name === "합성 인화지" ? "2 매" : "2 BOX";
+      await expect(row.getByRole("cell", { name: received, exact: true })).toBeVisible();
+    }
+    await expect(summary.getByRole("row").filter({ hasText: "합성 노트" })).toContainText("기본 단위");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(reviewed).toBeEnabled();
+    await expect(reviewed).not.toBeChecked();
+    await expect(post).toBeDisabled();
+    expect(api.attempts).toHaveLength(0);
+    if (archive) {
+      expect(archive.steps).toEqual([]);
+      await reviewed.check();
+      await post.dblclick();
+      const ledger = page.locator("#si-saved-ledger");
+      await expect(ledger).toBeVisible();
+      expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+      expect(api.attempts).toHaveLength(1);
+      const { command } = api.attempts[0];
+      if (command.type !== "receive") throw Error("Expected one receipt");
+      expect(command.evidenceId).toBe(archive.itemId);
+      expect(command.lines).toHaveLength(13);
+      expect(command.lines[2].quantity).toBe(1);
+      expect(command.lines[10]).toMatchObject({ quantity: 2, item: { unit: "BOX", spec: "5,000매/BOX" } });
+      expect(command.lines[11]).toMatchObject({ quantity: 2, item: { unit: "개" } });
+      expect(command.lines[12]).toMatchObject({ quantity: 2, item: { unit: "매", spec: "5,000매/BOX" } });
+      const single = command.lines[12].itemId;
+      await page.getByLabel("대장에서 확인할 입고 물품").selectOption(single);
+      await ledger.click();
+      const row = page.locator('#si-panel-stock tbody[data-item-id="' + single + '"]');
+      await expect(row.locator(".si-stock-item > summary")).toBeFocused();
+      await expect(row.locator(".si-stock-item-qty")).toContainText(/2\s*매/);
+      await page.screenshot({ path: info.outputPath("matched-ledger.png") });
+      expect(api.attempts).toHaveLength(1);
+    }
+    expectNoUnexpected(api);
+  });
+}
