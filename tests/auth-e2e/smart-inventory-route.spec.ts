@@ -756,6 +756,91 @@ function expectNoUnexpected(api: Awaited<ReturnType<typeof mockInventory>>) {
   expect(api.documents.portal.operationsReads).toEqual([]);
 }
 
+for (const width of [1366, 360]) {
+  test("합성 로그인에서 PDF 판독 후 검수·입고 한 건만 대장에 반영 " + width, async ({ page, context }, info) => {
+    test.setTimeout(95_000);
+    const { mockPdfService, plainRow, reading, scanFixture, probePdf } = await import("../document-support/receipt-pdf-fixture");
+    const api = await mockInventory(page);
+    const file = await scanFixture([plainRow]);
+    const service = await mockPdfService(page, file, reading(plainRow));
+    const archive = await mockReceiptArchive(page, file, educationOrigin, projects.first, actors.a, at);
+    // Inject just the test adapter at the loopback Vite composition root. The application
+    // has no URL parameter, local storage switch or production reader configuration.
+    await page.route(/^http:\/\/127\.0\.0\.1:\d+\/src\/main\.ts(?:\?.*)?$/, async route => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      const body = await response.text();
+      const workspace = /new SmartInventoryWorkspace\(operations,\s*\{/;
+      expect(body).toMatch(workspace);
+      await route.fulfill({ response, body:
+        'import { syntheticReader } from "/tests/document-support/receipt-browser-reader.ts";\n' +
+        body.replace(workspace, match => match + "receiptPdfReader: syntheticReader(),") });
+    });
+    await page.setViewportSize({ width, height: width > 400 ? 768 : 740 });
+    await openInventory(page, false);
+    await page.locator("#si-tab-receive").click();
+    const choose = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "문서 파일 선택", exact: true }).click();
+    await (await choose).setFiles(file);
+    const assist = page.locator("#si-gpt-request-open");
+    await expect(assist).toBeEnabled({ timeout: 65_000 });
+    await expect(page.locator(".si-pdf-action")).toContainText("합성 시험");
+    await expect(page.locator(".si-pdf-action")).toContainText(file.name);
+    expect(service.count).toBe(0);
+    expect(archive.steps).toEqual([]);
+    await assist.click();
+    await expect(page.locator(".si-receipt-line")).toHaveCount(1, { timeout: 65_000 });
+    await expect(page.locator(".si-read-status")).toContainText("모의 판독 결과");
+    await expect(page.locator(".si-gpt-notices")).toContainText("1쪽 1행");
+    const warning = page.locator(".si-gpt-notices");
+    await expect(warning).toBeFocused();
+    await expect(warning).toBeInViewport();
+    const row = page.locator(".si-receipt-line");
+    await expect(row).toContainText("모의 판독 수량 확인 필요");
+    await expect(row).not.toContainText("GPT");
+    const unit = row.getByLabel("단위", { exact: true });
+    // Real local OCR on this deliberately misaligned raster shifts the amount into
+    // the unit column. Keep discrepancies empty until reviewed against the scan.
+    await expect(unit).toHaveValue("");
+    await expect(row).toContainText("단위 확인 필요");
+    await expect(row.getByLabel("수량", { exact: true })).toHaveValue("");
+    await expect(row.getByLabel("단가(선택)", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+    expect(service.count).toBe(1);
+    expect(context.pages()).toHaveLength(1);
+    expect(await probePdf(page)).toMatchObject({ clicks: 1, clipboard: 0, pastes: 0, fileChoices: 1 });
+    expect(api.attempts).toEqual([]);
+    await page.screenshot({ path: info.outputPath("review-" + width + ".png") });
+    await row.getByLabel("수량", { exact: true }).fill("2");
+    await row.getByLabel("단가(선택)", { exact: true }).fill("3000");
+    await unit.fill("개");
+    await page.locator("#si-gpt-reviewed").check();
+    await goToReceiptConfirmation(page);
+    const receive = page.getByRole("button", { name: "라벨 없이 입고 확정", exact: true });
+    await expect(receive).toBeDisabled();
+    await page.locator("#oi-purchase-confirm").check();
+    expect(api.attempts).toEqual([]);
+    expect(archive.steps).toEqual([]);
+    await receive.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect.poll(() => api.attempts.map(w => w.command.type)).toEqual(["receive"]);
+    await expect(page.locator("#oi-purchase-confirm")).toHaveCount(0);
+    await page.locator("#si-saved-ledger").click();
+    const command = api.attempts[0].command;
+    if (command.type !== "receive") throw Error("No receipt");
+    const saved = page.locator('#si-panel-stock tbody[data-item-id="' + command.lines[0].itemId + '"]');
+    await expect(saved).toContainText("합성 색연필");
+    await expect(saved.locator(".si-stock-item-qty")).toContainText(/2\s*개/);
+    await expect(saved.locator(".si-stock-item > summary")).toBeFocused();
+    expect(service.count).toBe(1);
+    expect(context.pages()).toHaveLength(1);
+    expect(await probePdf(page)).toMatchObject({ clicks: 1, clipboard: 0, pastes: 0, fileChoices: 1 });
+    expect(archive.steps).toEqual(["prepare", "upload", "commit"]);
+    expect(api.attempts.map(w => w.command)).toMatchObject([{ type: "receive", evidenceId: archive.itemId, lines: [
+      { quantity: 2, item: { name: "합성 색연필", unit: "개" } },
+    ] }]);
+    expectNoUnexpected(api);
+  });
+}
+
 // Only the initial local file read fails. On retry the same File goes through the
 // application's PDF extractor. The repository and the receipt archive are synthetic.
 // Hold only the local reader, leaving the preview, file hash and storage untouched.

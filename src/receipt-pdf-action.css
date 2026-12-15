@@ -1,0 +1,25 @@
+.smart-inventory .si-pdf-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+  align-items: center;
+  padding: .8rem;
+  margin-block: .55rem;
+  border: 1px solid #bbd5ca;
+  background: #f5faf7;
+  border-radius: .65rem;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+.smart-inventory .si-pdf-action > div { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.smart-inventory .si-pdf-action strong { font-size: .95rem; }
+.smart-inventory .si-pdf-action p { margin: .15rem 0 0; font-size: .88rem; line-height: 1.55; color: var(--si-muted); }
+.smart-inventory .si-pdf-action > p { flex: 1 0 100%; }
+.smart-inventory .si-pdf-action button { min-width: 8rem; }
+.smart-inventory .si-pdf-action p[role=alert] { color: var(--si-red); }
+.smart-inventory .si-pdf-action button, .smart-inventory .si-check-unit { min-height: 44px; }
+@container (max-width: 32rem) {
+  .smart-inventory .si-pdf-action button { width: 100%; }
+}
