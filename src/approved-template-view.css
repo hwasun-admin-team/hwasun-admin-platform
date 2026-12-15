@@ -1,0 +1,23 @@
+.template-controls { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(160px, 36%) auto; gap: 10px; align-items: center; }
+.admin-app .template-controls input { width: 100%; min-height: 44px; min-width: 0; font-size: 16px; }
+[data-template-shelf] [role=status] { margin: 0; padding: 4px 0; color: #405d65; }
+[data-template-list] ul { margin: 6px 0 0; padding: 0; list-style: none; }
+[data-template-list] li { padding: 14px 0; border-top: 1px solid var(--admin-line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; }
+[data-template-list] h3 { margin: 2px 0 4px; line-height: 1.5; color: var(--admin-ink); font-size: 17px; word-break: keep-all; overflow-wrap: anywhere; }
+[data-template-list] p { color: #465e69; margin: 0; }
+[data-template-list] .template-kind { font-size: 13px; color: var(--admin-teal); font-weight: 650; }
+.admin-app [data-template-shelf] [data-copy-template] { color: #fff; background: var(--admin-teal); border-color: var(--admin-teal); }
+.admin-app [data-template-shelf] [data-copy-template]:hover { background: #174e4e; }
+.admin-app [data-template-shelf] [aria-disabled=true] { cursor: progress; opacity: .8; }
+[data-template-shelf] .workflow-action-footer { padding-top: 14px; border-top: 1px solid var(--admin-line); }
+@media (max-width: 660px) {
+  [data-template-list] li { grid-template-columns: minmax(0, 1fr); }
+  .template-controls { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .template-controls h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-app .template-controls button { padding-inline: 9px; }
+  [data-template-list] li { padding: 9px 0; gap: 6px; }
+  [data-template-list] ul { margin-top: 4px; }
+}
+@media print {
+  [data-template-shelf] { display: none; }
+}

@@ -144,6 +144,9 @@ export function bindAdministrationScreen(root: HTMLElement): void {
       }
       if (title) title.textContent = selected.dataset.adminTab ?? "전체";
       if (panel) panel.setAttribute("aria-labelledby", selected.id);
+      panel?.querySelectorAll<HTMLElement>("[data-workflow-step]").forEach(item => {
+        item.hidden = item.dataset.workflowStep !== selected.dataset.adminTab;
+      });
       if (focus) selected.focus();
     };
     for (const tab of tabs) {

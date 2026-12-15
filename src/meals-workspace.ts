@@ -7,6 +7,10 @@ import {
   parseMealState,
   type MealState,
   type MealTab,
+  type MealDestination,
+  validMealMonth,
+  isMealsArchive,
+  mealFormLabels as labels,
   type MealDay,
 } from "./meals-model";
 import { mealsPDF, readMealsPDFArchive } from "./meals-pdf";
@@ -45,11 +49,6 @@ const esc = (v: unknown) =>
         c
       ]!,
   );
-const labels: Record<MealTab, string> = {
-  applications: "급간식 신청 현황",
-  photos: "월별 급식 사진",
-  menu: "급식 식단표",
-};
 export class MealsWorkspace {
   private root: HTMLElement | null = null;
   private key = "";
@@ -89,6 +88,44 @@ export class MealsWorkspace {
   get hasPendingWork() {
     return this.dirty || this.busy || !!this.saveIntent;
   }
+  get entryMonth() {
+    return this.key === this.context().key ? this.month : seoulToday().slice(0, 7);
+  }
+
+  /** Reuse the existing editor and archive. A shortcut must not replace a draft
+   * or pre-load the contents of a saved record. */
+  async openMonth(month: string, target: MealDestination): Promise<boolean> {
+    const current = this.context();
+    if (!this.root?.isConnected || this.hasPendingWork || !current.scope || this.key !== current.key ||
+        !validMealMonth(month) || (target !== "archive" && !Object.hasOwn(labels, target))) return false;
+    this.switchMonth(month);
+    this.message = "";
+    if (target === "archive") {
+      this.archives = [];
+      await this.list();
+    } else {
+      this.tab = target;
+      this.paint();
+    }
+    if (!this.root?.isConnected || this.key !== current.key || this.context().key !== current.key) return false;
+    const destination = this.root.querySelector<HTMLElement>(target === "archive"
+      ? this.archives.length ? ".ml-archives h2" : ".ml-status"
+      : '[data-ml-tab][aria-pressed="true"]');
+    if (destination) {
+      if (target === "archive") destination.tabIndex = -1;
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+
+  private switchMonth(month: string) {
+    if (month === this.month) return;
+    this.month = month;
+    this.selected = "";
+    this.archives = [];
+    this.message = "";
+  }
   private get state() {
     if (!this.states.has(this.month)) {
       const s = newMealState(this.month);
@@ -106,6 +143,8 @@ export class MealsWorkspace {
     this.states.clear();
     this.unsaved.clear();
     this.archives = [];
+    this.month = seoulToday().slice(0, 7);
+    this.tab = "applications";
     this.selected = "";
     this.key = "";
     this.dirty = false;
@@ -121,7 +160,22 @@ export class MealsWorkspace {
       this.key = c.key;
       return;
     }
-    if (!this.dirty) this.paint();
+    if (this.dirty) return;
+    // A roster refresh may complete just after opening a form or archive.
+    // Keep focus within that same view, without retaining any field values.
+    const active = document.activeElement;
+    const focus = active instanceof HTMLElement && this.root?.contains(active)
+      ? active.matches("[data-ml-tab]") ? '[data-ml-tab][aria-pressed="true"]'
+        : active.matches(".ml-archives h2") ? ".ml-archives h2"
+        : active.matches(".ml-status") ? ".ml-status"
+        : active.id ? "#" + CSS.escape(active.id) : ""
+      : "";
+    this.paint();
+    const target = focus ? this.root?.querySelector<HTMLElement>(focus) : null;
+    if (target) {
+      if (target.matches(".ml-archives h2, .ml-status")) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
   }
   leave() {
     if (this.busy || this.saveIntent) {
@@ -334,14 +388,13 @@ export class MealsWorkspace {
           if (this.busy || this.saveIntent) return;
           this.tab = b.dataset.mlTab as MealTab;
           this.paint();
+          root.querySelector<HTMLButtonElement>('[data-ml-tab][aria-pressed="true"]')?.focus({ preventScroll: true });
         }),
     );
     const month = root.querySelector<HTMLInputElement>("#ml-month")!;
     month.onchange = () => {
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value)) {
-        this.month = month.value;
-        this.selected = "";
-        this.archives = [];
+        this.switchMonth(month.value);
         this.paint();
       }
     };
@@ -746,12 +799,12 @@ export class MealsWorkspace {
         throw Error("로그인과 자료 보관 권한을 확인하세요.");
       const result = await this.repository.list(c.scope);
       if (g !== this.generation) return;
-      this.archives = result.items.filter((i) =>
-        i.metadata.referenceLocation?.startsWith(
-          "meals/v1/" + this.month + "/",
-        ),
+      this.archives = result.items.filter(item =>
+        item.projectId === c.scope?.projectId && isMealsArchive(this.month, item.metadata),
       );
-      this.message = this.archives.length + "개 보관본을 확인했습니다.";
+      this.message = this.archives.length
+        ? this.archives.length + "개 보관본을 확인했습니다."
+        : "선택한 달에 열 수 있는 급간식 보관본이 없습니다. 편집 중인 초안은 그대로입니다.";
     });
   }
   private async load(id: string) {
@@ -781,8 +834,11 @@ export class MealsWorkspace {
         archive.media.length > 100
       )
         throw Error("현재 기관의 급간식 보관본인지 확인하세요.");
-      const s = parseMealState(archive.state),
-        loaded = new Map<string, Media>();
+      const s = parseMealState(archive.state);
+      if (s.month !== this.month || !isMealsArchive(s.month, result.item.metadata) ||
+          result.item.metadata.referenceLocation !== "meals/v1/" + s.month + "/" + archive.tab)
+        throw Error("보관본의 대상 월과 양식이 일치하지 않습니다. 목록을 다시 확인하세요.");
+      const loaded = new Map<string, Media>();
       for (const entry of archive.media) {
         if (
           typeof entry.id !== "string" ||

@@ -1,0 +1,54 @@
+.workflow-entry { min-width: 0; }
+.workflow-entry h1, .workflow-entry h2 { margin: 0; color: var(--admin-ink); }
+.workflow-entry h2 { font-size: 18px; letter-spacing: -.02em; line-height: 1.5; }
+.workflow-entry p, .workflow-step-fields dd { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.workflow-entry .admin-heading { margin-bottom: 15px; }
+.workflow-entry .admin-heading p { margin-block: 4px 0; }
+.workflow-entry .workflow-actions, .workflow-entry .workflow-steps { padding: 18px 20px; margin: 0 0 18px; }
+.workflow-action-heading, .workflow-action-footer, .workflow-instructions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+}
+.admin-app .workflow-entry .workflow-actions { display: block; }
+.workflow-action-heading { justify-content: space-between; margin-bottom: 14px; }
+.admin-app .workflow-action-heading label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; white-space: nowrap; }
+.admin-app .workflow-action-heading input { width: 170px; max-width: 100%; min-height: 44px; min-width: 140px; }
+.workflow-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+.admin-app .workflow-choices :is(button, a) {
+  background: var(--admin-paper); padding: 14px 16px; border: 1px solid #becfc9; border-radius: 10px; text-align: left;
+  display: grid; gap: 4px; min-height: 48px; align-content: center; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+}
+.admin-app .workflow-choices :is(button, a):is(:hover, :focus-visible) { border-color: var(--admin-teal); background: var(--admin-teal-soft); }
+.workflow-choices strong { color: var(--admin-teal); font-size: 16px; line-height: 1.5; }
+.workflow-choices span { font-weight: 400; color: #465f68; font-size: 14px; line-height: 1.45; }
+.workflow-action-footer { margin-top: 12px; }
+.workflow-action-footer p, .workflow-instructions p { margin: 0; color: #475f68; }
+.workflow-entry .workflow-actions [role=status]:empty { display: none; }
+.workflow-actions[aria-busy=true] :is(button, input) { cursor: progress; }
+.admin-app .workflow-entry :is(.admin-button, [role=tab]) { min-height: 44px; }
+.workflow-steps [data-admin-view-title] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.workflow-instructions > span { font-size: 13px; font-weight: 650; color: #80540c; background: #fff3d7; padding: 4px 8px; border-radius: 5px; }
+.workflow-instructions p { width: 100%; }
+.workflow-entry .admin-status-tabs { margin: 14px 0 8px; display: flex; flex-wrap: wrap; gap: 5px; }
+.workflow-step-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; margin: 0; }
+.workflow-step-fields div { padding: 10px 0; min-width: 0; border-top: 1px solid var(--admin-line); }
+.workflow-step-fields dt { font-size: 14px; font-weight: 700; color: var(--admin-ink); }
+.workflow-step-fields dd { margin: 4px 0 0; }
+.workflow-entry :is(a, button, [tabindex], input, select):focus-visible { outline: 3px solid #235b74; outline-offset: 2px; }
+.workflow-entry :is(button, a, input) { scroll-margin-block: 104px; }
+@media (max-width: 720px) {
+  .workflow-entry .workflow-actions, .workflow-entry .workflow-steps { padding: 14px; }
+  .workflow-step-fields { grid-template-columns: 1fr; }
+  .workflow-entry .admin-heading { margin-bottom: 10px; }
+  .workflow-entry .admin-heading h1 { font-size: 22px; margin-top: 0; }
+  .workflow-entry .admin-heading p { font-size: 13px; }
+  .workflow-action-heading { margin-bottom: 10px; }
+  .workflow-action-heading label { width: 100%; }
+  .admin-app .workflow-action-heading input { flex: 1; width: 150px; }
+  form[data-open-meals] .workflow-action-heading h2,
+  form[data-open-meals] .workflow-choices span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-app form[data-open-meals] .workflow-choices button { min-height: 44px; padding-block: 8px; }
+  form[data-open-meals] .workflow-choices strong { font-size: 15px; }
+  .workflow-choices { gap: 8px; }
+  .admin-app .workflow-choices :is(button, a) { padding: 10px 12px; }
+  .workflow-entry .admin-status-tabs [role=tab] { white-space: normal; }
+}

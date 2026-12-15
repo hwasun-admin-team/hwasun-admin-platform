@@ -27,6 +27,13 @@
 .ml-tabs {
   margin: 0.6rem 0;
 }
+.ml-tabs button, .ml-archives h2, .ml-status {
+  scroll-margin-block: 114px 88px;
+}
+.ml-tabs button:focus-visible, .ml-archives h2:focus-visible, .ml-status:focus-visible {
+  outline: 3px solid #235b74;
+  outline-offset: 2px;
+}
 .ml-tabs [aria-pressed="true"] {
   background: #176c5b;
   color: white;

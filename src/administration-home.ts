@@ -4,23 +4,9 @@ import { timetableRooms } from "./operations-timetable";
 import { compareEducationPrograms } from "./education-order";
 import type { OpsSnapshot } from "./operations-types";
 import { seoulToday } from "./directory-presentation";
-import { calendarDays, eventsInMonth, eventsOn, LocalScheduleRepository } from "./academic-schedule";
-import { academicScheduleSeed } from "./academic-schedule-seed";
 import { educationProgramTitle } from "./education-order";
+import { upcomingEventsCard } from "./shared-academic-events-view";
 
-function monthPreview(today: string) {
-  const [year, month] = today.split("-").map(Number);
-  try {
-    const data = new LocalScheduleRepository(window.localStorage).load(academicScheduleSeed);
-    const events = eventsInMonth(data.events, year, month);
-    const cells = calendarDays(year, month).map(day => day
-      ? `<span ${day === today ? 'aria-current="date"' : ""} title="${escape(eventsOn(events, day).map(event => event.text).join(" · "))}">${Number(day.slice(-2))}${eventsOn(events, day).length ? '<b aria-label="일정 있음">•</b>' : ""}</span>`
-      : "<span></span>").join("");
-    return `<div class="admin-mini-month" aria-label="${year}년 ${month}월 달력">${["일","월","화","수","목","금","토"].map(day => `<strong>${day}</strong>`).join("")}${cells}</div><ul class="admin-mini-events">${events.slice(0, 5).map(event => `<li>${escape(event.start.slice(5))} · ${escape(event.text)}</li>`).join("") || "<li>등록된 월중행사가 없습니다.</li>"}</ul>`;
-  } catch {
-    return "<p>월중행사표를 불러오지 못했습니다.</p>";
-  }
-}
 /**
  * Administration home layouts.
  *
@@ -40,6 +26,7 @@ type DashboardContext = {
   connected: boolean;
   authenticated: boolean;
   showInventoryScan?: boolean;
+  sharedEvents?: "home" | "month";
   pageVisible?: (page: string) => boolean;
   operations?: OpsSnapshot | null;
   canReadAttendance?: boolean;
@@ -193,6 +180,10 @@ function scanShortcut(enabled: boolean | undefined): string {
   return enabled ? `<a class="admin-button is-secondary" data-inventory-quick-scan href="${inventoryQuickScanHref}">${icon("box")}<span>물품 QR 찍기</span></a>` : "";
 }
 
+export function homeEvents(context: Pick<DashboardContext, "sharedEvents" | "limitedDataView">) {
+  return !context.limitedDataView && context.sharedEvents ? upcomingEventsCard(context.sharedEvents === "month") : "";
+}
+
 function directorView(context: DashboardContext): string {
   const visible = context.pageVisible ?? (() => true);
   const today = seoulToday();
@@ -224,7 +215,7 @@ function directorView(context: DashboardContext): string {
   ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.limitedDataView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
   <div class="admin-director-grid">
     <div class="admin-director-calendar">
-      ${!context.limitedDataView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
+      ${homeEvents(context)}
       ${visible("연차·복무") ? card("admin-personal-leave", "개인 연차 현황", "", '<dl class="admin-personal-leave" data-director-leave><div><dt>잔여</dt><dd data-leave-value>—</dd></div><div><dt>사용</dt><dd data-leave-value>—</dd></div><div><dt>사용 예정</dt><dd data-leave-value>—</dd></div></dl><p class="admin-personal-leave-status" data-director-leave-status role="status">로그인 후 본인 연차 확인</p>', "연차·복무") : ""}
     </div>
     ${visible("예산현황") ? financePanel() : ""}
@@ -274,6 +265,7 @@ function staffView(focus: "education" | "finance", context: DashboardContext): s
     )}
   </div><div class="admin-stack">
     ${card("admin-staff-shortcuts", "빠른 업무", "문서 작업과 담당 업무를 이어갑니다.", `<div class="admin-quick-links">${quicks}</div>`)}
+    ${homeEvents(context)}
     ${card("admin-staff-documents", "내 문서 진행 현황", "작성·검토·보완·승인 상태를 구분합니다.", empty("문서 진행 연결 준비", "제출 기록이 연결되면 본인이 작성한 문서의 진행 상태를 확인할 수 있습니다.", "approval", "", true), "진행·반려")}
     ${connectionCard(context)}
   </div></div>`;

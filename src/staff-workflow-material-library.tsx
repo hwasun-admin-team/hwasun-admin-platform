@@ -19,12 +19,17 @@ type Props = {
   onOpenOriginal?: (file: StaffWorkflowFile, opener: HTMLButtonElement) => void;
   disabled?: boolean;
   reloadToken?: number;
+  review?: {
+    picked: ReadonlySet<string>;
+    accessLost: () => void;
+    pick: (item: WorkflowMaterialItem) => void;
+  };
 };
-type SearchResult = { api: FileApi; key: string; items: WorkflowMaterialItem[]; hasMore: boolean; sections: string[] };
+type SearchResult = { api: FileApi; key: string; reloadToken: number; items: WorkflowMaterialItem[]; hasMore: boolean; sections: string[] };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 
 export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
-  disabled = false, reloadToken = 0 }: Props) {
+  disabled = false, reloadToken = 0, review }: Props) {
   const [query, setQuery] = useState(initialQuery ?? "");
   const [section, setSection] = useState("");
   const [sameDotOnly, setSameDotOnly] = useState(true);
@@ -44,7 +49,9 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
   const offset = cursor?.key === key ? cursor.offset : 0;
   const current = result?.key === key && result.api === fileApi ? result : undefined;
   const searchError = problem?.key === key ? problem.message : "";
-  const visibleSections = [...new Set([...sections, ...(result?.api === fileApi ? result.sections : []), section].filter(Boolean))]
+  const accessLost = review?.accessLost;
+  const visibleSections = [...new Set(review ? (result?.api === fileApi && result.reloadToken === reloadToken ? result.sections : []) :
+    [...sections, ...(result?.api === fileApi ? result.sections : []), section].filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "ko"));
 
   useEffect(() => {
@@ -67,18 +74,20 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
         setResult(previous => {
           const earlier = offset && previous?.api === fileApi && previous.key === key ? previous.items : [];
           const unique = new Map([...earlier, ...matching].map(item => [staffWorkflowOriginalKey(item.file), item]));
-          return { api: fileApi, key, items: [...unique.values()], sections: page.sections,
+          return { api: fileApi, key, reloadToken, items: [...unique.values()], sections: page.sections,
             hasMore: page.hasMore && matching.length === page.items.length };
         });
       }).catch((error: unknown) => {
         if (live) {
-          if (!offset || (error instanceof SharedDutyError && error.code === "access")) setResult(undefined);
+          const denied = error instanceof SharedDutyError && error.code === "access";
+          if (!offset || denied) setResult(undefined);
+          if (denied) accessLost?.();
           setProblem({ key, message: error instanceof Error ? error.message : "자료 목록을 불러올 수 없습니다." });
         }
       }).finally(() => { if (live) setWaiting(false); });
     }, query ? 200 : 0);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [fileApi, query, section, title, dotKey, offset, key, retry]);
+  }, [fileApi, query, section, title, dotKey, offset, key, retry, reloadToken, accessLost]);
 
   async function act(file: StaffWorkflowFile, link: boolean) {
     if (action.current || disabled) return;
@@ -145,17 +154,21 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
         : "열람할 수 있는 제출 자료가 없습니다."}</p>}
     {[...groups].map(([group, items]) => <div className="workflow-material-section" key={group}>
       <h4>{group}</h4>
-      <ul>{items.map(({ file, caseTitle, originalCaseTitle, stepTitle, dotTitle: matchedDot }) =>
+      <ul>{items.map(({ file, caseTitle, originalCaseTitle, stepTitle, dotTitle: matchedDot }, index) =>
         <li key={staffWorkflowOriginalKey(file)}>
           <div className="workflow-material-info">
             <strong>{file.name}</strong>
             <span>{[caseTitle, stepTitle, matchedDot].filter(Boolean).join(" › ")}</span>
             {originalCaseTitle !== caseTitle && <span>최초 제출 업무 · {originalCaseTitle}</span>}
-            <small>{file.uploaderName} · <time dateTime={file.uploadedAt}>{dateFormat.format(new Date(file.uploadedAt))}</time></small>
+            <small>{!review && file.uploaderName + " · "}<time dateTime={file.uploadedAt}>{dateFormat.format(new Date(file.uploadedAt))}</time></small>
           </div>
           <div className="workflow-material-actions">
             <button type="button" disabled={disabled || !!operation} aria-label={file.name + " 원본 받기"}
               onClick={() => void act(file, false)}>원본 받기</button>
+            {review && <button type="button" className="workflow-primary"
+              disabled={disabled || !!operation || review.picked.has(staffWorkflowOriginalKey(file))}
+              aria-label={file.name + (review.picked.has(staffWorkflowOriginalKey(file)) ? " 검토표에 담음" : " 검토표에 담기")}
+              onClick={() => review.pick(items[index])}>{review.picked.has(staffWorkflowOriginalKey(file)) ? "담음" : "검토표에 담기"}</button>}
             {onOpenOriginal && <button type="button" disabled={disabled || !!operation}
               aria-label={file.name + " 원본 위치 열기 · " + originalCaseTitle}
               onClick={event => onOpenOriginal(file, event.currentTarget)}>원본 위치 열기</button>}

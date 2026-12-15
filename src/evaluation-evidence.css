@@ -1,0 +1,35 @@
+.evidence-review { color: var(--admin-ink); min-width: 0; }
+.evidence-review .ev-hint { margin: 0 0 10px; color: #475f68; }
+.evidence-review .workflow-action-heading { margin-bottom: 6px; }
+.evidence-review [role=status]:empty { display: none; }
+.evidence-review :is(button, a, input, select) { min-height: 44px; scroll-margin-block: 104px; }
+.evidence-review a { display: inline-flex; align-items: center; gap: 4px; color: var(--admin-teal); font-size: 14px; text-decoration: underline; }
+.evidence-review .ev-sheet { border: 1px solid var(--admin-line); border-radius: 8px; padding-inline: 12px; margin: 0 0 12px; }
+.ev-sheet summary { cursor: pointer; padding-block: 10px; min-height: 44px; color: var(--admin-teal); line-height: 1.55; font-size: 15px; font-weight: 700; }
+.ev-sheet summary:focus-visible { outline: 3px solid #235b74; }
+.admin-app .evidence-review .ev-add, .ev-row-heading, .ev-source, .ev-source > div:last-child {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+}
+.admin-app .evidence-review .ev-add { align-items: end; }
+.admin-app .ev-add label { display: grid; min-width: 0; gap: 4px; font-size: 14px; flex: 1 1 185px; }
+.admin-app .ev-add input { font-size: 16px; min-width: 0; width: 100%; }
+.ev-rows { padding: 0; margin: 12px 0; list-style: none; overflow-wrap: anywhere; }
+.ev-row-heading { padding: 6px 0; border-top: 1px solid var(--admin-line); }
+.ev-row-heading button:first-child { white-space: normal; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.ev-row-heading button[aria-pressed=true] { background: var(--admin-teal); color: white; }
+.ev-row-heading span { color: #8a4f10; font-size: 14px; font-weight: 600; }
+.ev-row-heading button:last-child { margin-inline-start: auto; }
+.ev-source { justify-content: space-between; padding: 10px; margin-bottom: 6px; border-radius: 8px; background: #f4f8f7; }
+.ev-source > div { min-width: 0; }
+.ev-source strong { font-size: 15px; }
+.ev-source p { margin: 2px 0 0; color: #425b66; }
+.evidence-review .workflow-material-library { min-width: 0; }
+.evidence-review .workflow-material-actions { flex-wrap: wrap; }
+@media (max-width: 620px) {
+  .evidence-review .workflow-material-filters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .evidence-review .workflow-material-filters :is(input, select) { min-width: 0; width: 100%; font-size: 16px; }
+  .ev-sheet .ev-source { display: block; }
+}
+@media print {
+  #evaluation-review { display: none !important; }
+}

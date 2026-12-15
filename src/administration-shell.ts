@@ -104,7 +104,9 @@ export function administrationNavigation(page: string, context: AdministrationCo
   const active = currentGroup(page);
   let commonHeadingShown = false;
   const menu = (section: "work" | "extra") => navigationGroups.filter(group => !["personal", "auth"].includes(group.key) && (section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key))).map(group => {
-    const screens = groupScreens(group.key, context);
+    const groupPages = groupScreens(group.key, context);
+    // Monthly editing/printing stays inside 학사일정. Preserve standalone access if it is the only grant.
+    const screens = groupPages.some(item => item.id === "EDU-08") ? groupPages.filter(item => item.id !== "EDU-09") : groupPages;
     if (!screens.length) return "";
     const commonHeading = isCommonWorkGroup(group.key) && !commonHeadingShown;
     if (commonHeading) commonHeadingShown = true;

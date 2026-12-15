@@ -33,9 +33,20 @@ export function seedCase(closed: boolean): Case {
   };
 }
 
-export async function scenario(page: Page, actor: "operator" | "staff" | "applicant", initial: Case[],
+export async function scenario(...params: Parameters<typeof registerWorkflowScenario>) {
+  const [page, actor] = params;
+  const state = await registerWorkflowScenario(...params);
+  await loginAccessActor(page, actor);
+  await page.goto("/?view=" + staffDutyView);
+  await expect(page.getByRole("region", { name: "업무 캘린더" })).toBeVisible();
+  return state;
+}
+
+/** Bind the synthetic service for an existing logged-in page and its source tab. */
+export async function registerWorkflowScenario(page: Page, actor: "operator" | "staff" | "applicant", initial: Case[],
   options: {
     browserContext?: ReturnType<Page["context"]>;
+    existingSession?: boolean;
     staffRole?: "education" | "education-lead";
     calendarOverrides?: ReadonlyMap<string, Partial<SharedDuty>>;
     files?: StaffWorkflowFile[];
@@ -48,7 +59,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
   } = {}) {
   const service = rolePageRouteService(options.staffRole ?? "education", true);
   const network = options.browserContext ?? page;
-  await service.attach(network);
+  if (!options.existingSession) await service.attach(network);
   const manager = actor === "operator", owner = actor === "staff";
   const actorName = manager ? managerName : owner ? staffName : "합성 동료";
   const commands: (WorkflowCommand | SharedDutyCommand)[] = [];
@@ -228,9 +239,6 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       default: return route.fallback();
     }
   });
-  await loginAccessActor(page, actor);
-  await page.goto("/?view=" + staffDutyView);
-  await expect(page.getByRole("region", { name: "업무 캘린더" })).toBeVisible();
   return { commands, files, cases };
 }
 
