@@ -4,7 +4,6 @@ import type { SharedDuty } from "./shared-staff-duty-api";
 import { seoulToday } from "./directory-presentation";
 import { stickerColors, type Sticker, type useCalendarMemos } from "./shared-duty-calendar-memos";
 import { WorkflowActionIcon } from "./workflow-action-button";
-import { SidebarSettingsShortcut } from "./shared-duty-calendar-sidebar";
 import { StickerEditor } from "./shared-duty-sticker-editor";
 import "./shared-duty-stickers.css";
 
@@ -137,7 +136,6 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
         <WorkflowActionIcon icon="more" />
       </button> : <button type="button" ref={listButton} aria-label="메모 목록" title="메모 목록" aria-haspopup="dialog"
         onClick={() => void switchNote(true)}><WorkflowActionIcon icon="more" /></button>}
-      <SidebarSettingsShortcut />
       <button type="button" className="duty-sticker-close" title="임시저장 후 닫기" aria-label="임시저장 후 닫기"
         disabled={!expanded || cannotSwitch} onClick={() => void closeEditor()}><WorkflowActionIcon icon="close" /></button>
     </h4>

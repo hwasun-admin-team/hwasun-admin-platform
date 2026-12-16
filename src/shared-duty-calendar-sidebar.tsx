@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import "./shared-duty-calendar-sidebar.css";
 
@@ -51,27 +51,6 @@ export function calendarCooperationInboxRequested(search: string): boolean {
   return params.get("stageInbox") === "1" || !!params.get("stageHelp");
 }
 
-const SettingsPanel = createContext<RefObject<HTMLDetailsElement | null> | null>(null);
-
-function SidebarGear() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-    <path d="M10 2h4l.8 2.7 1.9 1.1 2.8-.6 2 3.5-2 2v2.6l2 2-2 3.5-2.8-.6-1.9 1.1L14 22h-4l-.8-2.7-1.9-1.1-2.8.6-2-3.5 2-2v-2.6l-2-2 2-3.5 2.8.6 1.9-1.1Z"/>
-    <circle cx="12" cy="12" r="3.4"/>
-  </svg>;
-}
-
-export function SidebarSettingsShortcut() {
-  const settings = useContext(SettingsPanel);
-  if (!settings) return null;
-  return <button type="button" className="duty-sticker-settings" aria-label="사이드바 설정 열기" title="사이드바 설정"
-    onClick={() => {
-      const panel = settings.current;
-      if (!panel) return;
-      panel.open = true;
-      panel.querySelector("summary")?.focus();
-    }}><SidebarGear /></button>;
-}
-
 export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCooperation = false, summary, compactHost }: {
   summary?: (compact: boolean, cooperationVisible: boolean) => ReactNode;
   compactHost?: RefObject<HTMLDivElement | null>;
@@ -80,7 +59,6 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
   forceShared: boolean;
   forceCooperation?: boolean;
 }) {
-  const settings = useRef<HTMLDetailsElement>(null);
   const key = dateStorageKey ? dateStorageKey + ":sidebar" : undefined;
   const [record, setRecord] = useState(() => ({ key, layout: readLayout(key), failed: false }));
   const layout = record.key === key ? record.layout : readLayout(key);
@@ -128,13 +106,11 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
   function closeSettings(panel: HTMLDetailsElement | null) {
     if (!panel) return;
     panel.open = false;
-    const summary = panel.querySelector("summary");
-    if (summary?.getClientRects().length) summary.focus();
-    else panel.parentElement?.querySelector<HTMLButtonElement>(".duty-sticker-settings")?.focus();
+    panel.querySelector("summary")?.focus();
   }
 
   return <aside className="shared-duty-calendar-right shared-calendar-sidebar" aria-label="캘린더 사이드바">
-    <details ref={settings} className="shared-calendar-sidebar-settings" onKeyDown={event => {
+    <details className="shared-calendar-sidebar-settings" onKeyDown={event => {
       if (event.key !== "Escape" || !event.currentTarget.open) return;
       event.preventDefault();
       event.stopPropagation();
@@ -142,7 +118,10 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
     }}>
       <summary aria-label="사이드바 설정" title="사이드바 설정">
         <span>사이드바 설정</span>
-        <SidebarGear />
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+          <path d="M10 2h4l.8 2.7 1.9 1.1 2.8-.6 2 3.5-2 2v2.6l2 2-2 3.5-2.8-.6-1.9 1.1L14 22h-4l-.8-2.7-1.9-1.1-2.8.6-2-3.5 2-2v-2.6l-2-2 2-3.5 2.8.6 1.9-1.1Z"/>
+          <circle cx="12" cy="12" r="3.4"/>
+        </svg>
       </summary>
       <fieldset>
         <legend>카드 표시와 순서</legend>
@@ -166,8 +145,7 @@ export function CalendarSidebar({ dateStorageKey, panels, forceShared, forceCoop
         hidden={hidden}>
         {id === "shared" && !layout.hidden.includes(id) && summary &&
           (host ? createPortal(summary(true, cooperationVisible), host) : summary(false, cooperationVisible))}
-        {id === "memo" ? <SettingsPanel.Provider value={settings}>{panels[id]}</SettingsPanel.Provider>
-          : id === "cooperation" && hidden ? null : panels[id]}
+        {id === "cooperation" && hidden ? null : panels[id]}
       </div>;
     })}
   </aside>;

@@ -1513,7 +1513,8 @@ test("calendar note list keeps closed drafts, shows pins and retains input on fa
   const list = page.getByRole("dialog", { name: "메모 목록" });
   await expect(close).toBeVisible();
   await expect(editor).toHaveCount(0);
-  await button("사이드바 설정 열기").click();
+  await expect(sticker.getByRole("button", { name: /설정/ })).toHaveCount(0);
+  await page.locator(".shared-calendar-sidebar-settings summary").click();
   await page.getByRole("button", { name: "설정 닫기", exact: true }).click();
   await button("새 스티커 메모").click();
   await close.click();
