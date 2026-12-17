@@ -3,7 +3,7 @@ import type { AccessCategory, AccessPermissions, AccessProject } from "./account
 import { findScreen, isCommonWorkGroup } from "./administration-catalog";
 
 const existingCategories: Readonly<Record<string, AccessCategory>> = {
-  "교육과정": "programs", "시간표": "programs", "교육생": "learners", "수강배정": "enrollments",
+  "교육과정": "programs", "시간표": "programs", "교육생": "learners", "수강배정": "enrollments", "예비수강신청": "enrollments",
   "강사·계약": "instructors", "구매·물품": "inventory", "도서관리": "inventory", "기초자료 연결": "documents",
   "교육일지 작업실": "documents", "공동 교육일지 DEV": "documents",
 };
@@ -22,6 +22,7 @@ export function categoryForPage(page: string): AccessCategory | null {
 type PageAccessScope = { mode: AccessProject["mode"]; permissions?: AccessPermissions };
 
 export function accessRouteAllowed(project: PageAccessScope, page: string, approvedVolunteer = false): boolean {
+  if (page === "예비수강신청") return project.mode !== "instructor" && ["수강배정", "교육생", "교육과정"].every(name => accessRouteAllowed(project, name, approvedVolunteer));
   if (page === staffDutyPage) return false; // Separately gated by the verified staff workspace.
   if (["안내", "내 계정", "계정 생성", "내정보", "도움말"].includes(page)) return true;
   if (project.mode === "operator") return true;
