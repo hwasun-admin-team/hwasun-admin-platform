@@ -593,7 +593,14 @@ const peopleWorkspace = new PeopleWorkspace(people, operations, { lifecycle: peo
 const organizationWorkspace = new OrganizationWorkspace({ account: accountAccess, people, operations, lifecycle: peopleLifecycle });
 const mealsWorkspace = new MealsWorkspace(cloud ? new SupabaseFoundationRepository(cloud.client) : null,()=>({key:(authUserId||'anonymous')+':'+(connected&&cloud?cloud.projectId:'unconnected'),scope:connected&&cloud&&!cloud.accountAccess&&!isTeacherAccount()?{userId:cloud.userId,projectId:cloud.projectId}:null,canSave:!!currentPermissions()?.documents.write&&!isTeacherAccount(),people:currentPermissions()?.learners.read&&people.state().phase==='ready'?people.state().snapshot:null}));
 const operationsEvidence = cloud ? new SupabaseFoundationRepository(cloud.client) : null;
-const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions, canManagePlan:()=>connected && accountAccess.state().phase==="ready" && accountAccess.state().actorId===cloud?.userId && !!accountAccess.state().entry?.projects.some(project=>project.id===cloud?.projectId&&project.canManage), engagement: () => {
+const educationOperations = new EducationOperationsWorkspace(operations, { permissions: currentPermissions,
+  preliminaryLearners: projectId => {
+    const directory = people.state();
+    if (directory.phase !== "ready" || directory.snapshot?.projectId !== projectId) return null;
+    return directory.snapshot.people.filter(person => person.kind === "learner" && person.data.status === "active")
+      .map(person => ({ id: person.id, name: person.data.name, institutionNumber: person.institutionNumber ?? "" }));
+  },
+  canManagePlan:()=>connected && accountAccess.state().phase==="ready" && accountAccess.state().actorId===cloud?.userId && !!accountAccess.state().entry?.projects.some(project=>project.id===cloud?.projectId&&project.canManage), engagement: () => {
   const directory = people.state(), ledger = operations.state();
   if (!currentPermissions()?.instructors.read || directory.phase !== "ready" || ledger.phase !== "ready" || !directory.snapshot || directory.snapshot.projectId !== ledger.snapshot?.projectId) return null;
   return new Map(directory.snapshot.assignments.map(link => [link.programId, directory.snapshot!.people.find(person => person.id === link.instructorId && person.kind === "instructor")?.data.engagementType ?? "unspecified"]));
@@ -749,7 +756,7 @@ window.addEventListener("focus", () => {
 accountAccess.subscribe(scheduleFocusedAccessCheck);
 operatorAccess.subscribe(scheduleFocusedAccessCheck);
 rolePages.subscribe(scheduleFocusedAccessCheck);
-const operationsEducationPages = new Set(["교육과정", "수강배정", "시간표"]);
+const operationsEducationPages = new Set(["교육과정", "수강배정", "예비수강신청", "시간표"]);
 let legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
 const isLegacyPlanning = (page = tab) => legacyPlanningTool && ["교육과정", "시간표"].includes(page);
 function activePageUrl() {
@@ -777,7 +784,7 @@ const isTeacherProgramsPage = () => isTeacherAccount() && !["내 계정", "계�
 const isOperationsPage = (page = tab) => !isTeacherAccount() && (!cloud?.accountAccess || withinBusinessScope(page)) && (isPeoplePage(page) || isOperationsEducation(page) || page === "구매·물품" || page === libraryPage);
 function operatingPageView() {
   if (isPeoplePage()) return peopleWorkspace.view(peopleKind());
-  if (isOperationsEducation()) return educationOperations.view(tab as "교육과정" | "교육생" | "수강배정" | "시간표");
+  if (isOperationsEducation()) return educationOperations.view(tab as "교육과정" | "교육생" | "수강배정" | "예비수강신청" | "시간표");
   if (tab === "구매·물품") return inventoryOperations.view();
   if (tab === libraryPage) return '<section id="operations-library" aria-label="도서관리">도서대장을 불러오는 중입니다.</section>';
   return null;
@@ -1028,6 +1035,11 @@ function administrationPageView(context: AdministrationContext): string | null {
   const policy = currentPagePolicy();
   if (isStaffDutyPage()) return currentStaffDutyScope() ? commonStaffDuty.view() : '<section class="card access-gate"><h1>통합 업무분장</h1><p>현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 · 기관 확인</button><button id="role-page-retry">접근 다시 확인</button></section>';
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
+  if (tab === "예비수강신청") {
+    if (!connected) return '<section class="card access-gate"><h1>예비수강신청</h1><p>등록 교육생 명단과 수강 이력을 보려면 행정망에 로그인하고 소속 기관에 연결해 주세요.</p><button type="button" data-go="내 계정">로그인 · 기관 연결</button></section>';
+    if (!withinBusinessScope(tab)) return administrationAccessNotice(context);
+    return educationOperations.view("예비수강신청");
+  }
   if (connected && tab === "구매·물품" && !withinBusinessScope(tab)) return inventoryLedgerAccessNotice();
   if (tab === "알림" && currentStaffDutyScope()) return `<section class="stage-notification-page" aria-labelledby="stage-notification-title">
     <header class="stage-notification-heading">
@@ -1588,7 +1600,7 @@ async function reloadProject(verified?: RolePageAccessSnapshot | null) {
         if (!isTeacherAccount()) {
           operations.connect({ userId: cloud.userId, projectId: cloud.projectId }, isOperationsPage() && tab !== "구매·물품" && tab !== libraryPage || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftLedgerContext() || needsEvaluationData());
           smartInventory.connect({ userId: cloud.userId, projectId: cloud.projectId }, tab === "구매·물품" && hasInventoryWorkspaceAccess());
-          people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext() || isOperationsEducation() && !!currentPermissions()?.instructors.read || needsEvaluationData() && !!currentPermissions()?.instructors.read);
+          people.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext() || needsReviewDirectoryContext() || needsDraftDirectoryContext() || isOperationsEducation() && (!!currentPermissions()?.instructors.read || tab === "예비수강신청" && !!currentPermissions()?.learners.read) || needsEvaluationData() && !!currentPermissions()?.instructors.read);
           peopleLifecycle.connect({ userId: cloud.userId, projectId: cloud.projectId }, isPeoplePage() && isOperationsPage() || needsDirectoryContext());
         }
         if (tab === leavePage) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
@@ -1972,9 +1984,9 @@ function bind() {
       const host = document.querySelector<HTMLElement>("#people-workspace");
       if (host) { peopleWorkspace.mount(host, peopleKind()); bindOperationsNavigation(host); }
     } else if (isOperationsEducation()) {
-      if (cloud && connected && currentPermissions()?.instructors.read) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
+      if (cloud && connected && (currentPermissions()?.instructors.read || tab === "예비수강신청" && currentPermissions()?.learners.read)) people.connect({ userId: cloud.userId, projectId: cloud.projectId });
       const host = document.querySelector<HTMLElement>("#operations-education");
-      if (host) { educationOperations.mount(host, tab as "교육과정" | "교육생" | "수강배정" | "시간표"); bindOperationsNavigation(host); }
+      if (host) { educationOperations.mount(host, tab as "교육과정" | "교육생" | "수강배정" | "예비수강신청" | "시간표"); bindOperationsNavigation(host); }
     } else if (tab === libraryPage) {
       const host = document.querySelector<HTMLElement>("#operations-library");
       if (host) mountLibrary(host);

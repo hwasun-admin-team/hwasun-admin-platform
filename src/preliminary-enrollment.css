@@ -1,0 +1,110 @@
+.preliminary-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.operations-education .preliminary-toolbar h1 { font-size: clamp(1.25rem, 3vw, 1.65rem); margin: 0; }
+.operations-education .preliminary-picker { display: grid; grid-template-columns: max-content minmax(0, 25rem); align-items: center; gap: .5rem; margin: .6rem 0; }
+.operations-education .preliminary-sheet .oe-weekly-table { min-width: 820px; }
+@page preliminary-sheet { size: 364mm 257mm; margin: 7mm; }
+@media print {
+  body:has(.preliminary-sheet) { page: preliminary-sheet; }
+  body:has(.preliminary-sheet) *:has(.preliminary-sheet) > :not(:has(.preliminary-sheet), .preliminary-sheet) { display: none !important; }
+  body:has(.preliminary-sheet) :is(*:has(.preliminary-sheet), .preliminary-sheet) {
+    display: block !important; position: static !important; width: auto !important;
+    min-height: 0 !important; height: auto !important; overflow: visible !important;
+    margin: 0 !important; padding: 0 !important; background: white !important;
+  }
+  .preliminary-sheet .preliminary-toolbar, .preliminary-sheet .preliminary-picker { display: none !important; }
+  .preliminary-sheet .oe-weekly-scroll { overflow: visible; }
+  .operations-education .preliminary-sheet .oe-weekly-table {
+    width: 100%; min-width: 0; height: auto; print-color-adjust: exact; break-inside: avoid;
+  }
+  .operations-education .preliminary-sheet .oe-weekly-table caption { display: none; }
+  .operations-education .preliminary-sheet .oe-weekly-print-title {
+    display: block; margin-block-end: 2mm; text-align: center; font-size: 16pt; font-weight: 800;
+  }
+  .operations-education .preliminary-sheet .oe-weekly-table th { font-size: 9pt; }
+  .operations-education .preliminary-sheet .oe-weekly-table td { padding: .5mm; }
+  .operations-education .preliminary-sheet .oe-weekly-program {
+    min-height: 19mm; padding: 1mm 0; font-size: 9pt; line-height: 1.2;
+  }
+}
+
+.preliminary-print-learner { display: none; }
+.preliminary-notes { margin-block-start: .55rem; font-size: .84rem; }
+.preliminary-notes h2 { margin: 0; font-size: .92rem; }
+.preliminary-notes ul { margin: .2rem 0 0; padding-inline-start: 1.25rem; }
+.operations-education .oe-preliminary-rank td { height: 1.6rem; }
+@media print {
+  .preliminary-print-learner { display: block; margin: 0 0 2mm; }
+  .preliminary-notes { break-inside: avoid; font-size: 9pt; }
+}
+.preliminary-history { margin-block-start: .5rem; }
+.preliminary-rank-status { color: #a62424; font-weight: 650; margin: .4rem 0; }
+.preliminary-rank-status:empty, .preliminary-print-rank { display: none; }
+.operations-education .preliminary-rank-control select { min-height: 32px; padding: 2px 0; font-size: .75rem; }
+@media print {
+  .preliminary-rank-status, .preliminary-rank-control select { display: none !important; }
+  .preliminary-print-rank { display: inline; font-weight: 750; }
+}
+
+@media print {
+  .preliminary-sheet .preliminary-history { display: block; margin: 0 0 2mm; }
+  .operations-education .preliminary-sheet .oe-weekly-print-title { font-size: 12pt; margin-block-end: 1mm; }
+  .operations-education .preliminary-sheet .oe-weekly-table th { font-size: 8pt; padding: .45mm; }
+  .operations-education .preliminary-sheet .oe-weekly-period span { margin-top: 1mm; line-height: 1.15; }
+  .operations-education .preliminary-sheet .oe-weekly-program { min-height: 11mm; padding: .4mm 0; font-size: 8pt; line-height: 1.1; }
+  .operations-education .preliminary-sheet .oe-preliminary-rank td { height: 5mm; }
+  .preliminary-sheet .preliminary-notes { margin-block-start: 2mm; font-size: 8pt; }
+}
+@media print {
+  .operations-education .preliminary-sheet .oe-weekly-print-title { font-size: 16pt; }
+  body:has(.preliminary-sheet) .operations-education .preliminary-sheet .oe-weekly-table thead tr:nth-child(2) > th {
+    font-size: 8pt; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; padding-inline: .2mm;
+  }
+  .operations-education .preliminary-sheet .oe-weekly-table .oe-weekly-period { width: 19mm; font-size: 10pt; }
+  .operations-education .preliminary-sheet .oe-weekly-table :is(th, td) { overflow-wrap: anywhere; }
+  .operations-education .preliminary-sheet .oe-weekly-program {
+    min-height: 20mm; font-size: 11pt; max-width: 100%; overflow-wrap: anywhere;
+  }
+  .operations-education .preliminary-sheet .oe-weekly-program :is(strong, .oe-subject-line) {
+    max-width: 100%; white-space: normal; word-break: normal; overflow-wrap: anywhere;
+  }
+  .preliminary-sheet .preliminary-print-rank, .preliminary-sheet .preliminary-notes { font-size: 10pt; }
+}
+
+.preliminary-toolbar-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
+.preliminary-learner-name { font-size: clamp(1.1rem, 2.5vw, 1.55rem); color: #064c40; }
+.preliminary-current { margin-block-start: 2.75rem; }
+.preliminary-title-accent { color: #b01018; }
+.preliminary-print-status:empty { display: none; }
+@media print {
+  .preliminary-print-status { display: none !important; }
+}
+.operations-education .preliminary-current .oe-weekly-table caption,
+.preliminary-current .oe-weekly-print-title { color: #064c40; background: #e0f2eb; }
+.preliminary-deadline { color: #b01018; }
+.preliminary-notes { font-size: .92rem; }
+.preliminary-sheet :is(h1, h2, p, label, select, button, th, td, strong, small, li, .oe-weekly-print-title, .oe-weekly-program, .oe-weekly-table caption) {
+  color: #000;
+  font-weight: 750;
+}
+.preliminary-sheet :is(span.preliminary-title-accent, strong.preliminary-deadline, p.preliminary-rank-status) {
+  color: #b01018;
+}
+.operations-education .preliminary-sheet .oe-weekly-table caption,
+.preliminary-sheet .oe-weekly-print-title {
+  border: 1px solid #789097;
+}
+.operations-education .preliminary-history .oe-weekly-table caption,
+.preliminary-history .oe-weekly-print-title {
+  background: #ebf5fe;
+}
+.operations-education .preliminary-sheet .oe-weekly-table thead tr:first-child > th:not(.oe-weekly-period),
+.operations-education .preliminary-sheet .oe-weekly-table thead tr:nth-child(2) > th:nth-child(3n + 1),
+.operations-education .preliminary-sheet .oe-weekly-table tbody tr:not(.oe-weekly-lunch) > td:nth-child(3n + 2) {
+  border-inline-start: 2px solid #314a52;
+}
+
+.operations-education .oe-preliminary-instructor td {
+  white-space: nowrap;
+  font-size: clamp(9px, .85vw, 13px);
+  padding-inline: 1px;
+}

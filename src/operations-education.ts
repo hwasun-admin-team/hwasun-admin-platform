@@ -1,3 +1,4 @@
+import { PreliminaryEnrollment, type PreliminaryLearner } from "./preliminary-enrollment";
 import {plannedProgramSessions,programNotesWithoutPlan,withProgramSessionPlan} from "./program-session-plan";
 import { educationSearchText } from "./education-order";
 import { educationProgramTitle } from "./education-order";
@@ -11,7 +12,7 @@ import { defaultClassCapacity, weeklyTimetable } from "./operations-timetable";
 import { curriculumDashboard, specialProgram, programVenue, timeBand, type Engagement } from "./curriculum-presentation";
 import "./operations-education.css";
 
-export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "시간표";
+export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "예비수강신청" | "시간표";
 type EducationEntity = "program" | "learner" | "enrollment";
 type Draft = { [K in EducationEntity]: { entity: K; id: string; expectedRevision: number; data: OpsEntityMap[K]; initial: string; requestId: string; submitted: string; comparison?: OpsRecord<K> } }[EducationEntity];
 type DisplayProgram = { id: string; revision: number; data: OpsProgram; preview: boolean };
@@ -25,6 +26,7 @@ const labelForEntity = { program: "프로그램", learner: "교육생", enrollme
 /** One education editor over the shared server snapshot. It never persists personal drafts to browser storage. */
 export class EducationOperationsWorkspace {
   private root: HTMLElement | null = null;
+  private preliminary = new PreliminaryEnrollment();
   private enrollmentDraft = new EnrollmentDraft();
   private page: EducationOperationsPage = "교육과정";
   private drafts = new Map<string, Draft>();
@@ -42,7 +44,7 @@ export class EducationOperationsWorkspace {
   private room = "";
   private active = "all";
   private lastProject = "";
-  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
+  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; preliminaryLearners?: (projectId: string) => PreliminaryLearner[] | null; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
     port.subscribe(() => {
       const state = port.state();
       if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
@@ -64,7 +66,7 @@ export class EducationOperationsWorkspace {
   }
   clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
   refreshPermissions() { this.paint(); }
-  private resetPrivate() { this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
+  private resetPrivate() { this.preliminary.clear(); this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
   view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
   mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
   private verified(state = this.port.state()): state is OpsViewState & { snapshot: OpsSnapshot } { return state.phase === "ready" && !!state.snapshot; }
@@ -91,6 +93,12 @@ export class EducationOperationsWorkspace {
       .sort((a, b) => Number(specialProgram(a.data)) - Number(specialProgram(b.data)) || compareEducationPrograms(a,b));
   }
   private content(): string {
+    if (this.page === "예비수강신청") {
+      const access = this.options?.permissions?.();
+      const state = this.port.state();
+      const snapshot = access?.learners.read && access.programs.read && access.enrollments.read && this.verified(state) ? state.snapshot : null;
+      return this.preliminary.view(snapshot, state.message, snapshot ? this.options?.preliminaryLearners?.(snapshot.projectId) ?? null : null);
+    }
     const state = this.port.state(), ready = this.verified(state), draft = this.currentDraft();
     const description = this.page === "교육과정" ? "프로그램을 한 줄씩 확인하고 수정합니다. 이 표와 시간표·수강배정은 같은 공동 저장값을 사용합니다."
       : this.page === "시간표" ? "교육과정의 활성 프로그램 편성과 실제 수강배정을 함께 확인합니다. 편성을 수정하면 교육과정에도 반영됩니다."
@@ -265,6 +273,7 @@ export class EducationOperationsWorkspace {
     }
   }
   private bind() {
+    if (this.page === "예비수강신청" && this.root) { this.preliminary.bind(this.root, () => this.paint()); return; }
     const root = this.root!;
     this.enrollmentDraft.bind(root, () => this.paint());
     const room = root.querySelector<HTMLSelectElement>("#oe-room");

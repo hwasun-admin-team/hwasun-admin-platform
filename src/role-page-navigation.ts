@@ -31,6 +31,7 @@ export function pageAccessException(snapshot: RolePageAccessSnapshot | null | un
 
 /** No signed-in project uses an unsigned preview role to resolve these settings. */
 export function policyShowsPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
+  if (page === "예비수강신청") return ["수강배정", "교육생", "교육과정"].every(required => policyShowsPage(snapshot, required));
   if (findScreen(page)?.accessPolicy === "application") return false;
   if (snapshot === undefined) return true;
   const view = rolePageView(page);
