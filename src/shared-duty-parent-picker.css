@@ -5,6 +5,7 @@
   gap: 8px;
   overflow-wrap: anywhere;
 }
+.duty-parent-browse[hidden] { display: none; }
 .duty-parent-picker small, .duty-registration-children p {
   color: var(--duty-hint);
   font-size: .85rem;

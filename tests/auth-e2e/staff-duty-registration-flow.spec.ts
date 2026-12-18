@@ -23,13 +23,14 @@ function parent(index: number, section: string, extra: Partial<WorkflowMapCase> 
   };
 }
 
-async function open(page: Page) {
+async function open(page: Page, extra:WorkflowMapCase[] = []) {
   const records = [
     parent(1, other, { stages: [stage, { ...stage, key:"skip", title:"제외된 이동", status:"skipped", position:2 }] }),
     parent(2, own, { stages: [{ ...stage, key:"pay", title:"교통비 정산" }] }),
     parent(3, "읽기 전용 분류", { title:"권한 밖 업무", canEdit:false }),
     parent(4, own, { title:"이미 종료", status:"closed" }),
     parent(5, own, { title:"생략 단계뿐", stages:[{ ...stage, status:"not_applicable" }] }),
+    ...extra,
   ];
   const writes: SharedDutyCommand[] = [];
   await scenario(page, "staff", []);
@@ -80,7 +81,7 @@ test("search spans categories, protects names and counts, and submits only expli
   await capture(editor,"분류");
   await editor.getByRole("button",{name:/^다음/}).click();
   await expect(editor.getByRole("heading", {name:"일정·반복"})).toBeFocused();
-  await nav.getByRole("button",{name:/4단계 세부 할 일/}).click();
+  await nav.getByRole("button",{name:/4단계 구성 · 세부 할 일/}).click();
   const picker = editor.getByRole("group",{name:"상위 업무 연결"});
   const groups = picker.locator("summary");
   await expect(groups).toHaveCount(2);
@@ -117,6 +118,35 @@ test("search spans categories, protects names and counts, and submits only expli
   expect(writes[0]).toMatchObject({op:"create",title,visibility:"private",assigneeId:ids.staff,
     structure:{section:own,workType:"secondary",checklist:[{title},{title:"탑승 명단 전달"}]},
     linkToStage:{caseId:records[0].id,stepKey:"bus",expectedRevision:7,kind:"dot"}});
+});
+
+test("returning from a similar parent keeps the expanded list, exact button and unfinished work",async ({page}) => {
+  await page.setViewportSize({width:360,height:620});
+  const extra = Array.from({length:6},(_,index)=>parent(21+index,other,{
+    title:"체험학습 준비 "+(index+1)+"회차", stages:[stage,{...stage,key:"cost",position:2,title:"마지막 정산"}],
+  }));
+  const {editor,writes} = await open(page,extra);
+  await enterSetting(editor,"parent");
+  await editor.getByRole("button",{name:"세부 할 일 추가"}).click();
+  const detail = editor.getByRole("textbox",{name:"세부 할 일 2",exact:true});
+  await detail.fill("예약서 확인");
+  const picker = editor.getByRole("group",{name:"상위 업무 연결"});
+  await picker.locator("summary").filter({hasText:other}).click();
+  await picker.getByRole("button",{name:/더 보기/}).click();
+  await expect(picker.getByRole("button",{name:/체험학습 준비 4회차/})).toBeFocused();
+  const last = picker.getByRole("button",{name:/체험학습 준비 6회차/});
+  await last.press("Enter");
+  await picker.getByRole("button",{name:"목록으로"}).press("Enter");
+  await expect(last).toBeFocused({timeout:1800});
+  await expect(last).toBeInViewport();
+  await last.press("Enter");
+  await picker.getByRole("button",{name:/교통 준비/}).press("Escape");
+  await expect(last).toBeFocused();
+  await expect(detail).toHaveValue("예약서 확인");
+  await picker.getByRole("searchbox").fill("5회차 마지막정산");
+  await expect(picker.getByRole("button",{name:/체험학습 준비 5회차.*마지막 정산/})).toBeVisible();
+  await expect(editor.getByRole("navigation",{name:"등록 순서"}).getByRole("button",{name:/4단계 구성/})).toBeVisible();
+  expect(writes).toEqual([]);
 });
 
 test("an obsolete or newly inaccessible parent requires a fresh decision before applying", async ({page}) => {
@@ -229,8 +259,9 @@ test("on-device suggestions require private precedent, never change the draft un
   await expect(editor.getByRole("combobox",{name:"중요도",exact:true})).toHaveValue("low");
   await editor.getByRole("button",{name:"취소",exact:true}).click();
   await expect(bar).toHaveAttribute("aria-pressed","true");
-  await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).click();
+  await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).press("Enter");
   await expect(editor.getByRole("button",{name:"점 업무",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(editor.getByText("AI 자동 추천 · 점 업무",{exact:true})).toBeFocused({timeout:1800});
   expect(writes).toEqual([]);
 });
 

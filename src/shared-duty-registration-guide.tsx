@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import type { DutyEditorRow } from "./shared-duty-editor";
 import "./shared-duty-registration-guide.css";
 
@@ -18,7 +18,7 @@ export function RegistrationSteps({ rows, active, label, select }: {
     <p><strong>등록 순서</strong><span>필요한 항목만 골라 설정하세요</span></p>
     <ol>{steps.map((key, index) => <li key={key ?? "title"}>
       <button type="button" aria-current={active === key ? "step" : undefined}
-        aria-label={`${index + 1}단계 ${key ? label(key) : "기본"}`}
+        aria-label={`${index + 1}단계 ${key === "parent" || key === "stages" ? "구성 · " : ""}${key ? label(key) : "기본"}`}
         onClick={event => select(key, event.currentTarget)}>
         <span aria-hidden="true">{index + 1}</span>{key ? stepLabels[key] : "기본"}
       </button>
@@ -70,12 +70,16 @@ export function AppearanceSuggestion({ value, suggestion, apply }: {
   apply: (shape:"bar" | "dot") => void;
 }) {
   const dot = suggestion.shape === "dot";
+  const result = useRef<HTMLElement>(null);
   return <div className="duty-appearance-suggestion">
     <div>
-      <strong>AI 자동 추천 · {dot ? "점 업무" : "띠 업무"}</strong>
+      <strong ref={result} tabIndex={-1}>AI 자동 추천 · {dot ? "점 업무" : "띠 업무"}</strong>
       <small>이 기기에서 내 비공개 업무 중 비슷한 {suggestion.count}건을 비교했어요.</small>
     </div>
-    {value !== suggestion.shape && <button type="button" onClick={() => apply(suggestion.shape)}>
+    {value !== suggestion.shape && <button type="button" onClick={() => {
+      result.current?.focus();
+      apply(suggestion.shape);
+    }}>
       추천 적용 · 중요도 {dot ? "낮음" : "높음"}
     </button>}
   </div>;
