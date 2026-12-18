@@ -65,6 +65,22 @@ export function RegistrationHelp({ section }: { section: RowKey }) {
   </details>;
 }
 
+export function AppearanceSuggestion({ value, suggestion, apply }: {
+  value: "bar" | "dot"; suggestion: {shape:"bar" | "dot"; count:number};
+  apply: (shape:"bar" | "dot") => void;
+}) {
+  const dot = suggestion.shape === "dot";
+  return <div className="duty-appearance-suggestion">
+    <div>
+      <strong>AI 자동 추천 · {dot ? "점 업무" : "띠 업무"}</strong>
+      <small>이 기기에서 내 비공개 업무 중 비슷한 {suggestion.count}건을 비교했어요.</small>
+    </div>
+    {value !== suggestion.shape && <button type="button" onClick={() => apply(suggestion.shape)}>
+      추천 적용 · 중요도 {dot ? "낮음" : "높음"}
+    </button>}
+  </div>;
+}
+
 export function DutyShapeGuide({ value, onChange, recommendation }: {
   value: "bar" | "dot"; onChange: (value: "bar" | "dot") => void; recommendation?: ReactNode;
 }) {

@@ -1,10 +1,11 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
+import { seoulToday } from "../../src/directory-presentation";
 import { createEmptyDutyPlan } from "../../src/staff-duty-model";
 import type { SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import type { WorkflowMapCase } from "../../src/staff-workflow-map";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { scenario, activeId } from "./staff-workflow-fixture";
+import { scenario, activeId, seedCase } from "./staff-workflow-fixture";
 import { enterSetting, applySetting } from "./staff-duty-editor-helper";
 
 const own = createEmptyDutyPlan().domains.find(row => row.id === "finance")!.title;
@@ -133,5 +134,38 @@ test("an obsolete or newly inaccessible parent requires a fresh decision before 
   await picker.getByRole("button",{name:"연결 해제"}).click();
   await applySetting(editor);
   await expect(editor.locator('[data-editor-row="parent"]')).toContainText("단독 업무");
+  expect(writes).toEqual([]);
+});
+
+test("on-device suggestions require private precedent, never change the draft until applied and can be undone", async ({page}) => {
+  const today = seoulToday();
+  const cases = [1,2,3].map(i => {
+    const id = parent(i+11,other).id;
+    return {...seedCase(false),id,dutyId:id,title:i + "월 체험학습 버스 예약 확인",section:other,dueOn:today};
+  });
+  await scenario(page, "staff", cases,{calendarOverrides:new Map(cases.map(row=>[row.id,{
+    assignedAt:today + "T00:01:00+09:00",visibility:"private",calendar:{startOn:null,importance:"low",recurring:false,color:null},
+  }]))});
+  const writes: string[] = [];
+  page.on("request", request => {if (/command_v1$/.test(request.url())) writes.push(new URL(request.url()).pathname);});
+  await page.setViewportSize({width:390,height:845});
+  await page.getByRole("button",{name:"이 날짜에 업무 등록",exact:true}).click();
+  const editor = page.getByRole("dialog",{name:"새 업무",exact:true});
+  const bar = editor.getByRole("button",{name:"띠 업무",exact:true});
+  await bar.click();
+  const name = editor.getByRole("textbox",{name:"업무 명",exact:true});
+  await name.fill("체험학습과 무관한 회계 점검");
+  await expect(editor.getByText(/AI 자동 추천/)).toHaveCount(0);
+  await name.fill("12월 체험학습 버스 예약 확인");
+  await expect(editor.getByText("AI 자동 추천 · 점 업무",{exact:true})).toBeVisible();
+  await expect(bar).toHaveAttribute("aria-pressed","true");
+  await capture(editor,"기기-추천");
+  await enterSetting(editor,"classification");
+  await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).click();
+  await expect(editor.getByRole("combobox",{name:"중요도",exact:true})).toHaveValue("low");
+  await editor.getByRole("button",{name:"취소",exact:true}).click();
+  await expect(bar).toHaveAttribute("aria-pressed","true");
+  await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).click();
+  await expect(editor.getByRole("button",{name:"점 업무",exact:true})).toHaveAttribute("aria-pressed","true");
   expect(writes).toEqual([]);
 });

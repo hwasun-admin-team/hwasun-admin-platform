@@ -39,7 +39,8 @@ import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layou
 import { SavedDutyEditor } from "./shared-duty-saved-editor";
 import { DutyAttachmentList, DutyAttachmentPicker } from "./shared-duty-attachments";
 import { PriorWorkflowFiles, referenceId } from "./staff-workflow-prior-files";
-import { DutyShapeGuide } from "./shared-duty-registration-guide";
+import { AppearanceSuggestion, DutyShapeGuide } from "./shared-duty-registration-guide";
+import { appearanceHistory, recommendAppearance } from "./shared-duty-appearance";
 import { SharedDutyEditor, DutyShapeField, dutyDateSummary, type DutyEditorRow } from "./shared-duty-editor";
 import { DutyExpenditureField, DutyNotesField, DutyOwnerField, DutyScheduleFields, calendarSettingsError, calendarSummary } from "./shared-duty-editor-fields";
 import { emptyDutyMetadata, type DutyMetadata } from "./shared-duty-metadata";
@@ -650,6 +651,17 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const entryTitle = dutyEntryTitle(draft);
   const usesMiddleTitle = !!entryTitle && !draft.checklist.some(row => row.title.trim());
   const entrySection = draft.section || activeProcedure?.section || "";
+  const personalEntry = formOpen && !teamOnly && (!manager || staff?.id === userId) &&
+    !draft.shared && !draft.coAssigneeIds.length && !draft.repeatSource;
+  const examples = useMemo(() => personalEntry
+    ? appearanceHistory(quickCategories,calendarTasksById,userId,historyIsolation.ids,today) : [],
+    [personalEntry,quickCategories,calendarTasksById,userId,historyIsolation.ids,today]);
+  const recommendation = useMemo(() => recommendAppearance(examples,entryTitle,entrySection), [examples,entryTitle,entrySection]);
+  const changeShape = (shape: CalendarShape) =>
+    setDraft(current => ({ ...current, calendar:calendarForShape(current.calendar,shape) }));
+  const multiDay = draft.calendar.startOn && draft.dueOn && draft.calendar.startOn !== draft.dueOn;
+  const appearanceHint = recommendation && !(recommendation.shape === "dot" && (plannedWorkflow || multiDay)) &&
+    <AppearanceSuggestion value={draftShape} suggestion={recommendation} apply={changeShape} />;
   const categoryFileContext = entrySection && draft.middleTitle ? {
     section: entrySection, middleTitle: draft.middleTitle, boardTaskId: draft.boardSource?.taskId ?? procedures.find(row => row.id === draft.mapMiddleId)?.boardTaskId ?? null,
   } : null;
@@ -1691,8 +1703,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       maxLength={structureLimits.title} placeholder={draftShape === "dot" ? "예) 버스 예약 확인" : "예) 12월 체험학습 준비"} value={firstChild?.title ?? ""} onChange={event => changeChild(0,event.target.value)} />
       {usesMiddleTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}
       {draft.repeatSource && <small className="duty-repeat-copy-note">‘{draft.repeatSource}’의 사본입니다. 원본은 유지되고 새 업무로 저장됩니다.</small>}</label>}
-    shapeField={<><DutyShapeGuide value={draftShape}
-      onChange={shape => setDraft(current => ({...current,calendar:calendarForShape(current.calendar,shape)}))} />
+    shapeField={<><DutyShapeGuide value={draftShape} recommendation={appearanceHint} onChange={changeShape} />
       {pausedPlan && <small role="status">띠의 단계와 이전 자료는 점 업무에 저장되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
       {draftShape === "dot" && !!workflowDraft?.stageActions?.length &&
         <small role="status">띠에 담은 자료와 요청은 점 업무에 반영되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
@@ -1721,6 +1732,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           <DutyOwnerField value={draft.calendar.bandScope} team={team} onChange={chooseBandOwner}
             preference={{ initial: draft.initialOwner, remember: !!draft.rememberOwner,
               onRemember: rememberOwner => setDraft(current => ({...current, rememberOwner})) }} />
+          {appearanceHint}
           <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors} showStart={false} showRecurrence={false}
             onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
 

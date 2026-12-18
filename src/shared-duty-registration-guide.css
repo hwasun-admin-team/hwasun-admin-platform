@@ -80,6 +80,25 @@
   background: var(--drawer-accent);
   border-color: var(--drawer-accent);
 }
+.duty-appearance-suggestion {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-inline-start: 3px solid var(--drawer-accent);
+  padding-inline-start: 10px;
+  color: var(--duty-ink);
+  font-size: .88rem;
+  word-break: keep-all;
+}
+.duty-appearance-suggestion small {
+  display: block;
+  font-size: .82rem;
+  color: var(--duty-hint);
+  line-height: 1.5;
+}
+.duty-appearance-suggestion button { min-height: 44px; }
 .duty-shape-guide { display: grid; min-width: 0; gap: 6px; }
 .duty-shape-guide .shared-duty-register-shapes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .shared-duty-task-drawer .duty-shape-guide .shared-duty-register-shapes button {
