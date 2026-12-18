@@ -31,6 +31,21 @@ it("does not substitute other dates, identifiers, file paths or unanchored value
   const plan = repeatDatePlan({title:"9월 "+"가".repeat(997),memo:""},"2026-09-01",from)!;
   expect(projectRepeatText({...plan,appliedOn:from})).toBeUndefined();
 });
+it("maps start and end independently, including a year boundary, without guessing a missing start", () => {
+  const text = {title:"12월 17일 ~ 12월 18일 체험학습",memo:"2026-12-18 결과 제출, 2026-12-17 명단 접수"};
+  const range = repeatDatePlan(text, from, "2027-01-01", undefined, {source:"2026-12-17",target:"2026-12-31"})!;
+  const plan = {...range, appliedOn:"2027-01-01"};
+  const result = {title:"12월 31일 ~ 1월 1일 체험학습",memo:"2027-01-01 결과 제출, 2026-12-31 명단 접수"};
+  expect(projectRepeatText(plan)).toEqual(result);
+  const rebase = {...plan,startOn:"2026-12-25"};
+  expect(updateRepeatText({...result,title:"개별 수정"},plan,rebase))
+    .toEqual({title:"개별 수정",memo:"2027-01-01 결과 제출, 2026-12-25 명단 접수"});
+  expect(projectRepeatText({...plan,startOn:undefined})).toBeUndefined();
+  expect(projectRepeatText({...plan,startOn:"2027-01-02"})).toBeUndefined();
+  expect(projectRepeatText({...plan,startOn:undefined,selected:plan.slots.filter(s => s.basis === "due").map(s => s.id)}))
+    .toEqual({title:"12월 17일 ~ 1월 1일 체험학습",memo:"2027-01-01 결과 제출, 2026-12-17 명단 접수"});
+});
+
 it("remembers only opt-in coordinates for this source revision and tolerates unavailable storage", () => {
   const store = new Map<string,string>();
   vi.stubGlobal("window",{localStorage:{getItem:(key:string)=>store.get(key),setItem:(key:string,v:string)=>store.set(key,v),removeItem:(key:string)=>store.delete(key)}});

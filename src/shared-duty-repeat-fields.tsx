@@ -9,6 +9,7 @@ export function RepeatDateFields({ value, plan, date, onChange }: {
   const manual = (field:keyof CopyText) => before?.[field] !== value[field];
   const selected = plan.slots.filter(slot => plan.selected.includes(slot.id) && !manual(slot.field));
   const hasManual = plan.slots.some(slot => manual(slot.field));
+  const needsStart = selected.some(slot => slot.basis === "start") && (!plan.startOn || plan.startOn > date);
   function update(keys:string[], appliedOn?:string) {
     const saved = plan.preference;
     const preference = saved?.remembered ? {...saved,remembered:!!appliedOn,modified:true} : saved;
@@ -16,7 +17,7 @@ export function RepeatDateFields({ value, plan, date, onChange }: {
   }
   return <section className="duty-repeat-dates" aria-label="사본 날짜 맞추기">
     <div>
-      <strong>{plan.appliedOn ? "사본 날짜를 맞췄어요" : "제목·메모의 날짜"}</strong>
+      <strong>{plan.appliedOn && selected.length ? "사본 날짜를 맞췄어요" : "제목·메모의 날짜"}</strong>
       <button type="button" disabled={!plan.appliedOn && (!preview || !selected.length || !date)}
         onClick={() => update(plan.selected,plan.appliedOn ? undefined : date)}>
         {plan.appliedOn ? "날짜 되돌리기" : "선택일로 바꾸기"}
@@ -32,7 +33,9 @@ export function RepeatDateFields({ value, plan, date, onChange }: {
         return <label key={slot.id}>
           <input type="checkbox" checked={plan.selected.includes(slot.id) && !manual(slot.field)}
             disabled={manual(slot.field)} onChange={() => update(keys, keys.length ? plan.appliedOn : undefined)} />
-          <span>{slot.field === "title" ? "업무명" : "메모"} · <strong>{slot.literal} → {dateForSlot(slot,date)}</strong>
+          <span>{slot.field === "title" ? "업무명" : "메모"} · {slot.basis === "start" ? "시작일" : "마감일"}<br />
+            <strong>{slot.literal} → {slot.basis === "start" && !plan.startOn ? "시작일 미정" :
+              dateForSlot(slot,slot.basis === "start" ? plan.startOn! : date)}</strong>
             <small>{slot.offset > 10 && "…"}{source.slice(Math.max(0,slot.offset-10),end)} {after.slice(0,24)}{after.length > 24 && "…"}</small></span>
         </label>;
       })}
@@ -45,6 +48,7 @@ export function RepeatDateFields({ value, plan, date, onChange }: {
     </label>}
     {hasManual && <small role="status">직접 수정한 칸은 유지합니다.</small>}
     {!date ? <small>마감일을 선택하면 사본 날짜를 맞출 수 있어요.</small> :
+      needsStart ? <small role="alert">시작일을 확인하거나 시작일 항목을 빼 주세요.</small> :
       !preview && <small role="alert">입력 길이를 넘습니다. 바꿀 곳을 줄여 주세요.</small>}
     {plan.appliedOn && !hasManual && value.memo && <p>메모 · {value.memo}</p>}
   </section>;

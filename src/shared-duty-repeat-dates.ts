@@ -3,19 +3,21 @@ import { structureLimits } from "./shared-staff-duty-api";
 
 export type CopyText = { title: string; memo: string };
 type Field = keyof CopyText;
-type Slot = { field: Field; offset: number; literal: string; id: string };
+type Slot = { field: Field; offset: number; literal: string; id: string; basis: "start" | "due" };
 export type RepeatDatePlan = {
   original: CopyText;
   slots: Slot[];
   selected: string[];
   appliedOn?: string;
+  startOn?: string;
   preference?: { key: string; revision: number; remembered: boolean; modified?: boolean };
 };
 
 // Consider only whole dates that agree with the source. A different year, a contract number,
 // a URL or an arbitrary numeral in the memo is not a date variable.
-function dateSlots(field: Field, value: string, anchor: string) {
-  const [year, month, day] = anchor.split("-").map(Number);
+function dateSlots(field: Field, value: string, anchor: string, first?: string) {
+  const end = anchor.split("-").map(Number);
+  const start = first?.split("-").map(Number);
   const slots: Slot[] = [];
   const pattern = /(?<![\p{L}\p{N}/_.@=-])(?:(\d{4})\s*([-./])\s*(\d{1,2})\s*\2\s*(\d{1,2})|(?:(\d{4})년\s*)?(\d{1,2})월(?:\s*(\d{1,2})일)?)(?![\d/@_=-])/gu;
   for (const match of value.matchAll(pattern)) {
@@ -24,11 +26,13 @@ function dateSlots(field: Field, value: string, anchor: string) {
     const prefix = value.slice(0,offset).split(/\s/u).at(-1) ?? "";
     const tail = value.slice(offset + literal.length);
     if (/[/:@=]/u.test(prefix) || /^\.(?:[a-z0-9]|\p{L}+\.)/iu.test(tail)) continue;
-    if (isoY && (Number(isoY) !== year || Number(isoM) !== month || Number(isoD) !== day)) continue;
-    if (!isoY && ((y && Number(y) !== year) || Number(m) !== month || (d && Number(d) !== day))) continue;
+    const matches = ([year,month,day]:number[]) => (!isoY && !y || Number(isoY || y) === year)
+      && Number(isoM || m) === month && (!isoD && !d || Number(isoD || d) === day);
+    const basis = matches(end) ? "due" : start && matches(start) ? "start" : undefined;
+    if (!basis) continue;
     // Do not partially match the month in a longer date that failed to parse.
     if (!isoY && !d && /^\s*\d+\s*일/u.test(tail)) continue;
-    slots.push({field, offset, literal, id:field + "." + offset + "." + literal.length});
+    slots.push({field,offset,literal,basis,id:[field,offset,literal.length,basis].join(".")});
   }
   return slots;
 }
@@ -51,12 +55,13 @@ export function dateForSlot(slot: Slot, target: string) {
 }
 
 export function repeatDatePlan(original: CopyText, anchor: string | null, date: string,
-  preference?: {key:string; revision:number}): RepeatDatePlan | undefined {
+  preference?: {key:string; revision:number}, range?: {source:string; target:string}): RepeatDatePlan | undefined {
   if (!anchor || !opsDate(anchor) || !opsDate(date)) return;
-  const slots = [...dateSlots("title",original.title,anchor), ...dateSlots("memo",original.memo,anchor)];
+  const first = range && opsDate(range.source) && range.source < anchor ? range.source : undefined;
+  const slots = [...dateSlots("title",original.title,anchor,first), ...dateSlots("memo",original.memo,anchor,first)];
   if (!slots.length) return;
   const keys = slots.map(slot => slot.id);
-  const plan: RepeatDatePlan = {original, slots, selected:keys};
+  const plan: RepeatDatePlan = {original,slots,selected:keys,startOn:range?.target};
   if (!preference || !Number.isSafeInteger(preference.revision) || preference.revision < 1) return plan;
   plan.preference = {...preference,remembered:false};
   try {
@@ -81,7 +86,9 @@ export function projectRepeatText(plan: RepeatDatePlan): CopyText | undefined {
   for (const slot of [...plan.slots].reverse()) {
     if (!selected.has(slot.id)) continue;
     const {field,offset,literal} = slot;
-    result[field] = result[field].slice(0,offset) + dateForSlot(slot,plan.appliedOn) + result[field].slice(offset+literal.length);
+    const target = slot.basis === "start" ? plan.startOn : plan.appliedOn;
+    if (!target || !opsDate(target) || target > plan.appliedOn) return;
+    result[field] = result[field].slice(0,offset) + dateForSlot(slot,target) + result[field].slice(offset+literal.length);
   }
   if (result.title.length <= structureLimits.title && result.memo.length <= 2000) return result;
 }

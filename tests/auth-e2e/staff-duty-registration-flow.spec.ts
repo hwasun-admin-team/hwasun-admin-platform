@@ -142,12 +142,15 @@ test("an obsolete or newly inaccessible parent requires a fresh decision before 
 test("a repeat copy needs one opening click on the next occasion and does not carry old evidence or money", async ({page}) => {
   const today = seoulToday();
   const anchor = dutyDateAdd(today,-40);
+  const start = dutyDateAdd(anchor,-2);
+  const copyStart = dutyDateAdd(today,-2);
   const source = {...seedCase(false),title:anchor + " 체험학습 준비",dueOn:anchor,section:other};
-  const memo = anchor + " 버스 예약 확인서 · 이전 계약 2021-01-01";
+  const memo = start + " 명단 확인 · " + anchor + " 버스 예약 확인서 · 이전 계약 2021-01-01";
+  const expectedMemo = memo.replace(start,copyStart).replace(anchor,today);
   await page.setViewportSize({width:360,height:800});
   await scenario(page,"staff",[source],{calendarOverrides:new Map([[source.id,{
     visibility:"private",revision:4,assignedAt:anchor+"T05:00:00+09:00",
-    calendar:{startOn:null,importance:"high",recurring:true,color:null},
+    calendar:{startOn:start,importance:"high",recurring:true,color:null},
     metadata:{leadTeam:null,expenditure:true,budgetSource:"교육청",paymentMethod:"카드",amount:45000,memo},
   }]])});
   const writes:SharedDutyCommand[] = [];
@@ -167,7 +170,7 @@ test("a repeat copy needs one opening click on the next occasion and does not ca
   await capture(editor,"사본-바꿀곳");
   await editor.getByRole("button",{name:"선택일로 바꾸기"}).click();
   await expect(name).toHaveValue(today + " 체험학습 준비");
-  await expect(editor.getByText("메모 · " + memo.replace(anchor,today))).toBeVisible();
+  await expect(editor.getByText("메모 · " + expectedMemo)).toBeVisible();
   const remember = editor.getByRole("checkbox",{name:/같은 원본을 다시 쓸 때 자동 적용/});
   await remember.check();
   const stored = () => page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith("hwasun:shared-duty-date-slots:")).map(k=>localStorage.getItem(k)));
@@ -177,8 +180,8 @@ test("a repeat copy needs one opening click on the next occasion and does not ca
   await expect(editor).toHaveCount(0);
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({op:"create",title:today + " 체험학습 준비",visibility:"private",dueOn:today,
-    metadata:{memo:memo.replace(anchor,today),amount:null,expenditure:null,paymentMethod:null,budgetSource:null},
-    calendar:{recurring:false}});
+    metadata:{memo:expectedMemo,amount:null,expenditure:null,paymentMethod:null,budgetSource:null},
+    calendar:{startOn:copyStart,recurring:false}});
   for (const field of ["linkToStage","referenceFiles","datePlan","repeatSource","coAssigneeIds"]) expect(writes[0]).not.toHaveProperty(field);
   expect(await stored()).toHaveLength(1);
   expect((await stored()).join("")).not.toMatch(/체험학습|버스|2021-/);
@@ -187,6 +190,7 @@ test("a repeat copy needs one opening click on the next occasion and does not ca
   await openCopy.click();
   await expect(name).toHaveValue(today + " 체험학습 준비");
   await expect(remember).toBeChecked();
+  await expect(editor.getByText("메모 · " + expectedMemo)).toBeVisible();
   await capture(editor,"사본-자동채움");
   await name.fill("직접 고친 제목");
   await editor.getByRole("button",{name:"날짜 되돌리기"}).click();

@@ -172,8 +172,9 @@ function applyCopyDates(draft:Draft, next:RepeatDatePlan):Draft {
 
 function setCopySchedule(draft:Draft, calendar:SharedDutyCalendarSettings, dueOn:string|null) {
   const next = {...draft,calendar,dueOn:dueOn ?? ""};
-  if (!draft.datePlan?.appliedOn || draft.dueOn === dueOn) return next;
-  const plan = {...draft.datePlan,appliedOn:dueOn || undefined};
+  if (!draft.datePlan || (draft.dueOn === dueOn && draft.calendar.startOn === calendar.startOn)) return next;
+  const plan = {...draft.datePlan,startOn:calendar.startOn || undefined,
+    appliedOn:draft.datePlan.appliedOn && dueOn || undefined};
   return applyCopyDates(next,projectRepeatText(plan) ? plan : {...plan,appliedOn:undefined});
 }
 
@@ -1584,7 +1585,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         const original = {title:candidate.title, memo:candidate.childIndex === undefined ? source.metadata?.memo ?? "" : ""};
         const preference = source.assigneeId === userId && source.revision && candidate.childIndex === undefined
           ? {key:`hwasun:shared-duty-date-slots:${projectId}:${userId}:${source.id}`,revision:source.revision} : undefined;
-        const datePlan = repeatDatePlan(original,plan.dueOn || plan.startOn,date,preference);
+        const range = plan.startOn && startOn && opsDate(startOn) ? {source:plan.startOn,target:startOn} : undefined;
+        const datePlan = repeatDatePlan(original,plan.dueOn || plan.startOn,date,preference,range);
         const text = datePlan && projectRepeatText(datePlan) || original;
         setDraft(current => ({ ...current, repeatSource: candidate.title, datePlan, section: candidate.category, workType,
           checklist: [{ key: "first", title: text.title, workType }],
