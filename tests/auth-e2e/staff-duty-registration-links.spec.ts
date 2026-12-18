@@ -44,6 +44,26 @@ test("an unclassified calendar DOT is saved with its parent stage and a chosen p
     await drawer.locator(".workflow-reference-files > summary").click();
     await drawer.getByRole("checkbox", { name: names.file, exact: true }).check();
     await applySetting(drawer);
+    await enterSetting(drawer,"notes");
+    // Changing the reference source used to quietly remove the selected original.
+    const source = drawer.getByLabel("참고 자료를 가져올 업무");
+    await source.selectOption("");
+    const review = drawer.getByRole("alert").filter({hasText:"참고 자료 1개"});
+    await expect(review).toBeVisible({timeout:2000});
+    await applySetting(drawer);
+    await expect(review.getByRole("button",{name:"기존 연결 유지"})).toBeFocused();
+    await review.getByRole("button",{name:"기존 연결 유지"}).click();
+    await expect(source).toHaveValue(daily);
+    const original = drawer.getByRole("checkbox", { name: names.file, exact: true });
+    const originals = drawer.locator(".workflow-reference-files");
+    await expect(originals).toBeVisible();
+    if (await originals.getAttribute("open") === null) await originals.locator(":scope > summary").click();
+    await expect(original).toBeChecked();
+    await source.selectOption("");
+    await review.getByRole("button",{name:"연결 변경"}).click();
+    await expect(source).toHaveValue("");
+    await drawer.getByRole("button",{name:"취소", exact:true}).click();
+    await expect(drawer.locator('[data-editor-row="notes"]')).toContainText("파일 1개");
     await drawer.getByRole("button", { name: "저장", exact: true }).click();
     await expect(drawer).toBeHidden();
     const records = await db.query<{ duty: string; parent: string; stage: string; original: string }>(

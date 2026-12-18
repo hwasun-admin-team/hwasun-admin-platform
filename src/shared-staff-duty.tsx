@@ -1717,7 +1717,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const firstChild = draft.checklist[0];
   const registrationNames = draft.checklist.filter(item => item.title.trim());
   function registrationLinks(part: "relation" | "references") {
-    return <DutyRegistrationLinks part={part} load={workflowApi.map.overview} value={draft.stageChoice}
+    return <DutyRegistrationLinks part={part} load={workflowApi.map.overview} value={draft.stageChoice} selectedFiles={manualFiles.length}
       onChange={stageChoice => setDraft(current => ({ ...current, stageChoice }))}
       source={draft.referenceCaseId ?? ""} onSource={referenceCaseId => setDraft(current => ({ ...current, referenceCaseId }))}
       section={entrySection} title={entryTitle} hasCategory={!!categoryFileContext} revision={registrationLinkRevision} />;
