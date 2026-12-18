@@ -39,6 +39,8 @@ import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layou
 import { SavedDutyEditor } from "./shared-duty-saved-editor";
 import { DutyAttachmentList, DutyAttachmentPicker } from "./shared-duty-attachments";
 import { PriorWorkflowFiles, referenceId } from "./staff-workflow-prior-files";
+import { RepeatDateFields } from "./shared-duty-repeat-fields";
+import { projectRepeatText, rememberRepeatDates, repeatDatePlan, updateRepeatText, type RepeatDatePlan } from "./shared-duty-repeat-dates";
 import { AppearanceSuggestion, DutyShapeGuide } from "./shared-duty-registration-guide";
 import { appearanceHistory, recommendAppearance } from "./shared-duty-appearance";
 import { SharedDutyEditor, DutyShapeField, dutyDateSummary, type DutyEditorRow } from "./shared-duty-editor";
@@ -135,6 +137,7 @@ type Draft = DutyHierarchyDraft & {
   referenceCaseId?: string;
   quickSource?: WorkMapRegistrationItem;
   repeatSource?: string;
+  datePlan?: RepeatDatePlan;
   assigneeId: string; coAssigneeIds: string[]; dueOn: string; shared: boolean;
   calendar: SharedDutyCalendarSettings;
 };
@@ -156,6 +159,22 @@ function newDutyDraft(ownerKey: string, dueOn = ""): Draft {
     ...(leadTeam ? { metadata: { ...emptyDutyMetadata, leadTeam } } : {}),
   };
 }
+function applyCopyDates(draft:Draft, next:RepeatDatePlan):Draft {
+  if (!draft.datePlan || !draft.checklist.length) return draft;
+  const metadata = draft.metadata ?? emptyDutyMetadata;
+  const [first,...rest] = draft.checklist;
+  const updated = updateRepeatText({title:first.title,memo:metadata.memo},draft.datePlan,next);
+  if (!updated) return draft;
+  return {...draft,datePlan:next,checklist:[{...first,title:updated.title},...rest],metadata:{...metadata,memo:updated.memo}};
+}
+
+function setCopySchedule(draft:Draft, calendar:SharedDutyCalendarSettings, dueOn:string|null) {
+  const next = {...draft,calendar,dueOn:dueOn ?? ""};
+  if (!draft.datePlan?.appliedOn || draft.dueOn === dueOn) return next;
+  const plan = {...draft.datePlan,appliedOn:dueOn || undefined};
+  return applyCopyDates(next,projectRepeatText(plan) ? plan : {...plan,appliedOn:undefined});
+}
+
 const noTemplates: SharedDutyTemplate[] = [];
 const noBoardDomains: readonly { id: string; title: string }[] = [];
 const noDutyTasks: readonly SharedDuty[] = [];
@@ -897,6 +916,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           try { window.localStorage.setItem(ownerKey, task.calendar.bandScope); }
           catch { preferenceWarning = " 이 브라우저에 주관 기본값을 저장하지 못했습니다."; }
         }
+        if (!request.quickAction && !rememberRepeatDates(draft.datePlan)) {
+          preferenceWarning += " 이 브라우저에 날짜 변경 설정을 저장하지 못했습니다.";
+        }
         if (!request.quickAction) dismissForm();
         if (request.quickAction === "repeat") closeRepeatCreate();
         if (!request.quickAction && display === "map") {
@@ -1557,10 +1579,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         const workType = candidate.workType ?? null;
         const calendar = source.calendar;
         // A copy never carries completion, requests, financial data, links, or sharing permissions.
-        setDraft(current => ({ ...current, repeatSource: candidate.title, section: candidate.category, workType,
-          checklist: [{ key: "first", title: candidate.title, workType }],
-          metadata: { ...emptyDutyMetadata, leadTeam: dutyLeadTeamForBandScope(bandScope),
-            memo: candidate.childIndex === undefined ? source.metadata?.memo ?? "" : "" },
+        const original = {title:candidate.title, memo:candidate.childIndex === undefined ? source.metadata?.memo ?? "" : ""};
+        const preference = source.assigneeId === userId && source.revision && candidate.childIndex === undefined
+          ? {key:`hwasun:shared-duty-date-slots:${projectId}:${userId}:${source.id}`,revision:source.revision} : undefined;
+        const datePlan = repeatDatePlan(original,plan.dueOn || plan.startOn,date,preference);
+        const text = datePlan && projectRepeatText(datePlan) || original;
+        setDraft(current => ({ ...current, repeatSource: candidate.title, datePlan, section: candidate.category, workType,
+          checklist: [{ key: "first", title: text.title, workType }],
+          metadata: { ...emptyDutyMetadata, leadTeam: dutyLeadTeamForBandScope(bandScope), memo:text.memo },
           calendar: { ...current.calendar, bandScope, startOn: startOn && opsDate(startOn) ? startOn : null,
             color: calendar?.color ?? null, defaultColor: calendar?.defaultColor,
             ...(candidate.childIndex === undefined && (calendar?.startTime || calendar?.endTime)
@@ -1699,10 +1725,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     preset={presetMode} wrap={content => <CalendarPresetRegistration key={scope.projectId + "/" + scope.userId} api={workflowApi} tasks={displayTasks}
       initialItem={draft.quickSource} dotSuggestions={quickDots}
       today={draft.dueOn || today} locked={blocked} onModeChange={setPresetMode} onPendingChange={archivePending} onChanged={refresh}>{content}</CalendarPresetRegistration>}
-    nameField={<label>업무 명<textarea aria-label="업무 명" aria-describedby={usesMiddleTitle ? entryInputId + "-default-title" : undefined} id={entryInputId + (firstChild?.key ?? "first")} ref={nameInput} rows={1}
+    nameField={<><label>업무 명<textarea aria-label="업무 명" aria-describedby={usesMiddleTitle ? entryInputId + "-default-title" : undefined} id={entryInputId + (firstChild?.key ?? "first")} ref={nameInput} rows={1}
       maxLength={structureLimits.title} placeholder={draftShape === "dot" ? "예) 버스 예약 확인" : "예) 12월 체험학습 준비"} value={firstChild?.title ?? ""} onChange={event => changeChild(0,event.target.value)} />
       {usesMiddleTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}
-      {draft.repeatSource && <small className="duty-repeat-copy-note">‘{draft.repeatSource}’의 사본입니다. 원본은 유지되고 새 업무로 저장됩니다.</small>}</label>}
+      {draft.repeatSource && <small className="duty-repeat-copy-note">‘{draft.repeatSource}’의 사본입니다. 원본은 유지되고 새 업무로 저장됩니다.</small>}</label>
+      {draft.datePlan && <RepeatDateFields value={{title:firstChild?.title ?? "",memo:metadata.memo}} date={draft.dueOn}
+        plan={draft.datePlan} onChange={next => setDraft(current => applyCopyDates(current,next))} />}
+    </>}
     shapeField={<><DutyShapeGuide value={draftShape} recommendation={appearanceHint} onChange={changeShape} />
       {pausedPlan && <small role="status">띠의 단계와 이전 자료는 점 업무에 저장되지 않습니다. 띠 업무로 돌아가면 다시 표시됩니다.</small>}
       {draftShape === "dot" && !!workflowDraft?.stageActions?.length &&
@@ -1739,7 +1768,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         </>},
       {key:"schedule",summary:calendarSummary(draft.calendar,draft.dueOn),error:calendarSettingsError(draft.calendar,draft.dueOn || null),
         fields:<DutyScheduleFields newDuty calendar={draft.calendar} dueOn={draft.dueOn || null} singleDay={draftShape === "dot"}
-          dueLabel={display === "map" ? "마감일 (선택)" : "마감일"} disabled={blocked} onChange={(calendar,dueOn) => setDraft(current => ({...current,calendar,dueOn:dueOn ?? ""}))} />},
+          dueLabel={display === "map" ? "마감일 (선택)" : "마감일"} disabled={blocked} onChange={(calendar,dueOn) => setDraft(current => setCopySchedule(current,calendar,dueOn))} />},
       {key:draftShape === "dot" ? "parent" : "stages",summary:draftShape === "dot" ? (draft.stageChoice?.parentTitle ? [draft.stageChoice.parentTitle,draft.stageChoice.stageTitle].filter(Boolean).join(" › ")
           : registrationNames.length > 1 ? `세부 할 일 ${registrationNames.length}개` : "단독 업무")
         : draft.stageChoice?.parentTitle ? [draft.stageChoice.parentTitle,draft.stageChoice.stageTitle].filter(Boolean).join(" › ")

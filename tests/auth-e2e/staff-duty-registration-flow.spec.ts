@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
+import { dutyDateAdd } from "../../src/staff-duty-progress";
 import { createEmptyDutyPlan } from "../../src/staff-duty-model";
 import type { SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import type { WorkflowMapCase } from "../../src/staff-workflow-map";
@@ -135,6 +136,63 @@ test("an obsolete or newly inaccessible parent requires a fresh decision before 
   await applySetting(editor);
   await expect(editor.locator('[data-editor-row="parent"]')).toContainText("단독 업무");
   expect(writes).toEqual([]);
+});
+
+test("a repeat copy needs one opening click on the next occasion and does not carry old evidence or money", async ({page}) => {
+  const today = seoulToday();
+  const anchor = dutyDateAdd(today,-40);
+  const source = {...seedCase(false),title:anchor + " 체험학습 준비",dueOn:anchor,section:other};
+  const memo = anchor + " 버스 예약 확인서 · 이전 계약 2021-01-01";
+  await page.setViewportSize({width:360,height:800});
+  await scenario(page,"staff",[source],{calendarOverrides:new Map([[source.id,{
+    visibility:"private",revision:4,assignedAt:anchor+"T05:00:00+09:00",
+    calendar:{startOn:null,importance:"high",recurring:true,color:null},
+    metadata:{leadTeam:null,expenditure:true,budgetSource:"교육청",paymentMethod:"카드",amount:45000,memo},
+  }]])});
+  const writes:SharedDutyCommand[] = [];
+  await page.route("**/rest/v1/rpc/portal_staff_duty_command_v1",route=>{
+    writes.push(route.request().postDataJSON().p_command);
+    return route.fulfill({json:{id:parent(50,other).id}});
+  });
+  const rail = page.getByRole("complementary",{name:"반복 업무",exact:true});
+  const expand = rail.getByRole("button",{name:"반복 업무",exact:true});
+  const openCopy = rail.getByRole("button",{name:"수정 후 사용 · " + source.title,exact:true});
+  if (await expand.getAttribute("aria-expanded")==="false") await expand.click();
+  await openCopy.click();
+  const editor = page.getByRole("dialog",{name:"새 업무",exact:true});
+  const name = editor.getByRole("textbox",{name:"업무 명",exact:true});
+  await expect(name).toHaveValue(source.title);
+  await editor.getByText(/바꿀 곳 선택/).click();
+  await capture(editor,"사본-바꿀곳");
+  await editor.getByRole("button",{name:"선택일로 바꾸기"}).click();
+  await expect(name).toHaveValue(today + " 체험학습 준비");
+  await expect(editor.getByText("메모 · " + memo.replace(anchor,today))).toBeVisible();
+  const remember = editor.getByRole("checkbox",{name:/같은 원본을 다시 쓸 때 자동 적용/});
+  await remember.check();
+  const stored = () => page.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith("hwasun:shared-duty-date-slots:")).map(k=>localStorage.getItem(k)));
+  expect(await stored()).toEqual([]);
+  expect(writes).toEqual([]);
+  await editor.getByRole("button",{name:"저장",exact:true}).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({op:"create",title:today + " 체험학습 준비",visibility:"private",dueOn:today,
+    metadata:{memo:memo.replace(anchor,today),amount:null,expenditure:null,paymentMethod:null,budgetSource:null},
+    calendar:{recurring:false}});
+  for (const field of ["linkToStage","referenceFiles","datePlan","repeatSource","coAssigneeIds"]) expect(writes[0]).not.toHaveProperty(field);
+  expect(await stored()).toHaveLength(1);
+  expect((await stored()).join("")).not.toMatch(/체험학습|버스|2021-/);
+  await page.setViewportSize({width:1149,height:909});
+  await page.reload();
+  await openCopy.click();
+  await expect(name).toHaveValue(today + " 체험학습 준비");
+  await expect(remember).toBeChecked();
+  await capture(editor,"사본-자동채움");
+  await name.fill("직접 고친 제목");
+  await editor.getByRole("button",{name:"날짜 되돌리기"}).click();
+  await expect(name).toHaveValue("직접 고친 제목");
+  await enterSetting(editor,"notes");
+  await expect(editor.getByRole("textbox",{name:"업무 메모"})).toHaveValue(memo);
+  expect(writes).toHaveLength(1);
 });
 
 test("on-device suggestions require private precedent, never change the draft until applied and can be undone", async ({page}) => {
