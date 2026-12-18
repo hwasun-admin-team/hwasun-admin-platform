@@ -76,7 +76,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     for (const width of [360,390,768,1109]) {
       await page.setViewportSize({width,height:width > 500 ? 900 : 820});
       await expect(editor.locator("[data-editor-row]")).toHaveText([
-        /일정·반복/,/담당·협조·공유/,/이전 업무·단계 설계/,/지출·예산/,/분류·주관 팀·색상/,/메모·첨부/]);
+        /분류·주관 팀·색상/,/일정·반복/,/진행 단계·세부 할 일/,/담당·협조·공유/,/지출·예산/,/메모·첨부/]);
       expect(await editor.evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
       const rows = editor.locator(".duty-editor-rows");
       expect(await rows.evaluate(el => el.getBoundingClientRect().width /

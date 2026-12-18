@@ -33,8 +33,10 @@ test("an unclassified calendar DOT is saved with its parent stage and a chosen p
     await drawer.getByRole("textbox", { name: "업무 명", exact: true }).fill(name);
     await drawer.getByRole("button", { name: "점 업무", exact: true }).click();
     await enterSetting(drawer,"parent");
-    await drawer.getByLabel("연결할 상위 업무").selectOption(extra);
-    await drawer.getByLabel("연결할 진행 단계").selectOption(step);
+    await drawer.getByRole("searchbox", { name: "상위 업무 찾기 (선택)" }).fill("정산 증빙");
+    await drawer.getByRole("button", { name: new RegExp(names.extra) }).click();
+    await drawer.getByRole("group", { name: "연결할 진행 단계" }).getByRole("button", { name: /^준비/ }).click();
+    await expect(drawer.getByText("상위 업무 · " + names.extra, { exact: true })).toBeVisible();
     await applySetting(drawer);
     await enterSetting(drawer,"notes");
     await drawer.locator("summary").filter({hasText:"상세정보 연동"}).click();

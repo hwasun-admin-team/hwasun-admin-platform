@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
 import { WorkflowActionIcon } from "./workflow-action-button";
+import { RegistrationHelp, RegistrationSteps } from "./shared-duty-registration-guide";
 import "./shared-duty-editor.css";
 
 export const editorLabels = {
-  schedule: "일정·반복", people: "담당·협조·공유", stages: "이전 업무·단계 설계", parent: "상위 업무·연결 단계",
+  schedule: "일정·반복", people: "담당·협조·공유", stages: "진행 단계·세부 할 일", parent: "세부 할 일·상위 업무",
   budget: "지출·예산", classification: "분류·주관 팀·색상", notes: "메모·첨부",
 } as const;
 const icons = { schedule:"calendar", people:"help", stages:"checklist", parent:"parent", budget:"archive", classification:"settings", notes:"attach" } as const;
@@ -29,11 +30,15 @@ export function SharedDutyEditor(props: Props) {
   const composing = useRef(false);
   const row = props.rows.find(item => item.key === active);
   const label = (key: DutyEditorRow["key"]) => key === "stages" && props.title === "업무 수정" ? "진행 단계·점 업무" : editorLabels[key];
+  const isNew = props.title === "새 업무";
+  const next = isNew && row ? props.rows[props.rows.indexOf(row) + 1] : undefined;
   const request = props.requested;
   function open(section: DutyEditorRow["key"], button?: HTMLButtonElement | null) {
     restore.current = props.onRestore();
-    opener.current = button ?? form.current?.querySelector<HTMLButtonElement>(`[data-editor-row="${section}"]`) ?? null;
-    originalScroll.current = form.current?.closest("dialog")?.scrollTop ?? 0;
+    if (!row) {
+      opener.current = button ?? form.current?.querySelector<HTMLButtonElement>(`[data-editor-row="${section}"]`) ?? null;
+      originalScroll.current = form.current?.closest("dialog")?.scrollTop ?? 0;
+    }
     setActive(section);
   }
   useLayoutEffect(() => {
@@ -60,6 +65,12 @@ export function SharedDutyEditor(props: Props) {
     restore.current = undefined;
     setActive(undefined);
   }
+  // Moving between sections applies only this draft. Escape still rolls back just the open section.
+  function move(key?: DutyEditorRow["key"], button?: HTMLButtonElement) {
+    if (key === active || props.busy || props.confirmation || composing.current) return;
+    if (!key) { finish(true); return; }
+    if (!row || validSettings()) open(key, button);
+  }
   function escape() {
     if (props.confirmation) props.onCancelConfirmation?.();
     else if (row && props.signature === initial.current) finish(false);
@@ -69,7 +80,7 @@ export function SharedDutyEditor(props: Props) {
     if (composing.current || props.busy || props.confirmation || !props.canSave || !validSettings()) return;
     props.onSave();
   }
-  const contents = <form ref={form} id={id} className="shared-duty-form duty-editor-form"
+  const contents = <form ref={form} id={id} className="shared-duty-form duty-editor-form" data-registration={isNew || undefined}
     onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
     onKeyDown={event => {
       // Date pickers inside the form use a separate native dialog through a React portal.
@@ -90,6 +101,7 @@ export function SharedDutyEditor(props: Props) {
     {props.error}
     {props.confirmation}
     <fieldset disabled={props.busy || !!props.confirmation} aria-label="업무 기본 설정">
+      {isNew && <RegistrationSteps rows={props.rows} active={active} label={label} select={move} />}
       <div hidden={!!row} className="duty-editor-main">
         {props.nameField}
         {props.rows.some(item => item.key === "schedule") && <button type="button" className="duty-editor-date"
@@ -102,12 +114,16 @@ export function SharedDutyEditor(props: Props) {
           <WorkflowActionIcon icon={icons[item.key]} /><span>{label(item.key)}</span><small id={id + "-" + item.key} title={item.summary}>{item.summary}</small><WorkflowActionIcon icon="expand" />
         </button>)}</div>
       </div>
-      {row && <section className="duty-editor-section" aria-label={label(row.key) + " 설정"}>
+      {row && <section key={row.key} className="duty-editor-section" aria-label={label(row.key) + " 설정"}>
         <h3 tabIndex={-1} ref={heading}>{label(row.key)}</h3>
+        {isNew && <RegistrationHelp section={row.key} />}
         {row.fields}
         {row.error && <p role="alert">{row.error}</p>}
         <div className="duty-editor-section-actions"><button type="button" onClick={() => finish(false)}>취소</button>
-          <button type="button" disabled={!!row.error || props.busy} onClick={() => finish(true)}>적용</button></div>
+          <button type="button" disabled={!!row.error || props.busy} onClick={() => finish(true)}>적용</button>
+          {next && <button type="button" disabled={!!row.error || props.busy} onClick={() => move(next.key)}>
+            다음<span aria-hidden="true"> →</span><span className="duty-next-label"> {label(next.key).split("·")[0]}</span>
+          </button>}</div>
       </section>}
     </fieldset>
   </form>;
