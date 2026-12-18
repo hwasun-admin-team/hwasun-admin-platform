@@ -163,10 +163,65 @@ test("an obsolete or newly inaccessible parent requires a fresh decision before 
   await expect(picker).not.toContainText(trip);
   await applySetting(editor);
   await expect(picker.getByRole("button",{name:"다시 찾기"})).toBeFocused();
+  await editor.getByRole("button",{name:"취소",exact:true}).click();
+  const summary = editor.locator('[data-editor-row="parent"]');
+  await expect(summary).not.toContainText(trip,{timeout:1500});
+  await expect(summary).toContainText("연결 다시 확인");
+  await expect(editor.getByRole("button",{name:"저장",exact:true})).toBeDisabled();
+  await enterSetting(editor,"parent");
+  await expect(picker.getByRole("alert")).toBeVisible();
+  await picker.getByRole("button",{name:"다시 찾기"}).click();
+  await applySetting(editor);
+  await expect(picker.getByRole("searchbox")).toBeFocused({timeout:1800});
+  await picker.getByRole("button",{name:"변경 취소"}).click();
   await picker.getByRole("button",{name:"연결 해제"}).click();
   await applySetting(editor);
   await expect(editor.locator('[data-editor-row="parent"]')).toContainText("단독 업무");
   expect(writes).toEqual([]);
+});
+
+test("a rejected link stays unresolved through cancel, retry and explicit stage reselection", async ({page}) => {
+  const {editor,records,writes} = await open(page);
+  const picker = editor.getByRole("group",{name:"상위 업무 연결"});
+  await enterSetting(editor,"parent");
+  await picker.getByRole("searchbox").fill("교통준비");
+  await picker.getByRole("button",{name:new RegExp(other + ".*" + trip)}).click();
+  await picker.getByRole("button",{name:/교통 준비/}).click();
+  await applySetting(editor);
+  const save = editor.getByRole("button",{name:"저장",exact:true});
+  const rejected:SharedDutyCommand[] = [];
+  await page.route("**/rest/v1/rpc/portal_staff_duty_create_link_v1", route => {
+    rejected.push(route.request().postDataJSON().p_command);
+    records[0].revision = 8;
+    records[0].stages[0] = {...stage,title:"교통편 확정"};
+    return route.fulfill({status:400,json:{message:"staff_duty_stage_link_changed",code:"P0001"}});
+  },{times:1});
+  await save.click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("alert")).toContainText("다시 찾거나",{timeout:1800});
+  expect(rejected).toMatchObject([{linkToStage:{caseId:records[0].id,expectedRevision:7}}]);
+  await editor.getByRole("button",{name:"취소",exact:true}).click();
+  await expect(editor.getByRole("textbox",{name:"업무 명",exact:true})).toHaveValue(title);
+  await expect(editor.locator('[data-editor-row="parent"]')).toContainText("연결 다시 확인");
+  await expect(save).toBeDisabled();
+  await page.route("**/rest/v1/rpc/portal_staff_workflow_map_v2", route =>
+    route.fulfill({status:503,json:{message:"map_unavailable"}}),{times:1});
+  await enterSetting(editor,"parent");
+  const retry = editor.getByRole("button",{name:"다시 조회",exact:true});
+  await expect(retry).toBeVisible();
+  await applySetting(editor);
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  const changed = picker.getByRole("button",{name:"변경된 단계 확인"});
+  await expect(changed).toBeFocused({timeout:2000});
+  await changed.press("Enter");
+  await picker.getByRole("button",{name:/교통편 확정/}).click();
+  await applySetting(editor);
+  await expect(editor.locator('[data-editor-row="parent"]')).toContainText("교통편 확정");
+  expect(writes).toEqual([]);
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toMatchObject([{title,linkToStage:{caseId:records[0].id,stepKey:"bus",expectedRevision:8,kind:"dot"}}]);
 });
 
 test("a repeat copy needs one opening click on the next occasion and does not carry old evidence or money", async ({page}) => {

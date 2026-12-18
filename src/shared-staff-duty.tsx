@@ -462,6 +462,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [registrationRequested, setRegistrationRequested] = useState<{key:DutyEditorRow["key"]}>();
   const [registrationLinkRevision, setRegistrationLinkRevision] = useState(0);
+  // Keep a rejected choice outside the per-section undo snapshot. Only an explicit
+  // fresh selection (a new object) or unlink can make the draft savable again.
+  const [rejectedStage, setRejectedStage] = useState<RegistrationStageChoice>();
+  const stageNeedsReview = !!draft.stageChoice && draft.stageChoice === rejectedStage;
   const [presetMode,setPresetMode] = useState(false);
   const [selectingFiles, setSelectingFiles] = useState<{ scope: string }>();
   const [fileSelection, setFileSelection] = useState<{ scope: string; files: WorkflowFileReference[] }>();
@@ -822,6 +826,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     registrationOpener.current = null;
     setFormOpen(false);
     setRegistrationRequested(undefined);
+    setRejectedStage(undefined);
     setPresetMode(false);
     setCalendarRegistration(false);
     setDraft(emptyDraft);
@@ -1002,10 +1007,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
         if (error.reason === "stageLink") {
           setRegistrationRequested({key: draftShape === "dot" ? "parent" : "stages"});
           setRegistrationLinkRevision(n => n + 1);
-          setDraft(current => ({ ...current, stageChoice: undefined }));
+          setRejectedStage(draft.stageChoice);
         }
-        setWriteError(needsCollaborationConfirmation && command?.op === "delete" && calendarDrawer?.taskId === command.id &&
-          (calendarDrawer.childIndex ?? null) === command.childIndex ? "" : error.message);
+        const confirmingDelete = needsCollaborationConfirmation && command?.op === "delete" && calendarDrawer?.taskId === command.id &&
+          (calendarDrawer.childIndex ?? null) === command.childIndex;
+        setWriteError(confirmingDelete || (error.reason === "stageLink" && draft.stageChoice) ? "" : error.message);
         refresh();
       } else {
         setWriteError(request
@@ -1033,7 +1039,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
 
   function submit(confirmed=false) {
     if (!snapshot || blocked || readingAttachment || selectingFiles?.scope === fileScope || awaitingProcedure || !workflowReady || !entryTitle || (manager && !staff)) return;
-    if (draft.stageChoice && !draft.stageChoice.stepKey) {
+    if (stageNeedsReview || (draft.stageChoice && !draft.stageChoice.stepKey)) {
       setRegistrationRequested({key: draftShape === "dot" ? "parent" : "stages"});
       setWriteError("상위 업무에 연결할 진행 단계를 선택해 주세요.");
       return;
@@ -1720,13 +1726,15 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
   const registrationNames = draft.checklist.filter(item => item.title.trim());
   function registrationLinks(part: "relation" | "references") {
     return <DutyRegistrationLinks part={part} load={workflowApi.map.overview} value={draft.stageChoice} selectedFiles={manualFiles.length}
+      reviewRequired={stageNeedsReview} onInvalid={setRejectedStage}
       onChange={stageChoice => setDraft(current => ({ ...current, stageChoice }))}
       source={draft.referenceCaseId ?? ""} onSource={referenceCaseId => setDraft(current => ({ ...current, referenceCaseId }))}
       section={entrySection} title={entryTitle} hasCategory={!!categoryFileContext} revision={registrationLinkRevision} />;
   }
   const registration = formOpen && snapshot && <SharedDutyEditor title="새 업무" dates={dutyDateSummary(draft.calendar.startOn,draft.dueOn)}
-    busy={blocked || readingAttachment || selectingFiles?.scope === fileScope} canSave={!!entryTitle && !awaitingProcedure && workflowReady && (!manager || !!staff)}
-    error={<>{writeError && <p role="alert">{writeError}</p>}{!workflowReady && !awaitingProcedure &&
+    busy={blocked || readingAttachment || selectingFiles?.scope === fileScope} canSave={!!entryTitle && !stageNeedsReview && !awaitingProcedure && workflowReady && (!manager || !!staff)}
+    error={<>{stageNeedsReview && <p role="status">구성에서 상위 업무의 단계를 다시 선택하거나 연결을 해제해 주세요. 작성한 내용은 유지됩니다.</p>}
+      {writeError && <p role="alert">{writeError}</p>}{!workflowReady && !awaitingProcedure &&
       <p role="status">{invalidDotPlan ? "점 업무의 협조 담당자와 요청 내용을 확인해 주세요." : "진행 방식의 단계와 시작 기준을 확인해 주세요."}</p>}
       {manager && !staff && <p role="status">담당·협조·공유에서 대표 담당자를 선택해 주세요.</p>}{attempt && !saving &&
       <><button type="button" onClick={() => void send(attempt,attempt)}>{attempt.receipt && !attempt.originals?.length && attempt.stageQueue?.length?"남은 작업 다시 시도":"같은 요청 다시 보내기"}</button>
@@ -1795,9 +1803,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       {key:"schedule",summary:calendarSummary(draft.calendar,draft.dueOn),error:calendarSettingsError(draft.calendar,draft.dueOn || null),
         fields:<DutyScheduleFields newDuty calendar={draft.calendar} dueOn={draft.dueOn || null} singleDay={draftShape === "dot"}
           dueLabel={display === "map" ? "마감일 (선택)" : "마감일"} disabled={blocked} onChange={(calendar,dueOn) => setDraft(current => setCopySchedule(current,calendar,dueOn))} />},
-      {key:draftShape === "dot" ? "parent" : "stages",summary:draftShape === "dot" ? (draft.stageChoice?.parentTitle ? [draft.stageChoice.parentTitle,draft.stageChoice.stageTitle].filter(Boolean).join(" › ")
-          : registrationNames.length > 1 ? `세부 할 일 ${registrationNames.length}개` : "단독 업무")
+      {key:draftShape === "dot" ? "parent" : "stages",summary:stageNeedsReview ? "연결 다시 확인"
         : draft.stageChoice?.parentTitle ? [draft.stageChoice.parentTitle,draft.stageChoice.stageTitle].filter(Boolean).join(" › ")
+        : draftShape === "dot" ? (registrationNames.length > 1 ? `세부 할 일 ${registrationNames.length}개` : "단독 업무")
         : workflowDraft ? [`단계 ${workflowDraft.steps.length}개`, `점 업무 ${workflowDraft.steps.reduce((sum,item) => sum + (item.subtasks?.length ?? 0),0)}개`,
           priorFiles.length+stageActions.length-latestRequests.length ? `자료 ${priorFiles.length+stageActions.length-latestRequests.length}개` : "",
           latestRequests.length ? `요청 ${latestRequests.length}건` : ""].filter(Boolean).join(" · ")

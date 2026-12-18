@@ -61,7 +61,8 @@ export function SharedDutyEditor(props: Props) {
     }
   }, [active]);
   function validSettings() {
-    const pending = form.current?.querySelector<HTMLButtonElement>("[data-editor-pending] button");
+    const pending = form.current?.querySelector<HTMLElement>(
+      "[data-editor-pending] button, [data-editor-pending] input[data-parent-focus], [data-editor-pending][tabindex]");
     if (pending) { pending.focus(); return false; }
     return !row?.error && form.current?.reportValidity();
   }

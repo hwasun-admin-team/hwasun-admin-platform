@@ -6,7 +6,8 @@ import type { RegistrationStageChoice } from "./shared-duty-registration-links";
 import "./shared-duty-parent-picker.css";
 
 type Props = {
-  cases: readonly WorkflowMapCase[];
+  eligible: readonly WorkflowMapCase[];
+  stale: boolean;
   title: string; section: string;
   value?: RegistrationStageChoice;
   onChange: (choice?: RegistrationStageChoice) => void;
@@ -66,7 +67,7 @@ function ParentGroup({ label, rows, preferred, expanded, query, choose }: {
   </details>;
 }
 
-export function DutyParentPicker({ title, cases, section, value, onChange }: Props) {
+export function DutyParentPicker({ title, eligible, stale, section, value, onChange }: Props) {
   const hint = useId();
   const [query, setQuery] = useState("");
   const [candidate, setCandidate] = useState("");
@@ -74,11 +75,9 @@ export function DutyParentPicker({ title, cases, section, value, onChange }: Pro
   const current = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const fromList = useRef<HTMLButtonElement | null>(null);
-  const eligible = useMemo(() => linkableParents(cases), [cases]);
   const groups = useMemo(() => groupsFor(eligible, section, query), [eligible, section, query]);
   const parent = eligible.find(row => row.id === value?.caseId);
   const stage = parent?.stages.find(step => step.key === value?.stepKey);
-  const stale = !!value && (!parent || !stage || value.expectedRevision !== parent.revision);
   const editing = eligible.find(row => row.id === candidate);
   function browse(id = "", button?:HTMLButtonElement) {
     if (id) fromList.current = button ?? null;
@@ -112,6 +111,7 @@ export function DutyParentPicker({ title, cases, section, value, onChange }: Pro
     }}>
     {stale && !changing && <div role="alert" data-editor-pending>
       <p>연결할 업무가 변경되었습니다. 다시 찾거나 연결을 해제하세요.</p>
+      {parent && <button type="button" data-parent-focus onClick={() => browse(parent.id)}>변경된 단계 확인</button>}
       <button type="button" data-parent-focus onClick={() => browse()}>다시 찾기</button>
       <button type="button" onClick={() => finish()}>연결 해제</button>
     </div>}

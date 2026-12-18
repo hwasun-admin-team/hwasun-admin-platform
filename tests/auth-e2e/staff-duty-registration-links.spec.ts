@@ -1,10 +1,11 @@
 import { enterSetting, applySetting } from "./staff-duty-editor-helper";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
 import { scenario } from "./staff-workflow-fixture";
-import { names, seedMap, step } from "./staff-workflow-map-fixture";
+import { call, names, seedMap, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 test("an unclassified calendar DOT is saved with its parent stage and a chosen past original", async ({ page }) => {
@@ -64,8 +65,42 @@ test("an unclassified calendar DOT is saved with its parent stage and a chosen p
     await expect(source).toHaveValue("");
     await drawer.getByRole("button",{name:"취소", exact:true}).click();
     await expect(drawer.locator('[data-editor-row="notes"]')).toContainText("파일 1개");
-    await drawer.getByRole("button", { name: "저장", exact: true }).click();
+    // A different edit lands between selection and submit. Run the original
+    // request against the isolated SQL fixture and return its real rejection.
+    const changed = await call<{revision:number}>("portal_staff_workflow_command_v1", randomUUID(), {
+      op:"editTimeline",action:"update",id:extra,expectedRevision:1,stepKey:step,
+      title:"최종 준비",estimatedMinutes:null,subtasks:[],
+    });
+    expect(changed.revision).toBe(2);
+    await page.route("**/rest/v1/rpc/portal_staff_duty_create_link_v1",async route => {
+      const args = route.request().postDataJSON();
+      expect(args).toMatchObject({p_project_id:ids.project,p_expected_actor_id:ids.staff,p_workflow:false,
+        p_command:{linkToStage:{caseId:extra,stepKey:step,expectedRevision:1}}});
+      try {
+        const json = await service.run(ids.staff,"select public.portal_staff_duty_create_link_v1($1,$2,$3,$4,$5) result",
+          [args.p_project_id,args.p_expected_actor_id,args.p_request_id,args.p_command,args.p_workflow]);
+        return route.fulfill({json});
+      } catch (error) {
+        expect(error).toMatchObject({code:"40001",message:"staff_duty_stage_link_changed"});
+        const {code,message} = error as {code:string;message:string};
+        return route.fulfill({status:409,json:{code,message}});
+      }
+    },{times:1});
+    const save = drawer.getByRole("button",{name:"저장",exact:true});
+    await save.click();
+    const reviewStage = drawer.getByRole("button",{name:"변경된 단계 확인"});
+    await expect(reviewStage).toBeVisible();
+    const created = async () => (await db.query(
+      "select id from portal_private.staff_duty_tasks where project_id=$1 and title=$2",[ids.project,name])).rows;
+    expect(await created()).toHaveLength(0);
+    await reviewStage.click();
+    await drawer.getByRole("group",{name:"연결할 진행 단계"}).getByRole("button",{name:/최종 준비/}).click();
+    await applySetting(drawer);
+    await expect(drawer.locator('[data-editor-row="parent"]')).toContainText("최종 준비");
+    await expect(drawer.locator('[data-editor-row="notes"]')).toContainText("파일 1개");
+    await save.click();
     await expect(drawer).toBeHidden();
+    expect(await created()).toHaveLength(1);
     const records = await db.query<{ duty: string; parent: string; stage: string; original: string }>(
       `select t.title as duty,l.case_id as parent,l.step_key as stage,r.file_id as original
        from portal_private.staff_duty_tasks t join portal_private.staff_workflow_dot_links l

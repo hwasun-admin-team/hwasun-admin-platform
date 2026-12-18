@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DutyParentPicker, linkableParents } from "./shared-duty-parent-picker";
 import { ReadState, useRead } from "./staff-workflow-flow-panel";
 import type { WorkflowMapCase, WorkflowMapSnapshot } from "./staff-workflow-map";
@@ -10,6 +10,8 @@ type Props = {
   selectedFiles: number;
   load: () => Promise<WorkflowMapSnapshot>;
   value?: RegistrationStageChoice;
+  reviewRequired: boolean;
+  onInvalid: (choice: RegistrationStageChoice) => void;
   onChange: (choice?: RegistrationStageChoice) => void;
   source: string;
   onSource: (id: string) => void;
@@ -34,14 +36,35 @@ function caseLabel(row: WorkflowMapCase) {
 
 type Change = {source:string} | {relation?:RegistrationStageChoice};
 
-export function DutyRegistrationLinks({ part, load, value, onChange, source, onSource, hasCategory, revision, section, title, selectedFiles }: Props) {
+export function DutyRegistrationLinks({ part, load, value, onChange, source, onSource, hasCategory, revision, section, title, selectedFiles, reviewRequired, onInvalid }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const [pending,setPending] = useState<Change>();
   const [retry, setRetry] = useState(0);
+  const retryFocus = useRef(false);
   const read = useRead(load, revision + retry);
-  if (!read?.value) return <ReadState error={read?.error} retry={() => setRetry(n => n + 1)} />;
-  const cases = read.value.cases;
-  const parent = part !== "relation" && value && linkableParents(cases).find(row => row.id === value.caseId);
+  const cases = read?.value?.cases;
+  const eligible = useMemo(() => cases && (part === "relation" || value) ? linkableParents(cases) : [], [cases, part, value]);
+  const parent = value && eligible.find(row => row.id === value.caseId);
+  const stale = !!value && (reviewRequired || (!!cases && (!parent || parent.revision !== value.expectedRevision ||
+    !parent.stages.some(step => step.key === value.stepKey))));
+  useLayoutEffect(() => {
+    if (value && stale && !reviewRequired) onInvalid(value);
+  }, [value, stale, reviewRequired, onInvalid]);
+  useLayoutEffect(() => {
+    if (!retryFocus.current || !read) return;
+    retryFocus.current = false;
+    const focus = document.activeElement;
+    // Don't interrupt someone who moved to another field while the map loaded.
+    if (focus === document.body || focus === panel.current || focus === panel.current?.closest("dialog")) {
+      panel.current?.querySelector<HTMLElement>("[data-parent-focus], select, .workflow-flow-error button")?.focus();
+    }
+  }, [read]);
+  if (!cases) {
+    const checking = part === "relation" && !!value;
+    return <div ref={panel} data-editor-pending={checking || undefined} tabIndex={checking && !read?.error ? -1 : undefined}>
+      <ReadState error={read?.error} retry={() => { retryFocus.current = true; setRetry(n => n + 1); }} />
+    </div>;
+  }
   function change(next:Change) {
     const changesContext = "source" in next ? source !== next.source :
       !source && (next.relation?.caseId !== value?.caseId || next.relation?.stepKey !== value?.stepKey);
@@ -63,9 +86,9 @@ export function DutyRegistrationLinks({ part, load, value, onChange, source, onS
       <button type="button" autoFocus onClick={() => decide(false)}>기존 연결 유지</button>
       <button type="button" onClick={() => decide(true)}>연결 변경</button>
     </div> : part === "relation" ?
-      <DutyParentPicker title={title} cases={cases} section={section} value={value} onChange={relation => change({relation})} /> :
+      <DutyParentPicker title={title} eligible={eligible} stale={stale} section={section} value={value} onChange={relation => change({relation})} /> :
       <label>참고 자료를 가져올 업무<select value={source} onChange={e => change({source:e.currentTarget.value})}>
-      <option value="">{parent ? "선택한 상위 단계" : hasCategory ? "선택한 중분류" : "선택 안 함"}</option>
+      <option value="">{stale ? "상위 업무 연결 다시 확인" : parent ? "선택한 상위 단계" : hasCategory ? "선택한 중분류" : "선택 안 함"}</option>
       {cases.map(row => <option key={row.id} value={row.id}>{caseLabel(row)}</option>)}
     </select></label>}
   </div>;
