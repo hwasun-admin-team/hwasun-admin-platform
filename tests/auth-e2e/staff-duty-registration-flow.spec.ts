@@ -23,7 +23,7 @@ function parent(index: number, section: string, extra: Partial<WorkflowMapCase> 
   };
 }
 
-async function open(page: Page, extra:WorkflowMapCase[] = []) {
+async function open(page: Page, extra:WorkflowMapCase[] = [], shape: "점 업무" | "띠 업무" = "점 업무") {
   const records = [
     parent(1, other, { stages: [stage, { ...stage, key:"skip", title:"제외된 이동", status:"skipped", position:2 }] }),
     parent(2, own, { stages: [{ ...stage, key:"pay", title:"교통비 정산" }] }),
@@ -34,6 +34,13 @@ async function open(page: Page, extra:WorkflowMapCase[] = []) {
   ];
   const writes: SharedDutyCommand[] = [];
   await scenario(page, "staff", []);
+  if (shape === "띠 업무") {
+    // This fixture has no published board procedures. Resolve the optional read
+    // as empty rather than treating an unhandled RPC as a broken procedure.
+    await page.route("**/rest/v1/rpc/portal_staff_workflow_procedure_list_v1", route =>
+      route.fulfill({json:{procedures:[]}}));
+    await page.reload();
+  }
   let maps = 0;
   await page.route("**/rest/v1/rpc/portal_staff_workflow_map_v2", route => {
     maps++;
@@ -47,7 +54,7 @@ async function open(page: Page, extra:WorkflowMapCase[] = []) {
   const editor = page.getByRole("dialog", { name:"새 업무", exact:true });
   const name = editor.getByRole("textbox", {name:"업무 명",exact:true});
   await name.fill(title);
-  await editor.getByRole("button", {name:"점 업무",exact:true}).click();
+  await editor.getByRole("button", {name:shape,exact:true}).click();
   return {editor, records, writes, maps: () => maps};
 }
 
@@ -118,6 +125,58 @@ test("search spans categories, protects names and counts, and submits only expli
   expect(writes[0]).toMatchObject({op:"create",title,visibility:"private",assigneeId:ids.staff,
     structure:{section:own,workType:"secondary",checklist:[{title},{title:"탑승 명단 전달"}]},
     linkToStage:{caseId:records[0].id,stepKey:"bus",expectedRevision:7,kind:"dot"}});
+});
+
+test("a new band can join a parent on a narrow screen and keep the link with or without its own timeline",async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  const {editor,writes,maps,records} = await open(page,[],"띠 업무");
+  const before = maps();
+  const name = "체험학습 버스 계약";
+  await editor.getByRole("textbox",{name:"업무 명",exact:true}).fill(name);
+  const config = editor.getByRole("navigation",{name:"등록 순서"}).getByRole("button",{name:/4단계 구성/});
+  await config.press("Enter");
+  const disclosure = editor.locator("summary").filter({hasText:"상위 업무와 단계 연결"});
+  await expect(disclosure).toBeVisible();
+  await expect(editor.getByRole("heading",{name:"이 업무의 단계",exact:true})).toBeVisible();
+  await expect(editor).toContainText("단계 없이도 상위 업무에 연결할 수 있어요.");
+  await expect(editor.getByRole("button",{name:"절차 다시 조회"})).toHaveCount(0);
+  await capture(editor,"띠-구성-320");
+  const actions = editor.locator(".duty-editor-section-actions");
+  const visibleBottom = (await actions.boundingBox())!.y;
+  const modes = editor.getByRole("group",{name:"업무 시작 방식"});
+  for (const control of [disclosure,modes]) {
+    const box = (await control.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.y + box.height).toBeLessThanOrEqual(visibleBottom + 1);
+    expect(await control.evaluate(element => {
+      const {left,top,width,height} = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(left+width/2,top+height/2));
+    })).toBe(true);
+  }
+  expect(maps()).toBe(before);
+  await disclosure.press("Enter");
+  const picker = editor.getByRole("group",{name:"상위 업무 연결"});
+  const search = picker.getByRole("searchbox");
+  await expect(search).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(search).toBeFocused();
+  await search.fill("교통준비");
+  await picker.getByRole("button",{name:new RegExp(other + ".*" + trip)}).click();
+  await picker.getByRole("button",{name:/교통 준비/}).click();
+  await expect(disclosure).toContainText("선택함");
+  await capture(editor,"띠-단계확인-320");
+  await modes.getByRole("button",{name:"새로 설계"}).click();
+  await editor.getByRole("button",{name:"단계 설정 해제",exact:true}).click();
+  await expect(picker.getByText("진행 단계 · 교통 준비",{exact:true})).toBeVisible();
+  await applySetting(editor);
+  await expect(editor.locator('[data-editor-row="stages"]')).toContainText("교통 준비");
+  expect(maps()).toBe(before+1);
+  expect(writes).toEqual([]);
+  await editor.getByRole("button",{name:"저장",exact:true}).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toMatchObject([{title:name,visibility:"private",calendar:{importance:"high"},
+    linkToStage:{caseId:records[0].id,stepKey:"bus",expectedRevision:7,kind:"band"}}]);
 });
 
 test("returning from a similar parent keeps the expanded list, exact button and unfinished work",async ({page}) => {

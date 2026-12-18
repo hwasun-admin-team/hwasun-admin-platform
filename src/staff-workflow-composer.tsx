@@ -261,9 +261,9 @@ export function StaffWorkflowComposer({
   </>;
   return <section className="sw-composer" aria-labelledby={group}>
     <div className="sw-composer-heading">
-      <h4 id={group}>시작 방법</h4>
+      <h4 id={group}>이 업무의 단계</h4>
       {value && <button type="button" className="sw-composer-simple" disabled={editingRequest} onClick={() =>
-        replacePlan("일정만 등록", () => { resetSource(); onChange(null); })}>일정만 등록</button>}
+        replacePlan("단계 설정 해제", () => { resetSource(); onChange(null); })}>단계 설정 해제</button>}
     </div>
     {reset && <div className="sw-composer-confirm" role="alert" data-editor-pending>
       <p>‘{reset.label}’ 선택 시 작성한 단계와 점 업무 설정이 바뀝니다. 이전 업무를 바꾸면 여기서 고른 참고 자료와 수정본도 해제됩니다.</p>
@@ -282,7 +282,7 @@ export function StaffWorkflowComposer({
     {usesMap ? <details className="sw-composer-alternatives"><summary>다른 진행 방식 선택</summary>{modePicker}{startOptions}</details> : modePicker}
     {!value && <p className="sw-composer-tip">{!loading && !error && suggestions.length
       ? `이전 업무 ${suggestions.length}건에서 단계와 자료를 가져올 수 있습니다.`
-      : "단계를 만들지 않으면 일정만 등록됩니다."}</p>}
+      : "단계 없이도 상위 업무에 연결할 수 있어요."}</p>}
     {!usesMap && !usesPrior && startOptions}
     {value && procedure && <>
       <div className="sw-composer-controls">

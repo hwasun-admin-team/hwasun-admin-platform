@@ -1811,8 +1811,12 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
           latestRequests.length ? `요청 ${latestRequests.length}건` : ""].filter(Boolean).join(" · ")
         : registrationNames.length > 1 ? `세부 할 일 ${registrationNames.length}개` : "일정만 등록",
         error:draftShape === "bar" && workflowDraft && !workflowReady
-          ? !workflowDraft.steps.length ? "완료 업무를 선택하거나 일정만 등록하세요." : "단계명과 점 업무 설정을 확인해 주세요." : undefined,fields:<>
+          ? !workflowDraft.steps.length ? "완료 업무를 고르거나 ‘단계 설정 해제’를 누르세요." : "단계명과 점 업무 설정을 확인해 주세요." : undefined,fields:<>
         {draftShape === "bar" && <>
+          <RegistrationLinkPanel label="상위 업무와 단계 연결" expanded={!!draft.stageChoice}
+            status={stageNeedsReview ? "다시 확인" : draft.stageChoice ? "선택함" : "선택"}>
+            {registrationLinks("relation")}
+          </RegistrationLinkPanel>
           {awaitingProcedure ? <p role="status">이 중분류의 기본 절차를 불러오는 중입니다.</p> : <StaffWorkflowComposer value={workflowDraft} received={received} onChange={setWorkflowDraft} title={entryTitle}
             onUseTitle={title => changeChild(0, title)}
             priorFiles={prior => <PriorWorkflowFiles key={priorScope} source={prior} api={workflowFileApi} flow={workflowApi.flow}
@@ -1829,10 +1833,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
 
         </>}
         <RegistrationChildren draft={draft} middle={selectedMiddle} update={checklist => setDraft(current => ({...current,checklist}))} />
-        {draftShape === "dot" ? registrationLinks("relation") :
-          <RegistrationLinkPanel label="상위 업무와 단계 연결" expanded={!!draft.stageChoice}>
-            {registrationLinks("relation")}
-          </RegistrationLinkPanel>}</>},
+        {draftShape === "dot" && registrationLinks("relation")}</>},
       {key:"people",summary:[!staff || staff.id === userId ? "본인" : staff.name,draft.coAssigneeIds.length ? "공동 " + draft.coAssigneeIds.length + "명" : "",draftVisibility === "team" ? "팀 공유" : "비공개"].filter(Boolean).join(" · "),fields:
         <DutyRegistrationPeople people={snapshot.assignees} actorId={userId} actorName={snapshot.actorName} canAssign={manager}
           primaryId={manager ? staff?.id ?? "" : userId} team={team} shared={draftVisibility === "team"} coworkerIds={draft.coAssigneeIds}

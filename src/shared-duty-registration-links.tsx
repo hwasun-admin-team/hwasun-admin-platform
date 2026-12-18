@@ -22,10 +22,12 @@ type Props = {
 };
 
 // Closed optional panels must not issue map requests for an unrelated section.
-export function RegistrationLinkPanel({ label, expanded, children }: {label:string; expanded:boolean; children:ReactNode}) {
+export function RegistrationLinkPanel({ label, status, expanded, children }: {
+  label:string; status?:string; expanded:boolean; children:ReactNode;
+}) {
   const [open, setOpen] = useState(expanded);
   return <details className="duty-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{label}</summary>
+    <summary>{label}{status && <small>{status}</small>}</summary>
     {open && children}
   </details>;
 }
