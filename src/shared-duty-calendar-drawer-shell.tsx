@@ -8,13 +8,13 @@ import "./shared-duty-calendar-drawer.css";
 export type DrawerNavigation = (leave: () => void) => void;
 type ShellProps = {
   title: string; onClose: () => void; onEscape?: () => void; blocked?: boolean; centered?: boolean;
-  taskDetail?: boolean; stableBody?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
+  taskDetail?: boolean; stableBody?: boolean; besideTask?: boolean; editorAction?: ReactNode; editorBack?: () => void; children: ReactNode; draft?: CalendarDrawerDraft;
   protectPending?: boolean; navigation?: RefObject<DrawerNavigation | null>;
   companion?: ReactNode;
 };
 
 export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false, centered = false, taskDetail = false, stableBody = false, besideTask = false,
-  editorAction, children, draft, protectPending, navigation, companion }: ShellProps) {
+  editorAction, editorBack, children, draft, protectPending, navigation, companion }: ShellProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -128,9 +128,11 @@ export function CalendarDrawerShell({ title, onClose, onEscape, blocked = false,
       else if (!locked) requestLeave(onEscape ?? onClose);
     }}>
     <header inert={!!leave} className={"shared-duty-calendar-drawer-heading" + (editorAction !== undefined ? " duty-editor-heading" : "")}>
-      {editorAction !== undefined && <WorkflowActionButton icon="close" label="닫기" disabled={locked} onClick={() => requestLeave(onClose)} />}
+      {editorBack ? <WorkflowActionButton icon="expand" className="duty-editor-back" label="설정을 적용하고 기본으로 돌아가기"
+        disabled={locked} onClick={editorBack} /> :
+        editorAction !== undefined && <WorkflowActionButton icon="close" label="닫기" disabled={locked} onClick={() => requestLeave(onClose)} />}
       <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
-      {editorAction !== undefined ? editorAction : <WorkflowActionButton icon="close" label="닫기" disabled={locked} onClick={() => requestLeave(onClose)} />}
+      {editorAction !== undefined && !editorBack ? editorAction : <WorkflowActionButton icon="close" label="닫기" disabled={locked} onClick={() => requestLeave(onClose)} />}
     </header>
     {leave && <section role="alertdialog" aria-modal="true" aria-label="작성 중인 변경" className="duty-drawer-leave">
       <strong>변경사항을 저장할까요?</strong>

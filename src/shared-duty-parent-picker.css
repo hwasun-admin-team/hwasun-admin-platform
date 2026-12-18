@@ -68,8 +68,21 @@
 }
 .duty-editor-form .duty-parent-group button:last-child { border-radius: 0 0 8px 8px; }
 .duty-editor-form .duty-parent-group button:hover { background: var(--duty-tint); }
-.duty-registration-children { padding-block: 10px; border-block: 1px solid var(--drawer-line); }
-.duty-registration-children > strong { font-size: .95rem; }
-.duty-registration-children .shared-duty-child-actions button { min-height: 44px; font-size: .88rem; }
+.duty-registration-children {
+  padding-block: 8px;
+  grid-template-columns: minmax(0,1fr);
+  border-block: 1px solid var(--drawer-line);
+}
+.duty-child-intro {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.duty-child-intro > div { flex: 1 1 9rem; min-width: 0; }
+.duty-child-intro strong { font-size: .92rem; }
+.duty-child-intro p { margin-top: 3px; }
+.duty-editor-form .duty-registration-children button { min-height: 44px; padding-inline: 8px; font-size: .88rem; }
 .duty-registration-children ol li { min-width: 0; }
 .duty-registration-children textarea { font-weight: 500; }

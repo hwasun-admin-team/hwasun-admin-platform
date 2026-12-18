@@ -232,6 +232,17 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await applySetting(form);
     await enterSetting(form,"classification");
     await major.selectOption({label:education});
+    const review = form.getByRole("alert").filter({hasText:"이번 업무에 작성한 단계"});
+    await expect(review).toBeVisible();
+    await review.getByRole("button",{name:"현재 분류 유지"}).click();
+    await expect(major).toHaveValue(finance);
+    await applySetting(form);
+    await enterSetting(form,"stages");
+    await expect(form.getByLabel("단계 2",{exact:true})).toHaveValue("이번 달 원본 확인");
+    await applySetting(form);
+    await enterSetting(form,"classification");
+    await major.selectOption({label:education});
+    await review.getByRole("button",{name:"분류 변경"}).click();
     await middle.selectOption(educationTask);
     await applySetting(form);
     await enterSetting(form,"stages");

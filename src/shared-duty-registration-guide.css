@@ -80,6 +80,22 @@
   background: var(--drawer-accent);
   border-color: var(--drawer-accent);
 }
+.duty-editor-heading .duty-editor-back svg { transform: rotate(180deg); }
+.duty-editor-form .duty-editor-choices.duty-work-type { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.duty-editor-form .duty-editor-section .duty-editor-choices.duty-work-type label { justify-content: center; gap: 5px; padding-inline: 2px; }
+.duty-registration-display > summary small { font-size: .84rem; color: var(--duty-hint); }
+.duty-category-review {
+  background: #fff8eb;
+  color: #674011;
+  border: 1px solid #eac68e;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: .91rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.duty-category-review ul { margin: 6px 0; padding-left: 1.2em; }
+.duty-category-review button { min-height: 44px; margin-right: 5px; }
 .duty-appearance-suggestion {
   display: flex;
   gap: 6px;
@@ -158,6 +174,10 @@
   transform: translateY(-2px) rotate(45deg);
 }
 .duty-guide-tip[open] summary span:last-child::after { transform: rotate(225deg); }
+.duty-editor-form .duty-registration-display summary {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .duty-guide-tip p { margin: 0; padding: 0 10px 10px; }
 .duty-editor-form[data-registration] .duty-editor-section { grid-template-columns: minmax(0,1fr); }
 .duty-editor-form[data-registration] .duty-editor-section h3 { font-size: 1.1rem; color: var(--duty-ink); }

@@ -24,7 +24,8 @@ import {
   type DutyBandScope, type DutyDetailsChanges, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyCommand,
   type SharedDutyDatePlan, type SharedDutyList, type SharedDutyScope, type SharedDutyStructure,
 } from "./shared-staff-duty-api";
-import { availableEntrySuggestions, buildDutyEntry, dutyEntryMiddleOptions, dutyEntrySections, dutyEntryTitle, importEntrySuggestions, selectEntryHierarchy, type DutyHierarchyDraft } from "./shared-duty-entry-hierarchy";
+import { buildDutyEntry, dutyEntryMiddleOptions, dutyEntrySections, dutyEntryTitle, selectEntryHierarchy, type DutyHierarchyDraft } from "./shared-duty-entry-hierarchy";
+import { RegistrationChildren } from "./shared-duty-registration-children";
 import { reserveSharedDutyRequest } from "./shared-duty-request-key";
 import { useWorkspaceFullView } from "./use-workspace-full-view";
 import "./shared-duty-calendar-focus.css";
@@ -32,13 +33,14 @@ import { SharedDutyCalendar } from "./shared-duty-calendar";
 import { calendarSharedDuties } from "./shared-duty-calendar-summary";
 import { readCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { completedDutyRecords, CompletedDutyRecord, dutyRecordTime } from "./shared-duty-completion-record";
-import { calendarWithOwner, dutyBandScope, dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
+import { calendarWithOwner, dutyBandPalette, dutyBandScope, dutyLeadTeamForBandScope, dutyOwnerLabel, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import type { DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { CalendarDrawerShell, SharedDutyCalendarDrawer } from "./shared-duty-calendar-drawer";
 import { dutyCalendarInterval, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { SavedDutyEditor } from "./shared-duty-saved-editor";
 import { DutyAttachmentList, DutyAttachmentPicker } from "./shared-duty-attachments";
 import { PriorWorkflowFiles, referenceId } from "./staff-workflow-prior-files";
+import { DutyWorkTypeChoice, RegistrationCategoryFields, type CategorySelection } from "./shared-duty-registration-category";
 import { RepeatDateFields } from "./shared-duty-repeat-fields";
 import { projectRepeatText, rememberRepeatDates, repeatDatePlan, updateRepeatText, type RepeatDatePlan } from "./shared-duty-repeat-dates";
 import { AppearanceSuggestion, DutyShapeGuide } from "./shared-duty-registration-guide";
@@ -668,7 +670,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     && !invalidDotPlan && workflowDraft.steps.every(step => step.title.trim() && validWorkflowStepPlan(step, false))
     && (workflowDraft.mode === "template" ? !!activeProcedure : workflowDraft.mode === "new" || !!workflowDraft.sourceCaseId);
   const entryTitle = dutyEntryTitle(draft);
-  const usesMiddleTitle = !!entryTitle && !draft.checklist.some(row => row.title.trim());
+  const hasFallbackTitle = !!entryTitle && !draft.checklist[0]?.title.trim();
   const entrySection = draft.section || activeProcedure?.section || "";
   const personalEntry = formOpen && !teamOnly && (!manager || staff?.id === userId) &&
     !draft.shared && !draft.coAssigneeIds.length && !draft.repeatSource;
@@ -1637,12 +1639,31 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       calendar: current.templateId ? { ...current.calendar, recurring: false, repeat: undefined } : current.calendar }));
     setWorkflowDraft(current => current?.mode === "template" ? null : current);
   }
-  function chooseTemplate(id: string) {
+  function categoryImpacts({level,value}: CategorySelection) {
+    const lost:string[] = [];
+    const suggested = draft.checklist.filter(row => row.seededTitle && row.title === row.seededTitle && !row.workTypeEdited);
+    if (suggested.length) lost.push(`분장표에서 불러온 세부 할 일 ${suggested.length}개`);
+    if (draft.templateId && draft.calendar.repeat) lost.push("현재 반복 주기");
+    if (manualFiles.length && !draft.referenceCaseId && !draft.stageChoice?.stepKey) lost.push("이 분류에서 고른 참고 자료");
+    if (!plannedWorkflow) return lost;
+    const replacing = plannedWorkflow.mode === "template" || (level === "middle" && !!value &&
+      !!procedureForEntry(nextTemplate(value),procedures,boardByKey));
+    if (!replacing) return lost;
+    const custom = !activeProcedure || JSON.stringify(plannedWorkflow.steps) !==
+      JSON.stringify(startFromWorkflowProcedure(activeProcedure,draft.dueOn || today).steps);
+    if (custom || plannedWorkflow.dotPlans?.length) lost.push("이번 업무에 작성한 단계와 점 업무 설정");
+    if (plannedWorkflow.stageActions?.length || priorFiles.length || revisions.length) lost.push("이전 업무의 자료 선택·수정본과 준비한 요청");
+    return lost;
+  }
+  function nextTemplate(id: string) {
     const board = middleOptions.find(item => item.id === id);
     const map = mapMiddleOptions.find(item => "map:" + item.id === id);
-    const next: Draft = board ? fromTemplate(draft, board) :
+    return board ? fromTemplate(draft, board) :
       { ...draft, ...selectEntryHierarchy(draft, entrySection), middleTitle: map?.middleTitle ?? "", mapMiddleId:map?.id,
         calendar: draft.templateId ? { ...draft.calendar, recurring:false, repeat:undefined } : draft.calendar };
+  }
+  function chooseTemplate(id: string) {
+    const next = nextTemplate(id);
     setDraft(next);
     applyEntryProcedure(next, false);
   }
@@ -1690,13 +1711,16 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     calendar: calendarWithOwner(current.calendar, bandScope),
     metadata: { ...(current.metadata ?? emptyDutyMetadata), leadTeam: dutyLeadTeamForBandScope(bandScope) },
   }));
+  const palette = draft.calendar.bandScope && draft.calendar.bandScope !== "personal"
+    ? dutyBandPalette[draft.calendar.bandScope] : undefined;
+  const displayColor = palette && draft.calendar.color === palette.color ? "팀 대표색" : dutyColorLabel(draft.calendar);
   const firstChild = draft.checklist[0];
   const registrationNames = draft.checklist.filter(item => item.title.trim());
   function registrationLinks(part: "relation" | "references") {
     return <DutyRegistrationLinks part={part} load={workflowApi.map.overview} value={draft.stageChoice}
       onChange={stageChoice => setDraft(current => ({ ...current, stageChoice }))}
       source={draft.referenceCaseId ?? ""} onSource={referenceCaseId => setDraft(current => ({ ...current, referenceCaseId }))}
-      section={entrySection} hasCategory={!!categoryFileContext} revision={registrationLinkRevision} />;
+      section={entrySection} title={entryTitle} hasCategory={!!categoryFileContext} revision={registrationLinkRevision} />;
   }
   const registration = formOpen && snapshot && <SharedDutyEditor title="새 업무" dates={dutyDateSummary(draft.calendar.startOn,draft.dueOn)}
     busy={blocked || readingAttachment || selectingFiles?.scope === fileScope} canSave={!!entryTitle && !awaitingProcedure && workflowReady && (!manager || !!staff)}
@@ -1725,9 +1749,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
     preset={presetMode} wrap={content => <CalendarPresetRegistration key={scope.projectId + "/" + scope.userId} api={workflowApi} tasks={displayTasks}
       initialItem={draft.quickSource} dotSuggestions={quickDots}
       today={draft.dueOn || today} locked={blocked} onModeChange={setPresetMode} onPendingChange={archivePending} onChanged={refresh}>{content}</CalendarPresetRegistration>}
-    nameField={<><label>업무 명<textarea aria-label="업무 명" aria-describedby={usesMiddleTitle ? entryInputId + "-default-title" : undefined} id={entryInputId + (firstChild?.key ?? "first")} ref={nameInput} rows={1}
+    nameField={<><label>업무 명<textarea aria-label="업무 명" aria-describedby={hasFallbackTitle ? entryInputId + "-default-title" : undefined} id={entryInputId + (firstChild?.key ?? "first")} ref={nameInput} rows={1}
       maxLength={structureLimits.title} placeholder={draftShape === "dot" ? "예) 버스 예약 확인" : "예) 12월 체험학습 준비"} value={firstChild?.title ?? ""} onChange={event => changeChild(0,event.target.value)} />
-      {usesMiddleTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}
+      {hasFallbackTitle && <small id={entryInputId + "-default-title"}>기본 업무명 · {entryTitle}</small>}
       {draft.repeatSource && <small className="duty-repeat-copy-note">‘{draft.repeatSource}’의 사본입니다. 원본은 유지되고 새 업무로 저장됩니다.</small>}</label>
       {draft.datePlan && <RepeatDateFields value={{title:firstChild?.title ?? "",memo:metadata.memo}} date={draft.dueOn}
         plan={draft.datePlan} onChange={next => setDraft(current => applyCopyDates(current,next))} />}
@@ -1739,14 +1763,11 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
       {draftShape === "dot" && workflowDraft?.mode === "template" && <small>선택한 분류의 기본 절차 {workflowDraft.steps.length}단계가 적용됩니다.</small>}
     </>}
     rows={[
-      {key:"classification",summary:[entrySection || "미지정", draft.middleTitle || dutyOwnerLabel(draft),dutyColorLabel(draft.calendar)].filter(Boolean).join(" · "),fields:<>
-        <div className="shared-duty-hierarchy-selects">
-          <label>대분류(선택)<select value={entrySection} onChange={event => chooseSection(event.target.value)}>
-            <option value="">대분류 미지정</option>
-            {entrySections.map(section => <option key={section} value={section}>{section}</option>)}
-          </select></label>
-          {entrySection && <label>중분류 선택하기<select value={entryMiddleValue} disabled={!middleOptions.length && !mapMiddleOptions.length && !entryMiddleValue || proceduresLoading}
-            onChange={event => chooseTemplate(event.target.value)}>
+      {key:"classification",summary:[entrySection || "미지정", draft.middleTitle || dutyOwnerLabel(draft),displayColor].filter(Boolean).join(" · "),fields:<>
+        <RegistrationCategoryFields section={entrySection} sections={entrySections} middle={entryMiddleValue}
+          disabled={!middleOptions.length && !mapMiddleOptions.length && !entryMiddleValue || proceduresLoading}
+          impacts={categoryImpacts} onChange={({level,value}) => level === "section" ? chooseSection(value) : chooseTemplate(value)}
+          middleOptions={<>
             <option value="">{middleOptions.length || mapMiddleOptions.length ? "중분류 미지정" : "등록된 중분류 없음"}</option>
             {middleOptions.map(template => <option key={template.id} value={template.id}>
               {template.title}{template.roleTitle ? ` · ${template.roleTitle}` : ""}
@@ -1755,15 +1776,18 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             {entryMiddleValue === "current" && <option value="current">{draft.middleTitle}</option>}
             {draft.templateId && !middleOptions.some(template => template.id === draft.templateId) &&
               <option value={draft.templateId}>{draft.middleTitle}</option>}
-          </select></label>}
-        </div>
-
+          </>} />
+        {draft.boardSource ? draft.workType && <small>분장표 업무 구분 · {workTypeNames[draft.workType]}</small> :
+          <DutyWorkTypeChoice value={draft.workType} change={workType => setDraft(current => ({...current,workType}))} />}
           <DutyOwnerField value={draft.calendar.bandScope} team={team} onChange={chooseBandOwner}
             preference={{ initial: draft.initialOwner, remember: !!draft.rememberOwner,
               onRemember: rememberOwner => setDraft(current => ({...current, rememberOwner})) }} />
           {appearanceHint}
-          <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors} showStart={false} showRecurrence={false}
-            onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
+          <details className="duty-disclosure duty-registration-display" onInvalidCapture={event => {event.currentTarget.open = true;}}>
+            <summary>캘린더 표시 설정 <small>{draftShape === "dot" ? "점 업무" : "띠 업무"} · {displayColor}</small></summary>
+            <SharedDutyCalendarFields value={draft.calendar} dueOn={draft.dueOn || null} recentColors={recentColors} showStart={false} showRecurrence={false}
+              onChange={calendar => setDraft(current => ({ ...current, calendar }))} />
+          </details>
 
         </>},
       {key:"schedule",summary:calendarSummary(draft.calendar,draft.dueOn),error:calendarSettingsError(draft.calendar,draft.dueOn || null),
@@ -1794,39 +1818,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, active,
             loadCase={workflowApi.get} onRefresh={refreshWorkflows} />}
 
         </>}
-        <div className="shared-duty-form-children duty-registration-children">
-        <strong>하나씩 완료할 세부 할 일</strong>
-        <p>버스 예약 확인과 탑승 명단 전달을 따로 완료하려면 추가하세요. 업무명이 첫 할 일이 됩니다.</p>
-        {draft.checklist.length > 1 && <ol>{draft.checklist.map((item,index) => <li key={item.key}>
-          <label>{index ? "세부 할 일 " + (index + 1) : "첫 할 일 (업무명)"}<textarea id={entryInputId + "detail-" + item.key} rows={1} maxLength={structureLimits.title} value={item.title}
-            onChange={e => changeChild(index,e.target.value)} /></label>
-          {index > 0 && <button type="button" aria-label={`세부 할 일 ${index + 1} 제거`} onClick={() => setDraft(current => ({
-            ...current,checklist:current.checklist.filter(i => i.key !== item.key),
-          }))}>제거</button>}</li>)}</ol>}
-          <div className="shared-duty-child-actions"><button type="button" disabled={draft.checklist.length >= structureLimits.checklist}
-            onClick={() => {
-              const key = crypto.randomUUID();
-              setDraft(current => ({ ...current, checklist: [
-                ...(current.checklist.length ? current.checklist : [{ key: "first", title: current.middleTitle, workType: null }]),
-                { key, title: "", workType: null },
-              ] }));
-              requestAnimationFrame(() => document.getElementById(entryInputId + "detail-" + key)?.focus());
-            }}>세부 할 일 추가</button>
-            {selectedMiddle && availableEntrySuggestions(draft, selectedMiddle).length > 0 &&
-              <button type="button" disabled={draft.checklist.filter(row => row.title.trim()).length >= structureLimits.checklist}
-                onClick={() => {
-                  setDraft(current => ({ ...current, checklist: importEntrySuggestions(current, selectedMiddle, structureLimits.checklist) }));
-                  requestAnimationFrame(() => document.getElementById(entryInputId + "detail-" + draft.checklist[0]?.key)?.focus());
-                }}>
-                분장표 하위업무 불러오기</button>}
-          </div>
-</div>
+        <RegistrationChildren draft={draft} middle={selectedMiddle} update={checklist => setDraft(current => ({...current,checklist}))} />
         {draftShape === "dot" ? registrationLinks("relation") :
           <RegistrationLinkPanel label="상위 업무와 단계 연결" expanded={!!draft.stageChoice}>
             {registrationLinks("relation")}
           </RegistrationLinkPanel>}</>},
       {key:"people",summary:[!staff || staff.id === userId ? "본인" : staff.name,draft.coAssigneeIds.length ? "공동 " + draft.coAssigneeIds.length + "명" : "",draftVisibility === "team" ? "팀 공유" : "비공개"].filter(Boolean).join(" · "),fields:
-<DutyRegistrationPeople people={snapshot.assignees} actorId={userId} actorName={snapshot.actorName} canAssign={manager}
+        <DutyRegistrationPeople people={snapshot.assignees} actorId={userId} actorName={snapshot.actorName} canAssign={manager}
           primaryId={manager ? staff?.id ?? "" : userId} team={team} shared={draftVisibility === "team"} coworkerIds={draft.coAssigneeIds}
           onPrimary={id => setDraft(current => ({ ...current, assigneeId: id, shared: false, coAssigneeIds: current.coAssigneeIds.filter(other => other !== id) }))}
           onCoworkers={coAssigneeIds => setDraft(current => ({ ...current, coAssigneeIds }))}

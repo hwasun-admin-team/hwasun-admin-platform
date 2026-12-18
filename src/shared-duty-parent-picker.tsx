@@ -7,7 +7,7 @@ import "./shared-duty-parent-picker.css";
 
 type Props = {
   cases: readonly WorkflowMapCase[];
-  section: string;
+  title: string; section: string;
   value?: RegistrationStageChoice;
   onChange: (choice?: RegistrationStageChoice) => void;
 };
@@ -56,7 +56,7 @@ function ParentGroup({ label, rows, preferred, expanded, choose }: {
   </details>;
 }
 
-export function DutyParentPicker({ cases, section, value, onChange }: Props) {
+export function DutyParentPicker({ title, cases, section, value, onChange }: Props) {
   const hint = useId();
   const [query, setQuery] = useState("");
   const [candidate, setCandidate] = useState("");
@@ -95,8 +95,11 @@ export function DutyParentPicker({ cases, section, value, onChange }: Props) {
     </div>}
     {!changing && !stale && parent && stage && <div className="duty-parent-selection">
       <strong tabIndex={-1} data-parent-focus>상위 업무 · {parent.title}</strong>
-      <span>{parent.section || "미지정"} › {stage.title}</span>
-      <small>{parent.assigneeName}{parent.dueOn && " · " + parent.dueOn + " 마감"}</small>
+      <small>{parent.section || "미지정"} · {parent.assigneeName}{parent.dueOn && " · " + parent.dueOn + " 마감"}</small>
+      <span>진행 단계 · {stage.title}</span>
+      <span>이번 업무 · {title || "업무명 입력 전"}</span>
+      {section && workflowSectionKey(section) !== workflowSectionKey(parent.section) &&
+        <small>이번 업무 분류 유지 · {section}</small>}
       <div>
         <button type="button" onClick={() => browse(parent.id)}>단계 변경</button>
         <button type="button" onClick={() => browse()}>다른 업무</button>

@@ -29,7 +29,13 @@ export function SharedDutyEditor(props: Props) {
   const originalScroll = useRef(0);
   const composing = useRef(false);
   const row = props.rows.find(item => item.key === active);
-  const label = (key: DutyEditorRow["key"]) => key === "stages" && props.title === "업무 수정" ? "진행 단계·점 업무" : editorLabels[key];
+  const label = (key: DutyEditorRow["key"]) => {
+    if (props.title === "업무 수정") {
+      if (key === "stages") return "진행 단계·점 업무";
+      if (key === "parent") return "상위 업무·연결 단계";
+    }
+    return editorLabels[key];
+  };
   const isNew = props.title === "새 업무";
   const next = isNew && row ? props.rows[props.rows.indexOf(row) + 1] : undefined;
   const request = props.requested;
@@ -122,7 +128,7 @@ export function SharedDutyEditor(props: Props) {
         <div className="duty-editor-section-actions"><button type="button" onClick={() => finish(false)}>취소</button>
           <button type="button" disabled={!!row.error || props.busy} onClick={() => finish(true)}>적용</button>
           {next && <button type="button" disabled={!!row.error || props.busy} onClick={() => move(next.key)}>
-            다음<span aria-hidden="true"> →</span><span className="duty-next-label"> {label(next.key).split("·")[0]}</span>
+            다음<span className="duty-next-label"> · {label(next.key).split("·")[0]}</span><span aria-hidden="true"> →</span>
           </button>}</div>
       </section>}
     </fieldset>
@@ -130,6 +136,7 @@ export function SharedDutyEditor(props: Props) {
   return <CalendarDrawerShell title={props.title} taskDetail onClose={props.confirmation ? escape : props.onClose} onEscape={escape} blocked={props.busy}
     draft={{dirty: !props.confirmation && props.signature !== initial.current, label: "저장하고 닫기",
       canSave: !props.preset && props.canSave && !row?.error, save: saveDraft}}
+    editorBack={isNew && row && !props.confirmation && !props.preset ? () => move() : undefined}
     editorAction={!props.preset && <button type="submit" form={id} className="shared-duty-primary" disabled={!props.canSave || !!row || props.busy || !!props.confirmation}>저장</button>}>
     {props.wrap ? props.wrap(contents) : contents}
   </CalendarDrawerShell>;

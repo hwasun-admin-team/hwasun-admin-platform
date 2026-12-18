@@ -76,6 +76,7 @@ test("search spans categories, protects names and counts, and submits only expli
   const nav = editor.getByRole("navigation", {name:"등록 순서"});
   await nav.getByRole("button",{name:/2단계 분류/}).press("Enter");
   await editor.getByRole("combobox",{name:"대분류(선택)",exact:true}).selectOption(own);
+  await editor.getByRole("radio",{name:"부업무",exact:true}).check();
   await capture(editor,"분류");
   await editor.getByRole("button",{name:/^다음/}).click();
   await expect(editor.getByRole("heading", {name:"일정·반복"})).toBeFocused();
@@ -114,7 +115,7 @@ test("search spans categories, protects names and counts, and submits only expli
   await expect(editor).toHaveCount(0);
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({op:"create",title,visibility:"private",assigneeId:ids.staff,
-    structure:{section:own,checklist:[{title},{title:"탑승 명단 전달"}]},
+    structure:{section:own,workType:"secondary",checklist:[{title},{title:"탑승 명단 전달"}]},
     linkToStage:{caseId:records[0].id,stepKey:"bus",expectedRevision:7,kind:"dot"}});
 });
 
@@ -220,10 +221,85 @@ test("on-device suggestions require private precedent, never change the draft un
   await capture(editor,"기기-추천");
   await enterSetting(editor,"classification");
   await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).click();
+  await editor.locator(".duty-registration-display > summary").click();
   await expect(editor.getByRole("combobox",{name:"중요도",exact:true})).toHaveValue("low");
   await editor.getByRole("button",{name:"취소",exact:true}).click();
   await expect(bar).toHaveAttribute("aria-pressed","true");
   await editor.getByRole("button",{name:"추천 적용 · 중요도 낮음"}).click();
   await expect(editor.getByRole("button",{name:"점 업무",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(writes).toEqual([]);
+});
+
+test("small and enlarged registration keeps keyboard focus and actions visible through panel changes", async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  const {editor,writes} = await open(page);
+  const nav = editor.getByRole("navigation",{name:"등록 순서"});
+  const start = nav.getByRole("button",{name:/4단계/});
+  const picker = editor.getByRole("group",{name:"상위 업무 연결"});
+  const back = editor.getByRole("button",{name:"설정을 적용하고 기본으로 돌아가기"});
+  const noOverflow = async () => {
+    const widths = await editor.evaluate(node => [node.scrollWidth, node.clientWidth]);
+    expect(widths[0]).toBeLessThanOrEqual(widths[1] + 1);
+  };
+  async function reachable(control:Locator) {
+    await expect(control).toBeVisible();
+    await expect.poll(() => control.evaluate(el => {
+      const {left,top,width,height} = el.getBoundingClientRect();
+      return height >= 43 && el.contains(document.elementFromPoint(left + width/2, top + height/2));
+    }),{timeout:1800}).toBe(true);
+  }
+  await noOverflow();
+  await reachable(start);
+  await start.press("Enter");
+  await expect(editor.getByRole("heading",{name:"세부 할 일·상위 업무"})).toBeFocused();
+  await expect(picker.getByRole("searchbox")).toBeVisible();
+  await noOverflow();
+  await reachable(back);
+  await reachable(editor.getByRole("button",{name:/^다음/}));
+  await expect(picker.getByRole("searchbox")).toBeInViewport({ratio:1});
+  expect((await picker.getByRole("searchbox").boundingBox())!.y + 44).toBeLessThanOrEqual(
+    (await editor.locator(".duty-editor-section-actions").boundingBox())!.y + 1);
+  await capture(editor,"구성-320");
+  await page.setViewportSize({width:360,height:430});
+  const query = picker.getByRole("searchbox");
+  await query.fill("교통 준비");
+  await expect(query).toBeFocused();
+  await reachable(query);
+  await noOverflow();
+  await capture(editor,"구성-짧은화면");
+  await query.press("Tab");
+  await page.keyboard.press("Tab");
+  const candidate = picker.getByRole("button",{name:new RegExp(other + ".*" + trip)});
+  await expect(candidate).toBeFocused();
+  await reachable(candidate);
+  await candidate.press("Enter");
+  await page.keyboard.press("Tab");
+  const choice = picker.getByRole("button",{name:/교통 준비/});
+  await expect(choice).toBeFocused();
+  await reachable(choice);
+  await choice.press("Enter");
+  const selection = picker.getByText("상위 업무 · " + trip);
+  await expect(selection).toBeFocused();
+  await expect(selection).toBeInViewport();
+  await noOverflow();
+  await back.press("Enter");
+  await expect(start).toBeFocused();
+  await expect(editor.locator('[data-editor-row="parent"]')).toContainText("교통 준비");
+  await page.setViewportSize({width:390,height:844});
+  await page.addStyleTag({content:"html {font-size: 125% !important}"});
+  await noOverflow();
+  await start.click();
+  await expect(picker.getByText("상위 업무 · " + trip)).toBeVisible();
+  await noOverflow();
+  await reachable(editor.getByRole("button",{name:"적용",exact:true}));
+  await capture(editor,"구성-390-확대");
+  await back.click();
+  await page.setViewportSize({width:1366,height:768});
+  await noOverflow();
+  await nav.getByRole("button",{name:/2단계/}).press("Enter");
+  await noOverflow();
+  await reachable(back);
+  await editor.getByRole("combobox",{name:"대분류(선택)"}).press("Escape");
+  await expect(nav.getByRole("button",{name:/2단계/})).toBeFocused();
   expect(writes).toEqual([]);
 });

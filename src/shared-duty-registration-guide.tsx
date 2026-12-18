@@ -29,7 +29,7 @@ export function RegistrationSteps({ rows, active, label, select }: {
 const guides: Record<RowKey, { summary: string; help: string }> = {
   classification: {
     summary: "어떤 일인가요? 업무분장표의 분류부터 골라 보세요.",
-    help: "대분류는 업무 분야, 중분류는 그 안에서 맡은 일입니다. 연결할 절차가 있으면 구성에 표시됩니다. 분류가 달라도 상위 업무를 찾을 수 있어요.",
+    help: "대분류는 업무 분야, 중분류는 그 안에서 맡은 일입니다. 핵심으로 맡은 일은 주업무, 보조하는 일은 부업무로 구분해요. 분류가 달라도 상위 업무에 연결할 수 있어요.",
   },
   schedule: {
     summary: "체험학습은 준비 기간을, 버스 예약 확인은 확인할 날을 정해요.",
