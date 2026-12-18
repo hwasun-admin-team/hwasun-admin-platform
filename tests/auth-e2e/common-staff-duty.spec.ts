@@ -302,7 +302,13 @@ test("register a standalone DOT on the chosen date before choosing any goal or o
   await expect(shape.getByRole("button", { name: "점 업무", exact: true })).toHaveAttribute("aria-pressed", "true");
   const name = page.getByRole("textbox", { name: "업무 명", exact: true });
   await expect(name).toBeFocused();
-  await expect(name).toHaveAttribute("placeholder", "캘린더 표출");
+  await expect(name).toHaveAttribute("placeholder", "예) 버스 예약 확인");
+  const help = page.getByRole("dialog",{name:"새 업무"}).locator(".duty-shape-guide details");
+  await help.locator("summary").click();
+  await expect(help).toContainText("‘체험학습 준비’는 띠로 등록");
+  await expect(help).toContainText("‘버스 예약 확인’은 점으로 등록");
+  await help.locator("summary").click();
+  expect(fixture.commands).toHaveLength(0);
   await expect(page.getByRole("combobox", { name: "주·부 구분", exact: true })).toHaveCount(0);
   await name.fill(title);
   await page.getByRole("button", { name: "저장", exact: true }).click();
