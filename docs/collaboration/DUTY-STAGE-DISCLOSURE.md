@@ -19,7 +19,7 @@
 - 일반 편집으로 기존 공유가 전환되지 않는지, 공개 설정을 명시적으로 저장한 해당 업무만 바뀌는지, 다른 기관·다른 직원·공동 담당자·권한 회수 대상에 대한 합성 DB 및 브라우저 테스트를 수행한다.
 - 이 문서와 `src/staff-duty-disclosure-policy.ts`는 개발 계약 및 독립 판정 코드다. 운영이나 기존 API에 연결하지 않았으며, 이 상태로 권한이 강화됐다고 보고하지 않는다.
 
-독립 규칙 검사: Node 24에서 `node --test tests/staff-duty-disclosure-policy.test.mts`.
+독립 규칙 검사: `npm test -- tests/staff-duty-disclosure-policy.test.ts`.
 
 ## 분리한 서버 명령 초안
 

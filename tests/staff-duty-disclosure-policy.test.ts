@@ -1,6 +1,6 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { approveRequest, mayReadSharedItem, projectSharedStages, replaceRepresentative, startScopedSharing, type Duty } from "../src/staff-duty-disclosure-policy.ts";
+import { approveRequest, mayReadSharedItem, projectSharedStages, replaceRepresentative, startScopedSharing, type Duty } from "../src/staff-duty-disclosure-policy";
 
 const old: Duty = { id:"duty", mode:"legacy", creatorId:"creator", originalPrimaryId:"lead",
   stages:[{id:"prep",title:"준비",status:"진행 중"},{id:"result",title:"내부 결재",status:"진행 전"}],
