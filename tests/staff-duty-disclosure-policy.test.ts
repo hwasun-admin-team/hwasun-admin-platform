@@ -65,3 +65,36 @@ test("expiry, revocation, and removal block later online access",()=>{
 test("selection denies a stale or unauthorized item instead of quietly broadening access",()=>{
   for(const id of ["external","final","removed"]) assert.throws(()=>approveRequest(scoped,{...request,itemIds:[id]},active,permissions.canReleaseItem));
 });
+
+test("removing a participant or stage cannot reactivate a previously approved grant when re-added", () => {
+  const approved = { ...scoped, grants: [grant] };
+  for (const changedShares of [[], [{ ...shares[0], stageIds: [], itemIds: [] }]]) {
+    const removed = startScopedSharing(approved, changedShares, "share-settings", active);
+    assert.equal(mayReadSharedItem(removed, "edu", "hidden-file", 10, permissions), false);
+    const readded = startScopedSharing(removed, shares, "share-settings", active);
+    assert.equal(readded.grants.length, 1); // audit record kept
+    assert.equal(readded.grants[0].invalidatedBySettings, true);
+    assert.equal(mayReadSharedItem(readded, "edu", "hidden-file", 10, permissions), false);
+  }
+  const unchanged = startScopedSharing(approved, shares, "share-settings", active);
+  assert.equal(mayReadSharedItem(unchanged, "edu", "hidden-file", 10, permissions), true);
+});
+
+test("moving a base-shared item to another stage does not carry the visibility along", () => {
+  const both = startScopedSharing(old, [{ ...shares[0], stageIds: ["prep", "result"] }], "share-settings", active);
+  assert.equal(mayReadSharedItem(both, "edu", "visible", 10, permissions), true);
+  const moved = { ...both, items: both.items.map(item => item.id === "visible" ? { ...item, stageId: "result" } : item) };
+  assert.equal(mayReadSharedItem(moved, "edu", "visible", 10, permissions), false);
+  const newlySaved = startScopedSharing(moved, [{ ...shares[0], stageIds: ["prep", "result"] }], "share-settings", active);
+  assert.equal(mayReadSharedItem(newlySaved, "edu", "visible", 10, permissions), true);
+});
+
+test("invalid settings are rejected rather than guessing the intended permissions", () => {
+  for (const invalid of [
+    [{ ...shares[0], stageIds: ["missing"] }],
+    [{ ...shares[0], itemIds: ["final"] }],
+    [{ ...shares[0], recipientId: "removed" }],
+    [...shares, ...shares],
+  ]) assert.throws(() => startScopedSharing(old, invalid, "share-settings", active));
+  assert.equal(mayReadSharedItem(scoped, "edu", "visible", -1, permissions), false);
+});
