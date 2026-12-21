@@ -36,7 +36,9 @@ describe("isolated scope-checked download response", () => {
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
     expect(res.headers.get("content-disposition")).toContain(encodeURIComponent("출력 자료.pdf"));
     expect(res.headers.get("location")).toBeNull();
-    expect(JSON.stringify([...res.headers])).not.toContain(snapshot.fileVersion);
+    const returnedHeaders: string[] = [];
+    res.headers.forEach(value => returnedHeaders.push(value));
+    expect(returnedHeaders.join(" ")).not.toContain(snapshot.fileVersion);
     expect(f.readFreshAuthorization.mock.calls).toEqual([[actor, target], [actor, target]]);
   });
   it("does not fetch bytes for unauthenticated or cross-institution requests", async () => {
