@@ -18,18 +18,26 @@ export function summarizeEvidence(record = {}) {
   const conflict = sha(sourceLink.githubSha) && sha(sourceLink.sitesSha) && sha(sourceLink.sourceTree) &&
     sha(github.sha) && sha(github.tree) && sha(sites.sha) && !bound &&
     ['verified_tree','validated_release_record'].includes(sourceLink.method);
-  const overall = testState(checks.overall);
+  const publication = matchingPublishReceipt ? publishState(sites.status) : 'unverified';
+  const matchesGithub = sha(checks.testedSha) && checks.testedSha === github.sha;
+  const matchesSavedSource = exactSiteVersion && sha(checks.testedSha) &&
+    (checks.testedSha === sites.sha || (bound && matchesGithub));
+  const verdict = confirmed => ({
+    overall: confirmed ? testState(checks.overall) : 'unverified',
+    focused: confirmed ? testState(checks.focused) : 'unverified',
+  });
   const previousVerified = exactSiteVersion && Number.isSafeInteger(previous.version) && previous.version > 0 &&
     previous.version < sites.version && previous.siteId && previous.siteId === sites.siteId &&
     previous.status === 'succeeded' && typeof previous.versionId === 'string' && previous.versionId.length > 0 &&
     previous.publishedVersionId === previous.versionId;
   return {
     source: bound ? 'linked' : conflict ? 'conflict' : 'unverified',
-    overallTests: overall === 'passed' && (!sha(checks.testedSha) ||
-      ![github.sha,sites.sha].includes(checks.testedSha)) ? 'unverified' : overall,
-    focusedTests: testState(checks.focused),
-    publishedVersion: exactSiteVersion ? sites.version : null,
-    publication: matchingPublishReceipt ? publishState(sites.status) : 'unverified',
+    githubTests: verdict(matchesGithub),
+    savedVersion: exactSiteVersion ? sites.version : null,
+    savedSourceTests: verdict(matchesSavedSource),
+    publishedVersion: publication === 'succeeded' ? sites.version : null,
+    publishedSourceTests: verdict(publication === 'succeeded' && matchesSavedSource),
+    publication,
     previousSuccessfulVersion: previousVerified ? previous.version : null,
     databaseRecovery: 'not_inferred',
   };
