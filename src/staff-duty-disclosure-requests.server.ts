@@ -7,7 +7,7 @@ type Decision = Readonly<{ key: string; by: string; at: number; signature: strin
 type Base = Readonly<{ id: string; requesterId: string; stageId: string; note: string; createdAt: number }>;
 export type Request = Base & (
   | { state: "pending" }
-  | { state: "approved"; decision: Decision; grant: Grant }
+  | { state: "approved"; decision: Decision; grant: Grant; revocation?: Decision }
   | { state: "declined"; decision: Decision }
 );
 export type RequestState = Readonly<{
@@ -90,10 +90,10 @@ export function decideRequest(state: RequestState, ctx: Context, command: Decide
   if (command.choice === "decline") {
     return next(state, state.requests.map(r => r === request ? { ...request, state: "declined", decision } : r));
   }
-  const grant = approveRequest(state.duty, {
+  const grant: Grant = { ...approveRequest(state.duty, {
     actorId: ctx.actorId, recipientId: request.requesterId, stageId: request.stageId,
     choice: command.choice, itemIds: command.itemIds, now: ctx.now, days: command.days,
-  }, ctx.activeMember, ctx.canDisclose);
+  }, ctx.activeMember, ctx.canDisclose), requestId: request.id };
   // Even for the whole stage the server must see exactly the preview shown
   // to the approver. Never silently add a newly eligible file.
   const confirmed = new Set(command.itemIds);
@@ -102,4 +102,23 @@ export function decideRequest(state: RequestState, ctx: Context, command: Decide
   if (grant.itemIds.some(id => !mayReadSharedItem(duty, request.requesterId, id, ctx.now,
     { activeMember: ctx.activeMember, canReleaseItem: ctx.canDisclose }))) throw stale();
   return next(state, state.requests.map(r => r === request ? { ...request, state: "approved", decision, grant } : r), duty);
+}
+
+export function revokeRequest(state: RequestState, ctx: Context, command: Source & { key: string }): RequestState {
+  assertScope(state, ctx, command.dutyId);
+  if (state.duty.representativeId !== ctx.actorId || !command.key) throw denied();
+  const request = state.requests.find(r => r.id === command.requestId);
+  if (!request || request.state !== "approved") throw denied();
+  if (request.revocation) {
+    if (request.revocation.by === ctx.actorId && request.revocation.key === command.key) return state;
+    throw denied();
+  }
+  if (command.revision !== state.revision) throw stale();
+  const grants = state.duty.grants.filter(g => g.requestId === request.id);
+  if (grants.length !== 1 || grants[0].recipientId !== request.requesterId ||
+      grants[0].stageId !== request.stageId) throw denied();
+  const grant = { ...grants[0], revokedAt: ctx.now };
+  const revocation = { key: command.key, by: ctx.actorId, at: ctx.now, signature: "revoke" };
+  const duty = { ...state.duty, grants: state.duty.grants.map(g => g === grants[0] ? grant : g) };
+  return next(state, state.requests.map(r => r === request ? { ...request, grant, revocation } : r), duty);
 }

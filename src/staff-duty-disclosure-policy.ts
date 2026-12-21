@@ -6,7 +6,7 @@ const dayMs = 86_400_000;
 export type Item = Readonly<{ id: string; stageId: string; kind: "dot" | "file"; title: string; parentDotId?: string }>;
 export type Stage = Readonly<{ id: string; title: string; status: string }>;
 export type Share = Readonly<{ recipientId: string; stageIds: readonly string[]; itemIds: readonly string[] }>;
-export type Grant = Readonly<{ recipientId: string; stageId: string; itemIds: readonly string[]; expiresAt: number; revokedAt?: number }>;
+export type Grant = Readonly<{ recipientId: string; stageId: string; itemIds: readonly string[]; expiresAt: number; revokedAt?: number; requestId?: string }>;
 export type Duty = Readonly<{
   id: string;
   mode: "legacy" | "scoped";
