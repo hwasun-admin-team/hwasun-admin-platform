@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { decideRequest, pendingInbox, revokeRequest, submitRequest, type RequestState } from "../src/staff-duty-disclosure-requests.server";
+import { serveScopedAttachment, type DownloadPorts } from "../src/staff-duty-disclosure-download.server";
 import { mayReadSharedItem } from "../src/staff-duty-disclosure-policy";
 
 // Disposable SQL fixture only; neither a production schema nor a public API.
@@ -119,4 +120,45 @@ describe("local database command boundary", () => {
     expect(read(s, "worker", endpointTime)).toBe(true);
   });
 
+  it("carries one persisted approval to an attachment response for only the requester", async () => {
+    const target = { projectId: "center-a", dutyId: "duty", itemId: "f" };
+    const req = new Request("https://example.invalid/duties/duty/files/f");
+    const ports = (who: Auth, now: number): DownloadPorts => ({
+      authenticate: async () => who,
+      readFreshAuthorization: async (authenticated) => {
+        const s = await persisted();
+        return { actor: authenticated, duty: s.duty, now, fileVersion: "fixture-only",
+          activeMember: id => ["worker", "peer", "lead"].includes(id), canReleaseItem: id => id === "f" };
+      },
+      readPrivateObject: async () => new Uint8Array([1, 2, 3]).buffer,
+    });
+    await submit();
+    expect((await serveScopedAttachment(req, target, ports(sender, endpointTime))).status).toBe(404);
+    await approve();
+    const result = await serveScopedAttachment(req, target, ports(sender, endpointTime + 604_799_999));
+    expect(result.status).toBe(200);
+    expect([...new Uint8Array(await result.arrayBuffer())]).toEqual([1, 2, 3]);
+    expect((await serveScopedAttachment(req, target, ports({ ...sender, actorId: "peer" }, endpointTime))).status).toBe(404);
+    expect((await serveScopedAttachment(req, target, ports(sender, endpointTime + 604_800_000))).status).toBe(404);
+    expect((await persisted()).requests).toHaveLength(1);
+  });
+  it("rechecks a persisted revocation after the private read and sends no file", async () => {
+    await submit();
+    await approve();
+    const response = await serveScopedAttachment(new Request("https://example.invalid/duties/duty/files/f"),
+      { projectId: sender.projectId, dutyId: "duty", itemId: "f" }, {
+        authenticate: async () => sender,
+        readFreshAuthorization: async authenticated => ({
+          actor: authenticated, duty: (await persisted()).duty, now: endpointTime,
+          fileVersion: "fixture-only", activeMember: id => id === sender.actorId, canReleaseItem: id => id === "f",
+        }),
+        readPrivateObject: async () => {
+          await write(rep, (s, c) => revokeRequest(s, c, { ...scope, revision: 2, key: "revoke-in-read" }));
+          return new Uint8Array([1, 2, 3]).buffer;
+        },
+      });
+    expect(response.status).toBe(404);
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+    expect((await persisted()).duty.grants[0].revokedAt).toBe(endpointTime);
+  });
 });
