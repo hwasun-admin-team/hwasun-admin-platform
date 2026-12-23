@@ -2876,6 +2876,13 @@ export const administrationRoutes: Record<string, string> = Object.fromEntries(
   navigationCatalog.map((screen) => [screen.view, screen.page]),
 );
 
+export const educationTabGroups = [
+  { title: "수업 운영", screenIds: ["EDU-01", "EDU-05", "EDU-06"] },
+  { title: "학기 준비", screenIds: ["EDU-03", "EDU-04", "EDU-10"] },
+  { title: "학사·행사", screenIds: ["EDU-08", "EDU-09"] },
+  { title: "급간식", screenIds: ["EDU-11"] },
+];
+
 const groupDefinitions: readonly {
   key: string;
   label: string;
@@ -2907,7 +2914,7 @@ const groupDefinitions: readonly {
   {
     "key": "education",
     "label": "교육운영",
-    "screenIds": ["EDU-08", "EDU-09", "EDU-01", "EDU-05", "EDU-03", "EDU-04", "EDU-06", "EDU-10", "EDU-11"],
+    "screenIds": educationTabGroups.flatMap(group => group.screenIds),
     "section": "work"
   },
   {

@@ -8,6 +8,7 @@ import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-mod
 import { providedProgramSource } from "./foundation-program-source";
 import type { AccessPermissions } from "./account-access-types";
 import { defaultClassCapacity, weeklyTimetable } from "./operations-timetable";
+import { spring2027Timetable } from "./timetable-2027-spring";
 import { curriculumDashboard, specialProgram, programVenue, timeBand, type Engagement } from "./curriculum-presentation";
 import "./operations-education.css";
 
@@ -41,6 +42,7 @@ export class EducationOperationsWorkspace {
   private day = "";
   private room = "";
   private active = "all";
+  private showingSpring2027 = false;
   private lastProject = "";
   constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
     port.subscribe(() => {
@@ -65,7 +67,11 @@ export class EducationOperationsWorkspace {
   clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
   refreshPermissions() { this.paint(); }
   private resetPrivate() { this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
-  view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
+  view(page: EducationOperationsPage): string {
+    this.page = page;
+    this.showingSpring2027 = page === "시간표" && new URLSearchParams(location.search).get("term") === "2027-1";
+    return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`;
+  }
   mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
   private verified(state = this.port.state()): state is OpsViewState & { snapshot: OpsSnapshot } { return state.phase === "ready" && !!state.snapshot; }
   private currentDraft(): Draft | undefined { const key = this.selected[entityForPage(this.page)]; return key ? this.drafts.get(key) : undefined; }
@@ -92,6 +98,13 @@ export class EducationOperationsWorkspace {
   }
   private content(): string {
     const state = this.port.state(), ready = this.verified(state), draft = this.currentDraft();
+    if (this.page === "시간표" && this.showingSpring2027) {
+      const title = `2027-1학기 ${this.room || "전체"} 시간표 (예정)`;
+      const rows = this.room ? spring2027Timetable.filter(row => row.data.room.split(", ").includes(this.room)) : spring2027Timetable;
+      return `<header class="oe-heading"><div><h1>2027학년도 1학기 시간표</h1><p>2026년 12월 14일자 예정 편성 · 공동 원장과 별도</p></div></header>
+        <div class="oe-filters"><label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button></div>
+        ${weeklyTimetable(rows, "", title, this.room)}`;
+    }
     const description = this.page === "교육과정" ? "프로그램을 한 줄씩 확인하고 수정합니다. 이 표와 시간표·수강배정은 같은 공동 저장값을 사용합니다."
       : this.page === "시간표" ? "교육과정의 활성 프로그램 편성과 실제 수강배정을 함께 확인합니다. 편성을 수정하면 교육과정에도 반영됩니다."
       : this.page === "교육생" ? "교육생을 등록하고 수정합니다. 기관 번호는 최초 저장할 때 부여되며 이름이 같아도 번호로 구분합니다."

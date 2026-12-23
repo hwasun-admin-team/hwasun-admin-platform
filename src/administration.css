@@ -815,7 +815,11 @@
 }
 .admin-attendance-counts { display:flex; flex-wrap:wrap; gap:5px 12px; padding:0 13px 4px; color:var(--admin-muted); font-size:.82rem; }
 .admin-attendance-counts strong { color:var(--admin-ink); }
-.admin-director-calendar { display:grid; gap:8px; min-width:0; }
+.admin-director-summary { display:grid; gap:8px; min-width:0; grid-column:2; }
+.admin-director-summary:empty { display:none; }
+@media(max-width:850px) { .admin-director-summary { grid-column:1; } }
+.admin-app .admin-education-navigation .admin-tabs { flex-wrap:wrap; column-gap:clamp(12px, 2vw, 24px); row-gap:0; }
+.admin-app .admin-education-sections:not(:last-child) { margin-bottom:4px; }
 .admin-personal-leave { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:0 10px; }
 .admin-personal-leave div { padding:4px 7px; border-radius:5px; background:#f3f7f5; }
 .admin-personal-leave dt,.admin-personal-leave-status { font-size:12px; color:var(--admin-muted); }

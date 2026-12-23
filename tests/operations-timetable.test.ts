@@ -1,5 +1,15 @@
 import { expect, it } from "vitest";
 import { timetableRooms, weeklyTimetable, timetableSubjectLines } from "../src/operations-timetable";
+import { spring2027Timetable } from "../src/timetable-2027-spring";
+
+it("spring 2027 source fills the five periods with the supplied room assignments", () => {
+  const html = weeklyTimetable(spring2027Timetable);
+  expect(html.match(/data-oe-timetable-program=/g)).toHaveLength(75);
+  expect(html).toMatch(/data-weekly-day="1" data-weekly-room="강의실 1" data-weekly-period="2"[^]*?aria-label="컴퓨터 활용"/);
+  expect(html).toMatch(/data-weekly-day="4" data-weekly-room="강의실 3" data-weekly-period="5"[^<]*<div[^>]*><strong aria-label="자조모임"/);
+  expect(html).toMatch(/data-weekly-day="5" data-weekly-room="강의실 3" data-weekly-period="5"[^<]*<div[^>]*><strong aria-label="특화상담-문화예술"/);
+  expect(html).not.toContain("data-oe-edit=");
+});
 import type { OpsProgram } from "../src/operations-types";
 
 const program: OpsProgram = {

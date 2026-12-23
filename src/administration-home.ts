@@ -223,11 +223,11 @@ function directorView(context: DashboardContext): string {
   ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links">${visible(staffDutyPage) ? `<a class="admin-quick-link" href="?view=${staffDutyView}&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>나의 업무 캘린더</strong><small>오늘 일정과 완료 확인</small></span></a>` : ""}${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
   ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.limitedDataView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
   <div class="admin-director-grid">
-    <div class="admin-director-calendar">
-      ${!context.limitedDataView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
+    ${!context.limitedDataView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
+    <div class="admin-director-summary">
+      ${visible("예산현황") ? financePanel() : ""}
       ${visible("연차·복무") ? card("admin-personal-leave", "개인 연차 현황", "", '<dl class="admin-personal-leave" data-director-leave><div><dt>잔여</dt><dd data-leave-value>—</dd></div><div><dt>사용</dt><dd data-leave-value>—</dd></div><div><dt>사용 예정</dt><dd data-leave-value>—</dd></div></dl><p class="admin-personal-leave-status" data-director-leave-status role="status">로그인 후 본인 연차 확인</p>', "연차·복무") : ""}
     </div>
-    ${visible("예산현황") ? financePanel() : ""}
   </div>
 `;
 }
