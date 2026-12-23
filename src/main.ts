@@ -1139,7 +1139,7 @@ function refreshDocumentShell(context: AdministrationContext) {
   if (dutySubmenu) document.getElementById("admin-duty-submenu")?.replaceWith(dutySubmenu);
   const breadcrumb = document.querySelector<HTMLElement>(".admin-content > .admin-breadcrumb");
   if (breadcrumb) breadcrumb.outerHTML = administrationBreadcrumb(tab, context);
-  const tabs = document.querySelector<HTMLElement>("#main > .admin-tabs");
+  const tabs = document.querySelector<HTMLElement>("#main > :is(.admin-tabs, .admin-education-navigation)");
   if (tabs) tabs.outerHTML = administrationTabs(tab, context);
   const replacement = document.createElement("div");
   replacement.innerHTML = administrationMobileNavigation(tab, context, workspacePages);

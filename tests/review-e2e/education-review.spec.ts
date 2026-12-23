@@ -167,7 +167,7 @@ test('recognition draft and horizontal kiosk keep completion separate from accre
  await expect(page.locator('.ar-cards')).toContainText('720시간');
  await expect(page.locator('.ar-cards')).toContainText('1,350시간');
  await expect(page.locator('.ar-workspace .ap-notice')).toContainText('60%');
- await expect(page.locator('.admin-tabs').getByRole('button',{name:'학력인정',exact:true})).toBeVisible();
+ await expect(page.locator('.admin-tabs').getByRole('button',{name:'학력인정 검토',exact:true})).toBeVisible();
  await page.locator('.ar-workspace').screenshot({path:'test-results/education-review/recognition-'+info.project.name+'.png'});
  await page.goto('/?view=education-attendance',{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'기관 입·퇴실',exact:true}).click();
@@ -183,7 +183,15 @@ test('recognition draft and horizontal kiosk keep completion separate from accre
 
 test('education order and instructor payment documents are visible',async({page},info)=>{
  await page.goto('/?view=education-recognition',{waitUntil:'networkidle'});
- await expect(page.locator('.admin-tabs button')).toHaveText(['학사일정','월중행사표','시간표','출결','교육과정','수강배정','교육일지','학력인정','급간식 기록']);
+ const sections = page.getByRole('navigation', {name:'교육운영 업무 구분'});
+ await expect(sections.getByRole('button')).toHaveText(['수업 운영','학기 준비','학사·행사','급간식']);
+ await expect(page.getByRole('navigation', {name:'학기 준비 세부 탭'}).getByRole('button')).toHaveText(['교육과정','수강배정','학력인정 검토']);
+ await sections.getByRole('button', {name:'수업 운영'}).click();
+ await expect(page.getByRole('navigation', {name:'수업 운영 세부 탭'}).getByRole('button')).toHaveText(['시간표','출결','교육일지']);
+ const planned = page.getByRole('navigation', {name:'수업 운영 세부 탭'}).getByRole('link', {name:'예정 시간표'});
+ await planned.click();
+ await expect(planned).toHaveAttribute('aria-current', 'page');
+ await expect(page.getByRole('heading', {name:'2027학년도 1학기 시간표'})).toBeVisible();
  await page.goto('/?view=finance-instructor-pay',{waitUntil:'networkidle'});
  await expect(page.locator('.id-documents article')).toHaveCount(6);
  await expect(page.locator('.id-documents h3')).toHaveText(['강사계약서','개인정보 수집·이용 동의서','신분증 사본','통장사본','주민등록초본','서류 검토 흐름']);

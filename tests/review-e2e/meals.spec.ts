@@ -10,6 +10,8 @@ test("meals forms fit images, mix typed menus and preserve server archive origin
   await page.evaluate(async () => {
     const url = "/src/meals-workspace.ts";
     const { MealsWorkspace } = await import(/* @vite-ignore */ url);
+    const shellUrl = "/src/administration-shell.ts";
+    const { administrationTabs } = await import(/* @vite-ignore */ shellUrl);
     const project = "a1000000-0000-4000-8000-000000000001",
       user = "a2000000-0000-4000-8000-000000000001",
       stored = new Map<string, any>(),
@@ -68,7 +70,10 @@ test("meals forms fit images, mix typed menus and preserve server archive origin
         ],
       },
     };
-    document.body.innerHTML = '<main id="meal-test"></main>';
+    const tabs = administrationTabs("급간식 기록", {
+      role: "director", staffFocus: "education", verified: true, developmentAccess: false,
+    });
+    document.body.innerHTML = `<main>${tabs}<div id="meal-test"></div></main>`;
     const workspace = new MealsWorkspace(repo as any, () => context as any);
     workspace.mount(document.querySelector("#meal-test")!);
     (window as any).mealFixture = { workspace, context, stored, flags };
@@ -205,7 +210,17 @@ test("meals forms fit images, mix typed menus and preserve server archive origin
   await expect(page.locator(".ml-workspace")).toHaveCount(0);
 });
 
-test('meals route exposes the three operational forms',async({page})=>{await page.route('https://*.supabase.co/**',r=>r.abort());await page.goto('/?view=education-meals',{waitUntil:'networkidle'});await expect(page.locator('#meals-workspace h1')).toHaveText('급간식 기록');await expect(page.locator('.ml-tabs button')).toHaveText(['급간식 신청 현황','월별 급식 사진','급식 식단표']);await page.getByRole('button',{name:'급식 식단표',exact:true}).click();await expect(page.locator('.ml-paper')).toContainText('식단표');});
+test('meals route exposes the three operational forms', async ({ page }) => {
+  await page.route('https://*.supabase.co/**', route => route.abort());
+  await page.goto('/?view=education-meals', { waitUntil: 'networkidle' });
+  await expect(page.locator('#meals-workspace h1')).toHaveText('급간식 기록');
+  const tabs = page.getByRole('navigation', { name: '급간식 세부 탭' });
+  await expect(tabs.getByRole('button')).toHaveText(['급간식 신청 현황', '월별 급식 사진', '급식 식단표']);
+  const menu = tabs.getByRole('button', { name: '급식 식단표', exact: true });
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.ml-paper')).toContainText('식단표');
+});
 
 
 test('operations meals retains contract and settlement tabs',async({page})=>{await page.route('https://*.supabase.co/**',r=>r.abort());await page.goto('/?view=operations-meals',{waitUntil:'networkidle'});await expect(page.locator('[data-admin-tab]')).toHaveText(['제공 일정','신청·제공 확인','계약·단가','월별 정산']);await page.getByRole('tab',{name:'계약·단가',exact:true}).click();await expect(page.locator('[data-admin-view-title]')).toHaveText('계약·단가');await expect(page.locator('#meals-workspace')).toHaveCount(0);});

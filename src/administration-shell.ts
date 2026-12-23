@@ -2,11 +2,12 @@ import { staffDutyPage } from "./staff-duty-access";
 import { pageAccessException, policyShowsPage } from "./role-page-navigation";
 import type { RolePageAccessSnapshot } from "./role-page-access-types";
 import { institutionLogoUrl } from "./institution-brand";
-import { navigationCatalog, navigationGroups, findScreen, groupForPage, isCommonWorkGroup, sidebarGroupCaption, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
+import { educationTabGroups, navigationCatalog, navigationGroups, findScreen, groupForPage, isCommonWorkGroup, sidebarGroupCaption, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
 import { practicalAreas } from "./practical-workspace";
 import type { BusinessRole, StaffFocus } from "./business-access";
 import { accessRouteAllowed } from "./account-routing";
 import type { AccessPermissions, AccountKind } from "./account-access-types";
+import { mealTabLabels } from "./meals-model";
 
 export type AdministrationContext = {
   role: BusinessRole;
@@ -83,6 +84,8 @@ const shapes: Record<string, string> = {
 export const adminIcon = (name: string) => `<svg class="admin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes[["hr","instructors","learners"].includes(name) ? "people" : name] || shapes.documents}</svg>`;
 function screenTitle(screen: AdministrationScreen, context: AdministrationContext): string {
   if (context.approvedVolunteer && screen.page === businessHomePages.staff) return "내 업무 홈";
+  if (screen.id === "EDU-02") return "교육생 명부";
+  if (screen.id === "EDU-10") return "학력인정 검토";
   if (pageAccessException(context.pagePolicy, screen.page) && !administrationBusinessVisible(screen, context)) return screen.title;
   return context.role === "instructor" ? instructorTitles[screen.id] || screen.title : screen.title;
 }
@@ -112,7 +115,7 @@ export function administrationNavigation(page: string, context: AdministrationCo
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : screens[0].page;
     const children = group.key === "duty" && page === staffDutyPage
       ? '<div id="admin-duty-submenu"></div>'
-      : (group.key !== "dashboard" || extraDashboards) && group.key !== "duty" && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(sidebarPageTitle(screen, screenTitle(screen, context)))}</button>`).join("")}</div>` : "";
+      : (group.key !== "dashboard" || extraDashboards) && !["duty", "education", "learners", "instructors"].includes(group.key) && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(sidebarPageTitle(screen, screenTitle(screen, context)))}</button>`).join("")}</div>` : "";
     const caption = (group.key === "education" || group.key === "hr" || commonHeading)
       ? `<p class="admin-nav-caption">${esc(sidebarGroupCaption(group.key))}</p>` : "";
     return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${adminIcon(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${children}`;
@@ -174,7 +177,27 @@ export function administrationTabs(page: string, context: AdministrationContext)
   const group = groupForPage(page);
   if (!group || ["auth", "personal"].includes(group.key)) return "";
   const screens = groupScreens(group.key, context);
-  return `<nav class="admin-tabs" aria-label="${esc(group.label)} 세부 탭">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`).join("")}</nav>`;
+  const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+  const planned = page === "시간표" && params.get("term") === "2027-1" && params.get("tool") !== "browser";
+  const tabs = (items: AdministrationScreen[], label: string) => `<nav class="admin-tabs" aria-label="${esc(label)}">${items.map(screen => {
+    const button = `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page && !planned ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`;
+    if (screen.id !== "EDU-01") return button;
+    const current = planned ? `<a href="?view=timetable">${esc(screenTitle(screen, context))}</a>` : button;
+    return `${current}<a href="?view=timetable&amp;term=2027-1" ${planned ? 'aria-current="page"' : ""}>예정 시간표</a>`;
+  }).join("")}</nav>`;
+  if (group.key !== "education") {
+    const navigation = tabs(screens, `${group.label} 세부 탭`);
+    return ["learners", "instructors"].includes(group.key) ? `<div class="admin-education-navigation">${navigation}</div>` : navigation;
+  }
+
+  const sections = educationTabGroups.map(section => ({
+    title: section.title,
+    screens: screens.filter(screen => section.screenIds.includes(screen.id)),
+  })).filter(section => section.screens.length);
+  const selected = sections.find(section => section.screens.some(screen => screen.page === page));
+  const sectionTabs = sections.map(section => `<button type="button" data-go="${esc(section.screens[0].page)}" ${section === selected ? 'aria-current="true" class="is-active"' : ""}>${esc(section.title)}</button>`).join("");
+  const mealTabs = `<nav class="admin-tabs" aria-label="급간식 세부 탭">${Object.entries(mealTabLabels).map(([id, label]) => `<button type="button" data-ml-tab="${id}" aria-controls="meals-workspace" disabled>${label}</button>`).join("")}</nav>`;
+  return `<div class="admin-education-navigation"><nav class="admin-tabs admin-education-sections" aria-label="교육운영 업무 구분">${sectionTabs}</nav>${page === "급간식 기록" ? mealTabs : selected && (selected.screens.length > 1 || selected.screens[0].id === "EDU-01") ? tabs(selected.screens, `${selected.title} 세부 탭`) : ""}</div>`;
 }
 
 export function administrationMobileNavigation(page: string, context: AdministrationContext, availablePages: readonly string[]): string {

@@ -65,6 +65,7 @@ export function pageUrl(href: string, page: string, operationalInventory = false
   url.searchParams.set("view", view);
   url.searchParams.delete("inventory");
   url.searchParams.delete("returnPage");
+  if (page !== "시간표") url.searchParams.delete("term");
   if (view !== "common-staff-duties") {
     for (const key of ["dutyWindow", "dutyView", "dutyRole", "calendarDate", "calendarMode", "calendarRange", "calendarPersonal", "calendarPrefs"])
       url.searchParams.delete(key);
