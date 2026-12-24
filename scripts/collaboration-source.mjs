@@ -26,12 +26,26 @@ export function sourceChecker(cwd = root) {
   const head = () => git('rev-parse','--verify','HEAD');
   const clean = () => git('status','--porcelain','--untracked-files=normal') === '';
   const contains = (sha, branch) => git('merge-base','--is-ancestor',sha,branch) !== null;
+  let verifiedHead=null;
+  // Inspect only. This path never runs pull, fetch, checkout, stash or merge.
   return {
+    workspace(status) {
+      const current=head(), branch=branchName() || '브랜치 없음';
+      return {...status,branch,hash:current?.slice(0,8)||'소스 번호 없음',
+        modified:!current || !clean(), localAhead:!current || current!==verifiedHead};
+    },
     inspect(online = true) {
       const current = head(), branch = branchName() || '브랜치 없음';
       const latest = current && online ? remote() : null;
       const state = !latest ? 'unknown' : latest === current || contains(latest, current) ? 'includes' : 'behind';
-      return {state, message:describe[state], branch, hash:current?.slice(0,8)||'소스 번호 없음',
+      // ls-remote does not fetch the new commit. If the local commit is
+      // already in the last known shared history, an ordinary upstream
+      // update must not turn a clean checkout into a personal workspace.
+      const knownShared = current && latest && (latest===current || contains(current,latest) ||
+        (!git('rev-parse','--verify','--quiet',latest+'^{commit}') &&
+          contains(current,'refs/remotes/origin/develop')));
+      verifiedHead = knownShared ? current : null;
+      return {localAhead:!verifiedHead,state, message:describe[state], branch, hash:current?.slice(0,8)||'소스 번호 없음',
         modified:current ? !clean() : false, baseline:baseline.version, remote:latest?.slice(0,8) || null};
     },
     update() {

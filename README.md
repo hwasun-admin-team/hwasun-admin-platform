@@ -1,6 +1,6 @@
 # 화순장애인평생교육원 행정서비스 통합망
 
-**공동개발자는 [최신 로컬 화면 열기](docs/collaboration/LOCAL-PREVIEW.md)부터 확인하세요.** 처음 한 번 소스를 갱신한 뒤 `npm run team:update`와 `npm run dev:collab`으로 시작합니다.
+**[공동개발 화면 열기](docs/collaboration/LOCAL-PREVIEW.md)** · Windows에서는 `Open-Hwasun-Preview.cmd`를 더블클릭하세요. 서버가 운영 화면을 자동 확인합니다. 개인 작업 중에는 ‘운영 화면 보기’로 새 탭에서 비교하세요.
 
 **직원 인사 → 직원·업무분장**에 확보한 업무분장표의 드래그 배정·반복 일정·캘린더·직책별 체크리스트를 연결합니다. 기존 보호 직원 명부는 별도 탭으로 유지합니다. 업무분장과 현황은 현재 브라우저의 계정·기관별 계획이며 직원 계정 간 공동 저장과 구분합니다. [업무분장 사용과 저장 범위](docs/staff-duty-planner.md)를 확인하세요.
 

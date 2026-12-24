@@ -1,3 +1,4 @@
+import { localPreviewBundle } from "./scripts/build-local-preview.mjs";
 import { createReadStream, readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -74,7 +75,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [pdfAssets(), printEngineUrl(), {
+  plugins: [pdfAssets(), printEngineUrl(), localPreviewBundle(), {
     name: "local-office-assets",
     configureServer(server) {
       if (server.config.server.host !== "127.0.0.1") return;
