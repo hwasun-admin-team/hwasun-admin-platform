@@ -17,7 +17,7 @@ it.each([
   ["급식 종료", "식사"],
   ["보호자 간담회", "행사"],
   ["소방안전교육", "행사"],
-  ["교재교구 구입", "일반 계획"],
+  ["교재교구 구입", "일반"],
 ])("labels the draft schedule %s as %s", (title, label) => {
   expect(institutionCalendarBadge({ source: "draft", kind: "other", academicCategory: "plan", title }).label).toBe(label);
 });

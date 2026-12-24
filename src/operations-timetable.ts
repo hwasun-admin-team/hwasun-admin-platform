@@ -17,6 +17,11 @@ const periods = [
 ];
 const days = ["월", "화", "수", "목", "금"];
 
+export function timetablePeriodLabels(program: OpsProgram) {
+  const numbers = periods.filter(period => overlaps(program, period)).map(period => period.label.replace("교시", ""));
+  return numbers.length ? `${numbers.join("·")}교시` : "";
+}
+
 export function timetableRooms(value: string): string[] {
   const rooms = value.split(/[,，]/).map(room => room.trim()).filter(Boolean).map(room =>
     room.replace(/^강의실\s*([123])$/, "강의실 $1"));

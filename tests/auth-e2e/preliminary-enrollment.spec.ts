@@ -64,7 +64,7 @@ for (const width of [1440, 320]) test.describe("예비수강신청 " + width, ()
     await picker.selectOption(ids.learner);
     await expect(computer).toHaveValue("1");
     await expect(music).toHaveValue("8");
-    const sections = page.getByRole("navigation", { name: "교육운영 업무 구분" });
+    const sections = page.getByRole("group", { name: "교육운영 하위 메뉴" });
     await sections.getByRole("button", { name: "수업 운영" }).click();
     const planned = page.getByRole("link", { name: "예정 시간표" });
     await planned.focus();

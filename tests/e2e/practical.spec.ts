@@ -198,10 +198,10 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator('.admin-dashboard [data-go="시간표"]').first().click();
   await expect(menu).toHaveValue("시간표");
   await pendingBudget();
-  await page.getByRole('navigation', { name: '교육운영 업무 구분' }).getByRole('button', { name: '학기 준비' }).click();
+  await page.getByRole('group', { name: '교육운영 하위 메뉴' }).getByRole('button', { name: '학기 준비' }).click();
   await expect(menu).toHaveValue("교육과정");
   await pendingBudget();
-  await page.getByRole('navigation', { name: '교육운영 업무 구분' }).getByRole('button', { name: '수업 운영' }).click();
+  await page.getByRole('group', { name: '교육운영 하위 메뉴' }).getByRole('button', { name: '수업 운영' }).click();
   await page.locator('.admin-tabs [data-go="교육일지 작업실"]').click();
   await expect(menu).toHaveValue("교육일지 작업실");
 });

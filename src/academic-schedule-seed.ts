@@ -1,10 +1,11 @@
 import type { ScheduleData, ScheduleEvent } from "./academic-schedule";
+import { academic2027Events, academic2027Notes, academic2027TeachingDays } from "./academic-schedule-2027-seed";
 // 2026년 화순장평 학사일정(수정10.16.).hwp 연간표와 대조함.
 // 종강식은 원문의 날짜 12.18.을 사용하며 요일은 달력에서 계산합니다.
 // 휴일·수업일수는 원문 값이며 법정휴일 조회나 자동 산정 결과가 아닙니다.
 export const academicScheduleSeed: ScheduleData = {
   "schema": 1,
-  "seedVersion": "2026-10-16",
+  "seedVersion": "2026-12-24",
   "revision": 0,
   "events": [
     {
@@ -555,11 +556,13 @@ export const academicScheduleSeed: ScheduleData = {
       "color": "#213b36",
       "category": "event",
       "academic": true
-    }
+    },
+    ...academic2027Events,
   ],
   "notes": {
     "2026-07": "1학기 수업일수: 111일",
-    "2026-12": "1학기 수업일수: 111일\n2학기 수업일수: 79일\n수업일수 총계: 190일"
+    "2026-12": "1학기 수업일수: 111일\n2학기 수업일수: 79일\n수업일수 총계: 190일",
+    ...academic2027Notes,
   },
   "teachingDays": {
     "2026-01": "0일",
@@ -573,13 +576,14 @@ export const academicScheduleSeed: ScheduleData = {
     "2026-09": "20일(131일)",
     "2026-10": "20일(151일)",
     "2026-11": "21일(172일)",
-    "2026-12": "18일(190일)"
+    "2026-12": "18일(190일)",
+    ...academic2027TeachingDays,
   }
 };
 
 // Upgrade only saved copies of the July table. Never re-seed deleted entries or
 // overwrite edits. The next explicit save records the version, even after a deletion.
-export function updateAcademicSeed(data: ScheduleData): ScheduleData {
+function update2026Seed(data: ScheduleData): ScheduleData {
   if (data.seedVersion || !data.events.some(e => /^source-2026-([1-9]|[1-4]\d|5[0-5])$/.test(e.id))) return data;
   const events = data.events.slice();
   const exists = (entry: ScheduleEvent) => events.some(e =>
@@ -596,5 +600,20 @@ export function updateAcademicSeed(data: ScheduleData): ScheduleData {
     if (!events.some(e => e.id === entry.id) && !exists(entry)) events.push({ ...entry });
   }
   if (events.length > 10000) return data;
-  return { ...data, events, seedVersion: academicScheduleSeed.seedVersion };
+  return { ...data, events, seedVersion: "2026-10-16" };
+}
+
+export function updateAcademicSeed(data: ScheduleData): ScheduleData {
+  const previous = update2026Seed(data);
+  if (previous.seedVersion !== "2026-10-16") return previous;
+  const additions = academic2027Events.filter(entry => !previous.events.some(event =>
+    event.id === entry.id || (event.start === entry.start && event.end === entry.end && event.text.trim() === entry.text)));
+  if (previous.events.length + additions.length > 10000) return previous;
+  return {
+    ...previous,
+    seedVersion: academicScheduleSeed.seedVersion,
+    events: [...previous.events, ...additions.map(entry => ({ ...entry }))],
+    notes: { ...academic2027Notes, ...previous.notes },
+    teachingDays: { ...academic2027TeachingDays, ...previous.teachingDays },
+  };
 }

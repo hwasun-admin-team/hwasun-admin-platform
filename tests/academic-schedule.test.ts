@@ -30,7 +30,7 @@ it('uses real weekdays, leap years, and six-week months', () => {
   expect(() => calendarDays(2026, 13)).toThrow();
 });
 it('keeps the original source records and explicit teaching-day figures without inventing holidays', () => {
-  const {events} = validateSchedule(academicScheduleSeed);
+  const events = validateSchedule(academicScheduleSeed).events.filter(event => event.id.startsWith('source-2026-'));
   expect(events).toHaveLength(61);
   expect(events.every(e => e.start.startsWith('2026-') && e.end.startsWith('2026-'))).toBe(true);
   expect(eventsOn(events, '2026-10-16')).toHaveLength(0);
