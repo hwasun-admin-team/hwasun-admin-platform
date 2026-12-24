@@ -1,0 +1,120 @@
+.workflow-timeline-editor .dot-methods {
+  display: flex;
+  gap: 3px;
+  background: #eff5f3;
+  border-radius: 12px;
+  padding: 4px;
+}
+.workflow-timeline-editor .dot-methods button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  gap: 5px;
+  color: #194d41;
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-weight: 700;
+  font-size: .85rem;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+.workflow-timeline-editor .dot-methods button:nth-child(2) { color: #1a537a; }
+.workflow-timeline-editor .dot-methods button:hover { background: #dcece6; }
+.workflow-timeline-editor[data-dot-editor] .dot-methods button[aria-pressed=true],
+.workflow-timeline-editor[data-dot-editor] .dot-methods button[aria-pressed=true]:enabled:hover {
+  background: #086853; color: white; box-shadow: 0 2px 3px #12544226;
+}
+.workflow-timeline-editor :is(.dot-methods,.dot-series-opt,.dot-copy-settings,.dot-copy-files,.dot-switch,.dot-copy-origin) :is(button,summary,input):focus-visible {
+  outline: 2px solid #155d93;
+  outline-offset: 1px;
+}
+.workflow-timeline-editor .dot-required { color: #9a4411; font-weight: 650; }
+.workflow-timeline-editor :is(.dot-method-guide,.dot-copy-result,.dot-switch p) {
+  font-size: .83rem;
+  line-height: 1.5;
+  margin: 0;
+  color: #415e58;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.dot-method-guide b:first-child { color: #155d93; }
+.dot-method-guide b:last-child { color: #06624b; }
+.workflow-timeline-editor .dot-switch { background: #fff6e3; padding: 9px; border-radius: 10px; }
+.workflow-timeline-editor .dot-switch button { margin: 5px 3px 0 0; }
+.dot-copy-origin { display: flex; align-items: center; gap: 7px; }
+.dot-copy-origin button { flex: none; min-height: 44px; }
+.dot-copy-origin small, .dot-copy-files small, .dot-series-opt small {
+  display: block;
+  color: #47615e;
+  font-size: .79rem;
+  font-weight: 450;
+  line-height: 1.5;
+}
+.dot-copy-origin {
+  justify-content: space-between;
+  background: #eef7ff;
+  color: #184d71;
+  padding: 8px 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: .9rem;
+}
+.workflow-timeline-editor label.dot-series-opt {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  word-break: keep-all;
+  padding: 5px;
+  cursor: pointer;
+}
+.workflow-timeline-editor[data-dot-editor] .dot-series-opt input[type="checkbox"] {
+  appearance: none;
+  display: block;
+  flex: none;
+  background: #677872;
+  border-radius: 18px;
+  border: 0;
+  margin: 0;
+  width: 40px;
+  height: 24px;
+  inline-size: 40px;
+  block-size: 24px;
+  min-height: 0;
+  padding: 3px;
+  cursor: pointer;
+}
+.dot-series-opt input::before { content: ""; display: block; border-radius: 50%; background: white; width: 18px; height: 18px; }
+.workflow-timeline-editor[data-dot-editor] .dot-series-opt input[type="checkbox"]:checked { background: #096c57; }
+.dot-series-opt input:checked::before { transform: translateX(16px); }
+.workflow-timeline-editor :is(.dot-copy-files,.dot-copy-settings) {
+  padding-inline: 8px;
+  border: 1px solid #cfdfdb;
+  border-radius: 9px;
+  background: #fff;
+}
+.workflow-timeline-editor :is(.dot-copy-files,.dot-copy-settings) summary { padding-block: 10px; min-height: 44px; cursor: pointer; font-weight: 650; color: #1c5247; word-break: keep-all; }
+.workflow-timeline-editor .dot-copy-files fieldset, .dot-copy-settings > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 9px; }
+.dot-copy-files .workflow-reuse-file label { min-width: 0; }
+.workflow-timeline-editor .dot-copy-files p { font-size: .81rem; margin-block: 3px; }
+@container dot-editor (max-width: 25rem) {
+  .workflow-timeline-editor .dot-methods button { padding-inline: 3px; font-size: .8rem; }
+  .workflow-timeline-editor .dot-methods button svg { display: none; }
+}
+@container dot-editor (max-width: 17rem) {
+  .workflow-timeline-editor .dot-methods { display: grid; grid-template-columns: 1fr 1fr; }
+  .workflow-timeline-editor .dot-methods button:nth-child(3) { grid-column: 1 / -1; }
+  .dot-copy-origin { align-items: stretch; flex-direction: column; }
+}
+@media (forced-colors: active) {
+  .workflow-timeline-editor[data-dot-editor] .dot-series-opt input[type="checkbox"] { appearance: auto; }
+  .dot-series-opt input::before { display: none; }
+}

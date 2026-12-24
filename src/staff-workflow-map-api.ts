@@ -82,6 +82,33 @@ export function createStaffWorkflowMapApi(scope: SharedDutyScope, call: Call) {
     presets: createWorkMapPresetApi(scope, call),
     read: () => readMap(false),
     overview: () => readMap(true),
+    async calendarProgress(): Promise<import("./calendar-overdue-rules").CalendarProgress> {
+      const data = await call("portal_staff_calendar_progress_v1");
+      return {
+        cases: array(data.cases).map(value => {
+          const work = record(value);
+          return {
+            id: uuid(work.id), status: member(work.status, { open: true, closed: true }),
+            workCompletedAt: work.workCompletedAt === undefined ? null : nullableTimestamp(work.workCompletedAt),
+            stages: array(work.stages).map(value => {
+              const stage = record(value);
+              return {
+                key: string(stage.key), status: member(stage.status, workflowStatusLabels),
+                dots: array(stage.dots).map(value => {
+                  const dot = record(value);
+                  return { key: string(dot.key), done: bool(dot.done) };
+                }),
+              };
+            }),
+          };
+        }),
+        links: array(data.links).map(value => {
+          const link = record(value);
+          return { caseId: uuid(link.caseId), stepKey: string(link.stepKey),
+            occurrenceOn: date(link.occurrenceOn), completedAt: nullableTimestamp(link.completedAt) };
+        }),
+      };
+    },
     async dotReferences(caseId: string): Promise<WorkflowMapDotReference[]> {
       const result = await call("portal_staff_workflow_dot_references_v1", {p_case_id:uuid(caseId)});
       return array(result.items).map(mapDotReference);

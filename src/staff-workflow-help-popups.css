@@ -20,6 +20,13 @@
   box-shadow: 0 .3rem 1rem #20344726;
   padding: .55rem .75rem .65rem;
 }
+.stage-help-popup[data-priority="reminder"] {
+  border-inline-start-color: #a04608;
+  background: #fffbf4;
+}
+.stage-help-popup[data-priority="reminder"] .stage-help-popup-heading strong {
+  color: #8a3703;
+}
 .stage-help-popup-heading {
   display: flex;
   align-items: center;
@@ -58,7 +65,7 @@
   flex-wrap: wrap;
   gap: .4rem .5rem;
 }
-.stage-help-popup-actions a, .stage-help-popups .stage-help-popup-mute {
+.stage-help-popup-actions :is(a, .stage-help-popup-offer), .stage-help-popups .stage-help-popup-mute {
   min-height: 36px;
   display: inline-flex;
   align-items: center;
@@ -67,7 +74,7 @@
   border: 1px solid transparent;
   font-size: .82rem;
 }
-.stage-help-popup-actions a {
+.stage-help-popup-actions :is(a, .stage-help-popup-offer) {
   color: white;
   background: #245b88;
   font-weight: 650;
@@ -93,7 +100,7 @@
   margin-block: .5rem;
 }
 @media (max-width: 760px) {
-  .stage-help-popups { inset-block-end: calc(4.6rem + env(safe-area-inset-bottom)); }
-  .stage-help-popups :is(.stage-help-popup-close, .stage-help-popup-mute, a) { min-height: 44px; }
+  .stage-help-popups { inset-block-end: calc(5rem + env(safe-area-inset-bottom)); }
+  .stage-help-popups :is(.stage-help-popup-close, .stage-help-popup-mute, .stage-help-popup-offer, a) { min-height: 44px; }
   .stage-help-popups .stage-help-popup-close { width: 44px; }
 }

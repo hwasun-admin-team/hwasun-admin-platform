@@ -1,0 +1,229 @@
+/* The registration panel keeps all three steps on one work surface. */
+.smart-inventory .si-receive {
+  --si-receive-pad: clamp(.55rem, 1.7vw, 1.125rem);
+  background: white;
+  border: 1px solid var(--si-line);
+  border-radius: var(--si-fluent-radius);
+  box-shadow: var(--si-fluent-shadow);
+  padding: var(--si-receive-pad);
+  color: var(--si-ink);
+}
+.smart-inventory .si-receive > h2 {
+  margin: 0 0 .875rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.smart-inventory .si-receive .si-intake-stages {
+  gap: .5rem;
+  margin: 0 0 1rem;
+}
+.smart-inventory .si-receive .si-intake-stages button {
+  min-height: 44px;
+  height: 100%;
+  padding: .55rem .45rem;
+  border-radius: 0;
+  border-bottom: 3px solid #dde6e3;
+  color: var(--si-muted);
+  background: transparent;
+}
+.smart-inventory .si-receive .si-intake-stages button[aria-current=step] {
+  color: var(--si-green);
+  border-color: currentColor;
+}
+.smart-inventory .si-receive .si-intake-stages button:not([aria-disabled=true]):hover {
+  background: var(--si-fluent-surface);
+}
+.smart-inventory .si-receive .si-intake-stage-number {
+  display: inline-grid;
+  width: 1.625rem;
+  height: 1.625rem;
+  font-weight: 700;
+}
+.smart-inventory .si-receive .si-intake-stage-number[data-previous=true] {
+  color: var(--si-green);
+  background: #e0f1e9;
+}
+.smart-inventory .si-receive .si-intake-stage-number svg { stroke-width: 2.4; }
+.smart-inventory .si-receive :is(.si-intake-hint, .si-read-status) {
+  margin: .625rem 0 .875rem;
+  color: var(--si-muted);
+  font-size: .875rem;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Keep document import primary while retaining photo and assisted input. */
+.smart-inventory .si-intake-start .si-upload {
+  padding: 2rem 1rem;
+  border: 1.5px dashed #85a89a;
+  border-radius: var(--si-fluent-radius);
+  background: #f7fbf9;
+}
+.smart-inventory .si-receive .si-upload[data-drag-active=true] {
+  background: #e1f2ea;
+  border-color: var(--si-green);
+  border-style: solid;
+}
+.smart-inventory .si-receive .si-upload:focus-visible {
+  outline: 2px solid var(--si-green);
+  outline-offset: 2px;
+}
+.smart-inventory .si-receive .si-upload .si-evidence-source-action {
+  min-height: 44px;
+  padding: .55rem .4rem;
+  flex-direction: row;
+  border-radius: var(--si-control-radius);
+  font-size: .875rem;
+}
+.smart-inventory .si-receive .si-upload .si-evidence-source-action:first-child {
+  background: var(--si-green);
+  border-color: var(--si-green);
+  color: white;
+}
+.smart-inventory .si-receive .si-upload .si-evidence-source-action:first-child:enabled:hover {
+  background: #115440;
+}
+.smart-inventory .si-receive .si-gpt-start {
+  border-color: var(--si-line);
+  background: white;
+  border-radius: var(--si-fluent-radius);
+  padding: .875rem 1rem;
+  gap: .5rem;
+}
+.smart-inventory .si-receive .si-gpt-start > strong { color: var(--si-ink); }
+.smart-inventory .si-gpt-start .si-gpt-panel .si-gpt-fast button,
+.smart-inventory .si-gpt-start #si-gpt-choose {
+  border-radius: var(--si-control-radius);
+  font-size: .875rem;
+  min-height: 44px;
+  padding: .5rem .75rem;
+}
+.smart-inventory .si-gpt-start .si-original-drop { padding-top: .5rem; }
+.smart-inventory .si-receive .si-intake-start > .si-actions { justify-content: flex-end; }
+
+/* Editable and confirmed sheets share the same reading order and totals. */
+.smart-inventory .si-receive .si-document-files .si-evidence-select {
+  justify-content: flex-start;
+}
+.smart-inventory .si-receive .si-evidence-queue:has(li:only-child[data-active=true]) {
+  background: #f7fbf9;
+  border-color: #c4dcd0;
+}
+.smart-inventory .si-receive .si-receipt-table-tools { margin: 1rem 0 .5rem; }
+.smart-inventory .si-receive .si-receipt-names > span {
+  color: var(--si-green);
+  font-size: .8125rem;
+}
+.smart-inventory .si-receive :is(.si-receipt-table-wrap, .si-posting-summary .si-table-wrap) {
+  border-radius: var(--si-fluent-radius);
+  font-variant-numeric: tabular-nums;
+}
+.smart-inventory .si-receive :is(.si-receipt-summary-table, .si-posting-summary table) thead th {
+  color: var(--si-muted);
+  background: #f7faf8;
+  font-weight: 650;
+}
+.smart-inventory .si-receive .si-receipt-summary-row input:not([type=checkbox]) {
+  border-radius: var(--si-control-radius);
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 701px) {
+  .smart-inventory .si-receive .si-receipt-line + .si-receipt-line .si-receipt-summary-row > * {
+    border-top: 1px solid var(--si-line);
+  }
+}
+.smart-inventory .si-receive .si-intake-subtitle { margin: 1rem 0 .5rem; }
+.smart-inventory .si-receive .si-receipt-extras > details { border-radius: var(--si-control-radius); }
+.smart-inventory .si-receive .si-posting-summary { margin-top: 1rem; }
+.smart-inventory .si-receive .si-posting-summary .si-row-heading + p {
+  margin: .25rem 0 .75rem;
+  color: var(--si-muted);
+}
+.smart-inventory .si-receive .si-posting-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: .25rem .75rem;
+  margin: 0 0 .75rem;
+  color: var(--si-muted);
+  font-size: .85rem;
+}
+.smart-inventory .si-posting-total strong { color: var(--si-ink); font-size: .95rem; }
+.smart-inventory .si-posting-total strong span {
+  margin-inline-start: .25rem;
+  color: var(--si-green);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-receive[data-intake-stage] .si-confirm-block {
+  margin: 1rem 0 0;
+  padding: .875rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--si-line);
+  border-radius: 0;
+  background: transparent;
+}
+.smart-inventory .si-receive .si-confirm-block > .admin-check-action {
+  min-height: 44px;
+  margin: 0 .5rem .5rem 0;
+  border-radius: var(--si-control-radius);
+  border-color: var(--si-line);
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.smart-inventory .si-receive .si-confirm-block > .admin-check-action:has(input:checked) {
+  color: var(--si-green);
+  border-color: var(--si-green);
+  background: #f0f8f4;
+}
+.smart-inventory .si-receive .si-confirm-block input[type=checkbox] { accent-color: var(--si-green); }
+.smart-inventory .si-receive .si-confirm-block > .si-actions { justify-content: flex-end; }
+.smart-inventory .si-receive .si-confirm-block button[type=submit] {
+  min-height: 44px;
+  padding: .6rem 1rem;
+  border-radius: var(--si-control-radius);
+  font-size: .9375rem;
+}
+@container (max-width: 32rem) {
+  .smart-inventory .si-receive .si-intake-stages { gap: .25rem; }
+  .smart-inventory .si-receive .si-intake-stages button {
+    flex-direction: column;
+    justify-content: center;
+    padding: .35rem 0 .55rem;
+    font-size: .875rem;
+    gap: .35rem;
+  }
+  .smart-inventory .si-receive .si-intake-stage-number { width: 1.375rem; height: 1.375rem; }
+  .smart-inventory .si-receive .si-intake-start .si-upload { padding: 1.1rem .625rem; }
+  .smart-inventory .si-intake-start #si-evidence-heading {
+    font-size: 1rem;
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .smart-inventory .si-receive .si-evidence-sources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .smart-inventory .si-receive .si-evidence-source-action:first-child { grid-column: 1 / -1; }
+  .smart-inventory .si-receive .si-gpt-start { padding: .75rem; }
+  .smart-inventory .si-receive .si-gpt-start .si-gpt-fast button { flex: 1 1 auto; }
+  .smart-inventory .si-receive .si-receipt-table-tools button {
+    min-height: 44px;
+    font-size: .8125rem;
+    padding-inline: .375rem;
+  }
+  .smart-inventory .si-receive .si-receipt-table-tools .si-receipt-names { flex-basis: 100%; }
+  .smart-inventory .si-receive .si-receipt-table-tools { justify-content: space-between; }
+  .smart-inventory .si-receive .si-posting-total { flex-direction: column; }
+  .smart-inventory .si-receive .si-confirm-block > .admin-check-action {
+    width: 100%;
+    margin-right: 0;
+  }
+  .smart-inventory .si-receive .si-confirm-block button[type=submit],
+  .smart-inventory .si-receive .si-intake-start > button { width: 100%; }
+}
+@media (forced-colors: active) {
+  .smart-inventory .si-receive .si-intake-stages button[aria-current=step] { border-color: Highlight; }
+  .smart-inventory .si-receive .si-intake-stage-number { border: 1px solid currentColor; }
+}

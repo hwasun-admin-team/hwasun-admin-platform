@@ -33,8 +33,7 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await dialog.getByLabel("출판사", { exact: true }).fill("합성 출판사");
   await dialog.getByRole("button", { name: "기타", exact: true }).click();
   await dialog.getByLabel("기타 보관 위치").fill("별관 합성 서가");
-  await dialog.getByText("기존 라벨 분류", { exact: true }).click();
-  await dialog.getByLabel("도서 분류번호").selectOption("201");
+  await dialog.getByRole("button", { name: /^기본도서/ }).click();
   const isbnField = dialog.getByLabel("국제표준도서번호(ISBN)");
   await expect(dialog.getByText("책의 판본을 식별하는 번호입니다. 유효한 ISBN 바코드를 대조하면 채워집니다.")).toHaveCount(0);
   await isbnField.fill("9780306406158");
@@ -52,8 +51,7 @@ test("retains all manually edited book fields after reopening and refreshing", a
   await expect(dialog.getByLabel("지은이", { exact: true })).toHaveValue("합성 지은이");
   await expect(dialog.getByLabel("출판사", { exact: true })).toHaveValue("합성 출판사");
   await expect(dialog.getByLabel("기타 보관 위치")).toHaveValue("별관 합성 서가");
-  await dialog.getByText("기존 라벨 분류", { exact: true }).click();
-  await expect(dialog.getByLabel("도서 분류번호")).toHaveValue("201");
+  await expect(dialog.getByRole("button", { name: /^권장도서/ })).toHaveText("★권장도서");
   await expect(dialog.getByLabel("국제표준도서번호(ISBN)")).toHaveValue("9780306406157");
   await expect(dialog.getByRole("textbox", { name: "비고", exact: true })).toHaveValue("합성 비고");
   expect(service.commands).toHaveLength(1);
@@ -167,7 +165,7 @@ test("keeps the original observation when a shelf QR is replayed at another loca
   await shelf.fill("서가 A");
   await qr.fill(bookQR(copyIds[0]));
   await qr.press("Enter");
-  await expect(page.getByRole("status").filter({ hasText: "도서 번호 1 · 확인 완료" })).toBeVisible();
+  await expect(page.locator(".portal-status-toast").filter({ hasText: "도서 번호 1 · 확인 완료" })).toBeVisible();
   await shelf.fill("서가 B");
   const replay = page.waitForResponse("**/rpc/portal_library_shelf_audit_v2");
   await qr.fill(bookQR(copyIds[0]));

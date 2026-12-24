@@ -3,12 +3,16 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
+import { openAdditionalTools, openCalendarTools } from "./staff-workflow-fixture";
 import { call, connect, day, names, seedMap, seedOriginal } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 async function openFiles(page: Page, title: string) {
   await page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + title, exact: true }).click();
-  await page.getByRole("dialog", { name: title, exact: true }).getByRole("button", { name: "상세정보 연동", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: title, exact: true });
+  await openCalendarTools(drawer);
+  await openAdditionalTools(drawer);
+  await drawer.getByRole("button", { name: "상세정보 연동", exact: true }).click();
   return page.getByRole("dialog", { name: "상세정보 연동", exact: true }).getByRole("region", { name: "업무 자료", exact: true });
 }
 

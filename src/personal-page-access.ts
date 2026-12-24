@@ -1,4 +1,4 @@
-import { catalog, findScreen, isCommonWorkGroup, navigationCatalog, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
+import { catalog, findScreen, isCommonWorkGroup, navigationCatalog, navigationGroups, sidebarGroupCaption, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
 import { IndividualPageRoles } from "./individual-page-roles";
 import { inheritedRolePages, rolePageMandatoryPages } from "./role-page-access-model";
 import { rolePageRoleLabels, type RolePageAccessPort, type RolePageAccessRole, type RolePageAccessSnapshot, type RolePageAssignment } from "./role-page-access-types";
@@ -7,9 +7,20 @@ import "./personal-page-access.css";
 
 type Draft = { pages: Set<string>; revision: number; accountRevision: number; operatorVersion?: string };
 
+function sidebarOptions(selected: string) {
+  const areas = new Map<string, string[]>();
+  for (const group of navigationGroups) {
+    const caption = sidebarGroupCaption(group.key);
+    if (!areas.has(caption)) areas.set(caption, []);
+    areas.get(caption)!.push(`<option value="${esc(group.key)}" ${selected === group.key ? "selected" : ""}>${esc(group.label)}</option>`);
+  }
+  return Array.from(areas, ([caption, options]) => `<optgroup label="${esc(caption)}">${options.join("")}</optgroup>`).join("");
+}
+
 export class PersonalPageAccess {
   private userId = "";
   private query = "";
+  private menu = "";
   private filter = "all";
   private roleExpanded = false;
   private target: { screen: AdministrationScreen; role: RolePageAccessRole | null } | null = null;
@@ -22,11 +33,12 @@ export class PersonalPageAccess {
   }
   get dirty() { return this.drafts.size > 0 || !!this.pending || this.baseRoles.dirty; }
   get saving() { return !!this.pending && this.port.state().busy || this.baseRoles.saving; }
-  reset() { this.baseRoles.reset(); this.target = null; this.userId = ""; this.query = ""; this.filter = "all"; this.roleExpanded = false; this.drafts.clear(); this.pending = null; }
+  private clearFilters() { this.query = ""; this.menu = ""; this.filter = "all"; }
+  reset() { this.baseRoles.reset(); this.target = null; this.userId = ""; this.clearFilters(); this.roleExpanded = false; this.drafts.clear(); this.pending = null; }
   startException(role: RolePageAccessRole, screen: AdministrationScreen) {
     const candidates = this.snapshot()?.assignments?.filter(row => row.canCustomize && row.role === role) ?? [];
     this.target = { role, screen };
-    this.query = ""; this.filter = "all";
+    this.clearFilters();
     if (!candidates.some(row => row.userId === this.userId)) this.userId = candidates.length === 1 ? candidates[0].userId : "";
     this.repaint();
   }
@@ -38,7 +50,7 @@ export class PersonalPageAccess {
   select(userId: string, keepTarget = false) {
     if (userId && !this.snapshot()?.assignments?.some(row => row.userId === userId && row.canCustomize)) return;
     if (!keepTarget) this.target = null;
-    if (this.userId !== userId) { this.query = ""; this.filter = "all"; this.roleExpanded = false; }
+    if (this.userId !== userId) { this.clearFilters(); this.roleExpanded = false; }
     this.userId = userId;
     this.repaint();
   }
@@ -61,7 +73,7 @@ export class PersonalPageAccess {
     const retry = this.pending && state.pendingRequestId === this.pending.id && state.mutationOutcome === "uncertain"
       ? '<button type="button" id="rp-person-retry">같은 요청으로 결과 확인</button>' : "";
     const notice = `<p id="rp-person-notice" class="rp-person-notice" role="status" aria-live="polite">${esc(state.message)}</p>${this.baseRoles.retryButton(true)}`;
-    if (!snapshot?.assignments) return `<div class="rp-heading"><h2>개인별 페이지 접근 권한 추가</h2>${refresh}</div>${notice}${retry}`;
+    if (!snapshot?.assignments) return `<div class="rp-heading"><h2>개인별 추가 메뉴</h2>${refresh}</div>${notice}${retry}`;
 
     const active = snapshot.assignments.filter(row => row.canCustomize);
     const selectedPerson = active.find(row => row.userId === this.userId);
@@ -91,6 +103,7 @@ export class PersonalPageAccess {
     const extra = draft?.pages ?? new Set(person.extraPages);
     const added = [...extra].filter(key => !person.extraPages.includes(key));
     const removed = person.extraPages.filter(key => !extra.has(key));
+    if (!draft && this.filter === "changed") this.filter = "all";
     const changeTitles = (keys: readonly string[]) => keys.map(key => {
       const screen = findScreen(key)!;
       return pageMenuLabels(screen, "", navigationCatalog.filter(item => item.policyView === key)).combinedTitle;
@@ -107,20 +120,21 @@ export class PersonalPageAccess {
       const status = blocked.has(key) ? "blocked" : inherited.has(key) ? "role" : extra.has(key) ? "personal" : "available";
       const checked = status === "role" || status === "personal";
       const disabled = status === "blocked" || status === "role" || locked || stale || roleDraft;
-      const label = mandatory.has(key) ? "항상 표시" : status === "role" ? "역할 허용" : status === "blocked" ? "역할 차단" : status === "personal" ? "개인 추가" : "추가 가능";
+      const change = added.includes(key) ? "추가 예정" : removed.includes(key) ? "회수 예정" : "";
+      const label = mandatory.has(key) ? "항상 표시" : status === "role" ? "역할 허용" : status === "blocked" ? "역할 차단" : change || (status === "personal" ? "개인 추가" : "추가 가능");
       const marked = this.target?.screen.view === key;
       const overlap = status === "role" && isCommonWorkGroup(screen.menu);
       const classes = ["rp-person-choice", status === "personal" && "rp-extra-selected", status === "blocked" && "rp-person-blocked", overlap && "rp-person-overlap"].filter(Boolean).join(" ");
       const quickSave = marked && (status === "available" || status === "personal")
         ? `<button type="button" id="rp-target-save" ${!draft || locked || stale ? "disabled" : ""}>변경 저장</button>` : "";
-      return `<div class="rp-person-row" data-rp-person-state="${status}" data-rp-page-search="${searchLabel}">
+      return `<div class="rp-person-row" data-rp-person-state="${status}" data-rp-page-search="${searchLabel}" ${change ? "data-rp-changed" : ""}>
         <label class="${classes}" ${marked ? `data-rp-target-page="${esc(key)}"` : ""}>
-          <input type="checkbox" id="rp-person-page-${esc(key)}" data-rp-person-page="${esc(key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
-          <span class="rp-person-page-title">${esc(title)}${companions.length ? '<small class="rp-person-link-note">같은 접근 권한</small>' : ""}${overlap ? '<small class="rp-overlap-tag">기본·공통</small>' : ""}</span>
+          <input type="checkbox" id="rp-person-page-${esc(key)}" data-rp-person-page="${esc(key)}" aria-describedby="rp-person-scope" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+          <span class="rp-person-page-title">${esc(title)}${companions.length ? '<small class="rp-person-link-note">함께 적용</small>' : ""}${overlap ? '<small class="rp-overlap-tag">기본·공통</small>' : ""}</span>
           <small class="rp-person-state">${status === "blocked" ? '<b aria-hidden="true">×</b> ' : ""}${label}</small>
         </label>${quickSave}</div>`;
     };
-    const filterOptions = [["all", "전체 상태"], ["available", "추가 가능"], ["personal", "개인 추가"], ["role", "역할 허용"], ["blocked", "역할 차단"], ["separate", "별도 권한"]];
+    const filterOptions = [["all", "전체 상태"], ["available", "추가 가능"], ["personal", "개인 추가"], ["role", "역할 허용"], ["blocked", "역할 차단"], ["separate", "별도 권한"], ["changed", "변경 예정"]];
     content += `<section class="rp-person-base" aria-label="기본 역할">
       <p>현재 기본 역할 <strong id="rp-person-current-role">${esc(rolePageRoleLabels[person.role])}</strong></p>
       <div class="rp-person-links">
@@ -131,7 +145,7 @@ export class PersonalPageAccess {
         <summary>기본 역할 변경</summary>${roleForm}
         ${roleDraft ? "<small>기본 역할을 저장하거나 변경을 취소한 뒤 개인 페이지를 선택하세요.</small>" : draft ? "<small>개인 페이지 변경을 저장하거나 되돌린 뒤 기본 역할을 변경할 수 있습니다.</small>" : ""}
       </details>` : ""}</section>
-      <p class="rp-person-help">추가할 페이지를 선택하세요. 역할 차단은 권한별 페이지 설정에서 변경할 수 있습니다.</p>
+      <p class="rp-person-help" id="rp-person-scope">이 계정에서 열 메뉴를 선택하세요. 개인정보 등 자료의 조회·수정 권한은 ${person.accountRevision > 0 ? "‘업무 권한 확인’에서 관리합니다." : "별도 업무 권한을 따릅니다."}</p>
       ${person.extrasSource === "legacy_v1" && person.extraPages.length ? `<p class="rp-change">종전 관리자 페이지 중 기본 역할을 넘는 ${person.extraPages.length}개를 개인 추가로 옮겼습니다. 체크를 풀고 저장하면 회수됩니다.</p>` : ""}
       <div class="rp-person-savebar">
         <div class="rp-person-saveinfo"><p id="rp-person-change" role="status" aria-live="polite">${draft
@@ -142,12 +156,14 @@ export class PersonalPageAccess {
           </dl>` : ""}
           ${stale ? '<p class="rp-person-stale" role="status">권한이 변경되었습니다. 저장된 설정으로 되돌린 뒤 다시 선택하세요.</p>' : ""}
         </div>
-        <div class="rp-actions"><button type="button" id="rp-person-revert" ${!draft || locked ? "disabled" : ""}>저장된 설정으로 되돌리기</button>
+        <div class="rp-actions">${draft ? '<button type="button" id="rp-person-review" aria-controls="rp-person-catalog">변경만 보기</button>' : ""}
+        <button type="button" id="rp-person-revert" ${!draft || locked ? "disabled" : ""}>저장된 설정으로 되돌리기</button>
         <button type="button" class="primary" id="rp-person-save" aria-describedby="rp-person-change" ${!draft || locked || stale ? "disabled" : ""}>개인 추가 권한 저장</button></div>
       </div>
       <div class="rp-person-filters">
-        <label for="rp-person-page-search">페이지 찾기<input type="search" id="rp-person-page-search" value="${esc(this.query)}" placeholder="메뉴 또는 페이지 이름" autocomplete="off" aria-controls="rp-person-catalog"></label>
-        <label for="rp-person-state">접근 상태<select id="rp-person-state" aria-controls="rp-person-catalog">${filterOptions.map(([value, name]) => `<option value="${value}" ${this.filter === value ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+        <label for="rp-person-menu">상위 메뉴<select id="rp-person-menu" aria-controls="rp-person-catalog"><option value="">전체 메뉴</option>${sidebarOptions(this.menu)}</select></label>
+        <label for="rp-person-page-search">페이지 찾기<input type="search" id="rp-person-page-search" value="${esc(this.query)}" placeholder="시간표, 도서관리 등" autocomplete="off" aria-controls="rp-person-catalog"></label>
+        <label for="rp-person-state">접근 상태<select id="rp-person-state" aria-controls="rp-person-catalog">${filterOptions.map(([value, name]) => `<option value="${value}" data-rp-label="${name}" ${this.filter === value ? "selected" : ""}>${name}</option>`).join("")}</select></label>
         <button type="button" id="rp-person-clear-filters">검색 초기화</button>
       </div>
       <p class="rp-person-results" id="rp-person-results" role="status"></p>
@@ -175,20 +191,32 @@ export class PersonalPageAccess {
       if (button) button.onclick = () => { if (active(button) && !button.disabled) action(); };
     };
     const search = panel.querySelector<HTMLInputElement>("#rp-person-page-search");
+    const menu = panel.querySelector<HTMLSelectElement>("#rp-person-menu");
     const filter = panel.querySelector<HTMLSelectElement>("#rp-person-state");
     const list = panel.querySelector<HTMLElement>("#rp-person-catalog");
-    if (search && filter && list) {
+    if (search && menu && filter && list) {
       const update = () => {
+        if (!active(search)) return;
         this.query = search.value;
+        this.menu = menu.value;
         this.filter = filter.value;
         const terms = pageMenuSearchTerms(this.query);
+        const counts = new Map<string, number>();
+        const increment = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
         let visible = 0;
         for (const section of Array.from(list.querySelectorAll<HTMLElement>("[data-rp-section]"))) {
           let matches = 0;
+          const inMenu = !this.menu || this.menu === section.dataset.rpSection;
           for (const row of Array.from(section.querySelectorAll<HTMLElement>("[data-rp-person-state]"))) {
             const searchable = row.dataset.rpPageSearch?.toLocaleLowerCase("ko") ?? "";
-            row.hidden = !terms.every(term => searchable.includes(term))
-              || this.filter !== "all" && this.filter !== row.dataset.rpPersonState;
+            const inScope = inMenu && terms.every(term => searchable.includes(term));
+            const changed = row.hasAttribute("data-rp-changed");
+            if (inScope) {
+              increment("all");
+              increment(row.dataset.rpPersonState!);
+              if (changed) increment("changed");
+            }
+            row.hidden = !inScope || (this.filter === "changed" ? !changed : this.filter !== "all" && this.filter !== row.dataset.rpPersonState);
             if (!row.hidden) matches++;
           }
           const count = section.querySelector<HTMLElement>("[data-rp-section-count]");
@@ -199,14 +227,20 @@ export class PersonalPageAccess {
         list.querySelectorAll<HTMLElement>("[data-rp-menu-area]").forEach(area => {
           area.hidden = !area.querySelector("[data-rp-section]:not([hidden])");
         });
+        for (const option of Array.from(filter.options)) {
+          option.textContent = `${option.dataset.rpLabel} (${counts.get(option.value) ?? 0})`;
+        }
         const note = panel.querySelector<HTMLElement>("#rp-person-results");
         if (note) note.textContent = visible ? `페이지 ${visible}개` : "조건에 맞는 페이지가 없습니다.";
         const clear = panel.querySelector<HTMLButtonElement>("#rp-person-clear-filters");
-        if (clear) clear.disabled = !this.query && this.filter === "all";
+        if (clear) clear.disabled = !this.query && !this.menu && this.filter === "all";
       };
       search.oninput = update;
+      menu.onchange = update;
       filter.onchange = update;
-      on("rp-person-clear-filters", () => { search.value = ""; filter.value = "all"; update(); search.focus(); });
+      const showAllMenus = (state: string) => { search.value = ""; menu.value = ""; filter.value = state; update(); };
+      on("rp-person-review", () => { showAllMenus("changed"); filter.focus(); });
+      on("rp-person-clear-filters", () => { showAllMenus("all"); search.focus(); });
       update();
     }
     on("rp-all-people", () => {

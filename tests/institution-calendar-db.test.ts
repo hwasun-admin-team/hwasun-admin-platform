@@ -12,6 +12,7 @@ beforeAll(async()=>{
  alter table public.portal_hr_leaves enable row level security;
  alter table public.portal_hr_trips enable row level security;`);
  await db.exec(readFileSync("supabase/migrations/20261210061000_institution_calendar.sql","utf8"));
+ await db.exec(readFileSync("supabase/migrations/20261215111228_institution_calendar_actor_scope.sql","utf8"));
 },30000);
 afterAll(()=>db?.close());
 const read=(actor=owner,expected=actor)=>asActor<any>(actor,"select public.portal_institution_calendar_read_v1($1,$2,'2026-12-01','2026-12-31') result",[project,expected]);
@@ -37,4 +38,17 @@ it("allows managers to register and revise shared events, rejects staff writes a
  await expect(save(manager,id,1)).rejects.toMatchObject({code:"40001"});
  await expect(save(manager,id,0)).rejects.toMatchObject({code:"40001"});
  await db.exec("set role anon");try{await expect(db.query("select public.portal_institution_calendar_read_v1($1,$2,'2026-12-01','2026-12-31')",[project,owner])).rejects.toMatchObject({code:"42501"});}finally{await db.exec("reset role");}
+});
+it("uses the staff executor only for identity checks and preserves the private boundary",async()=>{
+ const permissions=await db.query(`select
+   has_function_privilege('authenticated','portal_private.institution_calendar_actor(uuid,uuid,boolean)','execute') as direct,
+   has_function_privilege('anon','portal_private.institution_calendar_actor(uuid,uuid,boolean)','execute') as guest,
+   has_table_privilege('portal_foundation_executor','public.portal_leave_requests','select') as leave_source,
+   pg_get_userbyid(proowner) as executor
+   from pg_proc where oid='portal_private.institution_calendar_actor(uuid,uuid,boolean)'::regprocedure`);
+ expect(permissions.rows[0]).toEqual({direct:false,guest:false,leave_source:false,executor:'portal_foundation_executor'});
+ await expect(asActor(owner,"select * from portal_private.institution_calendar_actor($1,$2,false)",[project,owner])).rejects.toMatchObject({code:"42501"});
+ await expect(read(randomUUID())).rejects.toMatchObject({code:"42501"});
+ const blockedProject=randomUUID();
+ await expect(asActor(owner,"select public.portal_institution_calendar_read_v1($1,$2,'2026-12-01','2026-12-31') result",[blockedProject,owner])).rejects.toMatchObject({code:"42501"});
 });

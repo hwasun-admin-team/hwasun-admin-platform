@@ -11,7 +11,41 @@ const external = { id: ids.applicant, name: "합성 타팀 동료", team: "행�
 const uuid = (n: number) => "98000000-0000-4000-8000-0000000000" + n;
 
 for (const width of [360, 1149]) {
-  test("받은 업무에서 날짜 미정 공동 담당 업무의 현재 단계, 인계, 협조로 바로 이동 " + width, async ({ page }) => {
+  test("도움말은 누른 패널부터 설명하고 닫으면 초점이 돌아온다 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await scenario(page, "staff", []);
+    const inboxToggle = page.locator(".calendar-cooperation-inbox > summary");
+    await inboxToggle.click();
+    for (const [title, key, other] of [["공유 업무", "shared", "협조함"], ["협조함", "cooperation", "공유 업무"]]) {
+      const trigger = page.getByRole("button", { name: "도움말 · " + title, exact: true });
+      await expect(trigger).toBeVisible();
+      expect((await trigger.boundingBox())!.width).toBeLessThanOrEqual(44);
+      if (key === "shared") {
+        const count = (await page.locator(".calendar-shared-count").boundingBox())!;
+        expect(count.x + count.width).toBeLessThanOrEqual((await trigger.boundingBox())!.x);
+      }
+      await trigger.click();
+      const guide = page.getByRole("dialog", { name: new RegExp("^" + title) });
+      await expect(guide).toBeVisible();
+      const panels = guide.locator("section");
+      await expect(panels).toHaveCount(2);
+      await expect(panels.first()).toHaveAttribute("data-current", key);
+      await expect(panels.last().getByRole("heading")).toContainText(other);
+      await expect(guide.getByText("예시", { exact: true })).toHaveCount(2);
+      await expect(guide.getByText("내 업무 예시", { exact: true })).toHaveCount(0);
+      await expect(guide).toContainText("선택한 날에 공유 업무가 없습니다.");
+      await expect(guide).toContainText("협조함을 펼쳐");
+      await expect(guide).not.toContainText(/체험학습|견적서/);
+      expect(await guide.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      if (key === "shared") await page.keyboard.press("Escape");
+      else await guide.getByRole("button", { name: "도움말 닫기" }).click();
+      await expect(guide).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(page.locator(".calendar-cooperation-inbox")).not.toHaveAttribute("open");
+    }
+  });
+
+  test("받은 업무에서 날짜 미정 공동 담당 업무의 현재 단계와 협조로 바로 이동 " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 840 });
     const today = seoulToday();
     const assigned = { ...seedCase(false), assigneeId: peer.id, assigneeName: peer.name, title: "공동 검토 자료",
@@ -22,8 +56,17 @@ for (const width of [360, 1149]) {
       structure: null, completedAt: null, completedByName: null };
     const others: SharedDuty[] = Array.from({ length: 5 }, (_, i) => ({ ...duty, id: uuid(i + 70),
       visibility: "team", assignmentRole: "viewer", coAssignees: [], title: "팀 공동 자료 " + i, dueOn: dutyDateAdd(today, i + 1) }));
+    const soon: SharedDuty = { ...duty, id: uuid(75), title: "현장 안내 확인", dueOn: dutyDateAdd(today, 6),
+      calendar: { startOn: dutyDateAdd(today, 2), importance: "high", recurring: false, color: null } };
+    const excluded: SharedDuty[] = [
+      { ...others[0], id: uuid(76), title: "지난 업무", dueOn: dutyDateAdd(today, -1) },
+      { ...others[0], id: uuid(77), title: "팀 완료", completedAt: recordedAt, completedByName: peer.name },
+      { ...duty, id: uuid(78), title: "내 역할 종료", personalCompletedAt: recordedAt },
+      { ...duty, id: uuid(79), title: "협조만 요청", assignmentRole: "viewer", coAssignees: [], sharedByStageHelp: true },
+    ];
     await page.route("**/rest/v1/rpc/portal_staff_duty_list_v1", route => route.fulfill({ json: {
-      canManage: false, actorName: staffName, actorTeam: peer.team, assignees: [peer], tasks: [...others, duty],
+      canManage: false, actorName: staffName, actorTeam: peer.team, assignees: [peer],
+      tasks: [...excluded, ...others.slice().reverse(), soon, duty],
     } }));
     await page.route("**/rest/v1/rpc/portal_staff_workflow_get_v1", route => {
       expect(route.request().postDataJSON().p_case_id).toBe(assigned.id);
@@ -34,21 +77,56 @@ for (const width of [360, 1149]) {
     await expect(card).toBeVisible();
     if (width < 720) await card.getByRole("button", { name: /^공유 업무/ }).click();
     await expect(card).not.toContainText(duty.title);
-    const inbox = card.getByRole("button", { name: /받은 업무 6/ });
+    await card.getByRole("button", { name: "도움말 · 공유 업무" }).click();
+    const emptyDay = page.getByRole("dialog", { name: "공유 업무와 협조함" });
+    await expect(emptyDay).toContainText("선택한 날에 공유 업무가 없습니다.");
+    await expect(emptyDay).not.toContainText(duty.title);
+    await page.keyboard.press("Escape");
+    const inbox = card.getByRole("button", { name: "받은 업무 7", exact: true });
     await inbox.click();
     const search = card.getByRole("searchbox", { name: "받은 업무 검색" });
-    await expect(card.getByRole("listitem").first()).toContainText(duty.title);
-    await expect(card).toContainText("일정과 진행 상황을 함께 봅니다.");
+    await expect(card.locator(".calendar-shared-count")).toHaveText("7건");
+    // 미정 먼저, 이후 시작 날짜순. 같은 날이면 공동 담당을 팀 열람보다 먼저 표시한다.
+    await expect(card.locator("li strong")).toHaveText(
+      [duty, others[0], soon, ...others.slice(1)].map(task => task.title));
+    for (const task of excluded) await expect(card).not.toContainText(task.title);
+    await expect(card.getByRole("button", { name: "도움말 · 공유 업무" })).toBeVisible();
     const role = card.getByRole("combobox", { name: "공유 유형" });
     await role.selectOption("team");
     await expect(card.getByRole("listitem")).toHaveCount(5);
     await expect(card).not.toContainText(duty.title);
     await role.selectOption("assigned");
-    await expect(card.getByRole("listitem")).toHaveCount(1);
+    await expect(card.getByRole("listitem")).toHaveCount(2);
+    await expect(card.locator(".calendar-shared-count")).toHaveText("2건");
     await search.fill("미확인");
     await expect(card).toContainText("검색 결과가 없습니다.");
+    const help = card.getByRole("button", { name: "도움말 · 공유 업무" });
+    const guide = page.getByRole("dialog", { name: "공유 업무와 협조함" });
+    await help.click();
+    await expect(guide).toContainText("검색 결과가 없습니다.");
+    await expect(guide).not.toContainText(duty.title);
+    await page.keyboard.press("Escape");
     await search.fill("ㄱㄷ ㄱㅌ");
     await expect(card.getByRole("listitem")).toHaveCount(1);
+    if (width < 720) {
+      const toggle = card.getByRole("button", { name: /^공유 업무/ });
+      await toggle.press("Enter");
+      await expect(search).toBeHidden();
+      await expect(toggle).toBeFocused();
+      await toggle.press("Enter");
+      await expect(toggle).toBeFocused();
+      await expect(search).toHaveValue("ㄱㄷ ㄱㅌ");
+      await expect(role).toHaveValue("assigned");
+    }
+    await help.click();
+    await expect(guide).toContainText(duty.title);
+    await expect(guide).toContainText("받은 업무 · 공동 담당 · 마감 미정");
+    await expect(guide.getByText("내 업무 예시", { exact: true })).toHaveCount(1);
+    await expect(guide).toContainText("업무 전체는 대표 담당자가 완료합니다.");
+    await expect(guide).not.toContainText(peer.name);
+    await page.keyboard.press("Escape");
+    await expect(help).toBeFocused();
+    await expect(search).toHaveValue("ㄱㄷ ㄱㅌ");
     const open = card.getByRole("button").filter({ hasText: duty.title });
     await expect(open).toContainText("공동 담당");
     await expect(open).toContainText("진행 단계");
@@ -64,16 +142,14 @@ for (const width of [360, 1149]) {
     await expect(open).toBeFocused();
     await expect(inbox).toHaveAttribute("aria-pressed", "true");
     await expect(search).toHaveValue("ㄱㄷ ㄱㅌ");
-    await card.getByRole("button", { name: "단계 인계" }).click();
-    const handoffs = page.locator(".workflow-flow-inbox-toggle");
-    await expect(handoffs).toBeFocused();
-    await expect(handoffs).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByRole("button", { name: /인계/ })).toHaveCount(0);
+    await expect(page.locator(".workflow-flow-inbox-toggle")).toHaveCount(0);
     await card.getByRole("button", { name: "협조 요청" }).click();
     const cooperation = page.locator(".calendar-cooperation-inbox");
-    await expect(cooperation).toContainText("요청에 답변하거나 자료를 제출합니다.");
+    await expect(cooperation).toContainText("진행 중만 표시");
     await expect(cooperation.locator("summary").first()).toBeFocused();
     await expect(cooperation.getByRole("button", { name: "받은 요청", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(cooperation.getByRole("combobox")).toHaveValue("open");
+    await expect(page.locator(".shared-calendar-sidebar-settings").getByLabel("완료 상태")).toHaveValue("open");
     await expect(page.locator('[data-shared-calendar-date="' + today + '"]')).toHaveAttribute("aria-pressed", "true");
     expect(commands).toEqual([]);
   });
@@ -88,7 +164,10 @@ for (const [width, actor, lead] of [
     test.use({ viewport: { width, height: phone ? 780 : width === 720 ? 450 : 900 }, isMobile: phone, hasTouch: phone });
     test("담당·공유·협조를 분리하고 열었던 날짜, 범위, 초점으로 돌아온다", async ({ page }) => {
       const manager = actor === "operator";
-      const today = seoulToday();
+      // Keep both selected days on the same visible ribbon, away from weekend and month clipping.
+      const now = new Date("2026-12-16T10:00:00+09:00");
+      await page.clock.setFixedTime(now);
+      const today = seoulToday(now);
       const next = dutyDateAdd(today, 1);
       const own = { ...seedCase(false), assigneeId: ids[actor], assigneeName: manager ? managerName : staffName,
         title: "자료 검수", dueOn: next, steps: [{ ...seedStep, title: "준비", status: "done" as const },
@@ -161,8 +240,8 @@ for (const [width, actor, lead] of [
         await page.keyboard.press("Escape");
         await expect(enter).toBeFocused();
         await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-        for (const name of ["이전 달", "다음 달", "오늘", "월간", "주간", "인쇄", "캘린더 새 창"]) {
-          const next = toolbar.getByRole(name === "캘린더 새 창" ? "link" : "button", { name, exact: true });
+        for (const name of ["이전 달", "다음 달", "오늘", "월간", "주간", "인쇄", "오늘의 업무"]) {
+          const next = toolbar.getByRole(name === "오늘의 업무" ? "link" : "button", { name, exact: true });
           await page.keyboard.press("Tab");
           await expect(next).toBeFocused();
           await expect.poll(() => exposed(next)).toBe(true);
@@ -172,14 +251,18 @@ for (const [width, actor, lead] of [
         await page.keyboard.press("Tab");
         await expect(enter).toBeFocused();
       }
+      const sidebar = cal.getByRole("complementary", { name: "캘린더 사이드바" });
+      await expect(sidebar.locator('[data-calendar-sidebar-widget="shared"] .calendar-shared-summary')).toHaveCount(1);
+      await expect(cal.locator(".shared-calendar-scope-toolbar .calendar-shared-summary")).toHaveCount(0);
+      await expect(cal.locator(".shared-calendar-scope-toolbar .shared-calendar-signal-filters")).toHaveCount(0);
+      await expect(sidebar.locator(".shared-calendar-sidebar-settings .shared-calendar-signal-filters")).toHaveCount(1);
+      await expect(sidebar.locator(".shared-calendar-sidebar-settings .shared-calendar-signal-filters")).toBeHidden();
       if (width <= 720) {
         await expect(toggle).toHaveAttribute("aria-expanded", "false");
         expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        if (phone) {
-          const filter = (await cal.locator(".shared-calendar-signal-filters > summary").boundingBox())!;
-          expect(Math.abs((await toggle.boundingBox())!.y - filter.y)).toBeLessThan(10);
-        }
-        expect((await box.boundingBox())!.y).toBeLessThan((await cal.locator(".shared-duty-calendar-board").boundingBox())!.y);
+        const cooperation = (await sidebar.locator(".calendar-cooperation-inbox").boundingBox())!;
+        expect((await box.boundingBox())!.y).toBeGreaterThanOrEqual(cooperation.y + cooperation.height);
+        expect((await box.boundingBox())!.y).toBeGreaterThan((await cal.locator(".shared-duty-calendar-board").boundingBox())!.y);
         await press(toggle);
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
       } else {
@@ -194,6 +277,18 @@ for (const [width, actor, lead] of [
       const row = box.getByRole("button").filter({ hasText: shared.title });
       await expect(row).toContainText("오늘 마감");
       await expect(row).toContainText(peer.name);
+      const help = box.getByRole("button", { name: "도움말 · 공유 업무" });
+      await press(help);
+      const guide = show("공유 업무와 협조함");
+      await expect(guide.getByText("내 업무 예시", { exact: true })).toHaveCount(2);
+      await expect(guide).toContainText("새 업무를 지시하지 않습니다.");
+      await expect(guide).toContainText(dot.dotTitle);
+      await expect(guide).toContainText("점 업무 완료");
+      await expect(guide).toContainText("선택일 · 팀 공유");
+      await expect(guide).not.toContainText(/담당자만 보는 업무|완료된 업무|달력에서 뺀 업무|내일 수량 확인|타팀 개인/);
+      await expect(guide).not.toContainText(peer.name);
+      await page.keyboard.press("Escape");
+      await expect(help).toBeFocused();
       await row.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
       await row.focus();
       const initial = await page.evaluate(() => scrollY);

@@ -131,7 +131,7 @@ function EditRelation({ props, actions, mode, close }: {
             {record.childIndex !== null && record.task.title + " › "}{record.title} · {record.occurrenceOn ?? "날짜 미정"} · {dutyAssigneeLabel(record.task)}
           </option>)}</optgroup>}
       </select></label>
-      {source?.wholeCase && <p className="workflow-subtle">이 업무와 연결된 하위업무의 증빙을 함께 취합합니다.</p>}
+      {source?.wholeCase && <p className="workflow-subtle">이 업무에 연결된 업무의 증빙도 함께 모읍니다.</p>}
       {!!source?.occurrenceOn && <p className="workflow-subtle">{source.occurrenceOn} 회차에서 선택한 증빙을 연결합니다.</p>}
       {!records.length && <p>이 조건에 해당하는 캘린더 업무가 없습니다.</p>}
     </>}
@@ -216,7 +216,7 @@ function RelationPanel(props: Props) {
     })}</ul>}
     {!mode && <div className="workflow-flow-tools">
       {goal && availableGoal(goal) && <button type="button" disabled={actions.busy}
-        onClick={() => setMode({ kind: "addSource" })}>{focus.stepKey ? "이 단계에 업무 연결" : "이 업무에 하위업무 연결"}</button>}
+        onClick={() => setMode({ kind: "addSource" })}>{focus.stepKey ? "이 단계에 업무 연결" : "이 업무의 단계에 기존 업무 연결"}</button>}
       {tasks.some(task => task.id === focus.dutyId) && !focus.stepKey &&
         snapshot.cases.some(row => row.id !== focus.dutyId && availableGoal(row)) &&
         <button type="button" disabled={actions.busy} onClick={() => setMode({ kind: "addGoal" })}>목표에 연결</button>}
@@ -280,8 +280,8 @@ function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
     if (!canSave) return;
     if (kind === "parent") {
       const ok = await actions.save({ op: "link", caseId: target.id, stepKey: step, dutyId: source.id,
-        childIndex: null, occurrenceOn: null, wholeCase: true, sourceRevision: baseline.source.dutyRevision }, "상위·하위 업무를 연결했습니다.");
-      if (ok) props.onClose("상위·하위 업무를 연결했습니다.");
+        childIndex: null, occurrenceOn: null, wholeCase: true, sourceRevision: baseline.source.dutyRevision }, "상위·하위 띠 업무를 연결했습니다.");
+      if (ok) props.onClose("상위·하위 띠 업무를 연결했습니다.");
     } else if (await actions.perform(async () => {
       await api.map.saveRelatedBand(baseline.source, baseline.target, ids, baseline.relation);
     }, "관련 업무를 연결했습니다.")) {
@@ -292,7 +292,7 @@ function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
   return <>
     <fieldset className="work-map-pair-kind"><legend>연결 방식</legend>
       <label><input type="radio" checked={kind === "related"} onChange={() => setKind("related")} />관련 업무</label>
-      <label><input type="radio" checked={kind === "parent"} onChange={() => setKind("parent")} />상위·하위 업무</label>
+      <label><input type="radio" checked={kind === "parent"} onChange={() => setKind("parent")} />상위·하위 띠 업무</label>
     </fieldset>
     {kind === "related" ? <>
       <p>선택한 원본만 ‘{target.title}’의 증빙에 표시합니다. 파일을 선택하지 않으면 두 업무의 관계만 저장합니다.</p>
@@ -301,10 +301,10 @@ function BandPairFields({ source, target, actions, ...props }: BandPairProps & {
         sourceOwner ? <PairFileChoices source={source} fileApi={fileApi} selected={ids} change={setIds} /> :
         <p className="workflow-subtle">원본 선택은 출발 업무의 대표 담당자와 관리자가 할 수 있습니다.</p>}
     </> : <>
-      <p>‘{target.title}’의 한 단계에 ‘{source.title}’ 전체를 하위업무로 연결합니다. 열람 가능한 하위 증빙도 함께 집계됩니다.</p>
+      <p>‘{target.title}’의 한 단계에 ‘{source.title}’ 전체를 하위 띠 업무로 연결합니다. 열람 가능한 증빙도 함께 집계됩니다.</p>
       <StageSelect stages={currentStages} value={step} label="연결할 단계" onChange={setStage} />
       {cycle && <p role="status">이미 반대 방향으로 이어진 업무입니다. 상위·하위 연결이 순환합니다.</p>}
-      {existingParent && <p role="status">이미 상위·하위 업무로 연결되어 있습니다.</p>}
+      {existingParent && <p role="status">이미 상위·하위 띠 업무로 연결되어 있습니다.</p>}
       {!currentStages.length && <p role="status">대상 업무에 연결할 단계를 먼저 추가해 주세요.</p>}
     </>}
     {stale && <div><p role="alert">다른 직원이 업무 또는 연결을 변경했습니다.</p>
@@ -332,14 +332,14 @@ function BandPairSelection(props: BandPairProps) {
   const sources = props.anchorCaseId && target?.id === props.anchorCaseId
     ? props.snapshot.cases.filter(row => row.id !== target.id) : props.snapshot.cases;
   const option = (row: WorkflowMapCase) => <option key={row.id} value={row.id}>{row.title} · {row.assigneeName}{row.status === "closed" ? " · 보관" : ""}</option>;
-  return <form aria-label="띠업무 연결" className="workflow-flow work-map-band-pair" onSubmit={event => event.preventDefault()}>
-    <header className="workflow-flow-line"><h3>띠업무 연결</h3><button type="button" disabled={actions.busy} onClick={() => props.onClose()}>닫기</button></header>
+  return <form aria-label="띠 업무 연결" className="workflow-flow work-map-band-pair" onSubmit={event => event.preventDefault()}>
+    <header className="workflow-flow-line"><h3>띠 업무 연결</h3><button type="button" disabled={actions.busy} onClick={() => props.onClose()}>닫기</button></header>
     <fieldset className="work-map-pair-body" disabled={actions.busy}>
       <div className="workflow-flow-pair">
-        <label>출발 띠업무<select value={source?.id ?? ""} disabled={props.anchorCaseId !== undefined && source?.id === props.anchorCaseId} onChange={event => {
+        <label>출발 띠 업무<select value={source?.id ?? ""} disabled={props.anchorCaseId !== undefined && source?.id === props.anchorCaseId} onChange={event => {
           const id = event.currentTarget.value; setPair({ source: id, target: target?.id === id ? "" : target?.id ?? "" });
         }}><option value="">업무 선택</option>{sources.map(option)}</select></label>
-        <label>대상 띠업무<select value={target?.id ?? ""} disabled={props.anchorCaseId !== undefined && target?.id === props.anchorCaseId} onChange={event => setPair({ source: source?.id ?? "", target: event.currentTarget.value })}>
+        <label>대상 띠 업무<select value={target?.id ?? ""} disabled={props.anchorCaseId !== undefined && target?.id === props.anchorCaseId} onChange={event => setPair({ source: source?.id ?? "", target: event.currentTarget.value })}>
           <option value="">대상 업무 선택</option>{candidates.map(option)}</select></label>
       </div>
       {source && target && <BandPairFields key={[source.id, target.id, editVersion].join("/")} {...props} source={source} target={target} actions={actions}

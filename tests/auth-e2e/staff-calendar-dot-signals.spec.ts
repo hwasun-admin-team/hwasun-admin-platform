@@ -24,13 +24,16 @@ for (const width of [360, 390, 768, 1440]) {
     await expect(agenda).toContainText(oneDay ? "캘린더 표시일" : "협조 마감");
     await expect(agenda).toContainText("협조 처리 필요");
     await expect(agenda).toContainText("협조 진행 1건");
-    await expect(agenda).not.toContainText(/마감 D-|오늘 마감|기한초과/);
+    if (oneDay) await expect(agenda.locator(".duty-due-badge")).toHaveCount(0);
+    else await expect(agenda.locator(".duty-due-badge")).toHaveText("D-2");
     await expect(agenda).toContainText("행정팀");
     await expect(agenda).toContainText("지자체");
     const todayDot = calendar.locator(`[data-calendar-cell="${today}"] .shared-duty-calendar-date-head`)
       .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true });
     await expect(todayDot.locator(".shared-calendar-dot-bulb")).toBeVisible();
-    await expect(todayDot.locator("[data-deadline-state]")).toHaveCount(0);
+    await expect(todayDot.locator("[data-deadline-state]")).toHaveCount(oneDay ? 0 : 1);
+    await expect(calendar.locator(`[data-calendar-cell="${today}"] .calendar-day-countdown`)).toHaveCount(0);
+    if (!oneDay) await expect(calendar.locator(`[data-calendar-cell="${due}"] .calendar-day-countdown`)).toHaveText("D-2");
     await expect(calendar.locator(".shared-duty-calendar-segment")).toHaveCount(0);
     await expect(calendar.locator(`[data-calendar-cell="${dutyDateAdd(today,1)}"]`)
       .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true })).toHaveCount(0);
@@ -38,20 +41,24 @@ for (const width of [360, 390, 768, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const scopeTools = calendar.locator(".shared-calendar-scope-toolbar");
     await expect(scopeTools.getByRole("group", { name: "업무 범위", exact: true })).toBeVisible();
-    const filters = scopeTools.locator(".shared-calendar-signal-filters");
+    const filters = calendar.locator(".shared-calendar-sidebar-settings .shared-calendar-signal-filters");
     await expect(calendar.locator(".shared-calendar-signal-filters")).toHaveCount(1);
-    const search = calendar.getByRole("region", { name: "캘린더 업무 검색" });
-    expect((await filters.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
-    await filters.getByText("팀·협조·마감 필터", { exact: true }).click();
+    await expect(filters).toBeHidden();
+    await expect(scopeTools.locator(".calendar-applied-filters")).toHaveCount(0);
+    await calendar.getByLabel("사이드바 설정", { exact: true }).click();
     await filters.getByLabel("주관 팀").selectOption("교육팀");
     await expect(agenda.getByRole("button", {name:"업무 상세 보기 · "+title})).toHaveCount(0);
     await filters.getByLabel("주관 팀").selectOption("행정팀");
     await filters.getByLabel("협조 요청").selectOption("received");
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toBeVisible();
     await filters.getByLabel("마감 상태").selectOption("soon");
-    await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toHaveCount(0);
+    await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toHaveCount(oneDay ? 0 : 1);
     await filters.getByLabel("마감 상태").selectOption("overdue");
     await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toHaveCount(0);
+    await calendar.getByRole("button",{ name: "설정 닫기", exact:true }).click();
+    await scopeTools.getByRole("button",{ name: "행정팀 · 받은 협조 · 기한초과 필터 해제" }).click();
+    await expect(scopeTools.locator(".calendar-applied-filters")).toHaveCount(0);
+    await expect(agenda.getByRole("button",{name:"업무 상세 보기 · "+title})).toBeVisible();
   });
 }
 
@@ -80,7 +87,7 @@ test("an administrator can distinguish the parent duty deadline from the assigne
   await expect(cooperation).toContainText("캘린더 표시일");
   await expect(cooperation).not.toContainText("마감");
   await expect(agenda.locator("header")).toContainText("진행 1건 · 완료 0건 · 협조 진행 1건");
-  await calendar.getByText("팀·협조·마감 필터", { exact:true }).click();
+  await calendar.getByLabel("사이드바 설정", { exact:true }).click();
   await calendar.getByLabel("마감 상태").selectOption("soon");
   await expect(duty).toBeVisible();
   await expect(cooperation).toHaveCount(0);

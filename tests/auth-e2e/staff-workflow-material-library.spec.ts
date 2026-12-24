@@ -7,7 +7,7 @@ import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workfl
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
-import { expandCalendarStage, openCalendarRecord, openDotMaterials, scenario } from "./staff-workflow-fixture";
+import { expandCalendarStage, openCalendarRecord, openCalendarTool, openDotMaterials, scenario } from "./staff-workflow-fixture";
 
 const proof = { name: "교육비 집행 증빙.txt", mimeType: "text/plain", buffer: Buffer.from("합성 집행 원본 42") };
 const dotTitle = "증빙 서류 대조";
@@ -65,7 +65,7 @@ function evidenceService() {
 }
 
 async function openLibrary(page: Page) {
-  await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+  await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
   await page.getByRole("button", { name: "분류별 제출 자료", exact: true }).click();
   return page.getByRole("region", { name: "분류별 제출 자료", exact: true });
 }
@@ -119,7 +119,7 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await page.reload();
     drawer = await openCalendarRecord(page, target.title);
     const evidence = drawer.locator(".workflow-final-evidence");
-    await evidence.locator("summary").click();
+    await openCalendarTool(drawer, "지출·증빙");
     await expect(evidence).toContainText("원본 1건 · DOT 미첨부 0건");
     await expect(evidence).toContainText(proof.name);
     const [download] = await Promise.all([page.waitForEvent("download"),
@@ -172,8 +172,9 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     const linkedDot = drawer.locator('[data-workflow-subtask="next-proof"]');
     await openDotMaterials(linkedDot);
     await linkedDot.getByRole("button", { name: proof.name + " 이 DOT에서 연결 해제", exact: true }).click();
-    await expect(evidence.locator("summary")).toContainText("원본 0건 · DOT 미첨부 1건");
     await expect(linkedDot.getByRole("button", { name: proof.name + " 다운로드", exact: true })).toHaveCount(0);
+    await openCalendarTool(drawer, "지출·증빙");
+    await expect(evidence.locator("summary")).toContainText("원본 0건 · DOT 미첨부 1건");
     await drawer.getByRole("button", { name: "닫기", exact: true }).click();
     const retained = await openLibrary(page);
     await retained.getByLabel("자료 검색").fill(source.title);

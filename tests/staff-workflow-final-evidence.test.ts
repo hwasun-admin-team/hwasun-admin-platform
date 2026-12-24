@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { MaterialGap } from "../src/pending-materials";
 import { unzipSync } from "fflate";
 import { collectFinalEvidence } from "../src/staff-workflow-final-evidence";
+import { buildNextWorkDraft } from "../src/staff-workflow-next-work";
 import { makeEvidenceArchive } from "../src/staff-workflow-evidence-zip";
 import { projectCalendarTimeline } from "../src/shared-duty-calendar-timeline";
 import type { StaffWorkflowFile } from "../src/staff-workflow-files-api";
@@ -39,6 +41,53 @@ describe("final work evidence overview", () => {
   it("does not declare a missing file when lists are unavailable or a stage is skipped", () => {
     expect(collectFinalEvidence(details,null,[]).gapCount).toBe(0);
     expect(collectFinalEvidence(details,[],[]).stages[1].gaps).toEqual([]);
+  });
+
+  it("keeps each dated requirement independent in the calendar, final evidence and next-work draft", () => {
+    const dot = {...stage.subtasks![0], evidenceHint:"[자료 등록 필요][날짜별] 서명부"};
+    const task = {...details,case:{...details.case,steps:[{...stage,subtasks:[dot]}]}};
+    const pending: MaterialGap = {caseId:"case",caseTitle:"최종업무",stepKey:"gather",stepTitle:"자료 취합",dotKey:"record",dotTitle:"기록 확인",
+      dueOn:"2026-12-02",done:true,occurrenceOn:"2026-12-02",planId:"second",perDay:true,
+      canUpload:false,assigneeName:"협조자",ownerName:"요청자",role:"monitor",hint:"서명부"};
+    const rows = [pending,{...pending,caseId:"other",occurrenceOn:"2026-12-01"},{...pending,stepKey:"other",occurrenceOn:"2026-12-01"}];
+    const preview = (date: string) => projectCalendarTimeline(task.case,[file],[],rows,date).stages[0].dots[0];
+    expect(preview("2026-12-01").materialPending).toBe(false);
+    expect(preview("2026-12-02")).toMatchObject({materialPending:true,evidenceHint:"서명부",
+      materialCaption:"2026-12-02 · 협조자 등록 대기"});
+    expect(collectFinalEvidence(task,[file],[],rows).gapCount).toBe(1);
+    expect(buildNextWorkDraft(task.case,[file],false,[],rows).materialReview).toEqual([{stepKey:"gather",dotKey:"record"}]);
+    expect(buildNextWorkDraft(task.case,[file],false,[],[]).materialReview).toEqual([]);
+    expect(collectFinalEvidence(task,[file],[],[]).gapCount).toBe(0);
+  });
+
+  it("keeps a single owner upload due across dates until the owner's file arrives", () => {
+    const dot = {...stage.subtasks![0], evidenceHint:"[자료 등록 필요][요청자] 최종 확인서"};
+    const task = {...details.case,steps:[{...stage,subtasks:[dot]}]};
+    const own: MaterialGap = {caseId:"case",caseTitle:"최종업무",stepKey:"gather",stepTitle:"자료 취합",dotKey:"record",dotTitle:"기록 확인",
+      dueOn:null,done:false,occurrenceOn:null,planId:null,perDay:false,
+      canUpload:true,assigneeName:"요청자",ownerName:"요청자",role:"owner",hint:"최종 확인서"};
+    for (const date of ["2026-12-01","2026-12-02"]) {
+      const needed = projectCalendarTimeline(task,[file],[],[own],date).stages[0].dots[0];
+      expect(needed).toMatchObject({materialPending:true,evidenceHint:"최종 확인서",materialCaption:"한 번 · 내가 등록"});
+      const uploaded = projectCalendarTimeline(task,[file,{...file,id:"owner"}],[],[],date).stages[0].dots[0];
+      expect(uploaded.materialPending).toBe(false);
+    }
+  });
+
+  it("keeps the new material reminder until a matching upload in this case and stage", () => {
+    const required = {...stage.subtasks![0], evidenceHint:"[자료 등록 필요] 새 서명부"};
+    const task = {...details,case:{...details.case,steps:[{...stage,subtasks:[required]}]}};
+    const prior = {...file,id:"ref", originalFileId:linkedFile.id,originalCaseId:linkedFile.caseId};
+    const existing = [prior,linkedFile,{...file,stepKey:"other"}];
+    const preview = (files: StaffWorkflowFile[] | null) => projectCalendarTimeline(task.case,files,[]).stages[0].dots[0];
+    expect(preview(null).materialPending).toBeFalsy();
+    expect(preview(existing)).toMatchObject({materialPending:true,evidenceHint:"새 서명부"});
+    expect(collectFinalEvidence(task,existing,[]).stages[0].gaps).toEqual([{dotKey:"record",title:"기록 확인",hint:"새 서명부"}]);
+    expect(buildNextWorkDraft(task.case,existing,false).materialReview).toEqual([{stepKey:"gather",dotKey:"record"}]);
+    const uploaded = [...existing,file];
+    expect(preview(uploaded)).toMatchObject({materialPending:false,evidenceHint:"새 서명부"});
+    expect(collectFinalEvidence(task,uploaded,[]).gapCount).toBe(0);
+    expect(buildNextWorkDraft(task.case,uploaded,false).materialReview).toEqual([]);
   });
 
   it("shows each DOT's reused file in the ribbon, satisfies each DOT, and archives its original only once", async () => {

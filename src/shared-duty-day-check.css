@@ -1,0 +1,54 @@
+.duty-day-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  margin-block: 8px;
+  border: 1px solid #c9e0d8;
+  border-radius: 12px;
+  background: #f0f9f5;
+  font-size: .9rem;
+  font-weight: 600;
+  color: #164d41;
+}
+.duty-day-check time { font-variant-numeric: tabular-nums; }
+.duty-day-check[data-done] > button {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  background: #076855;
+  border: 1px solid #076855;
+  color: white;
+  font-size: .9rem;
+  font-weight: 700;
+  box-shadow: 0 2px 3px #13423c1c;
+}
+.duty-day-check[data-done=true] > button { background: white; color: #15584b; border-color: #9ac4b8; }
+.duty-day-check button:focus-visible { outline: 3px solid #26679e; outline-offset: 2px; }
+.duty-day-check button:disabled { opacity:.6; }
+.duty-day-check > button { margin-inline-start:auto; }
+.duty-day-items {
+  min-width:0;
+  flex:1 0 100%;
+  font-size:.9rem;
+  padding-inline:8px;
+  background:var(--surface,#fff);
+  border-radius:8px;
+  border:1px solid #c9e0d8;
+}
+.duty-day-items summary, .duty-day-items label {
+  display:flex;
+  align-items:center;
+  min-height:44px;
+  gap:9px;
+  cursor:pointer;
+  overflow-wrap:anywhere;
+}
+.duty-day-items summary { display:list-item; align-content:center; font-weight:700; }
+.duty-day-items label { border-block-start:1px solid #c9e0d8; font-weight:500; }
+.duty-day-items label input[type=checkbox] { width:20px; height:20px; min-height:20px; flex-shrink:0; margin:0; accent-color:#076855; }
+.duty-day-items :is(input,summary):focus-visible { outline:3px solid #26679e; outline-offset:2px; }
+.duty-day-items label:has(input:checked) span { text-decoration:line-through; }
+.duty-day-items small { display:block; padding-bottom:8px; }

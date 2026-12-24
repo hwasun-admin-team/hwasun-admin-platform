@@ -614,7 +614,7 @@ export class OfficialDraftWorkspace {
           a.title.localeCompare(b.title, "ko") ||
           a.id.localeCompare(b.id),
       );
-    return `<header class="od-heading"><div><p class="admin-breadcrumb">전자결재 / 기안하기</p><h1>기안하기</h1><p>기관 공문 서식으로 작성하고, 과거 문서를 복제하거나 문서24로 본문을 복사합니다.</p></div><button type="button" id="od-new" ${frozen ? "disabled" : ""}>새 기안 작성</button></header><p class="od-status" role="status" aria-live="polite">${esc(this.message || "작성 중인 내용은 이 창에만 유지됩니다. 새로고침 전 공동 저장 또는 파일로 보관하세요.")}</p>${!this.context.scope ? '<p class="od-note">공동 문서는 로그인·프로젝트·문서 권한 확인 후 이용할 수 있습니다. 아래에서 빈 기안 작성과 파일 보관·복사는 가능합니다.</p>' : ""}${this.error ? `<p class="od-note">${esc(this.error)}</p>` : ""}<nav class="od-tabs" aria-label="기안 작성 단계">${[
+    return `<header class="od-heading"><div><h1>기안하기</h1><p>기관 공문 서식으로 작성하고, 과거 문서를 복제하거나 문서24로 본문을 복사합니다.</p></div><button type="button" id="od-new" ${frozen ? "disabled" : ""}>새 기안 작성</button></header><p class="od-status" role="status" aria-live="polite">${esc(this.message || "작성 중인 내용은 이 창에만 유지됩니다. 새로고침 전 공동 저장 또는 파일로 보관하세요.")}</p>${!this.context.scope ? '<p class="od-note">공동 문서는 로그인·프로젝트·문서 권한 확인 후 이용할 수 있습니다. 아래에서 빈 기안 작성과 파일 보관·복사는 가능합니다.</p>' : ""}${this.error ? `<p class="od-note">${esc(this.error)}</p>` : ""}<nav class="od-tabs" aria-label="기안 작성 단계">${[
       ["select", "문서 선택"],
       ["body", "본문·붙임"],
       ["preview", "미리보기·복사"],

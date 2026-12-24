@@ -123,7 +123,7 @@ test("only the unprinted unit price can be derived on the built Site", async ({ 
   await expect(page.locator(".si-gpt-notices")).toContainText("미확인");
   await expect(price.last()).toHaveAccessibleDescription("GPT 단가 확인 필요");
   await expect(page.locator("#si-gpt-reviewed")).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
   await openReceiptSourceTools(page);
   await page.getByRole("button", { name: "검수표 미리보기", exact: true }).click();
   const preview = page.locator(".receipt-review-preview");
@@ -213,7 +213,7 @@ test("the built Site reads every item and number in a 13-row Korean PDF statemen
   const common = page.locator("#si-actual-unit-all");
   await expect(common.getByRole("button", { name: /실수령 단위/u })).toBeDisabled();
   await common.getByRole("button", { name: "개", exact: true }).click();
-  await expect(ownConfirmation).toBeDisabled();
+  await expect(ownConfirmation).not.toBeChecked();
   await common.getByRole("button", { name: /13행 실수령 단위/u }).click();
   await expect(ownConfirmation).toBeEnabled();
   await expect(ownConfirmation).not.toBeChecked();
@@ -298,7 +298,8 @@ test("the built Site reads both raster panels and leaves the unclear quantity fo
   const unclear = page.locator(".si-receipt-line").nth(12);
   await expect(unclear.getByRole("spinbutton", { name: "수량", exact: true })).toHaveValue("");
   await unclear.getByRole("button", { name: "13행 원본 확인", exact: true }).click();
-  await expect(unclear).toContainText("수량을 원본에서 확인");
+  await expect(unclear).toContainText("수량 원본 대조");
+  await expect(unclear).toContainText("실제로 받은 수량을 입력해 주세요.");
   expect(receipt.assets.get("/receipt-ocr/worker.min.js")).toBe(200);
   expect(receipt.assets.get("/receipt-ocr/lang/kor.traineddata.gz")).toBe(200);
   expect(receipt.assets.get("/receipt-ocr/lang/eng.traineddata.gz")).toBe(200);

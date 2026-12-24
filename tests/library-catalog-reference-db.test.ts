@@ -55,6 +55,8 @@ beforeAll(async () => {
     "library_title_search",
     "library_imported_book_archive",
     "library_kdc_choice",
+    "library_reading_reviews",
+    "library_book_ratings",
   ]);
   for (const file of readdirSync(directory).sort()) {
     if (dependencies.delete(file.slice(15, -4))) {
@@ -110,6 +112,117 @@ async function asActor<T>(id: string, query: string, args: unknown[]) {
     return (await tx.query<{ result: T }>(query, args)).rows[0].result;
   });
 }
+
+it("ranks physical copies and binds anonymous feedback to the exact, replayable return", async () => {
+  const project = randomUUID(), manager = randomUUID(), reader = randomUUID(), learner = randomUUID();
+  const [reviewed, steady, popular, idle, voided] = Array.from({ length: 5 }, () => randomUUID());
+  await db.query("insert into public.portal_projects(id,name) values ($1,'Reading fixture')", [project]);
+  await db.query(`insert into auth.users(id,email,email_confirmed_at) values
+    ($1,'reading-staff@fixture.invalid',now()),($2,'reading-reader@fixture.invalid',now())`, [manager,reader]);
+  await db.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
+    values ($1,'READING-TEST','Reading fixture',true,1,$2)`, [project,manager]);
+  await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
+    select $1,u.id,'PRIVATE-STAFF','staff','active',
+      jsonb_set(jsonb_set(portal_private.access_none(),'{inventory}',
+        jsonb_build_object('read',true,'write',u.writer,'delete',u.writer)),'{learners,read}',to_jsonb(u.writer)),1,$2
+      from (values($2::uuid,true),($3::uuid,false)) u(id,writer)`, [project,manager,reader]);
+  await db.query(`insert into public.portal_operations_records(project_id,entity,id,data,revision,updated_by)
+    values ($1,'learner',$2,'{"name":"PRIVATE-LEARNER","status":"active"}',1,$3)`, [project,learner,manager]);
+  await db.query(`insert into portal_private.library_books(project_id,id,serial,title,barcode,verified_at,classification_code)
+    select $1,u.id,u.serial,'Shared title','TEST-'||u.serial,now(),case when u.serial=2 then 101 else 100 end
+      from (values($2::uuid,1),($3::uuid,2),($4::uuid,3),($5::uuid,4),($6::uuid,5)) u(id,serial)`,
+    [project,reviewed,steady,popular,idle,voided]);
+  const command = (input: object, request = randomUUID()) => asActor(manager,
+    "select public.portal_library_command_v1($1,$2,$3,$4) result",[project,manager,request,JSON.stringify(input)]);
+  const loan = (id: string, revision: number) => command({
+    op:"loan",id,revision,bookSelection:"serial",borrowerId:learner,approverName:"PRIVATE-APPROVER",
+  });
+  const submit = (input: object, request = randomUUID(), actor: string = manager) => asActor(actor,
+    "select public.portal_library_return_review_v1($1,$2,$3,$4) result",[project,actor,request,JSON.stringify(input)]);
+  type Stats = { id: string; loanCount: number; reviewCount: number; recommendCount: number };
+  const read = <T = unknown>(query: object, actor: string = reader, expected: string = actor) => asActor<T>(actor,
+    "select public.portal_library_reading_v1($1,$2,$3) result",[project,expected,JSON.stringify(query)]);
+  const rank = (params: object) => read<{books: Stats[]; total: number; counts: {recommended: number}}>(
+    {kind:"ranking",sort:"recommendations",...params});
+  const summary = (id: string) => read({kind:"reviews",id});
+  const loanId = async (id: string) => (await db.query<{id: string}>(
+    "select id from portal_private.library_loans where project_id=$1 and book_id=$2 and returned_at is null",
+    [project,id])).rows[0].id;
+
+  await expect(read({kind:"ranking"},tester)).rejects.toMatchObject({code:"42501"});
+  await expect(read({kind:"ranking"},reader,manager)).rejects.toMatchObject({code:"42501"});
+  await expect(summary(unrelatedBook)).rejects.toMatchObject({code:"22023"});
+  await expect(asActor(reader,"select * from portal_private.library_return_reviews",[])).rejects.toMatchObject({code:"42501"});
+  for (const q of [{kind:"ranking",limit:101},{kind:"ranking",offset:-1},{kind:"ranking",sort:"invalid"},
+                   {kind:"reviews",id:reviewed,actor:manager}]) {
+    await expect(read(q)).rejects.toMatchObject({code:"22023"});
+  }
+  expect((await rank({})).books.map(book => book.id)).toEqual([steady,reviewed,popular,idle,voided]);
+  await loan(reviewed,1);
+  const firstLoan = await loanId(reviewed);
+  const returned = {op:"return",id:reviewed,revision:2,bookSelection:"serial"};
+  const request = randomUUID(), withReview = {...returned,review:"  다시 읽고 싶은 책  ",recommend:true};
+  await expect(submit(withReview,request,reader)).rejects.toMatchObject({code:"42501"});
+  for (const bad of [{review:"한".repeat(201)},{review:123},{recommend:"true"},{review:"010-0000-0000"},
+                     {review:"test@fixture.invalid"},{op:"loan"}]) {
+    await expect(submit({...returned,...bad},request)).rejects.toMatchObject({code:"22023"});
+  }
+  expect(await loanId(reviewed)).toBe(firstLoan);
+  expect(await submit(withReview,request)).toEqual({id:reviewed});
+  expect(await submit(withReview,request)).toEqual({id:reviewed});
+  await expect(submit({...withReview,recommend:false},request)).rejects.toMatchObject({code:"40001"});
+  await expect(submit({...withReview,review:"Changed"},request)).rejects.toMatchObject({code:"40001"});
+  expect(await summary(reviewed)).toEqual({id:reviewed,loanCount:1,recommendCount:1,reviewCount:1,
+    reviews:[{review:"다시 읽고 싶은 책",recommend:true}]});
+
+  await command({op:"correct_return",id:reviewed,revision:3,loanId:firstLoan,reason:"Wrong return"});
+  expect(await submit(withReview,request)).toEqual({id:reviewed});
+  expect(await summary(reviewed)).toMatchObject({recommendCount:0,reviewCount:0,reviews:[]});
+  await submit({...returned,revision:4,recommend:true});
+  expect(await summary(reviewed)).toEqual({id:reviewed,loanCount:1,recommendCount:1,reviewCount:0,reviews:[]});
+
+  await loan(voided,1);
+  await command({op:"correct_loan",id:voided,revision:2,loanId:await loanId(voided),reason:"Loan never occurred"});
+  expect(await summary(voided)).toMatchObject({loanCount:0});
+  await loan(popular,1);
+  const regularRequest = randomUUID(), regularReturn = {...returned,id:popular};
+  await command(regularReturn,regularRequest);
+  await loan(popular,3);
+  await expect(submit({...regularReturn,review:"Late"},regularRequest)).rejects.toMatchObject({code:"40001"});
+  await submit({...regularReturn,revision:4,review:"한".repeat(200)});
+  expect(await summary(popular)).toEqual({id:popular,loanCount:2,recommendCount:0,reviewCount:1,
+    reviews:[{review:"한".repeat(200),recommend:false}]});
+
+  const results = await rank({});
+  expect(results.books.map(book => book.id)).toEqual([reviewed,steady,popular,idle,voided]);
+  expect(results.books[0]).toMatchObject({loanCount:1,recommendCount:1,reviewCount:0});
+  expect(results.total).toBe(5);
+  expect(results.counts).toMatchObject({all:5,available:5,recommended:3});
+  for (const secret of ["PRIVATE-",manager,learner,firstLoan,request,project,"한".repeat(200)]) {
+    expect(JSON.stringify(results)).not.toContain(secret);
+  }
+  expect((await rank({offset:1,limit:1})).books.map(book => book.id)).toEqual([steady]);
+  expect((await rank({sort:"loans"})).books.map(book => book.id)).toEqual([popular,reviewed,steady,idle,voided]);
+  expect((await rank({sort:"loans",search:"TEST-4"})).books.map(book => book.id)).toEqual([idle]);
+  expect(await rank({status:"loaned"})).toMatchObject({total:0,books:[],counts:{all:5,recommended:3}});
+  const edit = {op:"edit", id:idle, revision:1, title:"Shared title", author:"", publisher:"", note:"", recommendationLevel:2};
+  await expect(asActor(reader, "select public.portal_library_command_v1($1,$2,$3,$4) result",
+    [project,reader,randomUUID(),JSON.stringify(edit)])).rejects.toMatchObject({code:"42501"});
+  await command(edit);
+  const promoted = await rank({});
+  expect(promoted.books.map(book => book.id)).toEqual([idle,reviewed,steady,popular,voided]);
+  expect(promoted.books[0]).toMatchObject({recommendationLevel:2,loanCount:0,recommendCount:0});
+  expect(promoted.counts.recommended).toBe(4);
+  expect((await rank({offset:1,limit:1})).books.map(book => book.id)).toEqual([reviewed]);
+  expect((await rank({sort:"loans"})).books.map(book => book.id)).toEqual([popular,reviewed,steady,idle,voided]);
+  await command({...edit, id:steady, recommendationLevel:0});
+  expect(await rank({})).toMatchObject({counts:{recommended:3},
+    books:[{id:idle},{id:reviewed},{id:popular},{id:steady,classificationCode:101,recommendationLevel:0},{id:voided}]});
+  await command({...edit, revision:2, recommendationLevel:1});
+  await command({op:"delete",id:reviewed,revision:5});
+  expect((await rank({})).books.map(book => book.id)).toEqual([idle,popular,steady,voided]);
+  await expect(summary(reviewed)).rejects.toMatchObject({code:"22023"});
+});
 
 it("archives an imported book only with write and delete permission after return", async () => {
   const project = randomUUID(), original = randomUUID(), sibling = randomUUID(), learner = randomUUID(), loan = randomUUID();
@@ -238,12 +351,12 @@ it("review-number batch reads only requested live copies once with no circulatio
 const reference = <T>(query: object) => asActor<T>(tester,
   "select public.portal_library_reference_v1($1,$2,$3) result", [sandbox, tester, JSON.stringify(query)]);
 
-it("round-trips KDC codes and provisional main classes without changing legacy shelf metadata", async () => {
+async function classifiedLibrary(code: string) {
   const project = randomUUID(), practice = randomUUID(), viewer = randomUUID();
   await db.query("insert into public.portal_projects(id,name) values ($1,'KDC library'),($2,'KDC practice')", [project, practice]);
-  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'kdc@fixture.invalid',now())", [viewer]);
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())", [viewer,viewer+"@fixture.invalid"]);
   await db.query(`insert into public.portal_access_institutions(project_id,code,label,enabled,revision,updated_by)
-    values($1,'KDC-TEST','KDC library',true,1,$2)`, [project, owner]);
+    values($1,$3,'KDC library',true,1,$2)`, [project, owner, code]);
   await db.query(`insert into public.portal_access_accounts(project_id,user_id,name,kind,status,permissions,revision,updated_by)
     values($1,$2,'Synthetic librarian','staff','active',jsonb_set(portal_private.access_none(),'{inventory}',
       '{"read":true,"write":true,"delete":false}'),1,$2)`, [project, owner]);
@@ -259,6 +372,11 @@ it("round-trips KDC codes and provisional main classes without changing legacy s
   const referenceQuery = (q: object, actor = viewer) => asActor(actor,
     "select public.portal_library_reference_v1($1,$2,$3) result", [practice, actor, JSON.stringify(q)]);
   const create = {op:"create", title:"Synthetic subject", barcode:randomUUID(), allowShared:false};
+  return {project, viewer, write, read, referenceQuery, create};
+}
+
+it("round-trips KDC codes and provisional main classes without changing legacy shelf metadata", async () => {
+  const {viewer, write, read, referenceQuery, create} = await classifiedLibrary("KDC-TEST");
   for (const invalid of [4, "4", "００４", "0040", "004 ", "group:10", "group:", "기타1"]) {
     await expect(write({...create, kdcClassification:invalid})).rejects.toMatchObject({code:"22023"});
   }
@@ -274,7 +392,7 @@ it("round-trips KDC codes and provisional main classes without changing legacy s
   await write({...edit, revision:2, author:"Updated"});
   const copy = await write({op:"copy", id, revision:3, count:1});
   await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({
-    book:{id:copy.id, classificationCode:301, kdcClassification:"group:0"},
+    book:{id:copy.id, classificationCode:301, recommendationLevel:1, kdcClassification:"group:0"},
   });
   await expect(referenceQuery({kind:"list", search:"group:0"})).resolves.toMatchObject({total:2});
   await expect(referenceQuery({kind:"book", id})).resolves.toMatchObject({book:{id, kdcClassification:"group:0", note:""}});
@@ -283,7 +401,68 @@ it("round-trips KDC codes and provisional main classes without changing legacy s
   await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({book:{classificationCode:301, kdcClassification:null}});
   await expect(read({kind:"labels", ids:[id]})).resolves.toMatchObject({books:[{id, kdcClassification:"group:0"}]});
   const oldClient = await write({...create, barcode:randomUUID()});
-  await expect(read({kind:"book", id:oldClient.id})).resolves.toMatchObject({book:{kdcClassification:null}});
+  await expect(read({kind:"book", id:oldClient.id})).resolves.toMatchObject({book:{kdcClassification:null, recommendationLevel:0}});
+});
+
+it("keeps staff ratings independent of quick entries, shelf codes, old clients and reader votes", async () => {
+  const {write, read, create} = await classifiedLibrary("RATING-TEST");
+  await expect(write({...create, recommendationLevel:2})).rejects.toMatchObject({code:"22023"});
+  const {id} = await write(create);
+  const edit = {op:"edit", id, revision:1, title:create.title, author:"", publisher:"", note:""};
+  for (const invalid of [null, true, "1", 0.5, -1, 3, {}, []]) {
+    await expect(write({...edit, recommendationLevel:invalid})).rejects.toMatchObject({code:"22023", message:"library_invalid_classification"});
+  }
+  const req = randomUUID(), promote = {...edit, recommendationLevel:2};
+  await write(promote, req);
+  await expect(write(promote, req)).resolves.toEqual({id});
+  await expect(write({...promote, recommendationLevel:1}, req)).rejects.toMatchObject({code:"40001"});
+  await expect(write(promote)).rejects.toMatchObject({code:"40001"});
+  await write({...edit, revision:2});
+  await expect(read({kind:"book", id})).resolves.toMatchObject({
+    book:{id, revision:3, quick:true, classificationCode:null, recommendationLevel:2},
+  });
+  const copy = await write({op:"copy", id, revision:3, count:1});
+  await expect(read({kind:"labels", ids:[id]})).resolves.toMatchObject({books:[{id, recommendationLevel:2}]});
+  await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({book:{recommendationLevel:2}});
+  await write({...edit, id:copy.id, classificationCode:301, recommendationLevel:0});
+  await expect(read({kind:"book", id:copy.id})).resolves.toMatchObject({book:{classificationCode:301, recommendationLevel:0}});
+  await expect(read({kind:"book", id})).resolves.toMatchObject({book:{recommendationLevel:2}});
+  await expect(db.query("update portal_private.library_books set recommendation_level=3 where id=$1", [id]))
+    .rejects.toMatchObject({code:"23514"});
+});
+
+it("validates, copies and searches custom subjects only within the operational library", async () => {
+  const {project, write, read, referenceQuery, create} = await classifiedLibrary("SUBJECT-TEST");
+  for (const invalid of ["", " ", " 과학", "과학 ", "가\n나", "\u00a0가", "가\u3000", "가\u007f나", "가\u0085나", "가".repeat(41)]) {
+    await expect(write({...create, kdcClassification:"other:"+invalid})).rejects.toMatchObject({
+      code:"22023", message:"library_invalid_classification",
+    });
+  }
+  const {id} = await write({...create, kdcClassification:"other:"+"가".repeat(40)});
+  const kdcClassification = "other:한글 ABC 도서", search = "글 ab";
+  const edit = {op:"edit", id, revision:1, title:create.title, author:"", publisher:"", note:"", kdcClassification};
+  await write(edit);
+  const copy = await write({op:"copy", id, revision:2, count:1});
+  const matches = {total:2, books:[{id, kdcClassification},{id:copy.id, kdcClassification}]};
+  await expect(read({kind:"list", search})).resolves.toMatchObject(matches);
+  await expect(asActor(owner,"select public.portal_library_catalog_v1($1,$2,$3) result",
+    [project,owner,JSON.stringify({search})])).resolves.toMatchObject(matches);
+  await expect(asActor(owner,"select public.portal_library_reading_v1($1,$2,$3) result",
+    [project,owner,JSON.stringify({kind:"ranking",search})])).resolves.toMatchObject(matches);
+  await expect(referenceQuery({kind:"list", search:kdcClassification})).resolves.toMatchObject({total:0});
+  await expect(referenceQuery({kind:"book", id})).resolves.toMatchObject({book:{id, kdcClassification:null}});
+  await write({...edit, id:copy.id, kdcClassification:null});
+  await expect(read({kind:"list", search})).resolves.toMatchObject({total:1, books:[{id}]});
+  await expect(db.query("update portal_private.library_books set kdc_classification='other: ' where id=$1",[id]))
+    .rejects.toMatchObject({code:"23514"});
+});
+
+it("leaves no migration role, schema creation or direct client writes for staff ratings", async () => {
+  const result = await db.query(`select
+    pg_has_role('catalog_migrator','portal_foundation_executor','SET') as can_switch,
+    has_schema_privilege('portal_foundation_executor','portal_private','CREATE') as can_create,
+    has_column_privilege('authenticated','portal_private.library_books','recommendation_level','UPDATE') as can_write`);
+  expect(result.rows).toEqual([{can_switch:false,can_create:false,can_write:false}]);
 });
 
 it("walks every active source copy under the real tester role in a read-only transaction", async () => {

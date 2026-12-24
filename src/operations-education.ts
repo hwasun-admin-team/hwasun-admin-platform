@@ -1,3 +1,4 @@
+import { PreliminaryEnrollment, type PreliminaryLearner } from "./preliminary-enrollment";
 import {plannedProgramSessions,programNotesWithoutPlan,withProgramSessionPlan} from "./program-session-plan";
 import { educationSearchText } from "./education-order";
 import { educationProgramTitle } from "./education-order";
@@ -7,16 +8,18 @@ import type { OpsCommand, OpsEnrollment, OpsEntityMap, OpsLearner, OpsProgram, O
 import { enrolledCount, parseOpsCommand, sourcePrograms } from "./operations-model";
 import { providedProgramSource } from "./foundation-program-source";
 import type { AccessPermissions } from "./account-access-types";
-import { defaultClassCapacity, weeklyTimetable } from "./operations-timetable";
+import { defaultClassCapacity, timetableRooms, weeklyTimetable } from "./operations-timetable";
+import { spring2027Timetable } from "./timetable-2027-spring";
 import { curriculumDashboard, specialProgram, programVenue, timeBand, type Engagement } from "./curriculum-presentation";
 import "./operations-education.css";
 
-export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "시간표";
+export type EducationOperationsPage = "교육과정" | "교육생" | "수강배정" | "예비수강신청" | "시간표";
 type EducationEntity = "program" | "learner" | "enrollment";
 type Draft = { [K in EducationEntity]: { entity: K; id: string; expectedRevision: number; data: OpsEntityMap[K]; initial: string; requestId: string; submitted: string; comparison?: OpsRecord<K> } }[EducationEntity];
 type DisplayProgram = { id: string; revision: number; data: OpsProgram; preview: boolean };
 const escape = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const weekdays = ["", "월", "화", "수", "목", "금"];
+const timetableControls = '<label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button>';
 const enrollmentLabels = { active: "배정", waitlisted: "대기", withdrawn: "철회" };
 const clone = <T>(value: T): T => structuredClone(value);
 const entityForPage = (page: EducationOperationsPage): EducationEntity => page === "교육생" ? "learner" : page === "수강배정" ? "enrollment" : "program";
@@ -25,6 +28,7 @@ const labelForEntity = { program: "프로그램", learner: "교육생", enrollme
 /** One education editor over the shared server snapshot. It never persists personal drafts to browser storage. */
 export class EducationOperationsWorkspace {
   private root: HTMLElement | null = null;
+  private preliminary = new PreliminaryEnrollment();
   private enrollmentDraft = new EnrollmentDraft();
   private page: EducationOperationsPage = "교육과정";
   private drafts = new Map<string, Draft>();
@@ -42,7 +46,7 @@ export class EducationOperationsWorkspace {
   private room = "";
   private active = "all";
   private lastProject = "";
-  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
+  constructor(private readonly port: OpsWorkspacePort, private readonly options?: { permissions?: () => AccessPermissions | null; canManagePlan?:()=>boolean; preliminaryLearners?: (projectId: string) => PreliminaryLearner[] | null; engagement?: () => ReadonlyMap<string, Engagement> | null }) {
     port.subscribe(() => {
       const state = port.state();
       if (state.snapshot && this.lastProject && state.snapshot.projectId !== this.lastProject) this.resetPrivate();
@@ -64,8 +68,17 @@ export class EducationOperationsWorkspace {
   }
   clearPrivate() { this.resetPrivate(); this.lastProject = ""; this.paint(); }
   refreshPermissions() { this.paint(); }
-  private resetPrivate() { this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
-  view(page: EducationOperationsPage): string { this.page = page; return `<section id="operations-education" class="operations-education" aria-label="${page} 공동 원장">${this.content()}</section>`; }
+  private resetPrivate() { this.preliminary.clear(); this.composingSearch=false;if(this.searchTimer)clearTimeout(this.searchTimer);this.searchTimer=null;this.generation++; this.drafts.clear(); this.selected = {}; this.saving = false; this.notice = ""; this.search = ""; this.focusMemory = null; }
+  private get showingSpring2027(): boolean {
+    if (this.page !== "시간표" || typeof location === "undefined") return false;
+    const params = new URLSearchParams(location.search);
+    return params.get("term") === "2027-1" && params.get("tool") !== "browser";
+  }
+  view(page: EducationOperationsPage): string {
+    this.page = page;
+    const label = this.showingSpring2027 ? "2027년 1학기 예정 시간표" : `${page} 공동 원장`;
+    return `<section id="operations-education" class="operations-education" aria-label="${label}">${this.content()}</section>`;
+  }
   mount(host: HTMLElement, page: EducationOperationsPage) { this.root = host; this.page = page; host.classList.add("operations-education"); this.paint(); }
   private verified(state = this.port.state()): state is OpsViewState & { snapshot: OpsSnapshot } { return state.phase === "ready" && !!state.snapshot; }
   private currentDraft(): Draft | undefined { const key = this.selected[entityForPage(this.page)]; return key ? this.drafts.get(key) : undefined; }
@@ -91,6 +104,21 @@ export class EducationOperationsWorkspace {
       .sort((a, b) => Number(specialProgram(a.data)) - Number(specialProgram(b.data)) || compareEducationPrograms(a,b));
   }
   private content(): string {
+    if (this.page === "예비수강신청") {
+      const access = this.options?.permissions?.();
+      const state = this.port.state();
+      const snapshot = access?.learners.read && access.programs.read && access.enrollments.read && this.verified(state) ? state.snapshot : null;
+      return this.preliminary.view(snapshot, state.message, snapshot ? this.options?.preliminaryLearners?.(snapshot.projectId) ?? null : null);
+    }
+    if (this.showingSpring2027) {
+      const title = `2027-1학기 ${this.room || "전체"} 시간표 (예정)`;
+      const rows = this.room ? spring2027Timetable
+        .filter(row => timetableRooms(row.data.room).includes(this.room))
+        .map(row => ({ ...row, data: { ...row.data, room: this.room } })) : spring2027Timetable;
+      return `<header class="oe-heading"><div><h1>2027학년도 1학기 시간표</h1><p>2026년 12월 14일자 예정 편성 · 공동 원장과 별도</p></div></header>
+        <section class="oe-card"><div class="oe-filters">${timetableControls}</div>
+        ${weeklyTimetable(rows, "", title, this.room)}</section>`;
+    }
     const state = this.port.state(), ready = this.verified(state), draft = this.currentDraft();
     const description = this.page === "교육과정" ? "프로그램을 한 줄씩 확인하고 수정합니다. 이 표와 시간표·수강배정은 같은 공동 저장값을 사용합니다."
       : this.page === "시간표" ? "교육과정의 활성 프로그램 편성과 실제 수강배정을 함께 확인합니다. 편성을 수정하면 교육과정에도 반영됩니다."
@@ -109,7 +137,7 @@ export class EducationOperationsWorkspace {
       <p class="oe-footnote">시간표의 요일·시간은 프로그램 편성입니다. 승인된 학사일정 확인 전 실제 수업 회차를 생성하지 않으며 출석 인정·이수·강사료를 자동 계산하지 않습니다.</p>${["교육과정", "시간표"].includes(this.page) ? `<p class="oe-footnote"><a href="?view=${this.page === "시간표" ? "timetable" : "curriculum"}&amp;tool=browser">기존 강의 서식·브라우저 도구 열기</a> · 별도 브라우저 저장 도구이며 공동 원장으로 자동 이동하지 않습니다.</p>` : ""}`;
   }
   private filters(status = false): string {
-    return `<div class="oe-filters">${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}${status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}${this.page === "시간표" ? '<label>강의실별 공지<select id="oe-room"><option value="">전체 · B4</option><option>강의실 1</option><option>강의실 2</option><option>강의실 3</option></select></label><button type="button" id="oe-print-timetable">시간표 인쇄</button>' : ""}${!status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}</div>`;
+    return `<div class="oe-filters">${["교육과정", "시간표"].includes(this.page) ? `<label>학년도<input id="oe-year" type="number" min="1900" max="2200" value="${escape(this.year)}"></label><label>학기<select id="oe-semester"><option value="">전체</option><option value="1" ${this.semester === "1" ? "selected" : ""}>1학기</option><option value="2" ${this.semester === "2" ? "selected" : ""}>2학기</option></select></label><label>요일<select id="oe-day"><option value="">전체</option>${weekdays.slice(1).map((day, index) => `<option value="${index + 1}" ${this.day === String(index + 1) ? "selected" : ""}>${day}요일</option>`).join("")}</select></label>${status ? `<label>활성 설정<select id="oe-active"><option value="all" ${this.active === "all" ? "selected" : ""}>전체</option><option value="active" ${this.active === "active" ? "selected" : ""}>활성</option><option value="inactive" ${this.active === "inactive" ? "selected" : ""}>비활성 이력</option></select></label>` : ""}` : ""}${status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}${this.page === "시간표" ? timetableControls : ""}${!status ? `<label class="oe-search-filter">목록 검색<input id="oe-search" type="search" value="${escape(this.search)}" placeholder="${["교육과정", "시간표"].includes(this.page) ? "과목명·분야·강사 검색" : "이름·프로그램 검색"}"></label>` : ""}</div>`;
   }
   private programTable(ready: boolean): string {
     const rows = this.selectedPrograms(), all = this.programRows(), snapshot = this.port.state().snapshot;
@@ -265,6 +293,7 @@ export class EducationOperationsWorkspace {
     }
   }
   private bind() {
+    if (this.page === "예비수강신청" && this.root) { this.preliminary.bind(this.root, () => this.paint()); return; }
     const root = this.root!;
     this.enrollmentDraft.bind(root, () => this.paint());
     const room = root.querySelector<HTMLSelectElement>("#oe-room");

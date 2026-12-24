@@ -55,6 +55,8 @@ export type InventoryCatalogCommand = InventoryPurposeCommand | InventoryRevisio
   | { type: "createGroup"; kind: InventoryGroupKind; value: string }
   | { type: "moveCategoryGroup"; level: "hang" | "mok"; value: string; newValue: string }
   | { type: "renameGroup"; kind: InventoryGroupKind; level: InventoryGroupLevel | null; value: string; newValue: string }
+  | { type: "trashItems"; itemIds: string[] }
+  | { type: "restoreItems"; itemIds: string[] }
   | { type: "moveItems"; kind: InventoryGroupKind; value: string; items: { itemId: string; expectedItemRevision: number }[] }
   | (InventoryAuditEvidence & { code?: string; type: "quarterAudit"; itemId: string; year: number; quarter: InventoryQuarter; expectedItemRevision: number; bookQuantity: number; countedQuantity: number; location: string; reason: string })
 );
@@ -86,6 +88,10 @@ export type InventorySnapshot = {
   canMoveCategoryGroup?: true;
   lineCorrections?: true;
   dispatchBatch?: true;
+  shortageAlertExclusions?: string[];
+  shortageAlertTrash?: { itemId: string; expiresAt: string }[];
+  itemTrash?: { itemId: string; expiresAt: string | null }[];
+  canTrashItems?: boolean;
   /** Dated receipt rows and item-level dates for stock without an identifiable receipt. */
   stockExpiries?: InventoryStockExpiry[];
   /** A sparse per-item projection. Missing rows have no purpose or quick-receipt origin. */
@@ -107,6 +113,7 @@ export type InventoryDispatchBatchLine = {
   id: string; itemId: string; expectedItemRevision: number; recipientId: string; quantity: number;
 };
 export type InventoryCommand =
+  | (InventoryRevisionGuard & { type: "setShortageAlert"; excluded: boolean })
   | { type: "saveStockExpiry"; id: string; purchaseId: string | null; lineIndex: number | null; expiresOn: string | null; expectedInventoryRevision: number }
   | { type: "saveItem"; id: string; expectedRevision: number; data: OpsItem; category: string }
   | { type: "receive"; id: string; date: string; vendor: string; documentType: OpsPurchase["documentType"]; evidenceId: string | null; reference: string; notes: string; lines: InventoryReceiveLine[] }
@@ -127,7 +134,7 @@ export type InventoryReceipt = {
   projectId: string;
   actorId: string;
   requestId: string;
-  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection" | "group" | "bulkMove" | "quarterlyAudit" | "reorderIntent" | "dispatchBatch";
+  entity: "item" | "purchase" | "movement" | "recipient" | "label" | "inspection" | "group" | "bulkMove" | "quarterlyAudit" | "reorderIntent" | "dispatchBatch" | "shortageAlert" | "itemTrash";
   id: string;
   revision: number;
   qrToken: string | null;

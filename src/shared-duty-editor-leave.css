@@ -1,0 +1,40 @@
+.shared-duty-calendar-drawer .duty-editor-leave {
+  position: fixed;
+  inset: 0;
+  width: min(24rem, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: clamp(12px, 4vw, 20px);
+  border: 1px solid #bfd7ce;
+  border-radius: 16px;
+  background: #fff;
+  color: #153e36;
+  box-shadow: 0 14px 44px #102b2940;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  text-align: center;
+}
+.duty-editor-leave::backdrop { background: rgb(10 29 28 / 45%); }
+.duty-editor-leave h3 { margin: 0; font: 400 1.4rem/1.3 "Inventory Jua","Entry Sans",sans-serif; }
+.duty-editor-leave p { margin: .4rem 0 0; font-size: .9rem; }
+.duty-editor-leave .duty-editor-leave-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: #09654f;
+  font-weight: 650;
+}
+.duty-editor-leave :is(.duty-editor-leave-issue, [role="alert"]) { color: #93430e; font-weight: 650; }
+.duty-editor-leave .duty-leave-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.duty-editor-leave .duty-leave-actions button { min-height: 48px; padding: 6px 3px; }
+.duty-editor-leave button span { font-size: 1.25em; font-weight: 800; vertical-align: middle; }
+.duty-editor-leave small { display: block; margin-top: .8rem; font-size: .81rem; color: #476258; }
+@media (max-width: 23rem) {
+  .duty-editor-leave .duty-leave-actions { grid-template-columns: minmax(0,1fr); }
+}

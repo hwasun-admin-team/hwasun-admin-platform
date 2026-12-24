@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { calendarCooperationInboxRequested, calendarSharedInboxRequested, parseCalendarSidebarLayout } from "../src/shared-duty-calendar-sidebar";
 
 it("restores only recognized sidebar preferences and fills missing cards", () => {
-  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["cooperation", "shared", "memo", "recurring"], hidden: [] });
+  expect(parseCalendarSidebarLayout(null)).toEqual({ order: ["memo", "cooperation", "shared", "recurring"], hidden: [] });
   expect(parseCalendarSidebarLayout("not-json")).toEqual(parseCalendarSidebarLayout(null));
   expect(parseCalendarSidebarLayout(JSON.stringify({
     version: 1, order: ["recurring", "recurring", "unrecognized"], hidden: ["memo", "memo", { private: "ignore" }],
@@ -12,6 +12,11 @@ it("restores only recognized sidebar preferences and fills missing cards", () =>
   }));
   expect(oldPreferences.order).toEqual(["cooperation", "shared", "recurring", "memo"]);
   expect(oldPreferences.hidden).toEqual(["shared"]);
+});
+
+it("retains the saved sticker position and hidden cards when defaults change", () => {
+  const saved = { order: ["cooperation", "shared", "memo", "recurring"], hidden: ["shared"] };
+  expect(parseCalendarSidebarLayout(JSON.stringify({ version: 2, ...saved }))).toEqual(saved);
 });
 
 it("only hides the cooperation panel when explicitly chosen in current settings", () => {

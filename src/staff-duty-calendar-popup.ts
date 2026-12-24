@@ -60,7 +60,7 @@ export class DutyCalendarPopup {
       <div class="dc-popup-body"><div data-popup-details></div>
       <label class="dc-popup-check"><input type="checkbox" data-popup-complete><span>이 회차 완료</span></label><p data-popup-check-note></p>
       <section data-popup-tip-section><h3 data-popup-tips-heading>업무 팁</h3><div data-popup-tips></div>
-      <button type="button" data-popup-toggle-tip aria-controls="dc-popup-composer" aria-expanded="false">한 줄 팁 남기기 (선택)</button>
+      <button type="button" data-popup-toggle-tip data-disclosure aria-controls="dc-popup-composer" aria-expanded="false">한 줄 팁 남기기 (선택)</button>
       <div data-popup-compose id="dc-popup-composer" hidden><label for="dc-popup-tip">내 업무 팁</label><textarea id="dc-popup-tip" data-popup-tip rows="2" maxlength="${DUTY_TIP_MAX_LENGTH}" placeholder="다음에 이 업무를 할 때 참고할 내용을 남기세요."></textarea>
       <div class="dc-popup-tip-actions"><button type="button" data-popup-save-tip>업무 팁에 저장</button><button type="button" data-popup-delete-tip>내 팁 삭제</button></div></div></section>
       <p data-popup-message role="status" aria-live="polite"></p><button type="button" data-popup-dates>작업일 변경</button></div>`;
@@ -83,7 +83,7 @@ export class DutyCalendarPopup {
       this.editingTip = !this.editingTip;
       toggleTip.setAttribute("aria-expanded", String(this.editingTip));
       dialog.querySelector<HTMLElement>("[data-popup-compose]")!.hidden = !this.editingTip;
-      toggleTip.textContent = this.editingTip ? "팁 작성 접기" : this.tipBase ? "내 팁 수정" : "한 줄 팁 남기기 (선택)";
+      toggleTip.textContent = this.editingTip ? "팁 작성" : this.tipBase ? "내 팁 수정" : "한 줄 팁 남기기 (선택)";
       if (this.editingTip) tip.focus();
     };
     tip.oninput = () => {
@@ -162,7 +162,7 @@ export class DutyCalendarPopup {
     toggleTip.disabled = false;
     toggleTip.hidden = !writable;
     toggleTip.setAttribute("aria-expanded", String(this.editingTip));
-    toggleTip.textContent = this.editingTip ? "팁 작성 접기" : own ? "내 팁 수정" : "한 줄 팁 남기기 (선택)";
+    toggleTip.textContent = this.editingTip ? "팁 작성" : own ? "내 팁 수정" : "한 줄 팁 남기기 (선택)";
     field("compose").hidden = !writable || !this.editingTip;
     editor.disabled = blocked;
     field<HTMLButtonElement>("save-tip").disabled = blocked || !editor.value.trim() || editor.value.trim() === this.tipBase;

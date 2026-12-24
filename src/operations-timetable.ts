@@ -46,30 +46,47 @@ function programCard(entry: WeeklyTimetableEntry, roomOnly = false): string {
 }
 
 /** Projects the existing program IDs and their saved times into the original five-period form. */
-export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표", selectedRoom = ""): string {
+export function weeklyTimetable(entries: WeeklyTimetableEntry[], selectedDay = "", title = "전체 시간표", selectedRoom = "", preliminary = false, rankControl?: (entry: WeeklyTimetableEntry) => string): string {
   const prepared = entries.map(entry => ({ entry, rooms: timetableRooms(entry.data.room) }));
   const rooms = selectedRoom ? [selectedRoom] : ["강의실 1", "강의실 2", "강의실 3"];
 
   const weekdays = selectedDay ? [Number(selectedDay)] : [1, 2, 3, 4, 5];
   const columns = weekdays.length * rooms.length;
-  const body = periods.map((period, periodIndex) => {
-    const lunch = periodIndex === 2 ? `<tr class="oe-weekly-lunch"><th scope="row">점심시간</th><td colspan="${columns}">점 심 시 간</td></tr>` : "";
+  const displayPeriods = preliminary
+    ? [{ label: "오전", start: periods[0].start, end: periods[1].end },
+      { label: "오후", start: periods[2].start, end: periods[3].end }]
+    : periods;
+  const lunchIndex = preliminary ? 1 : 2;
+  const matchingEntries = (day: number, room: string, period: typeof periods[number]) =>
+    prepared.filter(row => row.entry.data.weekday === day && row.rooms.includes(room) && overlaps(row.entry.data, period));
+  const body = displayPeriods.map((period, periodIndex) => {
+    const instructorRow = preliminary && rankControl ? `<tr class="oe-preliminary-instructor"><th scope="row">강사명</th>${weekdays.map(day =>
+      rooms.map((room, index) => `<td class="oe-weekly-room-${index + 1}">${matchingEntries(day, room, period)
+        .map(({ entry }) => `<div>${escape(entry.data.instructorName)}</div>`).join("")}</td>`).join("")).join("")}</tr>` : "";
+    const rankRow = preliminary && rankControl ? `<tr class="oe-preliminary-rank"><th scope="row">희망순위</th>${weekdays.map(day =>
+      rooms.map((room, index) => `<td class="oe-weekly-room-${index + 1}">${matchingEntries(day, room, period).map(({ entry }) => rankControl(entry)).join("")}</td>`).join("")).join("")}</tr>` : "";
+    const lunch = periodIndex === lunchIndex ? `<tr class="oe-weekly-lunch"><th scope="row">점심시간</th><td colspan="${columns}">점 심 시 간</td></tr>` : "";
     return `${lunch}<tr><th scope="row" class="oe-weekly-period">${period.label}<span>${period.start}<br>~${period.end}</span></th>${weekdays.map(day => rooms.map((room, roomIndex) => {
-      const matching = prepared.filter(row => row.entry.data.weekday === day && row.rooms.includes(room) && overlaps(row.entry.data, period));
-      return `<td class="oe-weekly-room-${room.match(/[123]/)?.[0] || roomIndex % 3 + 1}" data-weekly-day="${day}" data-weekly-room="${escape(room)}" data-weekly-period="${periodIndex + 1}">${matching.map(row => programCard(row.entry, !!selectedRoom)).join("") || '<span class="oe-weekly-empty">—</span>'}</td>`;
-    }).join("")).join("")}</tr>`;
+      const matching = matchingEntries(day, room, period);
+      return `<td class="oe-weekly-room-${room.match(/[123]/)?.[0] || roomIndex % 3 + 1}" data-weekly-day="${day}" data-weekly-room="${escape(room)}" data-weekly-period="${periodIndex + 1}">${matching.map(row => programCard(row.entry, !!selectedRoom)).join("") || (preliminary ? "" : '<span class="oe-weekly-empty">—</span>')}</td>`;
+    }).join("")).join("")}</tr>${instructorRow}${rankRow}`;
   }).join("");
   const outside = prepared.filter(row => row.rooms.some(room => !rooms.includes(room))
     || row.entry.data.startTime < periods[0].start
     || row.entry.data.endTime > periods[periods.length - 1].end
     || !periods.some(period => overlaps(row.entry.data, period)));
+  const unplaced = preliminary ? prepared.filter(({ entry, rooms: entryRooms }) =>
+    !weekdays.includes(entry.data.weekday) || !entryRooms.some(room => rooms.includes(room)) ||
+    !displayPeriods.some(period => overlaps(entry.data, period))) : [];
+  const titleMarkup = rankControl ? escape(title).replace("예비", '<span class="preliminary-title-accent">예비</span>') : escape(title);
   return `<div class="oe-weekly-scroll${selectedRoom ? " oe-room-timetable" : ""}" style="--oe-weekly-columns:${columns}" role="region" aria-label="${selectedDay ? days[Number(selectedDay) - 1] + '요일 강의실별 시간표' : '월요일부터 금요일까지 강의실별 시간표'}" tabindex="0">
-    <div class="oe-weekly-print-title" aria-hidden="true">${escape(title)}</div>
-    <table class="oe-weekly-table"><caption>${escape(title)}</caption>
+    <div class="oe-weekly-print-title" aria-hidden="true">${titleMarkup}</div>
+    <table class="oe-weekly-table"><caption>${titleMarkup}</caption>
       <thead><tr><th scope="col" ${selectedRoom ? "" : 'rowspan="2"'} class="oe-weekly-period">교시<br>(시간)</th>${weekdays.map(day => `<th scope="col" colspan="${rooms.length}">${days[day - 1]}요일</th>`).join("")}</tr>
         ${selectedRoom ? "" : `<tr>${weekdays.map(() => rooms.map((room, index) => `<th scope="col" class="oe-weekly-room-${index % 3 + 1}">${escape(room)}</th>`).join("")).join("")}</tr>`}</thead>
       <tbody>${body}</tbody>
     </table>
-  </div>${!entries.length ? '<p class="oe-empty">조건에 맞는 활성 프로그램이 없습니다.</p>' : ""}
-  ${outside.length ? `<p class="oe-footnote">교시·강의실 범위 밖의 편성 ${outside.length}개는 아래 과목별 목록에서 확인할 수 있습니다.</p>` : ""}`;
+  </div>${!preliminary && !entries.length ? '<p class="oe-empty">조건에 맞는 활성 프로그램이 없습니다.</p>' : ""}
+  ${unplaced.length ? `<p class="oe-footnote">편성 위치 미확인 · ${unplaced.map(({ entry }) => escape(educationProgramTitle(entry.data.title))).join(" · ")}</p>` : ""}
+  ${!preliminary && outside.length ? `<p class="oe-footnote">교시·강의실 범위 밖의 편성 ${outside.length}개는 아래 과목별 목록에서 확인할 수 있습니다.</p>` : ""}`;
 }

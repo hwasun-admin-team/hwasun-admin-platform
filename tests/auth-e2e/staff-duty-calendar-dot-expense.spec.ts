@@ -25,7 +25,7 @@ test("calendar lists distinct DOT expense pairs including undated work and shows
     dotKey: subtask.key, dotTitle: subtask.title, occurrenceOn: null, startOn: date, dueOn: date,
     requesterId: ids.staff, requesterName: staffName, assigneeId: ids.staff, assigneeName: staffName,
     note: "", response: "", done: false, revision: 1, canManage: true, canWork: true,
-    metadata: emptyDutyMetadata, expense: scheduledExpense, files: [], sharedFiles: [],
+    metadata: emptyDutyMetadata, expense: { ...scheduledExpense, amount: 0 }, files: [], sharedFiles: [],
   };
   await scenario(page, "staff", [work], {
     calendarOverrides: new Map([[activeId, {
@@ -44,7 +44,8 @@ test("calendar lists distinct DOT expense pairs including undated work and shows
   await expect(badge).toHaveText("지출O");
   await expect(badge).toBeVisible();
   const dot = page.locator(`.shared-duty-calendar-swatch[data-inbox-identity="dot:${dotId}"]`);
-  await expect(dot).toHaveAccessibleDescription(/점 업무 지출 교육청·카드/);
+  await expect(dot).toHaveAccessibleDescription(/점 업무 지출 교육청·카드 · 0원/);
+  await expect(ribbon).not.toHaveAccessibleDescription(/0원/);
   await expect(dot).not.toHaveAccessibleDescription(/지자체/);
   await expect(dot).toBeVisible();
   await ribbon.hover();
@@ -58,7 +59,7 @@ test("calendar lists distinct DOT expense pairs including undated work and shows
   const agenda = page.locator(".shared-duty-calendar-agenda");
   await expect(agenda.locator(`[data-agenda-task="${activeId}"]`)).toContainText("교육청·카드, 지자체·계좌이체");
   const planned = agenda.locator(`[data-agenda-task="${dotId}"]`);
-  await expect(planned).toContainText("교육청·카드");
+  await expect(planned).toContainText("교육청·카드 · 0원");
   await expect(planned).not.toContainText("지자체");
   await expect(dot).toBeVisible();
   await expect(dot).toHaveAccessibleDescription(/점 업무 지출 교육청·카드/);

@@ -9,6 +9,53 @@ import { call, names, seedMap, seedOriginal } from "./staff-workflow-map-fixture
 import { scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
+test("stage shortcuts focus a compact summary and independently opened stages keep their edits in order", async ({page}) => {
+  await page.setViewportSize({width:320,height:740});
+  await scenario(page, "staff", []);
+  await page.getByRole("button", {name:"이 날짜에 업무 등록", exact:true}).click();
+  const drawer = page.getByRole("dialog", {name:"새 업무", exact:true});
+  await enterSetting(drawer, "stages");
+  await drawer.getByRole("button", {name:"새로 설계"}).click();
+  const steps = drawer.getByRole("region", {name:"진행 순서"});
+  const route = steps.getByRole("group", {name:"단계별 점 업무 바로가기"});
+  await expect(steps.getByRole("button", {name:/단계 펼치기/})).toHaveCount(3);
+  await route.getByRole("button", {name:/2\. 진행/}).press("Enter");
+  const second = steps.getByRole("button", {name:/^2단계 펼치기/});
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute("aria-expanded", "false");
+  await expect(second).toContainText("필수");
+  await expect(second).toContainText("자료·요청 0건");
+  await expect(steps.getByRole("button", {name:/받은 자료 찾기/})).toHaveCount(0);
+  await second.press("Space");
+  await expect(steps.getByRole("button", {name:"2단계 받은 자료 찾기"})).toBeVisible();
+  await steps.getByRole("button", {name:"단계 추가", exact:true}).click();
+  const lastTitle = steps.getByRole("textbox", {name:"단계 4", exact:true});
+  await expect(lastTitle).toBeFocused();
+  await steps.getByRole("button", {name:/^4단계 접기/}).click();
+  const added = steps.getByRole("button", {name:/^4단계 펼치기/});
+  await expect(added).toContainText("입력 확인");
+  await expect(drawer.getByRole("button", {name:"적용", exact:true})).toBeDisabled();
+  await added.click();
+  const title = "정산 자료 확인 및 지출내역 대조와 최종 보고서 정리";
+  await lastTitle.fill(title);
+  await steps.getByLabel("단계 기준").selectOption("conditional");
+  await steps.getByRole("button", {name:"4단계 위로 이동"}).click();
+  const moved = steps.getByRole("button", {name:/^3단계 접기/});
+  await expect(moved).toContainText(title);
+  await moved.press("Enter");
+  await expect(steps.getByRole("button", {name:/^3단계 펼치기/})).toContainText("조건부");
+  await expect(steps.getByRole("button", {name:/^2단계 접기/})).toBeVisible();
+  expect(await drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await applySetting(drawer);
+  await enterSetting(drawer, "stages");
+  await expect(steps.getByRole("button", {name:/단계 펼치기/})).toHaveCount(4);
+  await steps.getByRole("button", {name:/^3단계 펼치기/}).click();
+  await expect(steps.getByRole("textbox", {name:"단계 3", exact:true})).toHaveValue(title);
+  await steps.getByRole("button", {name:title + " 제외"}).click();
+  await expect(steps.getByRole("button", {name:/^3단계 펼치기 · 결과/})).toBeFocused();
+  await expect(route.getByRole("button", {name:/^3\. 결과/})).toHaveAttribute("aria-current","step");
+});
+
 test("reuse a completed case, link only selected originals, and move a DOT without changing the source", async ({page}) => {
   test.setTimeout(120_000);
   try {
@@ -55,8 +102,13 @@ test("reuse a completed case, link only selected originals, and move a DOT witho
     }
     const route = drawer.getByRole("group", {name:"단계별 점 업무 바로가기"});
     await route.getByRole("button", {name:/1\. 준비/}).press("Enter");
-    await expect(drawer.locator('[data-workflow-stage-plan="prepare"] > summary')).toBeFocused();
+    const summary = drawer.getByRole("button", {name:/^1단계 펼치기/});
+    await expect(summary).toBeFocused();
+    await expect(summary).toContainText("점 업무 1개");
+    await summary.press("Enter");
+    await drawer.locator('[data-workflow-stage-plan="prepare"] > summary').click();
     await drawer.getByLabel("1단계 " + names.dot + " 연결 단계").selectOption("run");
+    await expect(drawer.locator('[data-workflow-stage-plan="run"] > summary')).toBeFocused();
     await expect(route.getByRole("button", {name:/2\. 진행/})).toContainText("점 업무 1개");
     await drawer.getByRole("button", {name:"2단계 위로 이동"}).click();
     await drawer.getByRole("button", {name:"1단계 이름 수정"}).click();

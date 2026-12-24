@@ -9,7 +9,30 @@ async function backdrop(page: Page, drawer: Locator) {
   await page.mouse.click(box!.x - 6, box!.y + 45);
 }
 
+async function expectEditorPrompt(prompt: Locator) {
+  await expect(prompt.getByRole("heading", {name:"저장하고 닫을까요?", exact:true})).toBeFocused();
+  await expect(prompt.getByRole("button")).toHaveText(["○ 저장하고 닫기", "× 저장 없이 닫기"]);
+  await prompt.page().screenshot({path:test.info().outputPath("leave-confirmation.png")});
+  const placement = await prompt.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return {
+      modal: el.matches(":modal"),
+      horizontalOffset: Math.abs(r.left + r.width / 2 - innerWidth / 2),
+      verticalOffset: Math.abs(r.top + r.height / 2 - innerHeight / 2),
+      coversEditor: el.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)),
+      backdrop: getComputedStyle(el,"::backdrop").backgroundColor,
+      overflow: el.scrollWidth - el.clientWidth,
+    };
+  });
+  expect(placement).toMatchObject({modal:true,coversEditor:true});
+  expect(placement.horizontalOffset).toBeLessThanOrEqual(1);
+  expect(placement.verticalOffset).toBeLessThanOrEqual(1);
+  expect(placement.overflow).toBeLessThanOrEqual(1);
+  expect(placement.backdrop).not.toBe("rgba(0, 0, 0, 0)");
+}
+
 test("registration keeps clean backdrop inert, preserves changed fields, and saves only on explicit choice", async ({ page }) => {
+  await page.setViewportSize({width:1149,height:909});
   await scenario(page, "staff", []);
   const writes: string[] = [];
   await page.route("**/rest/v1/rpc/portal_staff_duty_command_v1", async route => {
@@ -37,16 +60,82 @@ test("registration keeps clean backdrop inert, preserves changed fields, and sav
   const pageExitBlocked = await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
   expect(pageExitBlocked).toBe(true);
   await backdrop(page, drawer);
-  await expect(confirm.getByRole("button", { name: "계속 작성" })).toBeFocused();
-  await confirm.getByRole("button", { name: "계속 작성" }).click();
+  await expectEditorPrompt(confirm);
+  await expect(confirm).toContainText("합성 요청 초안");
+  await page.keyboard.press("Tab");
+  await expect(confirm.getByRole("button", {name:"저장하고 닫기",exact:true})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(confirm.getByRole("button", {name:"저장 없이 닫기",exact:true})).toBeFocused();
+  await page.mouse.click(1100, 220);
+  await expect(confirm).toHaveCount(0);
   await expect(name).toHaveValue("합성 요청 초안");
   await enterSetting(drawer, "notes");
   await drawer.getByLabel("업무 메모").fill("합성 메모");
   await backdrop(page, drawer);
   expect(writes).toEqual([]);
+  await expect(confirm).toContainText("‘메모·첨부’에서 먼저 적용해 주세요.");
+  await expect(confirm.getByRole("button", { name: "저장하고 닫기" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(drawer.getByLabel("업무 메모")).toHaveValue("합성 메모");
+  await drawer.getByRole("button", { name: "초안 적용", exact: true }).click();
+  await backdrop(page, drawer);
   await confirm.getByRole("button", { name: "저장하고 닫기" }).click();
   await expect(drawer).toHaveCount(0);
   expect(writes).toEqual(["합성 요청 초안"]);
+});
+
+test("a missing duty title explains how to resume and preserves the applied memo on a narrow screen", async ({ page }) => {
+  await scenario(page, "staff", []);
+  await page.getByRole("button", { name: "이 날짜에 업무 등록", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "새 업무", exact: true });
+  const name = drawer.getByRole("textbox", { name: "업무 명", exact: true });
+  await enterSetting(drawer, "notes");
+  await drawer.getByLabel("업무 메모").fill("업무명은 나중에");
+  await drawer.getByRole("button", { name: "초안 적용", exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 510 });
+  const close = drawer.getByRole("button", { name: "닫기", exact: true });
+  await close.click();
+  const prompt = drawer.getByRole("alertdialog", { name: "작성 중인 변경" });
+  await expect(prompt).toContainText("업무명을 입력해 주세요.");
+  await expect(prompt.getByRole("button", { name: "저장하고 닫기" })).toBeDisabled();
+  expect(await prompt.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expectEditorPrompt(prompt);
+  await page.keyboard.press("Escape");
+  await expect(name).toBeFocused();
+  await name.fill("길게 작성한 업무명".repeat(10));
+  await enterSetting(drawer, "notes");
+  await expect(drawer.getByLabel("업무 메모")).toHaveValue("업무명은 나중에");
+  await drawer.getByRole("button", { name: "뒤로가기", exact: true }).click();
+  await close.click();
+  await expect(prompt.getByRole("button", { name: "저장하고 닫기" })).toBeEnabled();
+  await expectEditorPrompt(prompt);
+  expect(await prompt.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await prompt.getByRole("button", { name: "저장 없이 닫기" }).click();
+  await expect(drawer).toHaveCount(0);
+});
+
+test.describe("editor dismissal with touch", () => {
+  test.use({hasTouch:true,viewport:{width:320,height:568}});
+  test("touching outside returns to the draft, X discards even when save is unavailable", async ({page}) => {
+    const {commands} = await scenario(page, "staff", []);
+    await page.getByRole("button", { name:"이 날짜에 업무 등록", exact:true }).tap();
+    const editor = page.getByRole("dialog", { name:"새 업무", exact:true });
+    const close = editor.getByRole("button", {name:"닫기",exact:true});
+    await enterSetting(editor, "notes");
+    const memo = editor.getByLabel("업무 메모");
+    await memo.fill("작성 중인 임시 메모");
+    await close.tap();
+    const prompt = editor.getByRole("alertdialog", {name:"작성 중인 변경"});
+    await expectEditorPrompt(prompt);
+    await page.touchscreen.tap(165, 50);
+    await expect(prompt).toHaveCount(0);
+    await expect(memo).toHaveValue("작성 중인 임시 메모");
+    await close.tap();
+    await expect(prompt.getByRole("button", {name:"저장하고 닫기"})).toBeDisabled();
+    await prompt.getByRole("button", {name:"저장 없이 닫기"}).tap();
+    await expect(editor).toHaveCount(0);
+    expect(commands).toEqual([]);
+  });
 });
 
 test("editing a period from the detail drawer preserves the selection through failure and retries once", async ({ page }) => {

@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { staffDutyView } from "../../src/staff-duty-access";
+import { dutyStorageKey } from "../../src/staff-duty-storage";
 import { defaultSharedDutyCalendar, type SharedDuty, type SharedDutyCommand } from "../../src/shared-staff-duty-api";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { openCalendarRecord, scenario } from "./staff-workflow-fixture";
+import { openCalendarRecord, openCalendarTool, scenario } from "./staff-workflow-fixture";
 
 const clickedDate = "2026-12-02";
 const secondDate = "2026-12-04";
@@ -13,12 +14,12 @@ const originalTitle = "합성 이전 닷 업무의 옛 이름";
 const agendaRecord = (page: Page) => page.locator(".shared-duty-calendar-agenda")
   .getByRole("button", { name: "업무 상세 보기 · " + title, exact: true });
 
-async function openLegacyDot(page: Page, deleteBehavior: "ordinary" | "protected" | "collaboration", checkAvailable = true) {
+async function openLegacyDot(page: Page, deleteBehavior: "ordinary" | "protected" | "collaboration", checkAvailable = true, bar = false) {
   const task: SharedDuty = {
     id: taskId, title, assigneeId: ids.staff, assigneeName: "합성 담당자", assignedByName: "합성 담당자",
     assignedAt: "2026-11-30T02:00:00Z", completedAt: null, completedByName: null, dueOn: secondDate,
     visibility: "private", structure: null, revision: 2,
-    calendar: { ...defaultSharedDutyCalendar, startOn: clickedDate, importance: "low" },
+    calendar: { ...defaultSharedDutyCalendar, startOn: clickedDate, importance: bar ? "high" : "low" },
   };
   let deleted = false;
   const commands: SharedDutyCommand[] = [];
@@ -87,10 +88,48 @@ async function openLegacyDot(page: Page, deleteBehavior: "ordinary" | "protected
 const deleteCommand = { op: "delete", id: taskId, childIndex: null, expectedRevision: 2 };
 const hideLabel = "이 날짜에서만 숨기기";
 
+for (const shape of ["bar", "dot"] as const) test(`removing a legacy ${shape} from favorites cannot delete its calendar record`, async ({ page }) => {
+  await page.setViewportSize({ width: 1149, height: 909 });
+  const checked: string[] = [];
+  page.on("request", request => { if (request.url().includes("portal_staff_duty_delete_check_v1")) checked.push(request.url()); });
+  const { commands } = await openLegacyDot(page, shape === "bar" ? "ordinary" : "protected", true, shape === "bar");
+  const rail = page.getByRole("complementary", { name: "자주 쓰는 업무", exact: true });
+  const item = rail.locator(`.shared-calendar-quick-item[data-shape="${shape}"]`).filter({ hasText: title });
+  const bin = rail.getByRole("button", { name: "자주 쓰는 업무 임시 휴지통" });
+  await expect(item).toBeVisible();
+  if (shape === "bar") await item.dragTo(bin);
+  else {
+    // A DOT already hidden by the previous version must have the same removal controls.
+    const key = dutyStorageKey({ userId: ids.staff, projectId: ids.project }) + ":calendar-isolated-history";
+    await page.evaluate(({ key, taskId }) => localStorage.setItem(key, JSON.stringify(["task:" + taskId])), { key, taskId });
+    await page.reload();
+  }
+  await expect(bin).toHaveAttribute("title", /1건$/);
+  await bin.click();
+  const remove = rail.getByRole("button", { name: "목록 삭제 · " + title, exact: true });
+  await remove.press("Enter");
+  await expect(bin).toBeFocused();
+  await expect(bin).toHaveAttribute("title", /0건$/);
+  await expect(rail.getByRole("status").filter({ hasText: "캘린더 원본" })).toBeVisible();
+  await expect(agendaRecord(page)).toBeVisible();
+  await rail.getByRole("button", { name: "실행 취소", exact: true }).click();
+  await expect(rail.getByRole("button", { name: "복원 · " + title })).toBeVisible();
+  await remove.click();
+  await expect(page.getByRole("dialog").filter({ hasText: title })).toHaveCount(0);
+  await page.reload();
+  await expect(bin).toHaveAttribute("title", /0건$/);
+  await expect(item).toHaveCount(0);
+  await expect(agendaRecord(page)).toBeVisible();
+  await page.locator(`[data-shared-calendar-date="${secondDate}"]`).click();
+  await expect(agendaRecord(page)).toBeVisible();
+  expect(checked).toEqual([]);
+  expect(commands).toEqual([]);
+});
+
 test("a protected legacy DOT only leaves the clicked date after an explicit hide", async ({ page }) => {
   const { commands } = await openLegacyDot(page, "protected");
   const drawer = await openCalendarRecord(page, title);
-  await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+  await drawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
   await expect(drawer.getByRole("alert")).toContainText(/연결 기록.*업무 전체를 삭제할 수 없습니다/);
   expect(commands).toEqual([deleteCommand]);
@@ -108,11 +147,11 @@ test("a protected legacy DOT only leaves the clicked date after an explicit hide
   await page.getByRole("button", { name: "목록·완료 체크", exact: true }).click();
   await page.locator(`[data-duty-list-record="${taskId}"]`).click();
   await expect(drawer).toBeVisible();
-  await drawer.getByText("변경 이력", { exact: true }).click();
+  await openCalendarTool(drawer, "변경 이력");
   await expect(drawer.getByText(originalTitle + " → " + title, { exact: true })).toBeVisible();
   expect(commands).toHaveLength(2);
 
-  await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+  await drawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
   await expect(drawer.getByRole("alert")).toContainText(/연결 기록.*업무 전체를 삭제할 수 없습니다/);
   await expect(drawer.getByRole("button", { name: hideLabel, exact: true })).toHaveCount(0);
@@ -123,7 +162,8 @@ test("a protected legacy DOT only leaves the clicked date after an explicit hide
 test("an unlinked legacy DOT can still move to the trash", async ({ page }) => {
   const { commands } = await openLegacyDot(page, "ordinary");
   const drawer = await openCalendarRecord(page, title);
-  await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+  await drawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
+  await expect(drawer.locator(".duty-delete-scope")).toContainText("모든 날짜에서 이 업무가 사라집니다.");
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(agendaRecord(page)).toHaveCount(0);
@@ -174,7 +214,7 @@ test("the calendar menu requires explicit collaboration confirmation and retries
 test("an older server's delete-time collaboration guard still requires an explicit second confirmation", async ({ page }) => {
   const { commands, requestIds } = await openLegacyDot(page, "collaboration", false);
   const drawer = await openCalendarRecord(page, title);
-  await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+  await drawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
   await drawer.getByRole("button", { name: "휴지통으로 이동", exact: true }).click();
   const confirm = drawer.getByRole("button", { name: "협조 연결 해제 후 삭제", exact: true });
   await expect(confirm).toBeVisible();

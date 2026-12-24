@@ -28,13 +28,38 @@
 .shared-calendar-inbox-reminders button { min-height: 44px; }
 .shared-duty-calendar button[data-inbox-reminder] { text-decoration: underline; text-decoration-color: #76509b; text-underline-offset: .2em; text-decoration-thickness: 2px; }
 @keyframes calendar-inbox-locate {
-  from { box-shadow: 0 0 0 0 #215f78; }
-  to { box-shadow: 0 0 0 5px transparent; }
+  from { box-shadow: 0 0 0 2px #f8bc75; }
+  to { box-shadow: 0 0 0 6px transparent; }
 }
 .shared-duty-calendar button[data-inbox-highlight] {
-  outline: 2px solid #215f78; outline-offset: -2px; background-color: #e2f2f6;
+  outline: 3px solid #e66a09 !important; outline-offset: -2px; background-color: #fff1db;
   animation: calendar-inbox-locate .75s ease-out 1;
 }
+.shared-duty-calendar .shared-duty-calendar-days button[data-inbox-highlight]:not(.shared-duty-calendar-preview) {
+  outline-offset: 2px;
+}
+.calendar-request-bubble {
+  position: fixed; z-index: 1100; width: min(19rem, calc(100vw - 20px)); padding: .85rem .95rem .75rem;
+  box-sizing: border-box; color: #263649; background: #fffaf2; border: 1px solid #e89942;
+  border-radius: .8rem; box-shadow: 0 6px 24px #45220026; line-height: 1.5;
+  font-size: .9rem; overflow-wrap: anywhere; text-align: left;
+}
+.calendar-request-bubble::before {
+  content: ""; position: absolute; width: 12px; height: 12px; top: -7px; left: var(--pointer);
+  transform: translateX(-50%) rotate(45deg); background: inherit; border: solid #e89942; border-width: 1px 0 0 1px;
+}
+.calendar-request-bubble[data-above="true"]::before { top: auto; bottom: -7px; border-width: 0 1px 1px 0; }
+.calendar-request-bubble strong, .calendar-request-bubble p {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.calendar-request-bubble strong { padding-right: 1.8rem; color: #85400b; }
+.calendar-request-bubble p { margin: .4rem 0 .65rem; -webkit-line-clamp: 3; white-space: pre-line; }
+.calendar-request-bubble button { width: auto; min-height: 36px; border: none; font: inherit; cursor: pointer; border-radius: .45rem; }
+.calendar-request-bubble .calendar-request-go { background: #994509; color: white; font-weight: 650; padding: .38rem .8rem; }
+.calendar-request-bubble .calendar-request-close { position: absolute; top: .2rem; right: .2rem; color: #733b11; background: transparent; width: 36px; font-size: 1.35rem; }
+.calendar-request-bubble button:hover { filter: brightness(.9); }
+.calendar-request-bubble button:focus-visible { outline: 3px solid #156394; outline-offset: 2px; }
+@media print { .calendar-request-bubble { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .shared-duty-calendar button[data-inbox-highlight] { animation: none; }
 }

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { WorkflowFlowCommand, WorkflowHandoff } from "../../src/staff-workflow-flow";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { activeId, managerName, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, managerName, openArchiveInbox, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const original = { ...seedCase(false), dueOn: seoulToday(), steps: [
   { ...seedStep, key:"prep", title:"합성 준비" }, seedStep,
@@ -45,6 +45,7 @@ async function setup(page:Page, rows:WorkflowHandoff[]) {
     return route.fulfill({json:{links:[], recipients:args.p_case_id ? [next] : [],
       handoffs:rows.filter(row => args.p_case_id ? row.caseId === args.p_case_id : row.recipientId === actor)}});
   }});
+  await openArchiveInbox(page);
   return { ...data, writes };
 }
 
@@ -110,7 +111,6 @@ test("explains how to receive a stage and rechecks accepted records before forwa
   const records:WorkflowHandoff[] = [];
   const {writes} = await setup(page, records);
   const panel = inbox(page);
-  await panel.getByRole("button", {name:"받은 업무 인계"}).click();
   await expect(panel).toContainText("받은 인계가 없습니다.");
   await expect(panel.getByRole("button", {name:/인계 보내기|다음 담당자에게/})).toHaveCount(0);
   records.push({...sent, state:"accepted", respondedAt:recordedAt});

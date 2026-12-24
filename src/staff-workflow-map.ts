@@ -147,7 +147,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
       if (!nodes.has(id)) add({ ...base, id, kind: item?.childKind ?? (interval?.shape === "dot" || !interval && task.calendar?.importance === "low" ? "dot" : "band"),
         done: !!done, startOn: plan.startOn, dueOn: plan.dueOn, scheduled: false });
       if (index !== null) edge("dot", dutyKey(task.id), id);
-      const explicitOnly = index === null && items.some(check => !check.schedule);
+      const explicitOnly = index === null && items.some(check => !check.schedule && check.childKind !== "dot");
       for (const occurrence of dutyCalendarOccurrences(task, index ?? undefined, options, completedOn, explicitOnly)) {
         const date = occurrence.occurrenceOn ?? occurrence.through;
         if (date < options.start || date > options.end || !plan.recurring && !occurrence.occurrenceOn) continue;

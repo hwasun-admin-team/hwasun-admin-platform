@@ -6,7 +6,7 @@ import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { downloadedBytes, pdfFormFixture } from "../document-support/files";
 import { db } from "../staff-workflow-db-fixture";
 import { seedMap } from "./staff-workflow-map-fixture";
-import { scenario } from "./staff-workflow-fixture";
+import { openCalendarTool, scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 import { applySetting, editorSection, enterSetting } from "./staff-duty-editor-helper";
 
@@ -17,7 +17,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     for (const m of ["20261204025721_staff_workflow_map_defaults","20261204025747_staff_workflow_map_reference_files",
       "20261204030731_staff_workflow_map_source_procedure","20261207092100_staff_duty_create_link","20261207092200_staff_duty_add_reference_files",
       "20261207110000_staff_duty_reopen","20261207111000_staff_duty_metadata","20261207111900_staff_duty_original_attachments",
-      "20261210103300_staff_duty_band_scope"]) {
+      "20261210103300_staff_duty_band_scope","20261218030625_staff_duty_calendar_priority"]) {
       await db.exec(await readFile("supabase/migrations/"+m+".sql","utf8"));
     }
     await scenario(page,"staff",[]);
@@ -76,7 +76,7 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     for (const width of [360,390,768,1109]) {
       await page.setViewportSize({width,height:width > 500 ? 900 : 820});
       await expect(editor.locator("[data-editor-row]")).toHaveText([
-        /일정·반복/,/담당·협조·공유/,/이전 업무·단계 설계/,/지출·예산/,/분류·주관 팀·색상/,/메모·첨부/]);
+        /분류·주관 팀·색상/,/일정·반복/,/진행 단계·점 업무·체크/,/담당·협조·공유/,/지출·예산/,/메모·첨부/]);
       expect(await editor.evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
       const rows = editor.locator(".duty-editor-rows");
       expect(await rows.evaluate(el => el.getBoundingClientRect().width /
@@ -98,10 +98,14 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     await expect(budget).toContainText("미입력");
     await enterSetting(editor,"budget");
     await hasExpense.check();
-    await expect(editor.getByLabel(/예산 출처|결제 방식|금액/)).toHaveCount(0);
+    await expect(editor.getByLabel(/예산 출처|결제 방식/)).toHaveCount(0);
+    const amount = editor.getByRole("textbox", { name: "지출 예정 금액(원, 선택)", exact: true });
+    await expect(amount).toHaveValue("");
+    await amount.fill("120400");
+    await expect(amount).toHaveValue("120,400");
     await expect(editor.getByText(/출처별로 점 업무/)).toHaveCount(0);
     await applySetting(editor);
-    await expect(budget).toContainText("지출 있음");
+    await expect(budget).toContainText("지출 있음 · 120,400원");
     const bar = editor.getByRole("button", { name: "띠 업무", exact: true });
     await editor.getByRole("button", { name: "점 업무", exact: true }).click();
     await expect(bar).toHaveAttribute("aria-pressed", "false");
@@ -147,17 +151,19 @@ test("the common editor saves a private dated duty, expenditure status, and an i
     expect(created).toBe(1);
     expect(commits).toBe(2);
     expect(stored.size).toBe(1);
-    const rows = await db.query<{task:string; calendar:{bandScope:string}; metadata:{expenditure:boolean;budgetSource:null;paymentMethod:null;amount:null}; mime:string; sha256:string}>(
+    const rows = await db.query<{task:string; calendar:{bandScope:string}; metadata:{expenditure:boolean;budgetSource:null;paymentMethod:null;amount:number}; mime:string; sha256:string}>(
       "select t.id task,t.calendar,portal_private.staff_duty_metadata(t) metadata,o.mime,o.sha256 from portal_private.staff_duty_tasks t join portal_private.staff_duty_originals o on (o.project_id,o.duty_id)=(t.project_id,t.id) where t.project_id=$1 and t.title=$2 and o.committed_at is not null",
       [ids.project,title]);
-    expect(rows.rows).toMatchObject([{mime:file.mimeType,sha256:hash,calendar:{bandScope:"education",startTime:"09:00",endTime:"17:00"},metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:null,paymentMethod:null,amount:null}}]);
+    expect(rows.rows).toMatchObject([{mime:file.mimeType,sha256:hash,calendar:{bandScope:"education"},metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:null,paymentMethod:null,amount:120400}}]);
+    expect(rows.rows[0]?.calendar).not.toHaveProperty("startTime");
+    expect(rows.rows[0]?.calendar).not.toHaveProperty("endTime");
     await page.reload();
     const detailButton = {name:"업무 상세 보기 · "+title,exact:true};
     const ribbon = page.locator('.shared-duty-calendar-segment[data-calendar-band-scope="education"]')
       .filter({has:page.getByRole("button",detailButton)}).first();
     await expect(ribbon).toHaveCSS("border-inline-start-color", "rgb(255, 248, 170)");
     await ribbon.getByRole("button",detailButton).click();
-    await page.getByText("업무 원본 첨부",{exact:true}).click();
+    await openCalendarTool(page.getByRole("dialog",{name:title,exact:true}), "업무 원본 첨부");
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button",{name:file.name,exact:true}).click()]);
     expect(download.suggestedFilename()).toBe(file.name);
     expect(await downloadedBytes(download)).toEqual(file.buffer);

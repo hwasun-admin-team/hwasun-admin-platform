@@ -30,5 +30,13 @@ for (const { actor, width } of [
     await expect(login.getByLabel("이메일", { exact: true })).toBeFocused();
     await expect(calendar).toHaveCount(0);
     await expect(logout).toHaveCount(0);
+    await expect(page.locator(".admin-topbar, .admin-shell, .admin-sidebar, .admin-breadcrumb, .demo-banner, #workspace-route")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(/로그아웃했습니다\.|업무 화면 미리보기|출시 전 둘러보기/);
+    await expect(page.locator("#show-signup")).toBeVisible();
+    await expect(page.locator(".access-entry-guide")).toContainText("계정인증");
+    await page.reload();
+    await expect(login).toBeVisible();
+    await expect(calendar).toHaveCount(0);
+    await expect(page.locator(".admin-shell, #admin-sidebar, #portal-logout")).toHaveCount(0);
   });
 }

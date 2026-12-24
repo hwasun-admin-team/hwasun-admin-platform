@@ -8,6 +8,7 @@ import type { InventorySnapshot } from "./smart-inventory-types";
 import { categoryForSave, type StockItem } from "./inventory-stock-model";
 import { unassignedPurposeLabel } from "./inventory-stock-groups";
 import { StockChoice, stockPurposeProblem, type StockDirect } from "./inventory-stock-choice";
+import { locationChoices, purposeChoices } from "./inventory-stock-presets";
 
 export type StockItemChange = {
   itemId: string;
@@ -49,7 +50,7 @@ export function StockItemDetails({ row, snapshot, editor, priceEditor }: {
   const oldCategory = categoryForSave(row.category);
   const itemChanged = category !== oldCategory ||
     (Object.keys(cleaned) as (keyof OpsItem)[]).some(key => cleaned[key] !== old[key]);
-  const newPurposeName = !purposeId ? customPurpose?.trim() : undefined;
+  const newPurposeName = purposeId?.startsWith("preset:") ? purposeId.slice(7) : !purposeId ? customPurpose?.trim() : undefined;
   const purposeChanged = !!newPurposeName || purposeId !== (row.purposeId ?? null);
   const busy = !!editor?.disabled || saving;
   const incomplete = (customCategory !== null && !category) || (customLocation !== null && !cleaned.location) ||
@@ -140,10 +141,11 @@ export function StockItemDetails({ row, snapshot, editor, priceEditor }: {
         onChange={(next, raw) => change({ category: next ?? "", customCategory: raw })} />, "si-stock-path")}
       {source.purposeGroups && cell("용도분류", row.purposeName || unassignedPurposeLabel,
         editor && source.itemPurposes && <StockChoice {...field("용도분류")} kind="purpose" value={purposeId ?? ""} direct={customPurpose}
-          choices={[["", unassignedPurposeLabel], ...source.purposeGroups.map((group): [string, string] => [group.id, group.name])]}
-          onChange={(next, raw) => change({ purposeId: next || null, customPurpose: typeof raw === "string" ? raw : null })} />, "si-stock-purpose")}
+          choices={[["", "미지정"], ...purposeChoices(source.purposeGroups)]}
+          onChange={(next, raw) => change({ purposeId: next?.startsWith("preset:") && raw !== null ? null : next || null,
+            customPurpose: typeof raw === "string" ? raw : null })} />, "si-stock-purpose")}
       {cell("보관 위치", data.location || "기타 위치", editor && <StockChoice {...field("보관 위치")} kind="location"
-        choices={[["", "기타 위치"], ...editor.locations.map((location): [string, string] => [location, location])]}
+        choices={[["", "미지정"], ...locationChoices(editor.locations).map((location): [string, string] => [location, location])]}
         value={data.location.trim()} direct={customLocation}
         onChange={(next, raw) => change({ customLocation: raw, data: { ...data, location: next ?? "" } })} />, "si-stock-location-field")}
       {cell("규격", data.spec || "미기재", editor && <input {...field("규격")} maxLength={200}

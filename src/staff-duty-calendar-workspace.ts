@@ -435,7 +435,7 @@ export class DutyCalendarWorkspace {
         .map(entry => renderRow(entry, false)).join("") : "";
     return `<article class="dc-occurrence-detail" data-dc-detail-occurrence="${key}" data-work-type="${typeKey(occurrence.workType)}">
       <ul class="dc-checklist">${rows}</ul>
-      ${otherCount ? `<button type="button" data-dc-show-cycle="${key}" aria-expanded="${expanded}">${expanded ? "다른 작업일의 세부업무 접기" : `이 회차의 하위업무 전체 보기 (${occurrence.checklist.length}개)`}</button>
+      ${otherCount ? `<button type="button" data-disclosure data-dc-show-cycle="${key}" aria-expanded="${expanded}">${expanded ? "다른 작업일의 세부업무" : `이 회차의 하위업무 전체 보기 (${occurrence.checklist.length}개)`}</button>
       ${expanded ? `<ul class="dc-checklist" aria-label="다른 작업일의 세부업무">${otherRows}</ul>` : ""}` : ""}
       ${entries[0].item ? `<p class="dc-detail-parent">상위 업무 · ${esc(task.title)}</p>` : ""}${this.instructionView(task.id)}
       ${disabled ? "" : `<div class="dc-detail-actions"><button type="button" data-dc-add-item="${taskId}">＋ 세부업무 추가</button>

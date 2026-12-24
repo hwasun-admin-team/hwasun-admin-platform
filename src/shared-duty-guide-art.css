@@ -1,0 +1,29 @@
+.dga-art {
+  display: block;
+  flex: 0 1 58px;
+  width: 58px;
+  max-width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+@media (max-width: 25rem) {
+  .dga-art { flex-basis: 46px; width: 46px; height: 40px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dga-art :is(.dga-pop, .dga-late, .dga-turn, .dga-strip) {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .dga-art .dga-pop { animation: dga-settle .38s ease-out backwards; }
+  .dga-art .dga-late { animation: dga-settle .36s .23s ease-out backwards; }
+  .dga-art .dga-strip { transform-origin: left; animation: dga-stretch .42s ease-out; }
+  .dga-art .dga-turn { animation: dga-rotate .58s ease-in-out; }
+  .dga-art .dga-line { stroke-dasharray: 1; animation: dga-draw .45s .06s ease-out backwards; }
+}
+@keyframes dga-settle {
+  from { transform: translateY(-4px) scale(.62); opacity: 0; }
+  70% { transform: translateY(1px) scale(1.05); opacity: 1; }
+}
+@keyframes dga-stretch { from { transform: scaleX(.25); } }
+@keyframes dga-rotate { from { transform: rotate(-170deg); } }
+@keyframes dga-draw { from { stroke-dashoffset: 1; } }

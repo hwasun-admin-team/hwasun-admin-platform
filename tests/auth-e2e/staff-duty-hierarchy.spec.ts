@@ -12,7 +12,8 @@ import { setupDotPlanDatabase } from "../staff-workflow-dot-plans-db.fixture";
 import { expandCalendarStage, openCalendarRecord, scenario } from "./staff-workflow-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
-const finance = "합성 회계 분류", education = "합성 교육 분류";
+const finance = "합성 교육비 증빙", education = "합성 교육 분류";
+const expenseDomain = "education-receipts";
 const middleTitle = "자료 정리", differentMiddle = "교육 일정 점검";
 const financeTask = "finance-records", educationTask = "education-records";
 const childTitle = "월말 증빙 모으기", directTitle = "회의 서류 확인", dotTitle = "지출 서류 대조";
@@ -29,14 +30,16 @@ async function setupInstitution() {
     await db.query("insert into public.portal_access_accounts values ($1,$2,$3,'staff','active',false)", [ids.project, actor, name]);
   }
 
-  // Two independently saved board duties have the same display name in different domains.
+  // The education staff account cannot open the finance menu. Use a custom
+  // institution category for its own supporting documents and keep the same
+  // middle title under both accessible domains.
   const plan = dutyFixture(
-    { id: financeTask, title: middleTitle, roleId: "educator", domainId: "finance",
+    { id: financeTask, title: middleTitle, roleId: "educator", domainId: expenseDomain,
       checklist: [{ id: "optional-file-check", title: "기준 서류 확인", workType: null, schedule: null }] },
     { id: educationTask, title: middleTitle, roleId: "educator", domainId: "education" },
     { id: "review", title: differentMiddle, roleId: "educator", domainId: "education" },
   );
-  plan.domains.find(item => item.id === "finance")!.title = finance;
+  plan.domains.push({id:expenseDomain,title:finance,menuKey:null});
   plan.domains.find(item => item.id === "education")!.title = education;
   await asActor(ids.operator, "select public.portal_staff_duty_board_save_v1($1,$2,null,$3,$4) result",
     [ids.project, ids.operator, randomUUID(), JSON.stringify(dutyBoardPlan(plan))]);
@@ -81,6 +84,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await expect(form.getByRole("textbox", { name: "업무 분류", exact: true })).toHaveCount(0);
     await enterSetting(form,"classification");
     await major.selectOption({ label: education });
+    await expect(major.getByRole("option",{name:"예산·회계",exact:true})).toHaveCount(0);
     const matchingMiddle = middle.getByRole("option", { name: new RegExp(middleTitle) });
     await expect(matchingMiddle).toHaveCount(1);
     const educationOption = (await matchingMiddle.getAttribute("value"))!;
@@ -124,6 +128,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await applySetting(form);
     await enterSetting(form,"stages");
     await form.getByRole("button", { name: "새로 설계", exact: true }).click();
+    await form.getByRole("button", { name: /^1단계 펼치기/ }).click();
     const firstStage = form.locator("[data-workflow-stage-plan]").first();
     await firstStage.locator(":scope > summary").click();
     await firstStage.getByRole("button", { name: "1단계 점업무 추가", exact: true }).click();
@@ -153,7 +158,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await expect(summary.locator(".shared-duty-drawer-kicker")).toContainText("대분류" + finance);
     await expect(summary.locator("dl > div").filter({ has: coworker.getByText("중분류", { exact: true }) }).locator("dd")).toHaveText(middleTitle);
     await expect(drawer.getByRole("heading", { name: childTitle, exact: true })).toBeVisible();
-    await expect(summary.getByText("하위업무", { exact: true })).toHaveCount(0);
+    await expect(summary.getByText("체크 항목", { exact: true })).toHaveCount(0);
     const people = summary.locator("dl > div").filter({ has: coworker.getByText("담당자", { exact: true }) }).locator("dd");
     await expect(people).toContainText(primaryName);
     await expect(people).toContainText(partnerName);
@@ -200,7 +205,7 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
 test("calendar chooses the map procedure by the board identity and edits only the active draft", async ({page}) => {
   test.setTimeout(90_000);
   const service = workflowSqlService();
-  const base = {category:"general",revision:1,domainKey:"finance",section:finance,middleTitle,
+  const base = {category:"general",revision:1,domainKey:expenseDomain,section:finance,middleTitle,
     steps:[{key:"prepare",title:"계약 원본 대조",requirement:"required",subtasks:[{key:"file",title:"첨부 확인",important:true,done:false}]},
       {key:"closing",title:"증빙 정리",requirement:"optional"}]};
   try {
@@ -220,6 +225,7 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await middle.selectOption(financeTask);
     await applySetting(form);
     await enterSetting(form,"stages");
+    await form.getByRole("button",{name:/^1단계 펼치기/}).click();
     await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("계약 원본 대조");
     await form.getByLabel("단계 1",{exact:true}).fill("이번 달 원본 확인");
     await form.getByRole("button",{name:"1단계 아래로 이동"}).click();
@@ -232,9 +238,21 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await applySetting(form);
     await enterSetting(form,"classification");
     await major.selectOption({label:education});
+    const review = form.getByRole("alert").filter({hasText:"이번 업무에 작성한 단계"});
+    await expect(review).toBeVisible();
+    await review.getByRole("button",{name:"현재 분류 유지"}).click();
+    await expect(major).toHaveValue(finance);
+    await applySetting(form);
+    await enterSetting(form,"stages");
+    await expect(form.getByLabel("단계 2",{exact:true})).toHaveValue("이번 달 원본 확인");
+    await applySetting(form);
+    await enterSetting(form,"classification");
+    await major.selectOption({label:education});
+    await review.getByRole("button",{name:"분류 변경"}).click();
     await middle.selectOption(educationTask);
     await applySetting(form);
     await enterSetting(form,"stages");
+    await form.getByRole("button",{name:/^1단계 펼치기/}).click();
     await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("교육 일정 확인");
     await applySetting(form);
     await enterSetting(form,"classification");
@@ -242,6 +260,7 @@ test("calendar chooses the map procedure by the board identity and edits only th
     await middle.selectOption(financeTask);
     await applySetting(form);
     await enterSetting(form,"stages");
+    await form.getByRole("button",{name:/^1단계 펼치기/}).click();
     await expect(form.getByLabel("단계 1",{exact:true})).toHaveValue("계약 원본 대조");
     await stage.locator(":scope > summary").click();
     await expect(stage.getByLabel("1단계 1번 점업무명")).toHaveValue("첨부 확인");

@@ -1,5 +1,6 @@
 import { recallSubmission } from "./staff-workflow-recall";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { invalidateCalendarReads, sharedCalendarRead } from "./staff-calendar-reads";
 import { opsUUID } from "./operations-model";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
@@ -7,7 +8,11 @@ import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflow
 
 export type SharedStageFile = StaffWorkflowFile & { dotTitle?: string };
 
+type HelpCompletion = {
+  kind: "dot" | "step" | "band"; title: string; completedAt: string; occurrenceOn?: string | null;
+};
 export type StageHelpRequest = {
+  unread?: boolean; alertAt?: string | null; completions?: HelpCompletion[];
   id: string; caseId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey?: string | null; dotTitle?: string | null;
   requestedStepTitle?: string; requestedDotPosition?: number;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
@@ -19,9 +24,9 @@ export type StageHelpRequest = {
 const helpReasons = ["material", "dot", "stage", "case", "partner"] as const;
 type HelpReason = (typeof helpReasons)[number];
 export type StageHelpAlert = {
-  id: string; kind: "request" | "answer"; title: string; stepTitle: string; occurredAt: string;
+  id: string; kind: "request" | "answer" | "completion"; title: string; stepTitle: string; occurredAt: string; target?: string;
 };
-export type StageHelpAlerts = { count: number; alerts: StageHelpAlert[] };
+export type StageHelpAlerts = { count: number; receivedCount?: number; sentCount?: number; alerts: StageHelpAlert[] };
 export type StageHelpMessage = {
   id: string; helpId: string; senderId: string; senderName: string;
   body: string; fileId: string | null; createdAt: string;
@@ -41,6 +46,17 @@ function text(value: unknown) { return typeof value === "string" ? value : malfo
 function uuid(value: unknown) { return opsUUID(value) ? value : malformed(); }
 function bool(value: unknown) { return typeof value === "boolean" ? value : malformed(); }
 function time(value: unknown) { return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : malformed(); }
+function notificationFields(r: Record<string, unknown>) {
+  if (r.unread === undefined) return {};
+  if (!Array.isArray(r.completions) || (r.unread && !r.alertAt)) return malformed();
+  const completions = r.completions.map((item): HelpCompletion => {
+    const entry = object(item);
+    if (entry.kind !== "dot" && entry.kind !== "step" && entry.kind !== "band") return malformed();
+    return { kind: entry.kind, title: text(entry.title), completedAt: time(entry.completedAt),
+      occurrenceOn: entry.occurrenceOn == null ? null : time(entry.occurrenceOn) };
+  });
+  return { unread: bool(r.unread), alertAt: r.alertAt == null ? null : time(r.alertAt), completions };
+}
 function parse(input: unknown): StageHelpRequest {
   const r = object(input);
   const caseId = uuid(r.caseId);
@@ -65,6 +81,7 @@ function parse(input: unknown): StageHelpRequest {
     return title == null ? file : { ...file, dotTitle: text(title) };
   });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
+    ...notificationFields(r),
     ...(typeof position === "number" ? { requestedDotPosition: position, requestedStepTitle: text(r.requestedStepTitle) } : {}),
     ...(r.canPostMessage === undefined ? {} : { canPostMessage: bool(r.canPostMessage) }),
     ...(typeof version === "number" ? { replyRevision: version, lastRecalledAt: r.lastRecalledAt == null ? null : time(r.lastRecalledAt) } : {}),
@@ -81,7 +98,11 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
   async function rpc(name: string, args: Record<string, unknown>, optional = false) {
     check();
     let result;
-    try { result = await client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args }); }
+    try {
+      const invoke = () => client.rpc(name, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
+      result = name === "portal_staff_workflow_help_v1" && args.p_case_id === null && args.p_help_id === null
+        ? await sharedCalendarRead(client, scope, "help-inbox", active, invoke) : await invoke();
+    }
     catch { check(); return malformed(); }
     check();
     if (result.error) {
@@ -97,6 +118,7 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       if (["22023","23503","23514"].includes(result.error.code)) throw invalid("선택한 단계, 담당자와 입력한 내용을 확인해 주세요.");
       return malformed();
     }
+    if ("p_command" in args) invalidateCalendarReads();
     return result.data as unknown;
   }
   async function list(caseId: string | null, id: string | null) {
@@ -137,10 +159,21 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
           !Array.isArray(payload.alerts) || payload.alerts.length > Math.min(payload.count, 12)) return malformed();
       const alerts: StageHelpAlert[] = payload.alerts.map(value => {
         const row = object(value);
-        if (row.kind !== "request" && row.kind !== "answer") return malformed();
-        return { id: uuid(row.id), kind: row.kind, title: text(row.title), stepTitle: text(row.stepTitle), occurredAt: time(row.occurredAt) };
+        if (row.kind !== "request" && row.kind !== "answer" && row.kind !== "completion") return malformed();
+        return { id: uuid(row.id), kind: row.kind, title: text(row.title), stepTitle: text(row.stepTitle), occurredAt: time(row.occurredAt),
+          ...(row.target == null ? {} : { target: text(row.target) }) };
       });
-      return { count: payload.count, alerts };
+      const { receivedCount, sentCount } = payload;
+      if (receivedCount === undefined && sentCount === undefined) return { count: payload.count, alerts };
+      if (typeof receivedCount !== "number" || !Number.isSafeInteger(receivedCount) || receivedCount < 0 ||
+        typeof sentCount !== "number" || !Number.isSafeInteger(sentCount) || sentCount < 0 ||
+        receivedCount + sentCount !== payload.count) return malformed();
+      return { count: payload.count, receivedCount, sentCount, alerts };
+    },
+    async acknowledge(row: StageHelpRequest) {
+      if (!row.unread || !row.alertAt || (row.senderId !== scope.userId && row.recipientId !== scope.userId)) throw denied();
+      // Preserve the database's microseconds so a delayed click cannot clear a later check.
+      return bool(await rpc("portal_staff_workflow_help_ack_v1", { p_help_id: uuid(row.id), p_alert_at: time(row.alertAt) }));
     },
     async inbox() {
       const rows = await list(null, null);

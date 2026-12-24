@@ -26,7 +26,8 @@ test("moves a native DOT with its original and links a closed case's precise DOT
     const stage=extra+"/stage:"+next, src=extra+"/stage:"+step+"/dot:moving";
     let panel=await selectPair(map,src,stage);
     await expect(node(map,src)).toHaveCount(1);
-    await panel.getByRole("button",{name:"이 단계로 DOT 이동"}).click();
+    await expect(panel).toContainText("기존 단계에서는 사라집니다.");
+    await panel.getByRole("button",{name:"이 단계로 점 업무 이동"}).click();
     await expect(node(map,stage+"/dot:moving")).toHaveCount(1);
     await expect(node(map,src)).toHaveCount(0);
     expect((await db.query("select step_key,dot_key from portal_private.staff_workflow_files where id=$1",[file])).rows)
@@ -35,14 +36,15 @@ test("moves a native DOT with its original and links a closed case's precise DOT
     panel=await selectPair(map,stage,external);
     const reference=map.locator('path.work-map-line[data-parent-id="duty:'+stage+'"][data-child-id="duty:'+external+'"]');
     await expect(reference).toHaveCount(0);
-    await panel.getByRole("button",{name:"이 단계에 DOT 연결"}).click();
+    await expect(panel).toContainText("열람 권한도 그대로입니다");
+    await panel.getByRole("button",{name:"이 단계에 원본 연결"}).click();
     await expect(reference).toHaveCount(1);
     await expect(node(map,external)).toHaveAttribute("data-title",names.dot);
     await page.reload();
     await expect(reference).toHaveCount(1);
     const edge=reference.locator("..").getByRole("button");
     await edge.press("Enter");
-    await panel.getByRole("button",{name:"DOT 연결 해제"}).click();
+    await panel.getByRole("button",{name:"원본 연결 해제"}).click();
     await expect(reference).toHaveCount(0);
     await expect(node(map,external)).toHaveCount(1);
   } finally {await db.close();}
@@ -61,10 +63,10 @@ test("connects an existing calendar checklist child to a stage of the same duty 
     await panel.getByRole("button",{name:"이 단계에 업무 연결"}).click();
     await expect(line).toHaveCount(1);
     panel=await selectPair(map,extra,expense);
-    await panel.getByRole("button",{name:"띠업무 관계 설정"}).click();
-    const bandEditor=map.getByRole("form",{name:"띠업무 연결",exact:true});
-    await expect(bandEditor.getByLabel("출발 띠업무")).toHaveValue(extra);
-    await expect(bandEditor.getByLabel("대상 띠업무")).toHaveValue(expense);
+    await panel.getByRole("button",{name:"띠 업무 관계 설정"}).click();
+    const bandEditor=map.getByRole("form",{name:"띠 업무 연결",exact:true});
+    await expect(bandEditor.getByLabel("출발 띠 업무")).toHaveValue(extra);
+    await expect(bandEditor.getByLabel("대상 띠 업무")).toHaveValue(expense);
     await bandEditor.getByRole("button",{name:"연결 저장"}).click();
     await expect(map.locator('path.work-map-line[data-link-kind="related"][data-parent-id="duty:'+extra+'"][data-child-id="duty:'+expense+'"]')).toHaveCount(1);
   } finally {await db.close();}

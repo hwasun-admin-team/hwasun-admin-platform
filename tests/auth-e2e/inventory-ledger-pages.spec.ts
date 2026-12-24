@@ -14,7 +14,7 @@ test("searches all ledger pages, prints a selection across pages and exports the
     state.operations.items.push({ ...source, id, data: { ...source.data, name: "추가 문구 " + i } });
     state.itemMetadata.push({ itemId: id, category: state.itemMetadata[0].category });
     state.itemNumbers.push({ itemId: id, serial: 100 + i, productCode: "2611" + String(100 + i).padStart(4, "0") });
-    state.itemRegistrations.push({ itemId: id, registeredAt: source.updatedAt });
+    state.itemRegistrations.push({ itemId: id, registeredAt: new Date().toISOString() });
   }
   await openInventoryReview(page);
   const ledger = page.locator(".si-stock-browser");

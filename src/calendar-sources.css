@@ -1,0 +1,67 @@
+/* Both calendars list source records only when a staff member asks to see them. */
+.calendar-sources {
+  margin: 0 0 .5rem;
+  border: 1px solid #d5e5de;
+  background: #f5faf8;
+  color: #184138;
+  border-radius: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.calendar-sources > summary {
+  padding: .68rem .8rem;
+  cursor: pointer;
+  color: #086655;
+  font-weight: 700;
+}
+.calendar-sources > summary:focus-visible, .calendar-sources button:focus-visible {
+  outline: 2px solid #175c97;
+  outline-offset: -2px;
+}
+:is(#academic-schedule, .shared-duty-calendar) .calendar-sources p {
+  margin: 0;
+  padding: 0 .8rem .6rem;
+  color: #395750;
+  font-size: .875rem;
+}
+:is(#academic-schedule, .shared-duty-calendar) .calendar-sources .calendar-original {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 1rem);
+  min-height: 44px;
+  height: auto;
+  margin: 0 .5rem .55rem;
+  padding: .45rem .65rem;
+  border-radius: 8px;
+  background: white;
+  color: #183d37;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-size: .875rem;
+  line-height: 1.55;
+}
+:is(#academic-schedule, .shared-duty-calendar) .calendar-sources button.calendar-original:hover {
+  border-color: #14866f;
+  background: #ebf8f2;
+}
+.calendar-original > span { display: block; color: #42635c; font-size: .8rem; }
+#academic-schedule .schedule-rules { margin-block: .5rem; }
+#academic-schedule .schedule-entry[data-holiday] small, #academic-schedule .schedule-chip[data-holiday] {
+  color: #a12030;
+  background: #ffeded;
+}
+#academic-schedule .schedule-filter-hint:empty { display: none; }
+#academic-schedule .schedule-filter-hint {
+  margin: 0;
+  padding: .6rem;
+  background: #edf6ff;
+  color: #204d72;
+  border-radius: 8px;
+  font-size: .875rem;
+}
+@media print {
+  .calendar-sources { display: none !important; }
+}

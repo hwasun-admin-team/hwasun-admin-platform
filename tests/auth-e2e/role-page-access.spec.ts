@@ -7,6 +7,12 @@ import { goTo } from "../ui-navigation";
 test.setTimeout(90000);
 const roleChoice = (page: Page, view: string, mode: "all" | "limited" | "individual" | "blocked") =>
   page.locator(`[data-rp-page="${view}"][value="${mode}"]`);
+async function openMenuSettings(page: Page) {
+  await page.locator("#aa-tab-menus").click();
+  await expect(page.locator("#aa-tab-menus")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-pages")).toHaveAccessibleName("역할별 기본 메뉴");
+  await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+}
 const dataReads = (api: Awaited<ReturnType<ReturnType<typeof rolePageRouteService>["attach"]>>) =>
   api.calls.filter(call => ["peopleRead", "operationsRead", "inventoryRead", "teacher"].includes(call.kind)).length;
 
@@ -22,6 +28,10 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await expect(page.locator("#aa-tab-people")).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#aa-panel-people")).toBeVisible();
     await expect(page.locator("#aa-panel-pages")).not.toBeVisible();
+    const disclosure = page.locator(`[data-aa-disclosure="${ids.staff}"]`);
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await disclosure.click();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await page.locator(`[data-aa-page-role="${ids.staff}"]`).selectOption("education");
     await page.locator(`[data-aa-save-page-role="${ids.staff}"]`).click();
     await expect.poll(() => service.revision).toBe(2);
@@ -29,8 +39,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await expect(page.locator(`[data-aa-save-page-role="${ids.staff}"]`)).toBeDisabled();
     expect(service.commands[0]).toMatchObject({ actorId: ids.operator, projectId: ids.project,
       command: { type: "assignPageRole", userId: ids.staff, role: "education", expectedRevision: 1, expectedAccountRevision: 1 } });
-    await page.locator("#aa-tab-pages").click();
-    await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+    await openMenuSettings(page);
     await expect(page.locator("#aa-panel-people")).not.toBeVisible();
     await page.locator("#rp-role").selectOption("education");
     await expect(page.locator('[data-rp-fixed="account"]')).toContainText("항상 허용");
@@ -47,6 +56,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     expect(service.commands[1]).toMatchObject({ actorId: ids.operator, projectId: ids.project,
       command: { type: "saveRolePages", role: "education", expectedRevision: 2 } });
     await page.locator("#aa-tab-people").click();
+    if (await disclosure.getAttribute("aria-expanded") === "false") await disclosure.click();
     await expect(page.locator(`[data-aa-page-role="${ids.staff}"]`)).toHaveValue("education");
     expect(admin.accounts.get(ids.staff)!.permissions).toEqual(originalRights);
 
@@ -62,9 +72,12 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
       await expect(target.locator('#admin-sidebar [data-go="시간표"]').first()).toBeVisible();
       await expect(target.locator('#admin-sidebar [data-go="교육과정"]')).toHaveCount(0);
       if (mobile) {
+        const picker = target.locator("#admin-sidebar #workspace-route");
+        await expect(picker).toBeVisible();
+        await expect(picker.locator('option[value="교육과정"]')).toHaveCount(0);
+        await expect(picker.locator('option[value="시간표"]')).toHaveCount(1);
         await toggle.click();
-        await expect(target.locator('#workspace-route option[value="교육과정"]')).toHaveCount(0);
-        await expect(target.locator('#workspace-route option[value="시간표"]')).toHaveCount(1);
+        await expect(picker).toBeHidden();
       } else {
         await target.locator("#admin-menu-search").fill("교육과정");
         await expect(target.locator("#admin-menu-search")).toHaveAttribute("aria-expanded", "true");
@@ -80,7 +93,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
         await expect(target.locator("body")).not.toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
         expect(dataReads(staff)).toBe(before);
       }
-      await page.locator("#aa-tab-pages").click();
+      await openMenuSettings(page);
       await page.locator("#rp-role").selectOption("education");
       await roleChoice(page, "education-programs", "all").check();
       await page.locator("#rp-save").click();
@@ -103,9 +116,10 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     const service = rolePageRouteService(), manager = await service.attach(page);
     await loginAccessActor(page, "operator");
     await goTo(page, "사용자·권한");
+    await openMenuSettings(page);
     await page.locator("#aa-tab-personal").click();
     await expect(page).toHaveURL(/permissionTab=personal/);
-    await expect(page.locator("#aa-tab-personal")).toHaveAccessibleName("개인별 페이지 접근 권한 추가");
+    await expect(page.locator("#aa-tab-personal")).toHaveAccessibleName("개인별 추가 메뉴");
     await page.getByLabel("이름", { exact: true }).selectOption(ids.staff);
     await expect(page.locator("#rp-person-current-role")).toContainText("교육팀");
     await expect(page.locator("#rp-person-role")).toHaveValue("education");
@@ -117,7 +131,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await expect(addition).not.toBeChecked();
     const rights = structuredClone(manager.accounts.get(ids.staff)!.permissions);
     await addition.check();
-    await expect(addition.locator("xpath=ancestor::label")).toContainText("개인 추가");
+    await expect(addition.locator("xpath=ancestor::label")).toContainText("추가 예정");
     const [extraColor, baseColor] = await Promise.all([addition, inherited].map(field => field.evaluate(el => getComputedStyle(el).accentColor)));
     const color = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(extraColor);
     expect(color, "personal additions have a distinct purple check").not.toBeNull();
@@ -130,6 +144,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     await page.reload();
     await page.locator("#rp-person").selectOption(ids.staff);
     await expect(addition).toBeChecked();
+    await expect(addition.locator("xpath=ancestor::label")).toContainText("개인 추가");
     await page.locator("#rp-person").selectOption(ids.teacher);
     await expect(page.locator('[data-rp-person-page="operations-meetings"]:checked')).toHaveCount(0);
     expect(service.extras.has(ids.teacher)).toBe(false);
@@ -165,7 +180,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     const service = rolePageRouteService("education", true), manager = await service.attach(page);
     await loginAccessActor(page, "operator");
     await goTo(page, "사용자·권한");
-    await page.locator("#aa-tab-pages").click();
+    await openMenuSettings(page);
     await page.locator("#rp-role").selectOption("education");
     const settings = page.locator('[data-rp-section="settings"]');
     await expect(roleChoice(page, "settings-access", "individual")).toBeChecked();
@@ -229,7 +244,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     const manager = await service.attach(page);
     await loginAccessActor(page, "operator");
     await goTo(page, "사용자·권한");
-    await page.locator("#aa-tab-pages").click();
+    await openMenuSettings(page);
     await page.locator("#rp-role").selectOption("education");
     await expect(roleChoice(page, "settings-access", "individual")).toBeChecked();
     await roleChoice(page, "settings-access", "all").check();
@@ -291,7 +306,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     const admin = await service.attach(page);
     await loginAccessActor(page, "operator");
     await goTo(page, "사용자·권한");
-    await page.locator("#aa-tab-pages").click();
+    await openMenuSettings(page);
     await page.locator("#rp-role").selectOption("education");
 
     const accounts = ["staff", "applicant", "teacher"] as const;
@@ -424,12 +439,12 @@ for (const mobile of [false, true]) test.describe(mobile ? "mobile" : "desktop",
     service.policies.set("education", []);
     const staff = await service.attach(page);
     await loginAccessActor(page, "staff");
-    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
-    await goTo(page, "안내");
+    await expect(page.locator("[data-ac-email]")).toHaveText("staff@example.invalid");
+    await page.locator(".admin-brand").click();
     await expect(page.getByRole("heading", { name: "내 업무 공간", exact: true })).toBeVisible();
     await expect(page.locator('#main [data-go="교육과정"], #main [data-go="시간표"]')).toHaveCount(0);
     await page.locator('#main [data-go="내 계정"]').click();
-    await expect(page.locator("#account-connection-number")).toHaveText(ids.staff);
+    await expect(page.locator("[data-ac-email]")).toHaveText("staff@example.invalid");
     for (const [view, heading] of [["profile", "내정보"], ["help", "도움말"]]) {
       await page.goto("/?view=" + view);
       await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();

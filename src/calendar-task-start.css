@@ -1,0 +1,4 @@
+.duty-task-start {margin-block:14px; min-width:0;}
+.duty-task-choices {display:flex;flex-wrap:wrap;gap:8px;}
+.duty-task-choices button {flex:1 1 auto;}
+.duty-task-choices button {min-height:44px;}

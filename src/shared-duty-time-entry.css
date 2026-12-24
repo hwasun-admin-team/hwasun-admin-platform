@@ -1,0 +1,92 @@
+.duty-editor-form .duty-editor-section .duty-editor-times {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.duty-editor-times > label:first-of-type, .duty-time-clock[data-side="start"] { grid-area: 1 / 1; }
+.duty-editor-times > label:last-of-type, .duty-time-clock[data-side="end"] { grid-area: 1 / 2; }
+.duty-editor-section .duty-editor-times input:not([type=checkbox]) {
+  padding-inline: 8px 43px;
+  font-variant-numeric: tabular-nums;
+}
+.duty-editor-form .duty-editor-times .duty-time-clock {
+  align-self: end;
+  justify-self: end;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 42px;
+  min-width: 0;
+  height: 44px;
+  border-radius: 0 7px 7px 0;
+  border-color: #9cb9b0;
+  color: var(--drawer-accent);
+  background: var(--drawer-pale);
+}
+.duty-editor-section .duty-editor-times .duty-time-clock[aria-expanded="true"],
+.duty-editor-section .duty-time-length button[aria-pressed="true"] {
+  background: var(--drawer-accent);
+  border-color: var(--drawer-accent);
+  color: white;
+}
+.duty-time-picker, .duty-time-length, .duty-time-overnight {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: .875rem;
+}
+.duty-time-picker, .duty-time-overnight {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--drawer-line);
+  border-radius: 9px;
+  background: var(--drawer-pale);
+}
+.duty-time-picker > div:first-child { display: flex; align-items: center; justify-content: space-between; }
+.duty-time-picker > div:last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.35fr)) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+.duty-editor-form .duty-editor-times .duty-time-picker :is(button, select),
+.duty-editor-form .duty-time-length button,
+.duty-editor-form .duty-time-overnight button {
+  padding-inline: 3px;
+  min-width: 0;
+  min-height: 40px;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.duty-editor-form .duty-time-picker > div:first-child button { min-width: 50px; }
+.duty-editor-form .duty-editor-times .duty-time-picker select { font-size: 1rem; }
+.duty-time-length { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.duty-time-length > span { font-weight: 650; padding-inline-end: 3px; }
+.duty-editor-form .duty-time-length button { flex: 1 0 48px; }
+.duty-time-overnight { grid-template-columns: minmax(0, 1fr) auto; }
+.duty-time-overnight span, .duty-time-overnight > button:only-of-type { grid-column: 1 / -1; line-height: 1.5; }
+.duty-editor-form .duty-time-overnight button { white-space: normal; }
+.duty-editor-form .duty-time-overnight button:first-of-type:not(:only-of-type) {
+  background: var(--drawer-accent);
+  color: white;
+}
+@media (max-width: 400px) {
+  .duty-time-length > span { flex-basis: 100%; }
+  .duty-editor-form .duty-editor-section .duty-time-presets button { padding-inline: 5px; flex-grow: 1; }
+}
+@media (pointer: coarse) {
+  .duty-editor-form .duty-editor-times :is(button, select) { min-height: 44px; }
+}
+.duty-editor-form .duty-editor-times input[aria-invalid="true"] {
+  border-color: #ad4116;
+}
+.duty-editor-times .duty-time-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  word-break: keep-all;
+}
+@media (pointer: coarse) {
+  .duty-time-hint .duty-time-arrows { display: none; }
+  .duty-editor-form .duty-editor-section .duty-time-presets button { min-height: 44px; }
+}

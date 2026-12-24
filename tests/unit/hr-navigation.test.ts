@@ -7,7 +7,7 @@ const context: AdministrationContext = { role: "director", staffFocus: "finance"
 const pages = (html: string) => Array.from(html.matchAll(/data-go="([^"]+)"/g), match => match[1]);
 
 describe("staff and instructor navigation", () => {
-  it("keeps the active page and submenu in its current staff or instructor group", () => {
+  it("keeps the current staff submenu and the single instructor tab bar aligned", () => {
     const sections = [
       { label: "직원 인사", ids: ["HR-01", "HR-04", "HR-05"] },
       { label: "강사 관리", ids: ["HR-02", "HR-03", "FIN-05"] },
@@ -20,6 +20,11 @@ describe("staff and instructor navigation", () => {
       expect(tabs).toContain(`data-go="${page}" aria-current="page"`);
 
       const nav = administrationNavigation(page, context);
+      if (section.label === "강사 관리") {
+        expect(tabs).toContain('class="admin-education-navigation"');
+        expect(nav).not.toContain('class="admin-nav-submenu"');
+        continue;
+      }
       const submenu = nav.split(`aria-label="${section.label} 하위 메뉴">`)[1]?.split("</div>")[0];
       expect(submenu).toBeDefined();
       expect(pages(submenu!)).toEqual(expected);

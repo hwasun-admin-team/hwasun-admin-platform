@@ -1,0 +1,244 @@
+/* The same four configurable destinations appear on the bar and in the preview. */
+.admin-app {
+  --admin-mobile-nav-height: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+.admin-mobile-nav, .shortcut-editor {
+  --quick-ink: #203c48;
+  --quick-green: #086554;
+  --quick-soft: #e7f5f0;
+  --quick-line: #dbe6e2;
+  color: var(--quick-ink);
+}
+.admin-app :is(.admin-mobile-nav, .shortcut-editor) button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: var(--quick-ink);
+  background: transparent;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color .14s, transform .14s;
+}
+.admin-app :is(.admin-mobile-nav, .shortcut-editor) button:active { transform: scale(.96); }
+.admin-app :is(.admin-mobile-nav, .shortcut-editor) button:focus-visible,
+.admin-app #admin-menu-toggle:focus-visible { outline: 3px solid #2971b3; outline-offset: -2px; }
+.admin-app :is(.admin-mobile-nav, .shortcut-slots, .shortcut-list) button {
+  flex-direction: column;
+  gap: 4px;
+  font-size: .78rem;
+  line-height: 1.24;
+  font-weight: 650;
+  padding: 4px 2px;
+}
+.shortcut-art { width: 25px; height: 25px; flex: none; color: #314b5a; }
+.shortcut-art[data-icon="home"] { color: #228677; }
+.admin-app :is(.admin-mobile-nav, .shortcut-slots) button span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.admin-app :is(.admin-mobile-nav, .shortcut-slots) button:is([aria-current="page"], [aria-pressed="true"]) {
+  color: white;
+  background: var(--quick-green);
+  box-shadow: 0 2px 4px #08473920;
+  font-weight: 750;
+}
+.admin-app :is(.admin-mobile-nav, .shortcut-slots) button:is([aria-current="page"], [aria-pressed="true"]) .shortcut-art[data-icon="home"] { color: white; }
+.admin-app :is(.admin-mobile-nav, .shortcut-slots) button:is([aria-current="page"], [aria-pressed="true"]):focus-visible { outline-color: #ffd17e; }
+@media screen and (max-width:650px) {
+  .admin-app .admin-mobile-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 25;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: clamp(3px, 1.2vw, 8px);
+    height: var(--admin-mobile-nav-height);
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: white;
+    border-top: 1px solid var(--quick-line);
+    box-shadow: 0 -6px 20px #0e3d3510;
+    box-sizing: border-box;
+  }
+  .admin-app .admin-mobile-nav:empty { display: none; }
+  .admin-app .admin-mobile-nav button { touch-action: manipulation; }
+  .admin-app .admin-topbar,
+  .admin-app .admin-topbar:has(.account-logout) {
+    padding: 7px 10px;
+    min-height: 58px;
+    gap: 6px;
+  }
+  .admin-app .admin-topbar .admin-topbar-brand { flex: 1; min-width: 0; gap: 4px; }
+  .admin-app .admin-topbar .admin-brand,
+  .admin-app .admin-topbar:has(.account-logout) .admin-brand { width: min(170px,100%); min-width: 0; flex: 1 1 auto; }
+  .admin-app .admin-topbar .admin-institution-logo { width: 100%; max-width: 165px; }
+  .admin-app .admin-topbar .admin-topbar-actions { flex: none; gap: 4px; }
+  .admin-app .admin-topbar .admin-topbar-pin { min-width: 36px; min-height: 44px; padding: 6px; border: none; background: transparent; }
+  .admin-app .admin-topbar .account-nav { gap: 5px; }
+  .admin-app .admin-topbar .admin-menu-toggle {
+    background: #e7f5f0;
+    color: #095b4f;
+    display: inline-flex;
+    gap: 4px;
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 11px;
+    min-height: 44px;
+    min-width: 48px;
+    width: auto;
+    padding: 0 9px;
+  }
+  .admin-app .admin-topbar .admin-menu-toggle[aria-expanded="true"] { background: #086554; color: white; }
+  .admin-app .admin-topbar .account-logout,
+  .admin-app .admin-topbar:has(.account-logout) .account-logout {
+    border-radius: 11px;
+    padding: 0 8px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .admin-app .admin-topbar .account-nav a[data-go="내 계정"]:first-of-type {
+    color: var(--admin-ink);
+    font-size: 0;
+    padding: 0;
+    width: 40px;
+    min-height: 44px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .admin-app .admin-topbar .account-nav a[data-go="내 계정"]::before {
+    content: "";
+    display: block;
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3Cpath d='M4 21v-1a8 6 0 1 1 16 0v1Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  .admin-app #admin-sidebar .admin-mobile-picker {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--admin-line);
+  }
+  .admin-app .admin-mobile-picker select {
+    min-width: 0;
+    flex: 1;
+    min-height: 44px;
+    background-color: #f6faf8;
+    color: var(--admin-ink);
+    font-size: 16px;
+    border: 1px solid var(--admin-line);
+    border-radius: 10px;
+  }
+  .admin-app .admin-mobile-picker #workspace-go {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border: none;
+    background: var(--admin-teal);
+    color: #fff;
+    border-radius: 10px;
+    font-size: 14px;
+  }
+  .admin-app.admin-menu-open #admin-sidebar { background: white; gap: 8px; }
+  .admin-app.admin-menu-open #admin-sidebar :is(.admin-nav-caption,.admin-nav-submenu) { grid-column: 1 / -1; }
+  .admin-app.admin-menu-open #admin-sidebar .admin-nav-caption { padding: 6px 2px 0; }
+  .admin-app.admin-menu-open #admin-sidebar .admin-nav-item:not(.is-active) {
+    background: #f5f8f7;
+    border-radius: 9px;
+  }
+  .admin-app.admin-menu-open #admin-sidebar .admin-nav-item { min-height: 44px; font-size: 14px; }
+  .admin-app .admin-content #main.admin-page:has(> .admin-dashboard) { padding-bottom: 18px; }
+  html:has(.admin-mobile-nav) { scroll-padding-block-end: var(--admin-mobile-nav-height, 76px); }
+}
+@media screen and (max-width: 370px) {
+  .admin-app .admin-topbar:has(.account-logout) { padding-inline: 5px; gap: 2px; }
+  .admin-app .admin-topbar .account-nav { gap: 3px; }
+  .admin-app .admin-topbar .admin-menu-toggle { padding: 0 7px; }
+  .admin-app .admin-topbar .admin-menu-toggle svg { display: none; }
+  .admin-app .admin-mobile-nav { padding-inline: 6px; }
+  .admin-app .admin-mobile-nav button { font-size: .75rem; }
+}
+html:has(dialog.shortcut-editor[open]) { overflow: hidden; }
+.admin-app dialog.shortcut-editor {
+  padding: 16px 18px max(16px, env(safe-area-inset-bottom, 0px));
+  color: var(--quick-ink);
+  background: #fff;
+  border: none;
+  border-radius: 22px;
+  box-shadow: 0 16px 70px #12362e38;
+  width: min(100%, 460px);
+  max-width: 100%;
+  max-height: min(92dvh, 720px);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+}
+.admin-app dialog.shortcut-editor[open] {
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(84px, 1fr) auto auto;
+  gap: 12px;
+}
+.admin-app dialog.shortcut-editor::backdrop { background: rgb(13 34 37 / 42%); }
+.admin-app .shortcut-editor header,
+.admin-app .shortcut-buttons { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.admin-app .shortcut-editor header h2 { margin: 0; font-size: 20px; color: var(--admin-ink); line-height: 1.4; }
+.admin-app .shortcut-editor header [data-close] { width: 44px; padding: 0; background: #f1f5f4; border-radius: 50%; }
+.admin-app .shortcut-editor p,
+.admin-app .shortcut-summary { margin: 0; font-size: 14px; color: #506864; line-height: 1.5; word-break: keep-all; }
+.shortcut-slots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.admin-app .shortcut-slots button { background: #f3f6f5; padding-block: 8px; }
+.admin-app .shortcut-editor .shortcut-search {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  margin: 0;
+  background: #fff;
+  border: 1px solid #cad9d5;
+  border-radius: 12px;
+}
+.shortcut-search:focus-within { outline: 2px solid #127766; }
+.admin-app .shortcut-search input[type=search] {
+  flex: 1; min-width: 0; min-height: 44px; background: transparent; margin: 0;
+  border: 0; padding: 0; box-shadow: none; outline: none; font-size: 16px;
+}
+.shortcut-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.admin-app .shortcut-list button { position: relative; min-height: 80px; padding: 13px 6px 8px; border-color: var(--quick-line); word-break: keep-all; overflow-wrap: anywhere; font-size: 13px; }
+.admin-app .shortcut-list button[aria-pressed=true] { border-color: #16826c; background: var(--quick-soft); color: var(--quick-green); }
+.admin-app .shortcut-list small { position: absolute; top: 3px; right: 4px; color: #086554; font-weight: 700; font-size: 11px; }
+.admin-app .shortcut-list p { grid-column: 1 / -1; text-align: center; padding-top: 24px; }
+.admin-app .shortcut-buttons button { font-size: 15px; font-weight: 700; min-height: 46px; background: #edf3f1; padding-inline: 14px; }
+.admin-app .shortcut-buttons [data-save] { flex: 1; color: white; background: var(--quick-green); }
+@media screen and (max-width: 500px) {
+  .admin-app dialog.shortcut-editor { margin: auto auto 0; border-radius: 22px 22px 0 0; padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px)); }
+  .admin-app dialog.shortcut-editor[open] { gap: 9px; }
+}
+@media screen and (max-height:500px) {
+  .admin-app dialog.shortcut-editor[open] { grid-template-rows: auto auto auto auto minmax(100px,1fr) auto auto; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .admin-app :is(.admin-mobile-nav, .shortcut-editor) button { transition: none; }
+}
+@media print { .admin-app .shortcut-editor { display: none !important; } }

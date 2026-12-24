@@ -3,6 +3,25 @@ import type { ReceiptDraft } from "./operations-types";
 import { inventoryPackageName } from "./inventory-package-name";
 
 export const inventoryReceiptLimits = { bytes: 512 * 1024, rows: 100, columns: 20, cell: 2000 } as const;
+
+/** Only standalone freight captions are fees. Keep products such as 택배용 박스. */
+export function isReceiptShipping(name: string) {
+  const key = name.normalize("NFKC").replace(/[\s()[\]]/gu, "");
+  return /^(?:(?:기본|추가|일반|별도|선불|착불|도서산간|제주)?(?:배송비|배송료|택배비|택배료|운송비|운송료|운임|운임비|배달비|배달료|화물비|화물운임)(?:합계|선불|착불)?|shipping(?:fee|cost|charge)?|delivery(?:fee|charge)|freight)(?:[:=]?[₩￦]?\d[\d,]*원?)?$/iu.test(key);
+}
+
+/** Defaults belong to the stock receipt, never to the printed evidence. */
+export const receiptQuantity = (value: string) => value.trim() || "1";
+export const receiptStockLines = <T extends { name: string }>(lines: readonly T[]) =>
+  lines.filter(line => !isReceiptShipping(line.name));
+
+/** Preserve visibly invalid numeric input for correction instead of treating it as a blank. */
+export function invalidReceiptQuantity(raw: string) {
+  const text = raw.trim().normalize("NFKC").replace(/\s*(?:개|권|장|세트|박스|봉|대|통|병)$/u, "");
+  if (!/^[−-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/u.test(text)) return;
+  const value = text.replace(/,/gu, "").replace("−", "-");
+  return /^\d+$/u.test(value) && Number(value) >= 1 && Number(value) <= 1_000_000 ? undefined : value;
+}
 /** Source grids may exceed the number of items permitted in one intake. */
 export class InventoryReceiptItemLimitError extends Error {}
 export type InventoryCategorySource = "explicit" | "suggested" | "missing";
@@ -58,6 +77,7 @@ export type InventoryReceiptLine = {
   /** Review only. A proposed default is distinct from a printed or confirmed unit. */
   unitSuggested?: boolean;
   quantity: number | null;
+  invalidQuantity?: string;
   unitPrice: number | null;
   acquisitionDate: string;
   raw: string;
@@ -192,7 +212,8 @@ export function adaptReceiptDraft(draft: ReceiptDraft): InventoryReceiptPreview 
   }
   const lines = draft.lines.map(line => lineProposal({
     name: line.name, spec: line.spec, unit: line.unit,
-    quantity: safeNumber(line.quantity, 1, 1_000_000), unitPrice: safeNumber(line.unitPrice, 0, 10_000_000_000),
+    quantity: safeNumber(line.quantity, 1, 1_000_000), invalidQuantity: invalidReceiptQuantity(String(line.quantity ?? "")),
+    unitPrice: safeNumber(line.unitPrice, 0, 10_000_000_000),
     acquisitionDate: date, raw: line.raw,
   }, categories.get(line.raw.trim().normalize("NFKC")), globalCategory));
   return { date, vendor: draft.vendor, reference: draft.reference, lines, rawText: draft.rawText, warnings: warningsFor(lines, draft.warnings) };
@@ -277,7 +298,7 @@ export function parseInventoryReceiptSheet(text: string): InventoryReceiptPrevie
     } : undefined;
     return lineProposal({ name: get(row.cells, "name"), spec: get(row.cells, "spec"), unit: get(row.cells, "unit"),
       ...(location ? { location } : {}), ...(evidence ? { evidence } : {}),
-      quantity: numeric(get(row.cells, "quantity"), 1, 1_000_000), unitPrice,
+      quantity: numeric(get(row.cells, "quantity"), 1, 1_000_000), invalidQuantity: invalidReceiptQuantity(get(row.cells, "quantity")), unitPrice,
       acquisitionDate: normalizeDate(get(row.cells, "date")), raw: row.raw,
     }, get(row.cells, "category"));
   });

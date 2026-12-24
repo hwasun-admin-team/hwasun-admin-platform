@@ -1,4 +1,5 @@
 import { useWorkMapDotPreview } from "./use-work-map-dot-preview";
+import { useResultNotice } from "./status-toast-view";
 import { isDutyAssignedTo } from "./shared-duty-assignees";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
@@ -11,10 +12,11 @@ import { projectWorkflowMap, workflowArchiveClassLabels, type WorkflowMapEdge, t
 import { mapCategoryChoices, mapClassifications, mapMiddleOptions, matchesClassifiedNode, scopeMapBoard } from "./staff-workflow-map-categories";
 import type { RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
-import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindNames, mapNodeState } from "./staff-workflow-map-canvas";
+import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindName, mapNodeState } from "./staff-workflow-map-canvas";
 import { matchesMapGroup, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
 import { WorkMapMeeting } from "./staff-workflow-map-meeting";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
+import { WorkMapMaterials } from "./staff-workflow-map-materials";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { WorkMapSelectionRelations } from "./work-map-selection-relations";
 import { WorkflowMapBandPairEditor, WorkflowMapRelations } from "./staff-workflow-map-relations";
@@ -30,6 +32,7 @@ import type { BoardArrangement } from "./staff-workflow-map-arrange";
 import { createMapRenamer, type MapPlanEdit } from "./work-map-rename";
 import { useWorkMapSelection } from "./use-work-map-selection";
 import "./staff-workflow-map-view.css";
+import "./staff-workflow-filters.css";
 
 type Props = {
   api: ReturnType<typeof createStaffWorkflowApi>;
@@ -93,6 +96,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const today = seoulToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<MapFilter>("all");
   const [groupLimit, setGroupLimit] = useState(initialGroups);
   const [choice, setChoice] = useState<MapChoice | undefined>(() => initialChoice(focusDutyId));
@@ -126,10 +130,11 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const [groupScope, setGroupScope] = useState("");
   const [sectionScope, setSectionScope] = useState("");
   const [middleScope, setMiddleScope] = useState("");
+  const hasMapFilters = !!(query || filter !== "all" || groupScope || sectionScope || middleScope);
   const createdInScope = useRef<string | undefined>(undefined);
   const [pair, setPair] = useState<{source: string; target?: string}>();
   const [dropRequest, setDropRequest] = useState(0);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice, toastMode] = useResultNotice();
   const [boardError, setBoardError] = useState("");
   const [arrangedView, setArrangedView] = useState<BoardArrangement>();
   const [localPositions, setLocalPositions] = useState<BoardCoordinates>({});
@@ -331,7 +336,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     if (pair && !pair.target && !linkId) {
       if (!node.caseId || node.caseId === pair.source || node.id !== "duty:" + node.dutyId ||
           !["band","expense"].includes(node.kind)) {
-        setNotice("연결할 다른 띠업무 카드를 선택해 주세요.");
+        setNotice("연결할 다른 띠 업무 카드를 선택해 주세요.");
         return;
       }
       setPair({source: pair.source, target: node.caseId});
@@ -418,7 +423,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
             whiteboards: [...(current.snapshot.whiteboards ?? []).filter(item => item.rootDutyId !== root), saved]}} : current);
         }
       }
-      if (active()) { setNotice(success); return true; }
+      if (active()) { setNotice(success, true); return true; }
     } catch (cause) {
       if (active()) {
         setBoardError(cause instanceof Error ? cause.message : "화이트보드 변경을 저장하지 못했습니다.");
@@ -449,10 +454,10 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     const edits = [...movedByBoard].map(([board, positions]) => ({board, patch:{positions}}));
     if (Object.keys(personal).length) {
       setLocalPositions(current => ({...current, ...personal}));
-      setNotice("열람 중인 업무를 내 화면에 배치했습니다.");
+      setNotice("열람 중인 업무를 내 화면에 배치했습니다.", true);
     }
-    if (arranged && !edits.length && !Object.keys(personal).length) setNotice("이미 정렬된 상태입니다.");
-    if (edits.length) return saveBoard(edits, (arranged ? "선택한 띠업무를 중심으로 정렬했습니다." : "카드 위치를 저장했습니다.") +
+    if (arranged && !edits.length && !Object.keys(personal).length) setNotice("이미 정렬된 상태입니다.", true);
+    if (edits.length) return saveBoard(edits, (arranged ? "선택한 띠 업무를 중심으로 정렬했습니다." : "카드 위치를 저장했습니다.") +
       (Object.keys(personal).length ? " 열람 권한인 카드의 위치는 내 화면에만 적용됩니다." : ""));
     return true;
   }
@@ -461,7 +466,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     const result = canvas.current?.arrange(arrangeRoot.id);
     if (!result) { setNotice("이 업무를 정렬할 공간을 찾지 못했습니다."); return; }
     if (result.ids.length === 1) {
-      setNotice("정렬할 하위 업무가 없습니다.");
+      setNotice("함께 정렬할 항목이 없습니다.");
       setArrangedView(result);
     } else if (await moveCards(result.coordinates, true) && active()) {
       setArrangedView(result);
@@ -483,6 +488,13 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     }
   }
   function resetViewFocus() { closeInspector(); setPair(undefined); }
+  function clearMapFilters() {
+    createdInScope.current = undefined;
+    setQuery(""); setFilter("all");
+    setSectionScope(""); setMiddleScope(""); setGroupScope("");
+    setGroupLimit(initialGroups);
+    searchInput.current?.focus();
+  }
   function changeCategory(section: string, middle: string) {
     createdInScope.current = undefined;
     setSectionScope(section); setMiddleScope(middle); setGroupScope(""); setGroupLimit(initialGroups);
@@ -503,6 +515,8 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const selectedCase = inspected?.caseId ? snapshot.cases.find(row => row.id === inspected.caseId) : undefined;
   const selectedCategory = inspected && classification.get(inspected.id);
   const selectedHistory = selectedCase && cases.find(row => row.id === selectedCase.id);
+  const materialCase = !previewNode && selectedCase?.stages.length &&
+    (inspected?.kind === "stage" || inspected?.id === "duty:" + selectedCase.id) ? selectedCase : undefined;
   const sourceProcedureId = selectedHistory?.mapProcedureId ?? selectedHistory?.templateId;
   const sourceProcedure = sourceProcedureId && procedures.find(row => row.id === sourceProcedureId && row.middleTitle);
   const matchingProcedure = sourceProcedure && (selectedCategory?.boardTaskId
@@ -515,11 +529,11 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const linkedEvidence = inspected && incomingAttachments.map(link => <WorkMapEvidence key={"linked-proof:" + link.id} node={inspected}
     link={link} linkLabel={snapshot.cases.find(row => row.id === link.caseId)?.title} api={api} fileApi={fileApi} active={active}
     reloadToken={reloadToken} onOpenCase={onOpenCase} />);
-  const dotParent = inspected?.kind === "dot" && byId.get("duty:" + inspected.dutyId);
+  const dotParent = (inspected?.kind === "dot" || inspected?.childIndex != null) && byId.get("duty:" + inspected.dutyId);
   const dotStage = inspected?.kind === "dot" && selectedCase?.stages.find(stage => stage.key === inspected.stepKey);
   const detailContent = inspected && boardByNode.has(inspected.id) && thisRead?.snapshot && <section key={inspected.id} ref={detail} tabIndex={-1}
     className="work-map-inspector" id={preview.panelId} data-dot-preview={previewNode ? true : undefined}
-    aria-label={previewNode ? "DOT 미리보기" : "선택한 업무"}
+    aria-label={previewNode ? (inspected.childIndex != null ? "체크 항목 미리보기" : "점 업무 미리보기") : "선택한 업무"}
     onPointerEnter={previewNode ? preview.hold : undefined} onPointerLeave={previewNode ? preview.leave : undefined}
     onFocusCapture={previewNode ? preview.hold : undefined} onBlurCapture={previewNode ? preview.leave : undefined}
     onKeyDown={event => {
@@ -530,7 +544,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       }
     }}>
     <div className="work-map-inspector-heading">
-      <span className="work-map-kind"><MapMark kind={inspected.kind} />{mapKindNames[inspected.kind]}</span>
+      <span className="work-map-kind"><MapMark kind={inspected.kind} />{mapKindName(inspected)}</span>
       <button type="button" disabled={lockedUi} onClick={previewNode ? closePreview : clearSelection}>
         {previewNode ? "미리보기 닫기" : "선택 닫기"}</button>
       {(renamer.canRename(inspected) || inspected.kind === "dot")
@@ -539,10 +553,10 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         : <h3>{inspected.title}</h3>}
     </div>
     <dl className="work-map-facts">
-      {dotParent && dotParent.id !== inspected.id && <div><dt>상위 업무</dt><dd>{dotParent.title}</dd></div>}
+      {dotParent && dotParent.id !== inspected.id && <div><dt>소속 업무</dt><dd>{dotParent.title}</dd></div>}
       {dotStage && <div><dt>소속 단계</dt><dd>{dotStage.title}</dd></div>}
       {dotParent && dotParent.id !== inspected.id && !inspected.date && !inspected.startOn && !inspected.dueOn &&
-        (dotParent.startOn || dotParent.dueOn) && <div><dt>상위 업무 일정</dt><dd>
+        (dotParent.startOn || dotParent.dueOn) && <div><dt>소속 업무 일정</dt><dd>
           {[dotParent.startOn, dotParent.dueOn !== dotParent.startOn && dotParent.dueOn].filter(Boolean).join(" ~ ")}</dd></div>}
       {inspected.kind === "dot" && <div><dt>제출 자료</dt><dd>{inspected.materialCount}건</dd></div>}
       {origin && <div><dt>등록한 계획</dt><dd>{workflowMapRegisterPeriods[origin.period]} · {origin.anchorOn}</dd></div>}
@@ -586,7 +600,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         {inspected.dotKey ? "소속 단계의 연결 편집" : "연결 편집"}</button>
       {inspected.caseId && inspected.id === "duty:" + inspected.dutyId && (inspected.kind === "band" || inspected.kind === "expense") &&
         <button type="button" disabled={lockedUi} aria-pressed={pair?.source === inspected.caseId}
-          onClick={() => { setPair({source: inspected.caseId!}); setMulti(false); setNotice("지도에서 상대 띠업무를 선택하거나 상세 정보에서 대상 업무를 고르세요.");
+          onClick={() => { setPair({source: inspected.caseId!}); setMulti(false); setNotice("지도에서 상대 띠 업무를 선택하거나 상세 정보에서 대상 업무를 고르세요.");
             dock.current?.scrollTo({left:0});
             canvas.current?.reveal(inspected.id);
             document.querySelector(".work-map-components")?.scrollIntoView({block:"nearest"}); }}>
@@ -597,6 +611,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         kind: inspected.kind === "occurrence" || inspected.kind === "dot" ? "dot" : "bar",
       })}>이 분류에 업무 등록</button>}
     </div>
+    {materialCase && <WorkMapMaterials services={{workflow:api,files:fileApi,actorId}} record={materialCase}
+      stepKey={inspected.stepKey} category={selectedHistory?.category ?? materialCase.section} reloadToken={reloadToken}
+      active={active} locked={lockedUi} onPending={pending} />}
     {selectedCase && selectedCategory?.section && registrationMiddle && onSaveProcedure &&
       <WorkMapProcedureDefault key={JSON.stringify([selectedCase.id, selectedCategory.section, registrationMiddle])}
         caseId={selectedCase.id} revision={selectedCase.revision} section={selectedCategory.section} middleTitle={registrationMiddle}
@@ -605,7 +622,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         loadCase={api.get} disabled={lockedUi || proceduresUnavailable} onPending={pending} />}
     {pair && <div id="work-map-pair"><WorkflowMapBandPairEditor sourceCaseId={pair.source} targetCaseId={pair.target}
       snapshot={snapshot} api={api} fileApi={fileApi} actorId={actorId} canManage={canManage} locked={locked}
-      onPendingChange={pending} onChanged={onChanged} onClose={(message?: string) => {setPair(undefined); setNotice(message ?? "");}} /></div>}
+      onPendingChange={pending} onChanged={onChanged} onClose={(message?: string) => {setPair(undefined); setNotice(message ?? "", !!message);}} /></div>}
     {archiveContext && <WorkflowReferenceFiles mode="archive" context={archiveContext} fileApi={fileApi}
       disabled={lockedUi} onPending={pending} refresh={reloadToken} />}
     {!relatedLink && <WorkMapEvidence key={"own-proof:" + inspected.id} node={inspected}
@@ -613,7 +630,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     {archiveContext ? linkedEvidence : <section className="workflow-reference-linked" aria-label="파일 보관함">
       <h4>파일 보관함</h4>
       {incomingAttachments.some(link => link.materialCount > 0) ? linkedEvidence
-        : <p>{inspected.kind === "occurrence" ? "이 회차" : "이 하위업무"}에 연결된 파일이 없습니다.</p>}
+        : <p>{inspected.kind === "occurrence" ? "이 회차" : inspected.childIndex != null ? "이 체크 항목" : "이 업무"}에 연결된 파일이 없습니다.</p>}
     </section>}
     </>}
     {!!edges.length && <details className="work-map-neighbours"><summary>연결된 업무 {edges.length}건</summary>
@@ -621,7 +638,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         const parent = edge.childId === inspected.id;
         const other = byId.get(parent ? edge.parentId : edge.childId);
         return other && <li key={edge.id}><button type="button" disabled={lockedUi} onClick={() => select(other)}>
-          <span>{edge.kind === "related" ? "관련" : parent ? "상위" : "하위"}</span> {other.title}{other.date && " · " + other.date}</button></li>;
+          <span>{edge.kind === "related" ? "관련 띠 업무" : edge.link?.wholeCase
+            ? parent ? "상위 띠 업무" : "하위 띠 업무"
+            : mapKindName(other)}</span> {other.title}{other.date && " · " + other.date}</button></li>;
       })}</ul></details>}
     {!previewNode && editing && <WorkflowMapRelations key={"edit:" + inspected.id + (relatedLink?.id ?? "")}
       focus={{ dutyId: inspected.dutyId, caseId: inspected.caseId, stepKey: inspected.stepKey, childIndex: inspected.childIndex,
@@ -641,11 +660,11 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       full.setExpanded(false);
     }}>
     <header className="work-map-heading"><div><h2 ref={mapTitle} tabIndex={-1}>공유 업무 지도</h2>
-      <p>{mode === "board" ? "빈 곳을 드래그해 함께 등록할 업무를 선택하세요." : "띠업무에서 진행 단계와 DOT로 이어지는 순서를 확인하세요."} 카드 이름은 더블클릭으로 변경할 수 있습니다.</p></div>
+      <p>{mode === "board" ? "빈 곳을 드래그해 함께 등록할 업무를 선택하세요." : "띠 업무의 진행 단계와 단계별 점 업무를 확인하세요."} 카드 이름은 더블클릭으로 변경할 수 있습니다.</p></div>
       {onRegister && <button type="button" disabled={lockedUi} onClick={() => onRegister({section:selectedSection, middleTitle:selectedMiddle, boardTaskId:selectedBoardTaskId ?? null})}>업무 등록</button>}
     </header>
     <div className="work-map-toolbar">
-      <label>지도 검색<input type="search" value={query} placeholder="업무명·분류·담당자·날짜" disabled={lockedUi}
+      <label>지도 검색<input ref={searchInput} type="search" value={query} placeholder="업무명·분류·담당자·날짜" disabled={lockedUi}
         onChange={event => { setQuery(event.currentTarget.value); setGroupLimit(initialGroups); resetViewFocus(); }} /></label>
       <label>업무 범위<select value={filter} disabled={lockedUi} onChange={event => {
         setFilter(event.currentTarget.value as MapFilter); setGroupLimit(initialGroups); resetViewFocus();
@@ -688,17 +707,25 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
           </div>
         </div>
         <div className="work-map-board-tools">
-          {full.expanded && <button type="button" aria-expanded={showTools}
+          {full.expanded && <button type="button" data-disclosure="" aria-expanded={showTools}
             onClick={() => setShowTools(open => !open)}>지도 도구</button>}
           <button type="button" ref={full.toggle} aria-pressed={full.expanded}
             onClick={() => { setShowTools(false); full.setExpanded(!full.expanded); }}>
             {full.expanded ? "전체보기 종료" : "전체보기"}</button>
           <button type="button" className="work-map-multi" disabled={lockedUi} aria-pressed={multi} onClick={() => {setMulti(open => !open); resetViewFocus();}}>여러 개 선택</button>
           {mode === "board" && <button type="button" disabled={lockedUi || layout.loading || !arrangeRoot}
-            title={arrangeRoot ? arrangeRoot.title + "의 하위 업무 정렬" : "정렬할 띠업무 선택"}
+            title={arrangeRoot ? arrangeRoot.title + "의 연결 항목 정렬" : "정렬할 띠 업무 선택"}
             onClick={() => void arrangeSelection()}>정렬</button>}
         </div>
       </div>
+      {!full.expanded && <div className="work-map-filter-summary">
+        <span role="status" aria-atomic="true">전체 {boardGroups.length}묶음
+          {hasMapFilters && <> · 검색 결과 {filtered.length}묶음</>}
+          {mode === "board" && <> · 펼친 {visible.length}묶음</>}
+        </span>
+        {groupScope && <span className="work-map-active-group">선택한 묶음 · {choices.find(item => item.id === groupScope)?.title ?? "업무 없음"}</span>}
+        {hasMapFilters && <button type="button" disabled={lockedUi} onClick={clearMapFilters}>지도 조건 초기화</button>}
+      </div>}
       <div className="work-map-collections" hidden={full.expanded && !showTools}>
       {!full.expanded && !loading && thisRead.readAt && <WorkMapMeeting
         graph={field} ids={meetingIds} active={active} today={today} readAt={thisRead.readAt}
@@ -718,12 +745,12 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       </div>
       {layout.error && <div className="work-map-error" role="alert">{layout.error}
         <button type="button" disabled={loading} onClick={() => setRefresh(n => n + 1)}>배치 다시 조회</button></div>}
-      {(notice || boardError) && <p className={boardError ? "work-map-error" : "work-map-message"} role={boardError ? "alert" : "status"}>{boardError || notice}</p>}
+      {(notice || boardError) && <p className={boardError ? "work-map-error" : "work-map-message"} role={boardError ? "alert" : "status"} data-status-toast={boardError ? "inline" : toastMode}>{boardError || notice}</p>}
       {!!visible.length && <div className="work-map-legend" data-mode={mode} aria-label="연결선 범례">
-        <span data-line="recorded">상하위 업무</span><span data-line="plan">단계·DOT</span>
-        <span data-line="related">관련 띠업무</span><span data-line="muted">날짜별 회차</span>
+        <span data-line="recorded">업무 연결</span><span data-line="plan">단계·점 업무</span>
+        <span data-line="related">관련 띠 업무</span><span data-line="muted">날짜별 회차</span>
       </div>}
-      <div id="work-map-panel" role="tabpanel" aria-labelledby={"map-tab-" + mode} className="work-map-dock" ref={dock}
+      <div id="work-map-panel" role="tabpanel" aria-labelledby={"map-tab-" + mode} className="work-map-dock" ref={dock} data-material-board=""
         data-open={panelOpen && !previewNode && detailContent ? "true" : undefined}>
       <div className="work-map-components">
       <WorkMapNodeActions dutyApi={dutyApi} selectedSection={selectedSection} selectedMiddle={selectedMiddle} selectedBoardTaskId={selectedBoardTaskId} procedures={procedures} api={api} scope={scope} selected={selected || null} snapshot={snapshot} tasks={availableTasks}
@@ -731,13 +758,14 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         <WorkMapSelectionRelations checked={checked} nodes={byId} snapshot={snapshot} tasks={availableTasks}
           api={api} fileApi={fileApi} scope={scope} canManage={canManage} locked={lockedUi} onPendingChange={pending}
           onChanged={onChanged} onSaved={message => {
-            selection.apply([]); setNotice(message); onChanged();
+            selection.apply([]); setNotice(message, true); onChanged();
           }} onBands={(source,target) => {
             setChoice({nodeId:source.id, dutyId:source.dutyId}); onFocusDuty(source.dutyId);
             setPair({source:source.dutyId,target:target.dutyId}); showInspector(true);
             requestAnimationFrame(() => document.getElementById("work-map-pair")?.scrollIntoView({block:"nearest"}));
           }} />
       {(!!field.nodes.length || mode === "board") && <MapCanvas chartAccountKey={chartAccountKey} hierarchyEdges={graph.edges}
+        materialCaseId={panelOpen && materialCase?.canEdit && materialCase.status === "open" ? materialCase.id : undefined}
         dotPreview={previewEnabled ? preview : undefined} orientation={orientation} onOrientationChange={changeOrientation} classification={classification} group={field} canvasRef={canvas}
         bandIndex={<WorkMapBandIndex groups={filtered} classification={classification} selectedId={selected?.id} disabled={lockedUi} onJump={jumpToBand} />}
         day={month === today.slice(0, 7) ? today : month + "-01"} query={searched} disabled={lockedUi}
@@ -754,8 +782,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
             const id = event.target.value; setGroupScope(id); setQuery(""); setFilter("all"); resetViewFocus();
             setGroupLimit(initialGroups); setChoice(undefined); onFocusDuty(id || null);
           }}><option value="">전체 지도</option>{choices.map(({id,title}) => <option key={id} value={id}>{title}</option>)}</select></label>}
-      {nameBoard && <GroupName key={nameBoard.anchor.dutyId + "/" + boardName} title={boardName} root={nameBoard.anchor.title}
-        locked={lockedUi} editable={canSaveBoard(nameBoard)} onSave={title => void saveBoard([{board:nameBoard,patch:{title}}],"업무 묶음 이름을 저장했습니다.")} />}
+      <GroupName key={chartAccountKey} title={boardName} board={nameBoard} locked={lockedUi}
+        editable={!!nameBoard && canSaveBoard(nameBoard)}
+        onSave={(board, title) => saveBoard([{board,patch:{title}}],"업무 묶음 이름을 저장했습니다.")} />
       </div>
       {filtered.length > visible.length && <button type="button" disabled={lockedUi} className="work-map-more"
         onClick={() => setGroupLimit(n => n + initialGroups)}>업무 묶음 더 보기 · 남은 {filtered.length - visible.length}묶음</button>}
@@ -766,13 +795,25 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
 }
 
 
-function GroupName({title,root,locked,editable,onSave}: {
-  title: string; root: string; locked: boolean; editable: boolean; onSave: (value: string | null) => void;
+function GroupName({title,board,locked,editable,onSave}: {
+  title: string; board?: MapBoardGroup; locked: boolean; editable: boolean;
+  onSave: (board: MapBoardGroup, value: string | null) => Promise<boolean | undefined>;
 }) {
-  const [name,setName] = useState(title);
+  // A search can temporarily remove the active board, including when it returns no matches.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  if (!board) return null;
+  const root = board.anchor.title;
+  const key = board.anchor.dutyId + "/" + title;
+  const name = drafts[key] ?? title;
   if (!editable) return title ? <p className="work-map-message">{root} · {title}</p> : null;
-  return <form className="work-map-board-name" onSubmit={event => {event.preventDefault(); onSave(name.trim() || null);}}>
-    <label>업무 묶음 이름<input value={name} maxLength={120} placeholder={root} disabled={locked} onChange={event => setName(event.target.value)} /></label>
+  return <form className="work-map-board-name" onSubmit={async event => {
+    event.preventDefault();
+    if (await onSave(board, name.trim() || null)) setDrafts(current => {
+      const next = {...current}; delete next[key]; return next;
+    });
+  }}>
+    <label>업무 묶음 이름<input value={name} maxLength={120} placeholder={root} disabled={locked}
+      onChange={event => setDrafts({...drafts, [key]: event.target.value})} /></label>
     <button type="submit" disabled={locked || name.trim() === title}>이름 저장</button>
   </form>;
 }

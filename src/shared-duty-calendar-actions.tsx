@@ -1,12 +1,15 @@
+import { dutyPriority } from "./shared-duty-calendar-layout";
 import { dutyTrashRetention } from "./shared-duty-trash-api";
 import { calendarPortalHost } from "./shared-duty-calendar-portal";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { defaultSharedDutyCalendar, validSharedDutyColor, type SharedDuty, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
-import { remainingKoreanBusinessDays } from "./shared-duty-business-days";
+import { remainingKoreanBusinessDays, type InstitutionHolidays } from "./shared-duty-business-days";
 import { SharedDutyCalendarFields } from "./shared-duty-calendar-settings";
 import { CalendarTimelinePreview, type CalendarTimelineSource } from "./shared-duty-calendar-timeline";
+import { CalendarMemoPreview } from "./staff-stage-memo-previews";
+import type { StageMemoPreview } from "./staff-workflow-stage-memos-api";
 
 export type CalendarTaskAction = "complete" | "delete" | "settings";
 export type CalendarHistoryItem = { id: string; title: string; completedOn: string; completedAt: string };
@@ -32,20 +35,26 @@ function shortCalendarDate(date: string): string {
   return `${date.slice(2).replaceAll("-", ".")}.`;
 }
 
-function calendarDeadline(task: SharedDuty, today: string): string {
+function calendarDeadline(task: SharedDuty, today: string, personalDone = false, holidays?: InstitutionHolidays): string {
   const start = task.calendar?.startOn;
   const due = task.dueOn;
   if (!due) return start ? `${shortCalendarDate(start)}부터 (마감 미정)` : "미정";
   const period = start && start !== due ? `${shortCalendarDate(start)}~${shortCalendarDate(due)}` : shortCalendarDate(due);
+  if (personalDone) return period;
   if (due < today) return `${period} (기한 지남)`;
   if (due === today) return `${period} (오늘 마감)`;
-  const days = remainingKoreanBusinessDays(today, due);
-  return `${period} (${days === null ? "공휴일 자료 확인 필요" : `${days}일 남음`})`;
+  const days = remainingKoreanBusinessDays(today, due, holidays);
+  const partial = !holidays || holidays.start > today || holidays.end < due;
+  if (days === null) return `${period} (공휴일 자료 확인 필요)`;
+  return `${period} (근무일 ${days}일 남음${partial ? " · 기관 휴일 일부 미확인" : ""})`;
 }
 
-export function CalendarTaskContext({ id, task, entryTitle, category, middle, anchor, history, today, timeline, dotExpenseSummary, onPointerEnter, onPointerLeave, onDismiss }: {
+export function CalendarTaskContext({ holidays, id, task, personalDone, entryTitle, category, middle, anchor, history, today, timeline, memos, dotExpenseSummary, onPointerEnter, onPointerLeave, onDismiss }: {
+  holidays?: InstitutionHolidays;
+  memos?: StageMemoPreview[];
   id: string;
   task: SharedDuty;
+  personalDone?: boolean;
   entryTitle: string;
   category?: string;
   middle?: string;
@@ -93,15 +102,17 @@ export function CalendarTaskContext({ id, task, entryTitle, category, middle, an
       <strong>{entryTitle}</strong>
       {task.calendar?.recurring && <span role="img" aria-label="반복 업무">∞</span>}
     </header>
+    {personalDone && <dl><div><dt>상태</dt><dd>내 담당 완료 · 전체 업무 진행 중</dd></div></dl>}
+    <CalendarMemoPreview rows={memos} />
     {dotExpenseSummary && <dl><div><dt>점 업무 지출</dt><dd>{dotExpenseSummary}</dd></div></dl>}
     {timeline ? <CalendarTimelinePreview key={task.id} source={timeline} dutyId={task.id} /> : <dl>
       {category && <div><dt>대분류</dt><dd>{category}</dd></div>}
       {middle && <div><dt>중분류</dt><dd>{middle}</dd></div>}
       <div><dt>담당자</dt><dd>{dutyAssigneeLabel(task)}</dd></div>
-      <div><dt>기한</dt><dd>{calendarDeadline(task, today)}</dd></div>
-      {task.visibility === "team" ? <div><dt>표시 우선순위</dt><dd>팀 공유 우선</dd></div> :
-        task.calendar && task.calendar.importance !== "normal" &&
-        <div><dt>중요도</dt><dd>{task.calendar.importance === "high" ? "높음" : "낮음"}</dd></div>}
+      <div><dt>기한</dt><dd>{calendarDeadline(task, today, personalDone, holidays)}</dd></div>
+      {task.visibility === "team" && <div><dt>표시 우선순위</dt><dd>팀 공유 우선</dd></div>}
+      {dutyPriority(task.calendar) !== "normal" &&
+        <div><dt>중요도</dt><dd>{dutyPriority(task.calendar) === "high" ? "높음" : "낮음"}</dd></div>}
     </dl>}
     {!timeline && category && <section aria-label="같은 분류의 최근 업무">
       <strong>같은 분류의 최근 업무</strong>
@@ -113,7 +124,8 @@ export function CalendarTaskContext({ id, task, entryTitle, category, middle, an
   </div>, calendarPortalHost(anchor));
 }
 
-export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, onDismiss, onChangeOrAdd, onOpenArchive }: {
+export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, onDismiss, onChangeOrAdd, onOpenArchive, endsSeries }: {
+  endsSeries?:boolean;
   id: string;
   title: string;
   anchor: HTMLButtonElement;
@@ -179,7 +191,7 @@ export function CalendarTaskMenu({ id, title, anchor, busy, allowed, onChoose, o
     <div className="shared-calendar-action-options">
       <button type="button" aria-haspopup="dialog" disabled={busy || !onChangeOrAdd} onClick={onChangeOrAdd}>변경/추가</button>
       <button type="button" className="shared-calendar-action-complete" aria-haspopup="dialog"
-        disabled={busy || !allowed.complete} onClick={() => onChoose("complete")}>완료</button>
+        disabled={busy || !allowed.complete} onClick={() => onChoose("complete")}>{endsSeries ? "반복 종료" : "완료"}</button>
       <button type="button" className="shared-calendar-action-danger" aria-haspopup="dialog" disabled={busy || !allowed.delete}
         onClick={() => onChoose("delete")}>삭제</button>
     </div>
@@ -224,7 +236,7 @@ export function CalendarTaskDialog({ task, targetTitle, middle, child, action, t
   const locked = busy || saving;
   const canDismiss = !parentSaving && !saving;
   const settingsChanged = calendar.startOn !== original.startOn || calendar.recurring !== original.recurring
-    || calendar.importance !== original.importance || calendar.color?.toLowerCase() !== original.color?.toLowerCase()
+    || dutyPriority(calendar) !== dutyPriority(original) || calendar.importance !== original.importance || calendar.color?.toLowerCase() !== original.color?.toLowerCase()
     || calendar.defaultColor?.toLowerCase() !== original.defaultColor?.toLowerCase();
   const settingsValid = (!calendar.color || validSharedDutyColor(calendar.color))
     && (calendar.defaultColor == null || validSharedDutyColor(calendar.defaultColor))
@@ -275,9 +287,11 @@ export function CalendarTaskDialog({ task, targetTitle, middle, child, action, t
     </div>
     <form onSubmit={event => void submit(event)}>
       {action === "complete" && <p>이 업무의 완료 기록을 저장할까요?</p>}
+      {action === "complete" && task.calendar?.repeat &&
+        <p>최종 완료하면 이 업무의 이후 반복 일정도 끝납니다.</p>}
       {action === "delete" && trashAvailable && <p>{dutyTrashRetention}</p>}
       {action === "settings" && <>
-        {child && <p>상위 업무와 하위업무가 같은 표시 설정을 사용합니다.</p>}
+        {child && <p>체크 항목은 등록 업무와 같은 표시 설정을 사용합니다.</p>}
         <SharedDutyCalendarFields value={calendar} onChange={setCalendar} dutyId={task.id} recentColors={recentColors}
           dueOn={task.dueOn} disabled={locked || !allowed || stale} />
       </>}
@@ -289,7 +303,8 @@ export function CalendarTaskDialog({ task, targetTitle, middle, child, action, t
         <button type="button" disabled={!canDismiss} data-task-dialog-initial={action === "complete" || action === "delete" ? "" : undefined}
           onClick={onClose}>{action === "delete" ? "X 취소" : "취소"}</button>
         <button type="submit" className={action === "delete" ? "shared-calendar-action-danger" : "shared-calendar-action-primary"}
-          disabled={!canSubmit}>{action === "delete" && trashAvailable ? "휴지통으로 이동" : submitLabels[action]}</button>
+          disabled={!canSubmit}>{action === "delete" && trashAvailable ? "휴지통으로 이동" :
+            action === "complete" && task.calendar?.repeat ? "반복 종료 및 완료" : submitLabels[action]}</button>
       </footer>
     </form>
   </dialog>, document.body);

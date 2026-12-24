@@ -24,18 +24,6 @@
     overflow-wrap: anywhere;
   }
   & > summary::-webkit-details-marker { display: none; }
-  & > summary::after {
-    content: "";
-    flex: 0 0 auto;
-    box-sizing: border-box;
-    inline-size: .55rem;
-    block-size: .55rem;
-    margin-inline: auto .15rem;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    transform: translateY(-.13rem) rotate(45deg);
-  }
-  &[open] > summary::after { transform: translateY(.13rem) rotate(225deg); }
   & > summary:focus-visible { outline: 3px solid var(--shared-duty-green, #236957); outline-offset: 2px; }
   & > summary > :is(small, .duty-disclosure-value) {
     margin-inline-start: auto;
@@ -44,7 +32,6 @@
     font-weight: 550;
     text-align: end;
   }
-  & > summary:has(> :is(small, .duty-disclosure-value))::after { margin-inline-start: 0; }
   & > summary:hover { background: var(--shared-duty-pale, #f2f7f4); }
 }
 .duty-disclosure-count > summary > small, .shared-duty-calendar-drawer .duty-disclosure-value { font-variant-numeric: tabular-nums; }

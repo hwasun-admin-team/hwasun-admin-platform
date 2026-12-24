@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { goTo } from "../ui-navigation";
+import { goTo, openWorkspacePicker } from "../ui-navigation";
 test("domain route survives refresh and back; task drafts survive in-app navigation", async ({
   page,
 }) => {
@@ -125,9 +125,9 @@ test("discard only removes unsaved task changes; save returns focus to the curre
 test("mobile menu selection requires explicit activation and preserves keyboard focus", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  const menu = page.locator("#workspace-route");
-  if (!(await menu.isVisible())) return;
+  const menu = await openWorkspacePicker(page);
   await menu.focus();
   await menu.press("ArrowDown");
   await expect(page).not.toHaveURL(/view=/);

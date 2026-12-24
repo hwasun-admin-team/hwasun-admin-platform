@@ -78,6 +78,10 @@
   border: 2px solid currentColor;
 }
 @media (max-width: 420px) {
-  .smart-inventory .si-ready-review header { gap: .3rem; }
+  .smart-inventory .si-ready-review header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem; }
+  .smart-inventory .si-ready-review header button { padding-inline:.42rem; }
+  .smart-inventory .si-ready-review #si-post-reviewed { scroll-margin-block: 5rem; }
+  .smart-inventory .si-ready-review .si-ready-source { margin-block: .3rem; }
+  .smart-inventory .si-ready-review li { padding-block: .42rem; }
   .smart-inventory .si-ready-review #si-ready-title { font-size: .97rem; }
 }

@@ -36,8 +36,52 @@ beforeAll(async()=>{
   legacy=(await call(draft("이전 개인 업무"))).id;
   await db.exec(readFileSync("supabase/migrations/20261207111000_staff_duty_metadata.sql","utf8"));
   await db.exec(readFileSync("supabase/migrations/20261210103300_staff_duty_band_scope.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261215065125_staff_duty_creator_flag.sql","utf8"));
 },60000);
 afterAll(()=>db.close());
+
+it("saves a title-only registration with the user's default calendar and no deadline, procedure or budget",async()=>{
+  const title="제목만 입력한 업무", calendar={...defaultSharedDutyCalendar,bandScope:"personal"};
+  const {id}=await call(draft(title,{dueOn:null,calendar}));
+  expect(await task(id)).toMatchObject({title,assigneeId:owner,visibility:"private",dueOn:null,calendar,metadata:emptyDutyMetadata});
+});
+
+for (const kind of ["band","dot"] as const) for (const withWorkflow of [false,true]) {
+  it(`persists optional amounts on standalone and linked ${kind} registration and edit (workflow=${withWorkflow})`, async()=>{
+    const {id:caseId}=await newCase(draft("연결할 상위 업무"));
+    const linkToStage={caseId,stepKey:workflowProcedures.general.steps[0].key,expectedRevision:1,kind};
+    for (const linked of [false,true]) for (const amount of [13500,0,null]) {
+      const metadata={...emptyDutyMetadata,expenditure:true,amount};
+      const calendar={...defaultSharedDutyCalendar,bandScope:"personal",importance:kind==="band"?"high":"low"};
+      const structure={section:"미지정",workType:linked?"secondary":"primary",checklist:[]};
+      const source=draft("지출 있음",{calendar,metadata,structure,...(linked?{linkToStage}:{})});
+      const command=withWorkflow ? {op:"create",task:source,category:"general",mode:"new",sourceCaseId:null,
+        basisVersion:workflowProcedures.general.version,year:2026,steps:workflowProcedures.general.steps} : source;
+      const {id}=linked ? await asActor<{id:string}>(owner,
+        "select public.portal_staff_duty_create_link_v1($1,$2,$3,$4,$5) result",[project,owner,randomUUID(),command,withWorkflow])
+        : withWorkflow ? await workflow(command) : await call(command);
+      const saved=await task(id);
+      expect(saved).toMatchObject({calendar,metadata,structure});
+      const next={...metadata,amount:amount===null ? 7500 : amount===0 ? null : 0};
+      await call(edit(saved,{metadata:next}));
+      expect((await task(id)).metadata).toEqual(next);
+    }
+    expect((await task(caseId)).metadata).toEqual(emptyDutyMetadata);
+  });
+}
+
+it("returns actor-specific authorship on private copies of a team band without inheriting the original", async () => {
+  const original = await call(draft("교육 일정", { visibility: "team", dueOn: "2026-12-11",
+    metadata: field(), calendar: { ...defaultSharedDutyCalendar, importance: "high", bandScope: "education" } }));
+  const copy = await call(draft("교육 일정", { assigneeId: colleague, dueOn: "2026-12-15",
+    structure: { section: "교육운영", workType: null, checklist: [] },
+    calendar: { ...defaultSharedDutyCalendar, importance: "high", bandScope: "personal" } }), colleague);
+  expect(await fetchTask(original.id, colleague)).toMatchObject({ assignedByMe: false, dueOn: "2026-12-11" });
+  expect(await fetchTask(copy.id, colleague)).toMatchObject({ assignedByMe: true, dueOn: "2026-12-15",
+    calendar: { bandScope: "personal" }, visibility: "private" });
+  expect(await task(copy.id)).toBeUndefined();
+  expect(await task(original.id)).toMatchObject({ assignedByMe: true, dueOn: "2026-12-11", metadata: field() });
+});
 
 it("keeps old assignments unclassified; separate sources, methods, teams and colors survive scoped reading, editing and retry",async()=>{
   expect((await task(legacy)).metadata).toEqual(emptyDutyMetadata);

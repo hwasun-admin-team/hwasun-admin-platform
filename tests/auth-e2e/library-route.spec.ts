@@ -1,9 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Download, type Locator, type Page } from "@playwright/test";
 import { createCanvas } from "@napi-rs/canvas";
 import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { accessFixtureIds as ids, loginAccessActor } from "../account-access-route-fixture";
 import { decodePrintedLabel, installCameraFrames } from "./library-camera-fixture";
+import { downloadedBytes } from "../document-support/files";
 import { goTo } from "../ui-navigation";
 import { installInventoryVoiceProbe, speechCuePitches, speechEvent, speechStats } from "../inventory-voice-fixture";
 import { bookQR, bookTitle, borrower, copyIds, isbn, libraryFixture, recipientToken } from "./library-fixture";
@@ -297,6 +298,58 @@ test("catalog status sorting and incomplete metadata filtering cover all pages",
   await expect(rows.first()).toContainText("도서 번호 24");
 });
 
+test("catalog filters reset together without losing sort or keyboard focus at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const service = await libraryFixture(page);
+  service.books[0].storageLocation = "도서관";
+  service.books[1].title = "지역사회와 함께 만드는 누구나 읽기 쉬운 도서관 안내서".repeat(5);
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  const ledger = page.getByRole("region", { name: "도서대장", exact: true });
+  const search = ledger.getByRole("searchbox", { name: "도서 찾기" });
+  const sort = ledger.getByRole("combobox", { name: "도서 정렬" });
+  await sort.selectOption("status");
+  await ledger.getByRole("button", { name: /위치 확인 필요.*1권/ }).press("Enter");
+  await expect(ledger.locator(".lb-book-row")).toHaveCount(1);
+  await expect(ledger.locator(".lb-book-row")).toContainText(service.books[1].title);
+  await expect(ledger.locator(".lb-book-row")).toHaveAccessibleDescription(/위치 확인 필요.*실물 미확인/);
+  const needsInfo = ledger.getByRole("button", { name: "정보 추가 필요" });
+  await needsInfo.press("Space");
+  await expect(needsInfo).toHaveAttribute("aria-pressed", "true");
+  await search.fill("일치하지 않는 도서명");
+  await search.press("Enter");
+  await expect(ledger.getByText("조건에 맞는 도서가 없습니다.")).toBeVisible();
+  await ledger.getByRole("button", { name: "조건 초기화" }).press("Enter");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(sort).toHaveValue("status");
+  await expect(needsInfo).toHaveAttribute("aria-pressed", "false");
+  await expect(ledger.locator(".lb-book-row")).toHaveCount(2);
+  expect(service.catalogQueries.at(-1)).toMatchObject({ status: "all", search: "", needsInfo: false, sort: "status" });
+  await noHorizontalScroll(page);
+});
+
+// Read the actual download by physical position. A duplicate caption on the left
+// must not pass for a matching strip on the detachable right half.
+async function firstLabelRow(download: Download) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: new Uint8Array(await downloadedBytes(download)), disableFontFace: true, useSystemFonts: false });
+  try {
+    const pdf = await task.promise;
+    const content = await (await pdf.getPage(1)).getTextContent();
+    const runs = content.items.flatMap(item => "str" in item ? [{
+      x: item.transform[4] * 25.4 / 72, y: 297 - item.transform[5] * 25.4 / 72, text: item.str,
+    }] : []);
+    const text = (left: number, right: number, top: number) => runs
+      .filter(run => left <= run.x && run.x < right && top <= run.y && run.y < 67)
+      .map(run => run.text).join("").replace(/\s/gu, "");
+    return [10, 105].map(left => ({
+      text: text(left, left + 95, 13),
+      strips: [text(left, left + 47.5, 55), text(left + 47.5, left + 95, 55)],
+    }));
+  } finally { await task.destroy(); }
+}
+
 test("the A4 label template previews and downloads before any copy is verified", async ({ page }) => {
   const service = await libraryFixture(page);
   Object.assign(service.books[0], { barcode:null, verified:false });
@@ -307,10 +360,62 @@ test("the A4 label template previews and downloads before any copy is verified",
   const preview = page.locator("canvas[aria-label='A4 도서 QR 라벨 양식 미리보기']");
   // Rendering the cold PDF.js worker and embedded Korean font can outlast an ordinary UI transition.
   await expect(preview).toBeVisible({ timeout: 20_000 });
+  // Sample clear spots in the lower color bands, outside text and cut lines.
+  const bandColors = () => preview.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d")!;
+    return Array.from({ length: 10 }, (_, slot) => {
+      const x = (14 + slot % 2 * 95) * canvas.width / 210;
+      const y = (64 + Math.floor(slot / 2) * 54) * canvas.height / 297;
+      return context.getImageData(x, y, 1, 1).data.join(",");
+    });
+  });
+  await expect.poll(async () => new Set(await bandColors()).size, { timeout: 20_000 }).toBe(10);
+  const colors = await bandColors();
+  const zoom = page.getByRole("group", { name: "라벨 미리보기 배율" });
+  await zoom.getByRole("button", { name: "라벨 한 칸" }).click();
+  const enlarged = page.getByRole("img", { name: "도서 QR 라벨 예시 한 칸 확대" });
+  const enlargedBand = () => enlarged.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext("2d")!.getImageData(5 * canvas.width / 97, 52 * canvas.height / 56, 1, 1).data.join(","));
+  await expect(enlarged).toBeVisible();
+  const categories = ["총류", "철학", "종교", "사회과학", "자연과학", "기술과학", "예술", "언어", "문학", "역사"];
+  const buttons = page.getByRole("button", { name: /^\d00\s*\S+$/u });
+  await expect(buttons).toHaveCount(10);
+  for (const [index, category] of categories.entries()) {
+    await expect(buttons.nth(index)).toHaveAccessibleName(`${index}00 ${category}`);
+  }
+  for (const part of [/004/u, /총류/u, /처음 만나는 컴퓨터/u, /추천도서/u]) await expect(enlarged).toHaveAccessibleDescription(part);
+  await expect.poll(enlargedBand).toBe(colors[0]);
+  await buttons.nth(1).click();
+  for (const part of [/180/u, /철학/u, /마음을 돌보는 시간/u]) await expect(enlarged).toHaveAccessibleDescription(part);
+  await expect.poll(enlargedBand).toBe(colors[1]);
+  await zoom.getByRole("button", { name: "책등 보기" }).click();
+  const spine = page.getByRole("img", { name: "책등에 붙인 세로 라벨 예시" });
+  const spineColors = () => spine.evaluate((canvas: HTMLCanvasElement) => {
+    if (Math.abs(canvas.height / canvas.width - 47.5 / 12) > .02) return [];
+    return [.2, .75].map(x => canvas.getContext("2d")!.getImageData(x * canvas.width, .05 * canvas.height, 1, 1).data.join(","));
+  });
+  await expect.poll(spineColors).toEqual(["255,255,255,255", colors[1]]);
+  await buttons.nth(8).click();
+  await expect(spine).toHaveAccessibleDescription(/추천도서.*813 문학/);
+  await expect.poll(spineColors).toEqual(["255,218,120,255", colors[8]]);
+  await zoom.getByRole("button", { name: "A4 전체" }).click();
+  await expect(preview).toBeVisible();
   const file = page.waitForEvent("download");
   await page.getByRole("link", { name:"미리보기 PDF 받기" }).click();
   const sample = await file;
   expect(sample.suggestedFilename()).toBe("도서 QR 라벨 양식 미리보기.pdf");
+  const [computers, philosophy] = await firstLabelRow(sample);
+  expect(computers.text).toContain("처음만나는컴퓨터");
+  expect(computers.text).toContain("컴퓨터과학");
+  for (const strip of computers.strips) {
+    expect(strip).toContain("004총류");
+    expect(strip).toContain("추천도서");
+  }
+  expect(philosophy.text).toContain("마음을돌보는시간");
+  for (const strip of philosophy.strips) {
+    expect(strip).toContain("180철학");
+    expect(strip).not.toMatch(/추천도서|권장도서|★/u);
+  }
   const printed = await decodePrintedLabel(sample);
   expect(printed.value).not.toMatch(/^hwasun:library:v1:book:/i);
   await page.getByRole("button", { name:"대여·반납", exact:true }).click();
@@ -318,6 +423,49 @@ test("the A4 label template previews and downloads before any copy is verified",
   await scan(page,"도서 QR",printed.value);
   await expect(page.getByRole("alert")).toContainText("도서 QR");
   expect(service.reads).toHaveLength(count);
+  expect(service.commands).toHaveLength(0);
+});
+
+test("refreshes a selected copy's KDC and staff rating before printing both halves of its label", async ({ page }) => {
+  const service = await libraryFixture(page);
+  const book = service.books[0];
+  Object.assign(book, { kdcClassification: "004", recommendationLevel: 2 });
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  await page.getByRole("button", { name: "QR 라벨", exact: true }).click();
+  await page.getByRole("checkbox", { name: `도서 번호 1 ${bookTitle} 라벨 선택` }).check();
+  const proof = page.getByRole("region", { name: "실제 도서 인쇄 대조" }).getByRole("listitem");
+  await expect(proof).toContainText("004");
+  await expect(proof).toContainText("총류");
+  await expect(proof).toContainText(/★★\s*추천도서/u);
+  await proof.getByRole("button", { name: "연결 QR 확인" }).click();
+  await expect(proof.getByRole("img")).toBeVisible();
+
+  Object.assign(book, { kdcClassification: "813", recommendationLevel: 1, revision: book.revision + 1 });
+  const downloads: Download[] = [];
+  page.on("download", download => downloads.push(download));
+  const print = page.getByRole("button", { name: "QR 라벨 PDF 받기" });
+  await print.click();
+  await expect(page.getByText(/선택한 책의 정보가 바뀌었습니다/)).toBeVisible();
+  await expect(proof.getByRole("img")).toHaveCount(0);
+  await expect(proof).toContainText("813");
+  await expect(proof).toContainText("문학");
+  await expect(proof).toContainText(/★\s*권장도서/u);
+  await expect(proof).not.toContainText(/004|총류|★★|추천도서/u);
+  expect(downloads).toHaveLength(0);
+
+  const pending = page.waitForEvent("download");
+  await print.click();
+  const download = await pending;
+  const [printed] = await firstLabelRow(download);
+  expect(printed.text).toContain("한국소설");
+  expect(printed.text).not.toMatch(/예시|총류|추천도서|스테디/u);
+  for (const strip of printed.strips) {
+    expect(strip).toContain("813문학");
+    expect(strip).toContain("권장도서");
+  }
+  expect((await decodePrintedLabel(download)).value).toBe(bookQR(copyIds[0]));
+  expect(downloads).toHaveLength(1);
   expect(service.commands).toHaveLength(0);
 });
 
@@ -504,15 +652,15 @@ test("one mobile camera stream verifies two physical barcodes without reusing th
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "카메라로 스캔" }).click();
   await expect(dialog.getByText(service.books[2].title, { exact: true })).toBeVisible();
-  await expect(dialog.getByText("스캔이 완료되었습니다.", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("도서 번호 2 실물 확인 저장", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".portal-status-toast").filter({ hasText: "스캔이 완료되었습니다." })).toBeVisible();
+  await expect(dialog.locator(".portal-status-toast").filter({ hasText: "도서 번호 2 실물 확인 저장" })).toBeVisible();
   const first = await page.evaluate(() => ({ ...window.shelfCameraProbe }));
   expect(first.starts).toBe(1);
   await expect.poll(() => page.evaluate(() => window.shelfCameraProbe.paints)).toBeGreaterThan(first.paints + 12);
   expect(service.walks).toHaveLength(1);
   await page.evaluate(() => { window.shelfCameraProbe.frame = 1; });
   await expect(dialog).toContainText("이후 미확인 도서가 없습니다.");
-  await expect(dialog.getByText("도서 번호 3 실물 확인 저장", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".portal-status-toast").filter({ hasText: "도서 번호 3 실물 확인 저장" })).toBeVisible();
   expect(service.walks.map(w => [w.after, w.command?.barcode])).toEqual([[2,"SHELF-C00002"],[3,"SHELF-C00003"]]);
   await expect.poll(() => page.evaluate(() => [window.shelfCameraProbe.starts, window.shelfCameraProbe.stops])).toEqual([1,1]);
   await noHorizontalScroll(page);

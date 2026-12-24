@@ -109,14 +109,14 @@
 .sw-composer-steps > ol { list-style: none; padding: 0 0 0 12px; }
 .sw-composer-steps > ol > li {
   position: relative;
-  padding: 10px 0 14px 20px;
+  padding: 0 0 6px 20px;
   border-inline-start: 2px solid var(--rule);
   scroll-margin-top: 80px;
 }
 .sw-composer-steps > ol > li:last-child { border-inline-start-color: transparent; }
 .sw-step-number {
   position: absolute;
-  inset: 10px auto auto -14px;
+  inset: 5px auto auto -14px;
   display: grid;
   place-items: center;
   background: var(--accent);
@@ -127,10 +127,41 @@
   width: 26px;
   height: 26px;
 }
+.sw-composer .sw-stage-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 3px 8px;
+  text-align: start;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  color: inherit;
+  border-color: var(--rule);
+  background: white;
+  line-height: 1.35;
+}
+.sw-composer .sw-stage-toggle:is(:hover, [aria-current="step"]) {
+  background: var(--pale);
+  border-color: var(--accent);
+}
+.sw-stage-toggle::after { grid-area: 1 / 2 / 3 / 3; color: var(--accent); }
+.sw-composer-step-title { font-weight: 650; font-size: .94rem; overflow-wrap: anywhere; }
+.sw-stage-toggle[aria-expanded="false"] .sw-composer-step-title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sw-stage-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+  font-size: .8rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.sw-stage-body { padding-block: 6px 8px; }
+.sw-stage-body[hidden] { display: none; }
 .sw-composer-step-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.sw-composer-step-title { font-weight: 650; }
 .sw-composer-order { margin-left: auto; gap: 4px; }
-.sw-composer-requirement { font-size: .76rem; background: #eef1f4; border-radius: 4px; padding: 3px 5px; }
+.sw-composer-requirement { font-size: .76rem; background: #eef1f4; border-radius: 4px; padding: 2px 5px; }
 .sw-composer-requirement[data-requirement=required] { background: #e3f2ec; color: #1c5242; }
 .sw-composer-custom { flex: 1 1 6em; }
 .sw-composer-custom:first-child { flex: 3 1 11em; }
@@ -150,6 +181,8 @@
   .sw-composer .sw-stage-plan .sw-stage-plan-child { grid-template-columns: minmax(0,1fr) auto; }
   .sw-stage-plan-child > label:first-child { grid-column: 1 / -1; }
   .sw-composer-order { margin-left: 0; }
+  .sw-composer .sw-stage-toggle { padding-inline: 7px; }
+  .sw-stage-info { gap: 3px 6px; }
 }
 @container (max-width: 300px) {
   .sw-composer .sw-composer-modes button { padding-inline: 1px; font-size: .8rem; }

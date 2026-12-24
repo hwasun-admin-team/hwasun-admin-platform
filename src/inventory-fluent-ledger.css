@@ -1,0 +1,291 @@
+/* Shared list surfaces for stock, label printing and the dispatch review. */
+.smart-inventory :is(.si-stock-list, .si-label-catalog, .si-label-review, .si-ledger-summary, .si-dispatch .si-scan-card) {
+  border: 1px solid var(--si-line);
+  border-radius: var(--si-fluent-radius);
+  background: white;
+  box-shadow: var(--si-fluent-shadow);
+}
+.smart-inventory :is(.si-ledger-sheet, .si-label-catalog, .si-label-review, .si-ledger-summary) thead th {
+  background: #fafcfa;
+  color: #526762;
+  font-size: .86rem;
+  font-weight: 600;
+  padding-block: 10px;
+}
+.smart-inventory :is(.si-stock-heading > [role=status], .si-dispatch-list-heading span, .si-product-copy-total) {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--si-control-radius);
+  color: var(--si-green);
+  background: #e7f3ed;
+  font-size: .85rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.smart-inventory :is(.si-ledger-sheet-scroll, .si-label-catalog, .si-label-review):focus-visible {
+  outline-offset: -3px;
+}
+
+/* Keep the original pressable filter groups, with the active view underlined. */
+.smart-inventory .si-stock-filters { align-items: end; }
+.smart-inventory .si-stock-views {
+  padding: 0;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+}
+.smart-inventory .si-stock-views button,
+.smart-inventory .si-ledger-dispatch-assignment label {
+  background: transparent;
+  color: var(--si-muted);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding-inline: 8px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-stock-views button[aria-pressed=true],
+.smart-inventory .si-ledger-dispatch-assignment label:has(:checked) {
+  color: var(--si-green);
+  border-bottom-color: currentColor;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 700;
+}
+.smart-inventory .si-stock-views button:hover:not(:disabled),
+.smart-inventory .si-ledger-dispatch-assignment label:hover:has(:enabled) {
+  color: var(--si-green);
+  background: #e7f3ed;
+}
+.smart-inventory .si-stock-metrics .si-stock-metric {
+  border-radius: var(--si-fluent-radius);
+  box-shadow: var(--si-fluent-shadow);
+}
+.smart-inventory .si-stock-metrics .si-stock-metric[aria-pressed=true] {
+  background: #e7f3ed;
+  box-shadow: inset 0 -2px var(--si-green);
+}
+.smart-inventory .si-stock-metric[aria-pressed=true] span { color: var(--si-green); }
+.smart-inventory .si-ledger-sheet .si-stock-item > summary strong {
+  white-space: normal;
+  color: var(--si-ink);
+}
+.smart-inventory .si-ledger-sheet .si-stock-item > summary::before { color: var(--si-green); }
+.smart-inventory .si-stock-item-qty { font-weight: 650; }
+.smart-inventory .si-stock-item-qty.is-low small {
+  width: fit-content;
+  margin-inline-start: auto;
+  border-radius: var(--si-control-radius);
+  padding: 2px 5px;
+  background: #fff0d9;
+  color: #84430b;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.smart-inventory .si-ledger-sheet .si-stock-row:not(.is-selected) > tr:first-child:is(:hover, :focus-within),
+.smart-inventory .si-label-catalog tr[data-selected=false]:is(:hover, :focus-within) {
+  background: #f7faf8;
+}
+.smart-inventory .si-ledger-sheet .si-stock-row.is-selected > tr:first-child > td:first-child,
+.smart-inventory .si-label-catalog tr[data-selected=true] .si-label-choice {
+  box-shadow: inset 3px 0 var(--si-green);
+}
+@container stock-ledger (max-width: 520px) {
+  .smart-inventory .si-stock-filters:not(:has(> :nth-child(3))) > label:first-child > span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .smart-inventory .si-stock-viewbar .si-stock-views {
+    gap: 2px 4px;
+    background: white;
+    border-radius: var(--si-fluent-radius);
+    border: 1px solid var(--si-line);
+    padding: 3px;
+  }
+  .smart-inventory .si-stock-item-qty.is-low small { padding: 1px 2px; }
+}
+/* Let long names wrap below the chevron when a selection column is present. */
+@container (max-width: 23rem) {
+  .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] thead [data-sheet-column=spec] {
+    width: 15%;
+  }
+  .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] thead [data-sheet-column=location] {
+    width: 18%;
+  }
+  .smart-inventory .si-stock-browser .si-ledger-sheet-scroll[data-expanded=false] .si-stock-item > summary {
+    display: block;
+  }
+  .smart-inventory .si-stock-item > summary::before {
+    display: inline-block;
+    margin-inline: 1px 6px;
+    vertical-align: .15em;
+  }
+}
+
+/* Print selection stays available while browsing a long catalog. */
+.smart-inventory .si-label-search button[aria-expanded=true] {
+  background: #e7f3ed;
+  border-color: var(--si-green);
+  color: var(--si-green);
+}
+.smart-inventory .si-label-selection {
+  top: var(--si-dispatch-top, 0);
+  margin-block: 6px 0;
+  padding-block: 10px;
+  background: var(--si-fluent-surface);
+}
+.smart-inventory .si-label-review-action span {
+  background: white;
+  color: var(--si-green);
+  border-radius: var(--si-control-radius);
+  font-weight: 700;
+}
+.smart-inventory :is(.si-label-catalog, .si-label-review) caption {
+  font-size: 1rem;
+  padding: 12px 16px;
+  color: var(--si-ink);
+}
+.smart-inventory :is(.si-label-item-name, .si-label-review th[scope=row], .si-label-review-location) {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  white-space: normal;
+}
+.smart-inventory .si-label-item-name { font-weight: 650; }
+.smart-inventory .si-label-catalog .si-label-choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  scroll-margin-top: 8rem;
+}
+.smart-inventory .si-label-catalog .si-label-choice input:enabled { cursor: pointer; }
+.smart-inventory .si-label-catalog .si-label-choice:has(:disabled) label,
+.smart-inventory .si-label-catalog tr:has(.si-label-choice :disabled) .si-label-item-name { cursor: not-allowed; }
+.smart-inventory .si-label-catalog tr[data-selected=true] > * { background: #eff7f3; }
+.smart-inventory .si-label-review tbody tr:focus-within { background: #f7faf8; }
+.smart-inventory .si-label-review .si-product-copies {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.smart-inventory .si-label-review .si-product-copies:invalid {
+  border-color: var(--si-red);
+  color: var(--si-red);
+  background: #fff6f5;
+}
+.smart-inventory #si-panel-items .si-label-downloads {
+  background: var(--si-fluent-surface);
+  border-radius: var(--si-fluent-radius);
+  padding: 12px 16px;
+  gap: 8px;
+}
+.smart-inventory .si-label-downloads #si-product-copy-error {
+  color: var(--si-red);
+  font-weight: 600;
+}
+@container inventory-print (min-width: 44rem) {
+  .smart-inventory #si-panel-items .si-label-downloads {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .smart-inventory #si-panel-items .si-label-downloads > :is(p, .si-label-extra) { grid-column: 1 / -1; }
+  .smart-inventory #si-panel-items .si-label-downloads .si-actions { grid-column: 2; grid-row: 1; }
+}
+@container inventory-print (max-width: 36rem) {
+  .smart-inventory #si-panel-items .si-label-downloads { padding: 10px; }
+  .smart-inventory #si-panel-items .si-label-downloads .si-actions > button { flex: 1 1 auto; }
+  .smart-inventory .si-label-review thead th { font-size: .8rem; }
+  .smart-inventory .si-label-review .si-product-copies { text-align: center; }
+}
+
+/* Dispatch keeps native radio and checkbox controls, including keyboard navigation. */
+.smart-inventory .si-dispatch .si-ledger-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.smart-inventory .si-dispatch .si-ledger-steps li {
+  justify-content: center;
+  align-self: stretch;
+  padding: 10px 0;
+  border-bottom: 3px solid var(--si-line);
+  text-align: center;
+  word-break: keep-all;
+}
+.smart-inventory .si-dispatch .si-ledger-steps li::after { display: none; }
+.smart-inventory .si-dispatch .si-ledger-steps li[aria-current=step] { border-color: var(--si-green); }
+@media (max-width: 720px) {
+  .smart-inventory .si-dispatch .si-ledger-steps li { justify-content: start; }
+}
+.smart-inventory .si-dispatch .si-step-number { flex: none; background: #eef3f0; border: 0; }
+.smart-inventory .si-dispatch [aria-current=step] .si-step-number { background: var(--si-green); }
+.smart-inventory .si-ledger-dispatch-assignment { gap: 4px 8px; }
+.smart-inventory .si-ledger-dispatch-assignment label:has(:disabled) { cursor: not-allowed; }
+.smart-inventory .si-ledger-dispatch-common { background: var(--si-fluent-surface); }
+.smart-inventory .si-ledger-dispatch-grid { gap: 16px; }
+.smart-inventory .si-dispatch-list {
+  min-width: 0;
+  border: 1px solid var(--si-line);
+  border-radius: var(--si-fluent-radius);
+}
+.smart-inventory .si-dispatch-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--si-line);
+}
+.smart-inventory .si-dispatch-list-heading h3 { margin: 0; }
+.smart-inventory .si-ledger-dispatch-lines { gap: 0; }
+.smart-inventory .si-ledger-dispatch-lines > li {
+  border: 0;
+  border-radius: 0;
+  padding: 12px 16px;
+}
+.smart-inventory .si-ledger-dispatch-lines > li + li { border-top: 1px solid var(--si-line); }
+.smart-inventory .si-ledger-dispatch-lines > li:has(:checked) {
+  box-shadow: inset 3px 0 var(--si-green);
+  background: #eff7f3;
+}
+.smart-inventory .si-ledger-dispatch-lines > li:last-child { border-radius: 0 0 8px 8px; }
+.smart-inventory .si-ledger-dispatch-lines .si-check :is(input, span) { min-width: 0; }
+.smart-inventory .si-ledger-dispatch-lines .si-check input { flex: none; }
+.smart-inventory .si-ledger-dispatch-lines strong { white-space: normal; overflow-wrap: anywhere; }
+.smart-inventory .si-dispatch-list > :is(.si-ledger-more, .si-help, .si-ledger-dispatch-issue) {
+  margin: 12px 16px;
+  max-width: calc(100% - 32px);
+}
+.smart-inventory .si-ledger-summary h3[role=status] { color: var(--si-green); }
+.smart-inventory .si-ledger-summary tfoot { background: #e7f3ed; }
+.smart-inventory .si-ledger-dispatch > .si-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--si-line);
+  padding-top: 14px;
+}
+/* The first action changes from primary to secondary when opening the review. */
+.smart-inventory .si-ledger-dispatch > .si-actions > button { transition: none; }
+@container (max-width: 30rem) {
+  .smart-inventory .si-dispatch-list-heading,
+  .smart-inventory .si-ledger-dispatch-lines > li { padding: 10px; }
+  .smart-inventory .si-ledger-dispatch-assignment {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .smart-inventory .si-ledger-dispatch-assignment label {
+    justify-content: center;
+    flex-direction: column;
+    font-size: .86rem;
+    padding: 8px 0;
+    text-align: center;
+  }
+  .smart-inventory .si-ledger-dispatch > .si-actions > button { flex: 1 1 auto; }
+}

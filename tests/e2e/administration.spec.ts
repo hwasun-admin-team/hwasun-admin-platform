@@ -1,4 +1,4 @@
-import { openLegacyWorkroom } from "../ui-navigation";
+import { openLegacyWorkroom, openWorkspacePicker } from "../ui-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { goTo } from "../ui-navigation";
 
@@ -28,7 +28,7 @@ test("three role previews open distinct homes without invented operating counts"
       await expect(page.locator(".admin-metric-value")).toHaveText(["—", "—", "—", "—"]);
       await expect(page.locator(".admin-metrics")).not.toContainText(/\d+\s*(건|명|원|%)/);
     }
-    await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
+    await expect(page.locator(".admin-data-caption")).toHaveCount(0);
     await expect(page.locator(".account-state")).toHaveText("화면 미리보기");
   }
 });
@@ -183,11 +183,14 @@ test("1440px and 390px layouts stay within the viewport and mobile navigation re
   await expect(toggle).toBeFocused();
   await expect(page.locator("#admin-sidebar")).toBeHidden();
 
-  const picker = page.locator("#workspace-route");
+  await expect(page.locator("#workspace-route")).toBeHidden();
+  const picker = await openWorkspacePicker(page);
   await picker.selectOption("시간표");
   await expect(page).toHaveURL(/view=dashboard-instructor$/);
   await page.locator("#workspace-go").click();
   await expect(page).toHaveURL(/view=timetable$/);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(picker).toBeHidden();
   await expect(picker).toHaveValue("시간표");
   await expect(page.getByRole("heading", { name: "시간표", exact: true, level: 1 })).toBeVisible();
   await page.getByRole("navigation", { name: "빠른 업무 메뉴", exact: true }).getByRole("button", { name: "교육일지", exact: true }).click();

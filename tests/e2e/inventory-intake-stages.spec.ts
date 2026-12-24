@@ -4,6 +4,91 @@ import type { EvidenceWindow } from "../document-support/inventory-evidence-harn
 import { encodeInventoryOrder } from "../../src/inventory-orders";
 import { at, itemRecord, itemId } from "../smart-inventory-fixtures";
 
+test("a blurred receipt needs just a name and posts the displayed defaults without inventing a price", async ({ page }) => {
+  await openInventoryEvidence(page);
+  const today = await page.evaluate(async () => {
+    const { parseInventoryEvidenceTables } = await import("/src/inventory-evidence-parser.ts" as string);
+    const { seoulToday } = await import("/src/directory-presentation.ts" as string);
+    const { workspace } = (window as unknown as EvidenceWindow).evidenceHarness;
+    workspace.options.readEvidence = async () => parseInventoryEvidenceTables([{ sheet: "", rows: [
+      { row: 1, cells: ["물품명", "규격", "수량", "단위", "단가", "금액"] },
+      { row: 2, cells: ["합성 교구", "흐림", "?", "?", "?", "?"], uncertainCells: [1, 2, 3, 4, 5] },
+    ] }], { format: "receipt" });
+    return seoulToday();
+  });
+  await page.locator("#oi-receipt-file").setInputFiles({
+    name: "synthetic.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=", "base64"),
+  });
+  const row = page.locator(".si-receipt-line");
+  const name = row.getByLabel("물품명", { exact: true });
+  const quantity = row.getByLabel("수량", { exact: true });
+  const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+  await expect(name).toHaveValue("합성 교구");
+  await expect(next).toBeEnabled();
+  await name.fill("   ");
+  await expect(next).toBeDisabled();
+  await name.fill("새 합성 교구");
+  await row.getByLabel("구분(분류)").fill("");
+  for (const invalid of ["0", "-2", "1.5", "1000001"]) {
+    await quantity.fill(invalid);
+    await expect(next).toBeDisabled();
+  }
+  await quantity.fill("");
+  await next.click();
+  const summary = page.getByRole("region", { name: "실수령 물품 요약표" });
+  await expect(summary).toContainText("1 개");
+  await expect(page.locator(".si-posting-summary")).toContainText(today);
+  await expect(page.locator(".si-posting-summary")).toContainText("입고 금액 미확인");
+  const confirm = page.locator("#oi-purchase-confirm");
+  await confirm.check();
+  const finalCount = page.getByLabel("1행 실수령 수량");
+  await finalCount.fill("0");
+  await expect(confirm).toBeDisabled();
+  await finalCount.fill("");
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await page.getByRole("button", { name: "등록 · QR 라벨 받기" }).click();
+  await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
+  const posted = await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return { calls: h.calls, labels: h.pdfs, transactions: h.snapshot.transactions };
+  });
+  expect(posted.calls).toMatchObject([{ command: { type: "receive", date: today, vendor: "", lines: [
+    { item: { name: "새 합성 교구", spec: "", unit: "개" }, category: "기타", quantity: 1, unitPrice: null },
+  ] } }]);
+  expect(posted.labels).toMatchObject([[{ name: "새 합성 교구", unit: "개", quantity: 1, acquiredOn: today }]]);
+  expect(posted.transactions).toMatchObject([{ priceKnown: [false] }]);
+});
+
+test("review total, labels and stock exclude parsed and manually added shipping fees", async ({ page }) => {
+  await openInventoryEvidence(page);
+  await pasteInventoryEvidence(page, "물품명\t수량\t단가\t금액\n합성 택배용 박스\t0\t2300\t2300\n택배비\t1\t3000\t3000\n합계\t5300");
+  const rows = page.locator(".si-receipt-line");
+  await expect(rows).toHaveCount(1);
+  const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
+  await expect(next).toBeDisabled();
+  await rows.first().getByLabel("수량", { exact: true }).fill("");
+  await page.locator("#oi-purchase-lines").click();
+  await rows.last().getByLabel("물품명", { exact: true }).fill("배송비");
+  await rows.last().getByLabel("단가(선택)").fill("3000");
+  await expect(rows.last()).toContainText("입고 및 합계 제외");
+  await expect(page.locator("#si-gpt-totals")).toContainText("검수 합계2,300원");
+  await next.click();
+  await expect(page.locator(".si-posting-summary")).toContainText("입고할 물품 1행");
+  await expect(page.locator(".si-posting-summary")).toContainText("확인된 입고 금액 2,300원");
+  await page.locator("#oi-purchase-confirm").check();
+  await page.getByRole("button", { name: "등록 · QR 라벨 받기" }).click();
+  await expect(page.locator("#si-tab-items")).toHaveAttribute("aria-selected", "true");
+  const posted = await page.evaluate(() => {
+    const h = (window as unknown as EvidenceWindow).evidenceHarness;
+    return { calls: h.calls, labels: h.pdfs, items: h.snapshot.operations.items };
+  });
+  expect(posted.calls).toMatchObject([{ command: { lines: [{ quantity: 1, unitPrice: 2300 }] } }]);
+  expect(posted.labels).toMatchObject([[{ name: "합성 택배용 박스", quantity: 1 }]]);
+  expect(posted.items).toHaveLength(1);
+});
+
 test("deleting the last manually pasted line blocks confirmation and undo restores its edited values", async ({ page }) => {
   await openInventoryEvidence(page);
   await pasteInventoryEvidence(page, "분류\t물품명\t규격\t단위\t수량\t단가\t취득일\t거래처\n문구\t합성 연필\tHB\t자루\t3\t500\t2031-04-09\t합성 문구점");

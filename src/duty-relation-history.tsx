@@ -9,7 +9,7 @@ const time = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: 
 
 function Endpoint({ edge }: { edge: DutyRelationEndpoint }) {
   const source = [edge.sourceTitle, edge.sourceStepTitle ?? edge.sourceStepKey, edge.dotTitle ?? edge.dotKey,
-    edge.childTitle ?? (edge.childIndex === null ? null : `하위업무 ${edge.childIndex + 1}`), edge.occurrenceOn];
+    edge.childTitle ?? (edge.childIndex === null ? null : `체크 항목 ${edge.childIndex + 1}`), edge.occurrenceOn];
   const target = [edge.targetTitle, edge.targetStepTitle ?? edge.targetStepKey];
   return <span className="duty-relation-path">{source.filter(Boolean).join(" › ")} → {target.filter(Boolean).join(" › ")}</span>;
 }

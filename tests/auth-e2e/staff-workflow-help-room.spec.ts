@@ -8,8 +8,21 @@ import { workflowSqlService } from "./staff-workflow-sql-route";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "단계 자료 요청", exact: true });
 const conversation = (drawer: Locator) => drawer.getByRole("region", { name: "현재 요청 대화" });
-const send = (drawer: Locator) => drawer.getByRole("button", { name: "대화 보내기", exact: true });
-const textbox = (drawer: Locator) => drawer.getByRole("textbox", { name: /^(대화|답변) 내용$/ });
+const send = (drawer: Locator) => drawer.getByRole("button", { name: "보내기", exact: true });
+const textbox = (drawer: Locator) => drawer.getByRole("textbox", { name: "메시지 내용", exact: true });
+const discussion = (drawer: Locator) => drawer.getByRole("checkbox", { name: "답변 전 대화", exact: true });
+const shortcut = (drawer: Locator) => drawer.getByRole("button", { name: "메시지 작성", exact: true });
+const state = (drawer: Locator) => drawer.locator(".workflow-help-request-target");
+const toast = (page: Page) => page.locator('.portal-status-toast[role="status"]:visible');
+
+async function checkComposer(drawer: Locator) {
+  await expect(textbox(drawer)).toBeEditable();
+  await expect(drawer.locator("textarea:visible")).toHaveCount(1);
+  await expect(send(drawer)).toHaveCount(1);
+  await expect(drawer.getByRole("button", { name: /^(답변 보내기|대화 보내기|대화 작성|답변·첨부)$/ })).toHaveCount(0);
+  await shortcut(drawer).press("Enter");
+  await expect(textbox(drawer)).toBeFocused();
+}
 
 async function fits(drawer: Locator) {
   await expect.poll(() => drawer.evaluate(element =>
@@ -33,8 +46,12 @@ test("stage request messages, file notes and recalls persist across two staff se
     const requester = dialog(page);
     const supplier = dialog(recipient);
     await fits(supplier);
+    await checkComposer(requester);
+    await expect(discussion(requester)).toHaveCount(0);
+    await checkComposer(supplier);
+    await expect(discussion(supplier)).not.toBeChecked();
     const question = "표의 파란 칸도 점검해 주세요.";
-    const acknowledgement = "파란 칸을 확인했습니다.";
+    const acknowledgement = "표의 파란 칸에는 참여 인원을 적을까요?";
     const pickerFile = "교실-점검표.txt", dropFile = "준비물-목록.txt";
     const pickerMemo = "점검표의 오른쪽 칸을 확인했습니다.";
     const dropMemo = "목록의 두 번째 줄을 확인했습니다.";
@@ -57,20 +74,35 @@ test("stage request messages, file notes and recalls persist across two staff se
     await expect(requester.getByRole("alert")).toBeVisible();
     await expect(textbox(requester)).toHaveValue(question);
     await send(requester).click();
+    await expect(toast(page)).toHaveText("메시지를 보냈습니다.");
+    await expect(toast(page)).toHaveCSS("pointer-events", "none");
+    await expect(toast(page)).toHaveCSS("animation-duration", "4s");
     await expect(conversation(requester).getByText(question, { exact: true })).toHaveCount(1);
     expect((await dbMessages(ids.staff)).filter(row => row.body === question)).toHaveLength(1);
+    await expect(toast(page)).toHaveCount(0, { timeout: 7000 });
+    await expect(conversation(requester)).toContainText(question);
     await recipient.reload();
     await expect(conversation(supplier)).toContainText(question);
+    await discussion(supplier).check();
+    await expect(supplier.locator("[data-stage-help-dropzone]")).toHaveCount(0);
     await textbox(supplier).fill(acknowledgement);
     await send(supplier).click();
+    await expect(toast(recipient)).toHaveText("메시지를 보냈습니다.");
     await expect(conversation(supplier)).toContainText(acknowledgement);
+    await expect(state(supplier)).toHaveAttribute("data-state", "requested");
+    await expect(discussion(supplier)).not.toBeChecked();
+    await expect(textbox(supplier)).toHaveValue("");
+    await expect(send(supplier)).toBeDisabled();
 
     const chooser = recipient.waitForEvent("filechooser");
     await supplier.getByRole("button", { name: "응답 자료 파일 선택" }).click();
     await (await chooser).setFiles({ name: pickerFile, mimeType: "text/plain", buffer: pickerBytes });
+    await expect(discussion(supplier)).toHaveCount(0);
     await textbox(supplier).fill(pickerMemo);
     await supplier.getByRole("button", { name: "파일 메모 저장", exact: true }).click();
+    await expect(toast(recipient)).toHaveText("파일 메모를 저장했습니다. 답변을 보내면 요청자가 볼 수 있습니다.");
     await expect(conversation(supplier)).toContainText(pickerMemo);
+    await expect(state(supplier)).toHaveAttribute("data-state", "requested");
 
     const transfer = await recipient.evaluateHandle(({ name, value }) => {
       const data = new DataTransfer();
@@ -81,7 +113,8 @@ test("stage request messages, file notes and recalls persist across two staff se
     await dropZone.dispatchEvent("dragover", { dataTransfer: transfer });
     await dropZone.dispatchEvent("drop", { dataTransfer: transfer });
     await transfer.dispose();
-    await supplier.getByRole("button", { name: "자료 제출", exact: true }).click();
+    await supplier.getByRole("button", { name: "자료 저장", exact: true }).click();
+    await expect(toast(recipient)).toHaveText("자료를 저장했습니다. 보내기를 누르면 요청자에게 전달됩니다.");
     const annotate = supplier.getByRole("button", { name: dropFile + " 메모 작성", exact: true });
     await annotate.click();
     await textbox(supplier).fill(dropMemo);
@@ -110,12 +143,28 @@ test("stage request messages, file notes and recalls persist across two staff se
     });
     expect(outsider).toEqual([]);
 
-    await textbox(supplier).fill("두 자료의 확인을 마쳤습니다.");
-    await supplier.getByRole("button", { name: "답변 보내기", exact: true }).click();
-    await expect(supplier.getByRole("button", { name: "답변 보내기", exact: true })).toHaveCount(0);
+    const answer = "두 자료의 확인을 마쳤습니다.";
+    await expect(discussion(supplier)).not.toBeChecked();
+    await textbox(supplier).fill(answer);
+    await send(supplier).click();
+    await expect(toast(recipient)).toHaveText("요청한 담당자에게 답변을 보냈습니다.");
+    await expect(state(supplier)).toHaveAttribute("data-state", "answered");
+    await expect(discussion(supplier)).toHaveCount(0);
+    await checkComposer(supplier);
+    await expect(textbox(supplier)).toHaveValue("");
+    const followUp = "자료 2쪽의 합계도 확인해 주세요.";
+    await textbox(supplier).fill(followUp);
+    await expect(send(supplier)).toHaveAttribute("aria-keyshortcuts", /Control\+Enter/);
+    await textbox(supplier).press("Control+Enter");
+    await expect(toast(recipient)).toHaveText("메시지를 보냈습니다.");
+    await expect(conversation(supplier).getByText(followUp, { exact: true })).toHaveCount(1);
+    await expect(state(supplier)).toHaveAttribute("data-state", "answered");
+    const chatBodies = (await dbMessages(ids.staff)).map(row => row.body);
+    expect(chatBodies).not.toContain(answer);
+    expect(chatBodies).toContain(followUp);
     await page.reload();
     const chat = conversation(requester);
-    for (const body of [question, acknowledgement, pickerMemo, dropMemo]) {
+    for (const body of [question, acknowledgement, pickerMemo, dropMemo, answer, followUp]) {
       await expect(chat.getByText(body, { exact: true })).toHaveCount(1);
     }
     const download = page.waitForEvent("download");
@@ -132,10 +181,11 @@ test("stage request messages, file notes and recalls persist across two staff se
       await supplier.evaluate(element => { element.scrollTop = 0; });
       await recipient.screenshot({ path: join(capture, "request-room.png") });
     }
-    await recipient.setViewportSize({ width: 360, height: 740 });
+    await recipient.setViewportSize({ width: 320, height: 740 });
     await fits(supplier);
     await supplier.getByRole("button", { name: pickerFile + " 회수", exact: true }).click();
     await supplier.getByRole("button", { name: "회수 확인", exact: true }).click();
+    await expect(toast(recipient)).toHaveText("선택한 파일을 회수했습니다.");
     await expect(supplier.getByRole("button", { name: pickerFile + " 회수", exact: true })).toHaveCount(0);
     await page.reload();
     await expect(chat).toContainText(dropMemo);
@@ -146,8 +196,80 @@ test("stage request messages, file notes and recalls persist across two staff se
     const visibleAfterRecall = await dbMessages(ids.staff);
     expect(visibleAfterRecall.map(row => row.body)).not.toContain(pickerMemo);
     expect(visibleAfterRecall.map(row => row.body)).toContain(dropMemo);
+    await requester.getByRole("button", { name: "확인 완료", exact: true }).click();
+    await expect(toast(page)).toHaveText("이 요청을 확인 완료했습니다.");
+    await recipient.reload();
+    for (const room of [requester, supplier]) {
+      await expect(state(room)).toHaveAttribute("data-state", "resolved");
+      await expect(textbox(room)).toHaveCount(0);
+      await expect(send(room)).toHaveCount(0);
+      await expect(shortcut(room)).toHaveCount(0);
+      await expect(conversation(room)).toContainText(followUp);
+    }
   } finally {
     await peer.close();
+    await db.close();
+  }
+});
+
+test("320px에서 첨부와 메시지를 함께 보내고 답변 처리 실패 후 파일·메모 중복 없이 다시 보낸다", async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 320, height: 720 });
+  try {
+    const { helpId, url } = await setupHelpRoom();
+    const service = workflowSqlService();
+    const objects = new Map<string, Buffer>();
+    await connectHelpRoom(page, "applicant", service, objects);
+    const file = { name: "수업준비물과교실별인원점검결과를기록한최종확인표.txt",
+      mimeType: "text/plain", buffer: Buffer.from("점검 완료") };
+    const body = "수업 준비물을 확인했습니다.\n마지막 줄에 추가 인원을 기록해 두었습니다.";
+    const messages = (actor: string) => service.run<{body:string; fileId:string | null}[]>(actor,
+      "select public.portal_staff_workflow_help_messages_v1($1,$2,$3) result", [ids.project, actor, helpId]);
+    let attempts = 0;
+    await page.route("**/rest/v1/rpc/portal_staff_workflow_help_command_v1", route => {
+      const command = route.request().postDataJSON().p_command;
+      if (command.op !== "answer" || ++attempts > 1) return route.fallback();
+      expect(command.id).toBe(helpId);
+      return route.fulfill({ status: 503, json: { message: "Temporary connection failure" } });
+    });
+    await page.goto(url);
+    const room = dialog(page);
+    await checkComposer(room);
+    await expect(discussion(room)).not.toBeChecked();
+    await textbox(room).fill(body);
+    const chooser = page.waitForEvent("filechooser");
+    await room.getByRole("button", { name: "응답 자료 파일 선택" }).click();
+    await (await chooser).setFiles(file);
+    await expect(discussion(room)).toHaveCount(0);
+    await expect(send(room)).toBeEnabled();
+    await fits(room);
+    await send(room).click();
+    await expect(room.getByRole("alert")).toBeVisible();
+    await expect(textbox(room)).toHaveValue(body);
+    await expect(state(room)).toHaveAttribute("data-state", "requested");
+    await expect(send(room)).toBeEnabled();
+    await fits(room);
+    expect(attempts).toBe(1);
+    expect(objects.size).toBe(1);
+    const [path] = objects.keys();
+    expect(objects.get(path)).toEqual(file.buffer);
+    expect(await canReadObject(service, ids.staff, path)).toBe(false);
+    expect(await messages(ids.staff)).toHaveLength(0);
+    await send(room).click();
+    await expect(toast(page)).toHaveText("요청한 담당자에게 답변을 보냈습니다.");
+    await expect(state(room)).toHaveAttribute("data-state", "answered");
+    await expect(textbox(room)).toHaveValue("");
+    expect(attempts).toBe(2);
+    expect(objects.size).toBe(1);
+    expect(await messages(ids.staff)).toMatchObject([{ body, fileId: path.split("/").at(-1) }]);
+    expect(await canReadObject(service, ids.staff, path)).toBe(true);
+    expect(await canReadObject(service, ids.operator, path)).toBe(false);
+    await page.reload();
+    await expect(state(room)).toHaveAttribute("data-state", "answered");
+    await expect(conversation(room).getByRole("button", { name: file.name + " 다운로드", exact: true })).toHaveCount(1);
+    await expect(conversation(room).getByText(body, { exact: true })).toHaveCount(1);
+    await fits(room);
+  } finally {
     await db.close();
   }
 });

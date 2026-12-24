@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { calendarNotes, NoteCard, NoteList, NotePin, useNotePins } from "./shared-duty-note-list";
 import type { SharedDuty } from "./shared-staff-duty-api";
 import { seoulToday } from "./directory-presentation";
 import { stickerColors, type Sticker, type useCalendarMemos } from "./shared-duty-calendar-memos";
 import { WorkflowActionIcon } from "./workflow-action-button";
-import { SidebarSettingsShortcut } from "./shared-duty-calendar-sidebar";
 import { StickerEditor } from "./shared-duty-sticker-editor";
 import "./shared-duty-stickers.css";
 
@@ -73,6 +72,7 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
     if (typeof target === "string") await memo.save(target, null, item.text);
     else if ("assigneeId" in target) {
       if (!await removeTaskMemo?.(target)) throw new Error("업무 메모를 삭제하지 못했습니다.");
+      setPanel(null);
     } else {
       await memo.saveSticker(target, true);
       if (draft.id === target.id) show(memo.stickers?.find(note => note.id !== target.id) ?? blankSticker());
@@ -110,7 +110,13 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
     }
   }
 
-  const cannotSwitch = saving || (dirty && (!hasContent || tooLong));
+  useLayoutEffect(() => {
+    if (!expanded && !saving && !panel) return;
+    memo.setEditingSticker(true);
+    return () => memo.setEditingSticker(false);
+  }, [memo.setEditingSticker, expanded, saving, panel]);
+
+  const cannotSwitch = memo.blocked || saving || (dirty && (!hasContent || tooLong));
 
   async function closeEditor() {
     if (cannotSwitch || !expanded) return;
@@ -126,20 +132,21 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
     setExpanded(true);
     requestAnimationFrame(() => field.current?.focus());
   }
-  return <><section className="duty-sticker" data-paper={draft.color} aria-label="스티커 메모">
+  return <><section className="duty-sticker" inert={memo.blocked && !expanded} data-paper={draft.color} aria-label="스티커 메모">
     <h4>
       <button type="button" aria-label="새 스티커 메모" title="새 스티커 메모" disabled={!memo.stickers || cannotSwitch}
         onClick={() => void switchNote(false)}><WorkflowActionIcon icon="add" /></button>
-      <button type="button" aria-label="스티커 메모 열기" aria-expanded={expanded} title="스티커 메모 열기"
-        disabled={!memo.stickers || saving} onClick={resume}>스티커 메모</button>
+      <button type="button" className="duty-sticker-heading" data-disclosure="" aria-expanded={expanded}
+        aria-label={expanded ? "스티커 메모 접기" : "스티커 메모 열기"}
+        disabled={!memo.stickers || saving || (expanded && cannotSwitch)}
+        onClick={() => expanded ? void closeEditor() : resume()}>스티커 메모</button>
       {expanded ? <button type="button" aria-label="메모 색상 및 삭제" title="메모 색상 및 삭제" aria-expanded={panel === "options"}
         disabled={!memo.stickers || saving} onClick={() => setPanel(panel === "options" ? null : "options")}>
         <WorkflowActionIcon icon="more" />
       </button> : <button type="button" ref={listButton} aria-label="메모 목록" title="메모 목록" aria-haspopup="dialog"
         onClick={() => void switchNote(true)}><WorkflowActionIcon icon="more" /></button>}
-      <SidebarSettingsShortcut />
-      <button type="button" className="duty-sticker-close" title="임시저장 후 닫기" aria-label="임시저장 후 닫기"
-        disabled={!expanded || cannotSwitch} onClick={() => void closeEditor()}><WorkflowActionIcon icon="close" /></button>
+      {expanded && <button type="button" className="duty-sticker-close" title="임시저장 후 닫기" aria-label="임시저장 후 닫기"
+        disabled={cannotSwitch} onClick={() => void closeEditor()}><WorkflowActionIcon icon="close" /></button>}
     </h4>
     {expanded && <>
     {panel === "options" && <>
@@ -156,7 +163,7 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
     {panel === "delete" && <div className="duty-sticker-confirm">
       <p>이 메모를 삭제할까요?</p>
       <button type="button" disabled={saving} onClick={() => setPanel(null)}>취소</button>
-      <button type="button" disabled={saving} onClick={() => void commit("remove")}>삭제 확인</button>
+      <button type="button" disabled={memo.blocked || saving} onClick={() => void commit("remove")}>삭제 확인</button>
     </div>}
     {memo.stickers ? <StickerEditor key={reset} draft={draft} field={field} disabled={saving || panel === "delete"}
       loading={setSaving} report={setError} onChange={next => { setDraft(next); setPanel(null); setError(""); }} />
@@ -166,7 +173,7 @@ export function CalendarStickers({ memo, openDay, tasks, openTask, canRemoveTask
     {error && <p role="alert">{error}</p>}
     {(dirty || original?.content?.temporary) && panel !== "delete" && <div className="duty-sticker-actions">
       {dirty && <button type="button" disabled={saving} onClick={() => show(original ?? blankSticker())}>취소</button>}
-      <button type="button" disabled={saving || !hasContent || tooLong} onClick={() => void commit()}>{saving ? "저장 중" : "저장"}</button>
+      <button type="button" disabled={memo.blocked || saving || !hasContent || tooLong} onClick={() => void commit()}>{saving ? "저장 중" : "저장"}</button>
     </div>}
     <div className="duty-sticker-bottom">
       <button type="button" ref={listButton} aria-haspopup="dialog" disabled={cannotSwitch || panel === "delete"}

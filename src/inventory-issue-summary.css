@@ -1,0 +1,185 @@
+.smart-inventory .si-history-list {
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0 .625rem;
+}
+.smart-inventory .si-history-list > tbody > tr > td {
+  padding: 0;
+  border: 0;
+  white-space: normal;
+  container-type: inline-size;
+}
+.smart-inventory .si-issue-card,
+.smart-inventory button.si-history-single {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  background: white;
+  border: 1px solid var(--si-line);
+  border-radius: var(--si-fluent-radius, 9px);
+  overflow-wrap: anywhere;
+  color: var(--si-ink);
+  font-variant-numeric: tabular-nums;
+}
+.si-issue-card:has(.si-issue-split) { box-shadow: var(--si-fluent-shadow, 0 2px 6px #123f3110); }
+.smart-inventory .si-issue-heading,
+.smart-inventory button.si-history-single {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: .35rem .9rem;
+  min-height: 3.125rem;
+  padding: .55rem 1rem;
+  font-size: .9375rem;
+  line-height: 1.45;
+  text-align: start;
+}
+.smart-inventory .si-issue-heading {
+  width: 100%;
+  font-weight: 650;
+  border: 0;
+  border-radius: var(--si-fluent-radius, 9px);
+}
+.smart-inventory .si-issue-heading .si-journal-direction,
+.smart-inventory .si-history-single .si-journal-direction { margin: 0; }
+.si-issue-heading time, .si-history-single time { white-space: nowrap; }
+.si-history-name, .si-issue-preview { flex: 1 1 9rem; font-weight: 500; }
+.si-issue-range, .si-history-status, .si-history-party {
+  color: var(--si-muted);
+  font-weight: 500;
+  font-size: .8125rem;
+}
+.si-history-party { max-width: 24%; }
+.si-history-status { white-space: nowrap; }
+.si-history-action {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.smart-inventory .si-issue-total, .smart-inventory .si-history-single strong {
+  margin-inline-start: auto;
+  white-space: normal;
+  text-align: end;
+}
+.si-issue-arrow {
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  flex: none;
+  margin-inline: .15rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  align-self: center;
+}
+.si-issue-split {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  border-top: 1px solid var(--si-line);
+}
+.si-issue-products {
+  border-inline-end: 1px solid var(--si-line);
+  max-height: 26rem;
+  overflow: auto;
+}
+.smart-inventory .si-issue-products button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: .6rem;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: .75rem 1rem;
+  color: var(--si-ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--si-line);
+  border-radius: 0;
+  font-size: .9375rem;
+  text-align: start;
+}
+.smart-inventory .si-issue-products button[aria-pressed=true] {
+  background: #e6f3ed;
+  box-shadow: inset 4px 0 var(--si-green);
+}
+.smart-inventory .si-issue-products button strong,
+.smart-inventory .si-issue-item strong { white-space: normal; }
+.smart-inventory .si-issue-products button small {
+  display: block;
+  color: var(--si-muted);
+  font-size: .8125rem;
+  margin-top: .2rem;
+}
+.si-issue-details { min-width: 0; }
+.si-issue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--si-line);
+  font-size: 1rem;
+}
+.si-issue-item span {
+  padding: .175rem .5rem;
+  background: #e6f3ed;
+  border-radius: .4rem;
+  color: var(--si-green);
+  font-size: .8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.smart-inventory .si-issue-lines {
+  min-width: 0;
+  font-size: .9rem;
+  table-layout: fixed;
+}
+.smart-inventory .si-issue-lines :is(td, th) { padding: .45rem 1rem; text-align: end; }
+.smart-inventory .si-issue-lines thead th {
+  background: #f8fbf9;
+  color: var(--si-muted);
+  white-space: normal;
+  font-size: .8125rem;
+  word-break: keep-all;
+  padding-block: .625rem;
+}
+.smart-inventory .si-issue-lines th:first-child { width: 32%; text-align: start; }
+.smart-inventory .si-issue-lines th[scope=row] { font-weight: 500; }
+.si-issue-lines td:nth-child(2) { font-weight: 650; }
+.si-issue-corrected { color: var(--si-warn); font-size: .8125rem; }
+.si-issue-lines .si-issue-corrected { display: block; }
+.smart-inventory .si-issue-lines button {
+  gap: .7rem;
+  min-height: 44px;
+  border: 0;
+  padding-inline: .4rem;
+  color: var(--si-green);
+  font-size: .875rem;
+}
+.smart-inventory .si-issue-card button:focus-visible { outline: 3px solid #2477b9; outline-offset: -3px; }
+@container (max-width: 46rem) {
+  .si-issue-split { grid-template-columns: minmax(0, 1fr); }
+  .si-issue-products { border-inline-end: 0; max-height: 12rem; }
+  .smart-inventory .si-issue-products button { min-height: 3.75rem; padding-block: .55rem; }
+  .smart-inventory button.si-history-single, .smart-inventory .si-issue-heading {
+    gap: .35rem .6rem;
+    padding: .65rem .75rem;
+    font-size: .875rem;
+  }
+  .si-history-name, .si-issue-preview { flex-basis: 100%; }
+  .si-history-party { max-width: 100%; }
+}
+@container (max-width: 27rem) {
+  .smart-inventory .si-issue-lines :is(th, td) { padding-inline: .25rem; font-size: .8125rem; }
+  .smart-inventory .si-issue-lines th:first-child { width: 30%; padding-inline-start: .6rem; }
+  .smart-inventory .si-issue-lines button { padding-inline: .15rem; gap: .2rem; font-size: .8125rem; }
+  .si-issue-lines .si-issue-arrow { display: none; }
+  .si-issue-item { padding: .65rem .7rem; font-size: .9rem; }
+  .smart-inventory .si-issue-products button { padding-inline: .7rem; font-size: .875rem; }
+}
+@media (forced-colors: active) {
+  .smart-inventory .si-issue-products button[aria-pressed=true] { border-inline-start: 4px solid Highlight; }
+}

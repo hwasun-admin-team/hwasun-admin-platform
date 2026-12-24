@@ -1,0 +1,124 @@
+#aa-account-list {
+  container: account-list / inline-size;
+  --ad-ink:#193d44;
+  --ad-muted:#4e6966;
+  --ad-green:#11654f;
+  --ad-tint:#edf6f1;
+  --ad-border:#d6e5de;
+  --ad-cols:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.1fr) minmax(5rem,.85fr) 4.5rem;
+  line-height:1.5;
+  color:var(--ad-ink);
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+}
+#aa-account-list [hidden] { display:none !important; }
+#aa-account-list .aa-heading { gap:.6rem; }
+#aa-account-list .aa-heading h2 { display:flex; align-items:baseline; gap:.5rem; }
+#aa-account-list .aa-directory-total { color:var(--ad-green); font-size:1rem; font-weight:700; font-variant-numeric:tabular-nums; }
+#aa-account-list .aa-actions { gap:.45rem; }
+#aa-account-list button { min-height:40px; padding:.46rem .73rem; border-radius:.6rem; }
+#aa-account-list button:not(.aa-directory-toggle):not(:disabled):hover { background:#edf6f2; border-color:#78a995; color:#104e40; }
+#aa-account-list button.primary { border-color:var(--ad-green); background:var(--ad-green); color:#fff; }
+#aa-account-list button.primary:not(:disabled):hover { background:#0a493a; color:white; }
+#aa-account-list .aa-directory-filters {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(8rem,1fr) minmax(8rem,1fr) auto;
+  gap:.5rem; align-items:end; margin:1rem 0 .75rem;
+}
+#aa-account-list .aa-directory-search { position:relative; }
+#aa-account-list .aa-directory-search svg {
+  position:absolute; inset-inline-start:.75rem; top:50%; transform:translateY(-50%);
+  color:var(--ad-muted); width:1.1rem; height:1.1rem; pointer-events:none;
+}
+#aa-account-list .aa-directory-filters :is(input[type=search],select,button) { min-height:42px; padding-block:.5rem; border-radius:.55rem; font-size:.92rem; }
+#aa-account-list #aa-account-search { padding-inline-start:2.25rem; }
+#aa-account-list #aa-role-notice { color:var(--ad-muted); font-size:.87rem; }
+#aa-account-list .aa-directory-results { border:1px solid var(--ad-border); border-radius:.72rem; overflow:clip; }
+#aa-account-list #aa-account-results { table-layout:fixed; min-width:0; width:100%; border-collapse:collapse; border:0; font-size:.93rem; }
+#aa-account-results td { border:0; padding:0; }
+#aa-account-results tr + tr td { border-top:1px solid #e2ece6; }
+#aa-account-list :is(.aa-directory-columns,.aa-directory-toggle) {
+  display:grid; grid-template-columns:var(--ad-cols); gap:.55rem; align-items:center;
+  padding-inline:1rem; text-align:left; min-width:0;
+}
+#aa-account-list .aa-directory-columns { background:#f0f6f3; color:#42615a; padding-block:.56rem; font-size:.84rem; font-weight:650; border-bottom:1px solid var(--ad-border); }
+#aa-account-list .aa-directory-columns span:last-child { text-align:right; }
+#aa-account-list .aa-directory-toggle {
+  background:#fff; width:100%; min-height:3.2rem; padding-block:.55rem;
+  color:var(--ad-ink); border:none; border-radius:0; box-shadow:none; font-size:inherit;
+  font-weight:500; line-height:1.45; scroll-margin-block:6rem;
+}
+#aa-account-list .aa-directory-toggle > * { min-width:0; }
+#aa-account-list .aa-directory-toggle:hover { background:#f7fbf9; }
+#aa-account-list .aa-directory-toggle:focus-visible { outline-offset:-3px; }
+#aa-account-list .aa-directory-toggle[aria-expanded=true] {
+  background:#eaf5ef; box-shadow:inset .2rem 0 var(--ad-green);
+}
+#aa-account-list .aa-directory-name { font-weight:700; }
+#aa-account-list .aa-directory-kind { color:var(--ad-muted); font-size:.88rem; }
+#aa-account-list .aa-directory-link, #aa-account-list .aa-directory-toggle::after { grid-area:1 / 5; justify-self:end; color:var(--ad-green); }
+#aa-account-list .aa-directory-link { padding-inline-end:1.35rem; font-size:.86rem; font-weight:700; }
+#aa-account-list .aa-account-state { display:inline-flex; justify-self:start; align-items:center; gap:.35rem; border-radius:6px; padding:.13rem .55rem; font-size:.8rem; font-weight:650; background:#fff0d7; color:#81480f; }
+#aa-account-list .aa-account-state[data-account-state=active] { color:#106049; background:#dff2e8; }
+#aa-account-list .aa-account-state[data-account-state=revoked] { background:#fbe9e7; color:#963f32; }
+#aa-account-list .aa-directory-detail {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:1rem;
+  padding:1rem; background:#f8fbf9; box-shadow:inset .2rem 0 var(--ad-green);
+}
+#aa-account-list .aa-directory-detail > * { min-width:0; }
+#aa-account-list .aa-directory-identity { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem 1rem; grid-column:1/-1; padding-bottom:.9rem; border-bottom:1px solid var(--ad-border); }
+#aa-account-list .aa-directory-identity > div:first-child { flex:1 1 12rem; min-width:0; }
+#aa-account-list .aa-directory-identity small { margin:0; }
+#aa-account-list .aa-directory-detail h3 { margin:0 0 .5rem; font-size:.94rem; color:var(--ad-green); }
+#aa-account-list .aa-directory-detail small { font-weight:400; }
+#aa-account-list .aa-data-scope { display:flex; flex-wrap:wrap; gap:.15rem .65rem; }
+#aa-account-list .aa-role-choice { min-width:0; display:flex; flex-wrap:wrap; align-items:end; gap:.45rem; margin-block:.6rem; }
+#aa-account-list .aa-role-choice label { flex:1 1 10rem; }
+#aa-account-list .aa-role-choice small { flex:1 0 100%; }
+#aa-account-list .aa-role-choice button { min-height:42px; }
+#aa-account-list .aa-directory-empty { color:var(--ad-muted); text-align:center; padding:1.45rem .8rem; }
+#aa-account-list .aa-directory-footer { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:.5rem; padding-top:.7rem; color:var(--ad-muted); font-size:.85rem; font-variant-numeric:tabular-nums; }
+#aa-account-list .aa-directory-footer p { margin:0; }
+#aa-account-list .aa-directory-footer nav { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
+@container account-list (max-width: 43rem) {
+  #aa-account-list .aa-directory-filters { grid-template-columns:repeat(2,minmax(0,1fr)) auto; }
+  #aa-account-list .aa-directory-filters .aa-directory-search { grid-column:1/-1; }
+  #aa-account-list .aa-directory-filters :is(input[type=search],select,button) { font-size:1rem; min-height:44px; }
+  #aa-account-list .aa-directory-filters select { padding-inline:.35rem; }
+  #aa-account-list .aa-directory-detail { grid-template-columns: minmax(0,1fr); }
+  #aa-account-list .aa-directory-columns { display:none; }
+  #aa-account-list .aa-directory-toggle {
+    grid-template-columns:auto minmax(0,1fr) auto auto;
+    grid-template-areas:"name name state open" "kind role state open";
+    gap:.2rem .6rem; padding:.8rem;
+  }
+  #aa-account-list .aa-directory-name { grid-area:name; }
+  #aa-account-list .aa-directory-kind { grid-area:kind; }
+  #aa-account-list .aa-directory-role { grid-area:role; border-inline-start:1px solid #bed3c8; padding-inline-start:.55rem; font-size:.85rem; color:var(--ad-muted); }
+  #aa-account-list .aa-account-state { grid-area:state; }
+  #aa-account-list .aa-directory-link, #aa-account-list .aa-directory-toggle::after { grid-area:open; }
+  #aa-account-list button { min-height:44px; }
+  #aa-account-list .aa-directory-footer nav { margin-inline:auto; }
+}
+@container account-list (max-width: 23rem) {
+  #aa-account-list .aa-heading .aa-actions { width:100%; }
+  #aa-account-list .aa-heading .aa-actions button { flex:auto; font-size:.84rem; padding-inline:.35rem; }
+  #aa-account-list .aa-directory-filters .aa-directory-search { grid-column:1/-1; }
+  #aa-account-list .aa-directory-filters :is(select, button) { font-size:.875rem; padding-inline:.12rem; }
+  #aa-account-list .aa-directory-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 3.4rem; gap:.38rem; }
+  #aa-account-list .aa-directory-toggle {
+    grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-areas:"name state open" "kind role open";
+    gap:.22rem .48rem; padding:.6rem .65rem;
+  }
+  #aa-account-list .aa-directory-kind { grid-column:1; }
+  #aa-account-list .aa-directory-role { border:0; padding:0; }
+  #aa-account-list .aa-account-state { padding-inline:.34rem; }
+  #aa-account-list .aa-directory-link { padding:0 0 .85rem; }
+  #aa-account-list .aa-directory-toggle::after { justify-self:center; margin:1.3rem 0 0; }
+  #aa-account-list .aa-directory-filters { margin-block: .7rem; }
+  #aa-account-list .aa-heading { gap:.4rem; }
+  #aa-account-list .aa-directory-detail { padding:.75rem; }
+  #aa-account-list .aa-directory-detail .aa-role-choice label { flex-basis:100%; }
+}
+
+#aa-account-list .aa-account-suffix { display:inline; color:var(--ad-muted); font-size:.8rem; font-weight:500; white-space:nowrap; }

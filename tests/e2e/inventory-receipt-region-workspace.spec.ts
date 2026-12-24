@@ -246,7 +246,7 @@ for (const { nameOnlyItems, wide } of [
     await page.locator("#oi-purchase-date").fill("2031-04-09");
     const next = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
     if (firstNeedsReview) {
-      await expect(next).toBeDisabled();
+      await expect(next).toBeEnabled();
       await openReceiptWarning(page, 1);
       const review = page.getByRole("region", { name: "원본 대조가 필요한 셀" }).getByRole("listitem").filter({ hasText: "1행 물품명" });
       await expect(review).toContainText(nameOnlyItems[0]);

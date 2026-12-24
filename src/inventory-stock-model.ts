@@ -84,7 +84,10 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
   const registrations = new Map(snapshot.itemRegistrations?.map(entry => [entry.itemId, entry.registeredAt]));
   const numbers = new Map(snapshot.itemNumbers?.map(entry => [entry.itemId, entry]));
   const items = new Map<string, StockItem>();
+  // Keep original lines available to the journal while removing deleted items from the working stock.
+  const trashed = new Set(snapshot.itemTrash?.map(entry => entry.itemId));
   for (const item of snapshot.operations.items) {
+    if (trashed.has(item.id)) continue;
     const number = numbers.get(item.id);
     items.set(item.id, {
       purposeId: null, purposeName: undefined, quick: false,
@@ -137,7 +140,7 @@ export function inventoryStockRows(snapshot: InventorySnapshot): StockItem[] {
 }
 
 export const stockSortOptions = {
-  registered: "등록순", name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
+  registered: "등록순", newest: "등록 최신순", name: "물품명순", recent: "입출고 최신순", oldest: "입출고 오래된순",
   "price-desc": "단가 높은순", "price-asc": "단가 낮은순",
   "stock-desc": "수량 많은순", "stock-asc": "수량 적은순",
 } as const;
@@ -157,6 +160,11 @@ export function sortStockItems(rows: StockItem[], order: StockSort): StockItem[]
   return [...rows].sort((a, b) => {
     let difference = 0;
     if (order === "registered") difference = compareItemRegistration(a, b);
+    else if (order === "newest") {
+      const aTime = Date.parse(a.registeredAt ?? ""), bTime = Date.parse(b.registeredAt ?? "");
+      if (Number.isFinite(aTime) !== Number.isFinite(bTime)) return Number.isFinite(aTime) ? -1 : 1;
+      difference = (bTime - aTime) || (b.serial ?? 0) - (a.serial ?? 0);
+    }
     else if (order === "recent" || order === "oldest") {
       if (!!a.lastActivity !== !!b.lastActivity) return a.lastActivity ? -1 : 1;
       difference = a.lastActivity.localeCompare(b.lastActivity) * (order === "recent" ? -1 : 1);

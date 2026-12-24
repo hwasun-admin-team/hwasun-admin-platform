@@ -1,0 +1,153 @@
+.admin-entry-page:has(#confirmation-recovery) {
+  background: radial-gradient(ellipse at top left, #e1f5ed, transparent 60%), #f4f8f7;
+}
+#recovery-switch button[value="cancel"] {
+  margin-top: .6rem;
+  color: #105d50;
+  background: white;
+  border-color: #abcac1;
+}
+#confirmation-recovery {
+  width: 100%;
+  --recovery-gutter: clamp(1.2rem, 5vw, 2.5rem);
+  --recovery-green: #105d50;
+  max-width: 38rem;
+  margin-inline: auto;
+  border-radius: 1.5rem;
+  background: white;
+  color: #173e39;
+  box-shadow: 0 22px 68px -22px #21494433, 0 0 0 1px #173f4912;
+  font: 400 1rem/1.65 "Entry Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: -.03em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.entry-main .recovery-email h2 { font-size: 1.4rem; margin: 0 0 .6rem; }
+.recovery-email p { margin: 0; color: #3d605b; line-height: 1.6; }
+.entry-main .recovery-email #resend-confirmation {
+  min-height: 48px; font-weight: 700; color: white; background: #106955; border-color: transparent;
+}
+.recovery-email #resend-confirmation:disabled { opacity: .65; }
+.recovery-email #confirmation-result:empty, .recovery-email #confirmation-wait:empty { display: none; }
+.recovery-email #confirmation-result:not(:empty) { padding: .75rem; background: #eaf7f1; border-radius: .6rem; }
+.recovery-email #show-login { min-height: 44px; }
+.recovery-email #confirmation-wait { color: #3d605b; font-size: .95rem; }
+
+#confirmation-recovery header {
+  padding: 1.75rem var(--recovery-gutter);
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: linear-gradient(115deg, #e6f8f1, #d9f2ec);
+}
+#confirmation-recovery .access-entry-logo {
+  width: min(13rem, 100%);
+  margin: 0 0 .8rem -.75rem;
+  padding: 0;
+  background: none;
+}
+#confirmation-recovery .access-entry-logo img { width: 100%; }
+#confirmation-recovery h1 {
+  margin: 0 0 .4rem;
+  color: #103f37;
+  font-size: clamp(1.3rem, 4.9vw, 1.8rem);
+  letter-spacing: -.045em;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+#confirmation-recovery p { margin: 0; }
+#confirmation-recovery .recovery-body {
+  padding: 1.65rem var(--recovery-gutter) 1rem;
+}
+#confirmation-recovery .recovery-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .7rem;
+  margin: 1.2rem 0 .85rem;
+}
+#recovery-current { grid-column: 1 / -1; }
+#confirmation-recovery[data-confirmed] .recovery-actions { grid-template-columns: 1fr; }
+#confirmation-recovery button {
+  min-height: 3.125rem;
+  padding: .7rem;
+  border: 1px solid #93b9b0;
+  border-radius: .75rem;
+  color: var(--recovery-green);
+  background: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: inherit;
+  line-height: 1.4;
+}
+#confirmation-recovery button:hover { background: #eff9f6; }
+#confirmation-recovery button.primary {
+  background: var(--recovery-green);
+  border-color: transparent;
+  color: white;
+}
+#confirmation-recovery button.primary:hover { background: #084b40; }
+#confirmation-recovery :focus-visible { outline: 3px solid #096e9c; outline-offset: 3px; }
+/* This heading receives reading focus on arrival and is not an action. */
+#confirmation-recovery #recovery-title:focus { outline: none; box-shadow: none !important; }
+#confirmation-recovery #recovery-resend-help,
+#confirmation-recovery #recovery-causes {
+  color: #45625e;
+  font-size: .95rem;
+}
+#confirmation-recovery strong { color: var(--recovery-green); }
+#confirmation-recovery h2 {
+  padding-top: 1.35rem;
+  margin: 1.4rem 0 .8rem;
+  border-top: 1px solid #dce9e6;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+#recovery-causes {
+  display: grid;
+  gap: .1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#recovery-causes li { margin: 0; padding: 0; }
+#recovery-causes li + li { border-top: 1px solid #ebf1ee; }
+#recovery-causes summary {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) .75rem;
+  min-height: 44px;
+  padding: .55rem .25rem;
+  gap: .65rem;
+  align-items: start;
+  cursor: pointer;
+  color: #234d48;
+}
+#recovery-causes summary::-webkit-details-marker { display: none; }
+#recovery-causes details[open] summary { color: var(--recovery-green); font-weight: 700; }
+#recovery-causes details p { padding: .7rem 1rem; margin-bottom: .5rem; background: #f0f8f5; border-radius: .6rem; }
+#recovery-causes summary:hover { background: #f4faf8; }
+#confirmation-recovery .recovery-body > p { text-wrap: pretty; }
+.recovery-email .new-account-help { font-size: .94rem; text-align: center; }
+.recovery-email .new-account-help a { color: #105d50; font-weight: 700; }
+#recovery-causes svg { color: #277a6c; margin-top: .18em; }
+#confirmation-recovery .recovery-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .5rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .6rem;
+  margin-top: 1.4rem;
+  border-radius: .75rem;
+  background: #f1f7f6;
+  color: #365e57;
+  font-size: .95rem;
+  text-decoration: none;
+}
+#confirmation-recovery .recovery-contact strong { text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 29rem) {
+  #confirmation-recovery .recovery-actions { grid-template-columns: 1fr; gap: .55rem; margin-top: .9rem; }
+  #confirmation-recovery header { padding-block: 1.15rem; }
+  #confirmation-recovery .access-entry-logo { width: min(11.5rem, 100%); margin-bottom: .5rem; }
+  #confirmation-recovery .recovery-body { padding-top: 1.2rem; }
+  #confirmation-recovery h2 { margin-top: 1rem; padding-top: 1rem; }
+}

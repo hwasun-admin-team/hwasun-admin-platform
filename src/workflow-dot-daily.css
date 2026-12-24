@@ -1,0 +1,38 @@
+.sw-daily-checks {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+  min-inline-size: 0;
+  border-top: 1px solid #d2e6df;
+  padding-block: .45rem;
+}
+.sw-daily-checks > div {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: .5rem;
+  color: #27524d;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.sw-daily-checks select,
+.workflow-timeline-branch .sw-daily-checks button {
+  min-inline-size: 0;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  border-radius: .5rem;
+  padding-inline: .5rem;
+  font-size: .9rem;
+}
+.sw-daily-checks select { flex: 1 1 13rem; }
+.workflow-timeline-branch .sw-daily-checks button {
+  border: 1px solid #087562;
+  background: #066952;
+  color: white;
+}
+.workflow-timeline-branch .sw-daily-checks button[data-completed] { background: #fff; color: #075446; }
+.sw-daily-checks :focus-visible { outline: 2px solid #1463a5; outline-offset: 2px; }
+.workflow-dot-dates > small[role] { grid-column: 1/-1; line-height: 1.5; }
+.workflow-dot-dates > small[role=alert] { color: #902e1f; }

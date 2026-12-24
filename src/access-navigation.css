@@ -1,0 +1,103 @@
+/* Keep access navigation sized to the content column, including when the sidebar is pinned. */
+#role-page-access-workspace {
+  --rp-ink: #173e42;
+  --rp-muted: #466361;
+  --rp-accent: #126950;
+  --rp-line: #d2e2db;
+  min-width: 0;
+  container: access / inline-size;
+}
+
+#aa-panel-operators .oa-scope summary { font-weight: 650; cursor: pointer; }
+#aa-panel-operators .oa-scope:not([open]) { padding: .7rem 1rem; }
+
+@media (max-width: 850px) {
+  #main:has(#role-page-access-workspace) > .admin-tabs { margin-top: 0; }
+  #main > .admin-tabs ~ #role-page-access-workspace > h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+#role-page-access-workspace > h1 {
+  color: var(--rp-ink);
+  margin: 0 0 .85rem;
+  letter-spacing: -.035em;
+  font-size: clamp(1.45rem, 3vw, 1.8rem);
+  line-height: 1.35;
+}
+#role-page-access-workspace [role=tabpanel] { min-width: 0; }
+#role-page-access-workspace [role=tabpanel][hidden] { display: none !important; }
+#role-page-access-workspace :is(.rp-tabs,.rp-subtabs) button {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: .6rem .25rem;
+  color: var(--rp-muted);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: .96rem;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+#role-page-access-workspace :is(.rp-tabs,.rp-subtabs) button:focus-visible {
+  outline: 3px solid #376e8a;
+  outline-offset: -3px;
+}
+#role-page-access-workspace .rp-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0,1fr));
+  margin: 0 0 1rem;
+  padding: .28rem;
+  border: 1px solid var(--rp-line);
+  background: #fff;
+  border-radius: .8rem;
+}
+#role-page-access-workspace .rp-tabs button { border-radius: .55rem; }
+#role-page-access-workspace :is(.rp-tabs,.rp-subtabs) button:hover { background: #edf6f1; color: var(--rp-accent); }
+#role-page-access-workspace .rp-tabs button[aria-selected=true] { color: white; background: var(--rp-accent); }
+#role-page-access-workspace .rp-tabs button[aria-selected=true]:focus-visible { outline-color: #fff; outline-offset: -5px; }
+#role-page-access-workspace .rp-short { display: none; }
+#role-page-access-workspace .rp-subtabs {
+  display: flex;
+  gap: .65rem;
+  margin: -.25rem 0 .85rem;
+  border-bottom: 1px solid var(--rp-line);
+}
+#role-page-access-workspace .rp-subtabs button {
+  padding: .45rem .85rem;
+  border-radius: .45rem .45rem 0 0;
+  border-bottom: 3px solid transparent;
+  font-size: .94rem;
+}
+#role-page-access-workspace .rp-subtabs button[aria-selected=true] {
+  color: var(--rp-accent);
+  border-color: currentColor;
+  font-weight: 750;
+}
+#role-page-access-workspace :is(#aa-account-list, #aa-institution-settings, #operator-access-workspace):first-child { margin-top: 0; }
+#aa-institution-settings .aa-heading h2 { margin: 0; }
+#aa-institution-settings fieldset { margin-bottom: 0; }
+#aa-panel-institution .aa-related h3 { margin-top: 0; }
+#aa-panel-institution .aa-related button { white-space: normal; overflow-wrap: anywhere; }
+@container access (max-width: 39rem) {
+  #role-page-access-workspace .rp-long { display: none; }
+  #role-page-access-workspace .rp-short { display: inline; }
+  #role-page-access-workspace .rp-tabs { margin-bottom: .8rem; padding: .22rem; }
+  #role-page-access-workspace .rp-tabs button {
+    flex-direction: column;
+    padding: .45rem .1rem;
+    gap: .2rem;
+    font-size: .86rem;
+  }
+  #role-page-access-workspace .rp-subtabs { gap: .25rem; }
+  #role-page-access-workspace .rp-subtabs button { flex: 1; padding-inline: .1rem; font-size: .89rem; }
+}

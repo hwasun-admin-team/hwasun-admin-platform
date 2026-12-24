@@ -46,7 +46,7 @@ export function ReceiptReadyReview({ draft, filename, archivesOriginal, disabled
   return <section className="si-ready-review" aria-labelledby="si-ready-title">
     <header>
       <div>
-        <span role="status">판독 완료 · {lines.length}행 {needsAnswer ? "중 1행 확인 필요" : "준비됨"}</span>
+        <span role="status" data-status-toast="inline">판독 완료 · {lines.length}행 {needsAnswer ? "중 1행 확인 필요" : "준비됨"}</span>
         <h3 id="si-ready-title" tabIndex={-1}>{needsAnswer ? "한 칸만 확인해 주세요" : "받은 물품을 확인하세요"}</h3>
       </div>
       <button type="button" disabled={disabled} onClick={onEdit}>검수표 수정</button>

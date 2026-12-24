@@ -46,8 +46,8 @@ export const accessPermissionPresets: readonly AccessPermissionPreset[] = Object
     id: "instructor" as const,
     label: "강사",
     kind: "instructor" as const,
-    summary: "연결된 담당 프로그램·명단·교육자료 열람",
-    scopeNote: "기존 강사 명부의 연결 승인 후 담당 범위에서만 이용합니다. 프리셋으로 계정 종류나 명부 연결을 바꾸지 않습니다.",
+    summary: "담당 수업·명단·교육자료 열람과 교육일지 작성",
+    scopeNote: "강사 명부 연결과 수업 배정 후 교육일지 메뉴가 허용된 경우에만 담당 수업 일지를 저장·제출합니다. 일반 문서 편집 권한은 부여하지 않습니다.",
   }),
 ]);
 
@@ -76,8 +76,8 @@ export function matchingAccessPreset(permissions: AccessPermissions, kind: Accou
 }
 
 /** Stable changes for a before-save preview, including removed access. */
-export function diffAccessPermissions(before: AccessPermissions, after: AccessPermissions, kind: AccountKind): AccessPermissionChange[] {
-  const previous = parseAccessPermissions(before, kind), next = parseAccessPermissions(after, kind);
+export function diffAccessPermissions(before: AccessPermissions, after: AccessPermissions, kind: AccountKind, beforeKind: AccountKind = kind): AccessPermissionChange[] {
+  const previous = parseAccessPermissions(before, beforeKind), next = parseAccessPermissions(after, kind);
   const changes: AccessPermissionChange[] = [];
   for (const category of accessCategories) {
     for (const action of ["read", "write", "delete"] as const) {

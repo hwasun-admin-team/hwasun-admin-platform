@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { calendarWithOwner, dutyBandPalette } from "../src/shared-duty-calendar-colors";
-import { dutyCalendarInterval, dutyCalendarOccurrences, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
+import { calendarDetailDates, dutyCalendarInterval, dutyCalendarOccurrences, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 const week = "2026-12-06";
 const wednesday = "2026-12-09";
+
+it("uses each repeat's own deadline and no deadline for an extra day without editing the base schedule", () => {
+  const task = {
+    dueOn: wednesday,
+    calendar: { startOn: week, importance: "normal", recurring: true, repeat: "weekly", color: null },
+    datePresence: [{ childIndex: null, date: "2026-12-14", visible: true }],
+  } satisfies Parameters<typeof dutyCalendarOccurrences>[0];
+  expect(calendarDetailDates(task, undefined, "2026-12-16")).toMatchObject({ startOn: null, dueOn: "2026-12-16" });
+  expect(calendarDetailDates(task, undefined, "2026-12-14")).toMatchObject({ startOn: "2026-12-14", dueOn: null });
+  expect(calendarDetailDates(task, undefined, "2026-12-07")).toMatchObject({ startOn: week, dueOn: wednesday });
+  expect(calendarDetailDates(task, undefined)).toMatchObject({ startOn: week, dueOn: wednesday });
+});
 
 it("applies each selected team's color to new and edited bands and linked dots", () => {
   for (const scope of ["administration", "education", "institution"] as const) {
@@ -132,7 +144,7 @@ describe("calendar ribbons and date header dots", () => {
     });
     const schedule = layoutCalendarWeek([...personalRibbons, { entry: "team", interval: shared, done: true }], week, 4);
     expect(schedule.segments.map(s => s.entry)).toEqual(["team", "a", "b", "c"]);
-    expect(schedule.segments[0]).toMatchObject({ lane: 0, deadline: true, done: true });
+    expect(schedule.segments[0]).toMatchObject({ lane: 0, deadline: false, done: true });
     expect(schedule.hiddenByColumn[3]).toBe(1);
   });
 

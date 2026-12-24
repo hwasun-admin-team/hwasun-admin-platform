@@ -5,6 +5,7 @@ export type CalendarDrawerDraft = {
   dirty: boolean;
   busy?: boolean;
   canSave?: boolean;
+  saveHint?: string;
   label: string;
   discard?: () => void;
   // true permits leaving; void means the editor owns its own completion/confirmation.
@@ -19,5 +20,5 @@ export function useCalendarDrawerDraft(draft: CalendarDrawerDraft) {
   useLayoutEffect(() => { latest.current = draft; });
   useLayoutEffect(() => {
     if (draft.dirty || draft.busy) return register?.(latest);
-  }, [register, draft.dirty, draft.busy, draft.canSave, draft.label]);
+  }, [register, draft.dirty, draft.busy, draft.canSave, draft.saveHint, draft.label]);
 }

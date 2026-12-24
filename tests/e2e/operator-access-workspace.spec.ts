@@ -133,7 +133,7 @@ test("promotion requires a named target, reason and deliberate confirmation whil
   await page.locator("#oa-reason").fill("SYNTHETIC_AUTHORIZED_PROMOTION");
   await expect(page.locator("#oa-apply")).toBeDisabled();
   await expectContained(page);
-  await page.screenshot({ path: `/tmp/operator-access-${test.info().project.name}.png`, fullPage: true });
+  await page.screenshot({ path: test.info().outputPath("operator-access.png"), fullPage: true });
   await page.locator("#oa-confirm").check(); await page.locator("#oa-apply").click();
   await expect(page.locator(`[data-oa-operator="${staff}"]`)).toContainText("SYNTHETIC_PARTIAL_STAFF");
   await expect(page.locator(`[data-oa-candidate="${staff}"]`)).toHaveCount(0);

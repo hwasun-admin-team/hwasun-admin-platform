@@ -1,7 +1,67 @@
 import { expect, it } from "vitest";
-import { filterInventoryJournal, inventoryJournal, journalCsvRows, journalDates, journalKinds } from "../src/inventory-journal";
+import { filterInventoryJournal, inventoryIssueGroups, inventoryJournal, inventoryJournalSummaries, journalCsvRows, journalDates, journalKinds } from "../src/inventory-journal";
 import { inventoryCsv } from "../src/inventory-csv";
 import { actor, at, itemId, itemRecord, learnerId, movementId, purchaseId, snapshot } from "./smart-inventory-fixtures";
+
+function distributions() {
+  const data = snapshot(), item = itemRecord();
+  data.operations.items = [item, { ...item, id: "other", data: { ...item.data, unit: "세트" } }];
+  data.recipients = [learnerId, "second"].map(id => ({ id, name: "합성 동명이인", institutionNumber: "", qrToken: null, qrRevision: 0 }));
+  for (const [i, time] of ["08:00", "08:30", "09:00", "09:31", "09:32", "09:33", "09:34"].entries()) {
+    const id = "move" + i;
+    const updatedAt = "2026-11-12T" + time + ":00Z";
+    const record = { id, updatedAt, updatedBy: i === 5 ? "other" : actor, revision: 1, data: {
+      date: "2026-11-12", learnerId: i === 2 ? "second" : learnerId, itemId: i === 1 ? "other" : itemId,
+      quantity: i + 1, kind: "issue" as const, reason: i === 4 ? "별도 업무" : i === 1 ? "물품 코드·수령인 명부 확인 배부" : "물품 대장 선택 배부",
+    } };
+    data.transactions.push({ entity: "movement", record, voided: i === 6 });
+    if (i === 0) {
+      data.events.push({ requestId: "dispatch", entity: "movement", action: "dispatch", id, revision: 1, actorId: actor, at: updatedAt, reason: "" });
+      record.updatedBy = "editor";
+      record.updatedAt = "2026-11-13T09:00:00Z";
+    }
+  }
+  return data;
+}
+
+it("retains rolling 30-minute issue membership, original actor and timestamp while totaling only the matching vouchers", () => {
+  const s = distributions(), journal = inventoryJournal(s);
+  const groups = inventoryIssueGroups(s, journal);
+  expect(groups.map(g => g.entries.length)).toEqual([1, 1, 1, 3]);
+  const group = groups[3];
+  expect(group.start).toBe(Date.parse(at));
+  expect(group.recipients.size).toBe(2);
+  expect([...group.units]).toEqual([["켤레", 4], ["세트", 2]]);
+  expect(group.products.get(itemId)?.records.map(row => row.entry.transaction.record.id)).toEqual(["move2", "move0"]);
+  const visible = filterInventoryJournal(journal, { kind: "all", search: "", itemId, confirmedOnly: false, from: "", to: "" });
+  const summaries = inventoryJournalSummaries(s, journal, visible);
+  expect(summaries).toHaveLength(5);
+  expect(summaries[0]).toMatchObject({ entries: [{ key: "movement:move2" }, { key: "movement:move0" }] });
+  expect(summaries[1]).toMatchObject({ key: "movement:move6", transaction: { voided: true } });
+  expect(journalCsvRows(visible)).toHaveLength(7);
+  expect(inventoryIssueGroups(s, journal, visible).at(-1)?.products.size).toBe(1);
+});
+
+it("redacts recipient names and distinct counts for restricted users and groups before paging", () => {
+  const s = distributions();
+  const tx = s.transactions[3];
+  s.transactions = Array.from({ length: 52 }, (_, index) => {
+    const row = structuredClone(tx);
+    row.record.id = "line" + index;
+    return row;
+  });
+  for (const readRecipients of [false, true]) {
+    s.permissions.recipients = !readRecipients;
+    const journal = inventoryJournal(s, readRecipients);
+    const [group] = inventoryIssueGroups(s, journal);
+    expect(group.entries).toHaveLength(52);
+    expect(group.recipients.size).toBe(0);
+    expect(group.products.get(itemId)?.recipients.size).toBe(0);
+    expect(group.entries.every(row => row.party === "수령인 확인 범위 밖")).toBe(true);
+    expect(inventoryJournalSummaries(s, journal, journal)).toHaveLength(1);
+    expect(journalCsvRows(journal)).toHaveLength(53);
+  }
+});
 
 it("keeps the pack name searchable, unknown prices distinct from zero, and correction records in date order", () => {
   const s = snapshot(), item = itemRecord();

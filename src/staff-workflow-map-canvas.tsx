@@ -20,7 +20,12 @@ import "./staff-workflow-map-canvas.css";
 import "./staff-workflow-map-chart.css";
 import { workflowDotRecurrenceLabels, workflowStatusLabels } from "./staff-workflow-model";
 
-export const mapKindNames = { expense: "지출 최종업무", band: "띠업무", stage: "진행 단계", dot: "DOT", occurrence: "날짜별 업무" } as const;
+const mapKindNames = { expense: "지출 최종업무", band: "띠 업무", stage: "진행 단계", dot: "점 업무", occurrence: "날짜별 업무" } as const;
+export function mapKindName(node: WorkflowMapNode) {
+  if (node.childIndex != null && node.kind !== "occurrence") return node.kind === "band" ? "체크 항목(띠)" : "체크 항목(점)";
+  if (node.dotKey) return "단계별 점 업무";
+  return mapKindNames[node.kind];
+}
 const repeatNames = { daily: "매일", weekly: "매주", monthly: "매월" } as const;
 export function mapCadence(node: WorkflowMapNode) {
   if (node.dotKey) return workflowDotRecurrenceLabels[node.recurrence ?? "once"];
@@ -35,7 +40,8 @@ export function mapNodeState(node: WorkflowMapNode) {
 export function MapMark({ kind, color }: { kind: WorkflowMapNode["kind"]; color?: string }) {
   return <span className="work-map-mark" aria-hidden="true" data-kind={kind} style={color ? { backgroundColor: color } : undefined} />;
 }
-function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, orderShortcut, chartMode, dotPreview, evidenceLinks = 0 }: {
+function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit, disabled, onSelect, onKeyDown, onPointerDown, orderShortcut, chartMode, dotPreview, evidenceLinks = 0, materialCaseId }: {
+  materialCaseId?: string;
   node: WorkflowMapNode; selected: boolean; checked?: boolean; impact?: BoardImpact; relation?: BoardImpact; dragging?: boolean; hit: boolean; disabled: boolean;
   onSelect: (node: WorkflowMapNode, event: MouseEvent<HTMLButtonElement>) => void; evidenceLinks?: number;
   chartMode: boolean; orderShortcut?: string; dotPreview?: MapDotPreview;
@@ -47,18 +53,20 @@ function MapNodeCard({ node, selected, checked, impact, relation, dragging, hit,
   const pending = node.id === "duty:" + node.dutyId && node.unlinked && node.kind !== "expense";
   const meta = [node.date ?? node.dueOn, mapCadence(node), state, pending ? "연결 대기" : ""].filter(Boolean).join(" · ");
   return <button type="button" className="work-map-node" data-node-id={node.id} data-node-kind={node.kind}
+    data-stage-target={materialCaseId && node.caseId === materialCaseId && node.kind === "stage" &&
+      node.stageStatus !== "skipped" && node.stageStatus !== "not_applicable" ? node.stepKey : undefined}
     data-title={node.title} data-done={node.done || undefined} data-match={hit || undefined}
     data-checked={checked || undefined} data-impact={impact} data-relation={relation} data-dragging={dragging || undefined}
     aria-pressed={selected || !!checked} disabled={disabled} title={[node.title, meta, orderShortcut && "같은 종류의 카드 위로 끌어서 순서 변경 (" + orderShortcut + ")"].filter(Boolean).join(" · ")}
     aria-keyshortcuts={chartMode ? [orderShortcut, "F2"].filter(Boolean).join(" ") : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown F2"}
-    aria-label={[mapKindNames[node.kind], node.title, node.date, materialCount ? "자료 " + materialCount + "건" : evidenceLinks ? "증빙 연결 " + evidenceLinks + "곳" : ""].filter(Boolean).join(" · ")}
+    aria-label={[mapKindName(node), node.title, node.date, materialCount ? "자료 " + materialCount + "건" : evidenceLinks ? "증빙 연결 " + evidenceLinks + "곳" : ""].filter(Boolean).join(" · ")}
     aria-controls={dotPreview?.anchor?.dataset.nodeId === node.id ? dotPreview.panelId : undefined}
     onPointerEnter={dotPreview && (event => { if (event.pointerType !== "touch" && !event.buttons) dotPreview.offer(event.currentTarget); })}
     onPointerLeave={dotPreview?.leave}
     onFocus={dotPreview && (event => { if (event.currentTarget.matches(":focus-visible")) dotPreview.offer(event.currentTarget); })}
     onBlur={dotPreview?.leave}
     onClick={event => onSelect(node,event)} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
-    <span className="work-map-kind"><MapMark kind={node.kind} color={node.color} />{mapKindNames[node.kind]}
+    <span className="work-map-kind"><MapMark kind={node.kind} color={node.color} />{mapKindName(node)}
       {(materialCount > 0 || evidenceLinks > 0) && <span className="work-map-file-count">
         {materialCount > 0 ? "자료 " + materialCount : "증빙 연결 " + evidenceLinks}</span>}</span>
     <strong>{node.important && <span aria-label="중요">★ </span>}{node.title}</strong>
@@ -89,7 +97,8 @@ const emptySelection: ReadonlySet<string> = new Set();
 
 export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, hierarchyEdges, group, classification, day, query, selectedId, disabled, onSelect, onSelectEdge, positions = emptyPositions, onMove,
   checkedIds = emptySelection, multiSelect, onToggle, onDropNode, layoutRootId, canvasRef, onPulse, mode = "board", scopeId, bandIndex,
-  onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd, dotPreview }: {
+  onSelectArea, onRename, canRename, titleLimit, onRenameStart, onRenameEnd, dotPreview, materialCaseId }: {
+  materialCaseId?: string;
   dotPreview?: MapDotPreview;
   orientation: ChartOrientation; onOrientationChange: (direction: ChartOrientation) => void; hierarchyEdges: readonly WorkflowMapEdge[];
   chartAccountKey: string; bandIndex?: ReactNode;
@@ -541,7 +550,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
             {editing ? <MapRenameField edit={edit} onClose={closeRename} /> : <MapNodeCard node={node} dotPreview={node.kind === "dot" && !edit ? dotPreview : undefined} chartMode={chartMode} selected={selectedId === node.id} checked={checkedIds.has(node.id)}
               impact={impact?.nodes.get(node.id)} relation={relation?.nodes.get(node.id)} dragging={dragging} hit={!!query && matchesClassifiedNode(node,query,classification)}
               orderShortcut={hierarchy?.slots.has(node.id) ? (orientation === "horizontal" ? "Alt+ArrowUp Alt+ArrowDown" : "Alt+ArrowLeft Alt+ArrowRight") : undefined}
-              evidenceLinks={evidenceLinks.get(node.id)} disabled={disabled} onSelect={choose}
+              evidenceLinks={evidenceLinks.get(node.id)} disabled={disabled} onSelect={choose} materialCaseId={materialCaseId}
               onPointerDown={event => begin(event,point)} onKeyDown={event => navigate(event,point)} />}
             {selectedId === node.id && !multiSelect && !editing && <button type="button" className="work-map-impact-trigger"
               aria-label={"영향 범위 확인 · " + node.title} title="영향 범위 확인" disabled={disabled}
@@ -575,7 +584,8 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
             onClick={() => setLimits(previous => ({ ...previous, [fold.key]: fold.total }))}>모두 보기</button>}
         </>}
           {(limits[fold.key] ?? 3) > 3 && <button type="button" disabled={disabled}
-            onClick={() => setLimits(previous => ({ ...previous, [fold.key]: 3 }))}>회차 접기</button>}
+            aria-label="회차 접기" aria-expanded="true" data-disclosure=""
+            onClick={() => setLimits(previous => ({ ...previous, [fold.key]: 3 }))}>3건만 보기</button>}
         </div>
       </li>)}
     </ul>}

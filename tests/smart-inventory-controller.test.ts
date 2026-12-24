@@ -68,6 +68,24 @@ it("enforces receipt revocation for a general writer while permitting existing i
   expect(f.commandRpc).toHaveBeenCalledTimes(2);
 });
 
+  it("blocks alert changes without shared alert support and refuses to restore expired alerts from a stale tab", async () => {
+  const f = fixture(), state = snapshot();
+  state.operations.items.push(itemRecord());
+  f.read.mockResolvedValue(state);
+  await ready(f);
+  const remove = { type: "setShortageAlert" as const, id: itemId, excluded: true, expectedInventoryRevision: state.revision };
+  expect(await f.controller.command(remove)).toBe(false);
+  state.shortageAlertExclusions = [itemId];
+  state.shortageAlertTrash = [{ itemId, expiresAt: new Date(Date.now() - 1000).toISOString() }];
+  await f.controller.refresh();
+  expect(await f.controller.command({ ...remove, excluded: false })).toBe(false);
+  expect(f.commandRpc).not.toHaveBeenCalled();
+  state.shortageAlertTrash = [{ itemId, expiresAt: new Date(Date.now() + 3600000).toISOString() }];
+  await f.controller.refresh();
+  expect(await f.controller.command({ ...remove, excluded: false })).toBe(true);
+  expect(f.commandRpc).toHaveBeenCalledOnce();
+});
+
 it("gates ledger dispatch on server support and recipient access, retrying only the original batch", async () => {
   const f = fixture();
   const batch: InventoryCommand = {

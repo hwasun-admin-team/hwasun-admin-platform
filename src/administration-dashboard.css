@@ -1,0 +1,193 @@
+/* Keep the director's main actions in one row, even when fewer are permitted. */
+.admin-dashboard[data-business-role="director"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.admin-dashboard[data-business-role="director"] .admin-heading {
+  align-items: center;
+  margin: 0;
+}
+.admin-dashboard[data-business-role="director"] .admin-heading-actions {
+  max-width: 100%;
+  padding: 0;
+}
+.admin-dashboard .admin-personal-leave-status:empty { display: none; }
+.admin-dashboard .admin-personal-leave { margin-bottom: 10px; }
+.admin-dashboard .admin-director-summary:not(:has(> section)),
+.admin-dashboard .admin-director-grid:not(:has(section)) { display: none; }
+.admin-dashboard .admin-director-grid > :only-child { grid-column: 1 / -1; }
+
+#admin-director-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#admin-director-actions > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 4px;
+  font-size: .925rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: linear-gradient(150deg, #ffffff80, transparent), var(--tint);
+  box-shadow: inset 0 1px #fff9, 0 2px var(--edge), 0 5px 10px #193b4607;
+}
+.admin-start-calendar { --ink: #105949; --edge: #b0dfcf; --tint: #daf6ed; }
+.admin-start-alerts { --ink: #774515; --edge: #f1d6a8; --tint: #fff0d8; }
+.admin-start-approval { --ink: #244f7c; --edge: #bed8f3; --tint: #e1efff; }
+#admin-director-actions svg {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  filter: drop-shadow(0 2px 1px #13334424);
+}
+#admin-director-actions > :hover { background: var(--tint); border-color: var(--ink); }
+#admin-director-actions > :active { box-shadow: none; transform: translateY(2px); }
+#admin-director-actions > :focus-visible,
+.admin-dashboard .admin-card-action:focus-visible { outline: 3px solid var(--admin-blue); outline-offset: 1px; }
+
+@media screen and (max-width: 650px) {
+  .admin-dashboard[data-business-role="director"] .admin-heading { gap: 10px; }
+  .admin-dashboard[data-business-role="director"] .admin-eyebrow { margin: 0 0 2px; }
+  .admin-dashboard[data-business-role="director"] :is(h1, .admin-card-title) {
+    font-family: "Inventory Jua", "Entry Sans", sans-serif;
+    font-weight: 400;
+    letter-spacing: -.02em;
+  }
+  .admin-dashboard[data-business-role="director"] .admin-card-title { font-size: 1.2rem; }
+  .admin-dashboard[data-business-role="director"] .admin-heading-actions > .admin-button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px;
+    gap: 4px;
+    border-radius: 12px;
+    box-shadow: 0 2px 0 #1a514719;
+    word-break: keep-all;
+  }
+  #admin-director-actions { gap: 8px; }
+  #admin-director-actions > * {
+    flex-direction: column;
+    gap: 4px;
+    padding-block: 8px;
+    font-size: .875rem;
+  }
+  .admin-dashboard[data-business-role="director"] .admin-card { border-radius: 16px; }
+  .admin-dashboard[data-business-role="director"] .admin-card-header {
+    padding: 4px 12px;
+    align-items: center;
+  }
+  .admin-dashboard .admin-card-action {
+    min-height: 44px;
+    margin: 0;
+    color: var(--admin-teal);
+    font-size: .8125rem;
+  }
+  .admin-dashboard .admin-attendance-counts {
+    gap: 3px 12px;
+    padding-bottom: 8px;
+    color: #4c646b;
+  }
+  .admin-dashboard .admin-attendance-counts strong { white-space: nowrap; }
+  .admin-dashboard .admin-room-scroll { padding: 0 6px 8px; }
+  .admin-dashboard .admin-room-table :is(th, td) {
+    padding: 6px 3px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+    text-align: center;
+  }
+  /* Fit the three regular rooms. Keep the time visible when extra rooms scroll. */
+  .admin-dashboard .admin-room-table:not(:has(th:nth-child(5))) { table-layout: fixed; }
+  .admin-dashboard .admin-room-table:not(:has(th:nth-child(5))) td { min-width: 0; }
+  .admin-dashboard .admin-room-table th:first-child {
+    position: sticky;
+    left: 0;
+    width: 24%;
+    white-space: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  .admin-dashboard .admin-room-table th span { display: block; font-size: .75rem; }
+  .admin-dashboard .admin-mini-month { max-width: none; }
+  .admin-dashboard .admin-mini-events { padding-inline-end: 1rem; overflow-wrap: anywhere; }
+}
+
+@media screen and (max-width: 380px) {
+  .admin-dashboard[data-business-role="director"] .admin-heading-actions:has(> :nth-child(3)) .admin-icon {
+    display: none;
+  }
+}
+
+/* The dashboard opens the same date in the academic calendar. */
+.admin-dashboard [data-academic-month] { min-width: 0; padding: 0 clamp(10px, 3vw, 18px) 4px; }
+.admin-dashboard [data-academic-month] .admin-mini-month {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  max-width: none;
+  gap: 2px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.admin-dashboard .admin-mini-month strong { padding-block: 3px 5px; font-size: 13px; }
+.admin-dashboard [data-academic-month] a { text-decoration: none; color: inherit; }
+.admin-dashboard .admin-mini-month a {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 36px;
+  padding-top: 6px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.15;
+}
+.admin-dashboard .admin-mini-month :is(a,strong):nth-child(7n+1) { color: #b64c47; }
+.admin-dashboard .admin-mini-month :is(a,strong):nth-child(7n) { color: #295c9b; }
+.admin-dashboard .admin-mini-month a[aria-current="date"] { background: #086554; color: #fff; }
+.admin-dashboard .admin-mini-month a[data-holiday]:not([aria-current]),
+.admin-dashboard .mini-kind.is-holiday { color: #a12030; background: #ffeded; }
+.admin-dashboard .admin-mini-month a[data-holiday][aria-current] { box-shadow: inset 0 0 0 2px #ffb7be; }
+.admin-dashboard .admin-mini-month a i { display: flex; height: 5px; gap: 2px; }
+.admin-dashboard .admin-mini-month a b { width: 5px; height: 5px; border-radius: 50%; background: #0e8b73; padding: 0; }
+.admin-dashboard .admin-mini-month a b.is-service { background: #9260c1; }
+.admin-dashboard .admin-mini-month a[aria-current="date"] b { background: #adf4d7; }
+.admin-dashboard .admin-mini-month a[aria-current="date"] b.is-service { background: #f1d9ff; }
+.admin-dashboard [data-academic-month] .admin-mini-events {
+  list-style: none;
+  padding: 6px 0 0;
+  border-top: 1px solid #e0e8e7;
+}
+.admin-dashboard .admin-mini-events a {
+  display: grid;
+  grid-template-columns: auto auto minmax(0,1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 3px;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+.admin-dashboard .admin-mini-events time { font-variant-numeric: tabular-nums; font-weight: 600; color: #526568; }
+.admin-dashboard .mini-kind { padding: 3px 6px; color: #056456; background: #e0f5ec; font-size: 12px; font-weight: 700; border-radius: 6px; }
+.admin-dashboard .mini-kind.is-service { color: #724397; background: #f3eafd; }
+.admin-dashboard [data-academic-month] a:hover { background: #e6f5f1; color: #045746; }
+.admin-dashboard [data-academic-month] a:focus-visible { outline: 2px solid #2764a4; outline-offset: -2px; }
+@media (max-width: 650px) {
+  .admin-dashboard .admin-mini-month a { min-height: 39px; }
+  .admin-dashboard .admin-mini-events a { min-height: 44px; }
+}

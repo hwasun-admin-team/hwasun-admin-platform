@@ -3,8 +3,8 @@ import { administrationRoutes } from "./administration-catalog";
 export const viewRoutes: Record<string, string> = {
   home: "안내",
   "academic-schedule": "학사일정",
-  "monthly-planner": "월중행사표",
-  "monthly-plan": "월중행사표",
+  "monthly-planner": "학사일정",
+  "monthly-plan": "학사일정",
   budget: "예산 업무실",
   "budget-workspace": "예산 작업실",
   "education-journal": "교육일지 작업실",
@@ -48,6 +48,13 @@ export function pageFromUrl(href: string): string {
   return Object.hasOwn(viewRoutes, value) ? viewRoutes[value] : "안내";
 }
 
+export function normalizeScheduleUrl(href: string): string {
+  const url = new URL(href);
+  if (!["monthly-planner", "monthly-plan"].includes(url.searchParams.get("view") || "")) return href;
+  url.searchParams.set("view", "academic-schedule");
+  return url.href;
+}
+
 export function normalizeLegacyInventoryUrl(href: string, operationalInventory: boolean): string {
   if (!operationalInventory) return href;
   const url = new URL(href);
@@ -57,14 +64,22 @@ export function normalizeLegacyInventoryUrl(href: string, operationalInventory: 
 }
 
 export function pageUrl(href: string, page: string, operationalInventory = false): string {
+  if (page === "월중행사표") page = "학사일정";
   const view = operationalInventory && page === viewRoutes.inventory
     ? "inventory-workroom"
     : Object.keys(viewRoutes).find((key) => viewRoutes[key] === page);
   if (!view) throw new Error("알 수 없는 업무 화면입니다.");
   const url = new URL(authCallbackContext(href).cleanHref);
+  if (pageFromUrl(href) === "학사일정" && view !== "academic-schedule") url.searchParams.delete("date");
   url.searchParams.set("view", view);
+  if (view !== "documents-templates") url.searchParams.delete("formSource");
   url.searchParams.delete("inventory");
   url.searchParams.delete("returnPage");
+  if (page !== "시간표") url.searchParams.delete("term");
+  if (view !== "settings-access") {
+    url.searchParams.delete("permissionTab");
+    url.searchParams.delete("reviewQueue");
+  }
   if (view !== "common-staff-duties") {
     for (const key of ["dutyWindow", "dutyView", "dutyRole", "calendarDate", "calendarMode", "calendarRange", "calendarPersonal", "calendarPrefs"])
       url.searchParams.delete(key);
@@ -73,6 +88,9 @@ export function pageUrl(href: string, page: string, operationalInventory = false
     url.searchParams.delete("dutyMapFocus");
     url.searchParams.delete("purchaseExecution");
     url.searchParams.delete("stageHelp");
+    url.searchParams.delete("dotAssignment");
+    url.searchParams.delete("resultDuty");
+    url.searchParams.delete("stageDirection");
     url.searchParams.delete("stageInbox");
     url.searchParams.delete("dutyStep");
     url.searchParams.delete("dutyDot");

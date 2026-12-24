@@ -48,9 +48,9 @@ export function ReceiptGptNotices({ notices, disabled, checked, onCheck, pdf }: 
     <label className="si-check">
       <input type="checkbox" id="si-gpt-reviewed" checked={checked} disabled={disabled}
         aria-describedby="si-gpt-notice-heading" onChange={event => onCheck(event.currentTarget.checked)} />
-      위 주의 사항을 원본과 대조했습니다.
+      위 주의 사항을 원본과 대조했습니다. (선택)
     </label>
-    <p>판독할 수 없으면 보류하세요. 실제 받은 수량과 단위는 입고할 때 따로 확인합니다.</p>
+    <p>실제로 받은 수량을 입력하세요. 확인하지 못한 단가는 비워 두세요.</p>
   </section>;
 }
 
@@ -153,7 +153,7 @@ export function ReceiptGptPanel({ filename, disabled, canApply, value, onChange,
 
   return <section className="si-gpt-panel" data-compact={compact} data-expanded={!!view || !!copy}
     aria-label="GPT 입고 품목표" onPaste={event => { if (event.target instanceof HTMLTextAreaElement) event.stopPropagation(); }}>
-    {copy && <p role="status">{copy === "copied" ? "작업요청서를 복사했습니다." :
+    {copy && <p role="status" data-status-toast={copy === "copied" ? "" : "inline"}>{copy === "copied" ? "작업요청서를 복사했습니다." :
       "자동 복사가 차단됐습니다. 아래 요청서 전체를 직접 복사하세요."}</p>}
     <div className="si-gpt-actions si-gpt-backup">
       <button id="si-gpt-open" className="si-gpt-link" ref={opener} type="button" aria-expanded={open} aria-controls={open ? "si-gpt-editor" : undefined}

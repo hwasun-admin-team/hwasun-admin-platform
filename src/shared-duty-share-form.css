@@ -1,10 +1,170 @@
-.duty-share-form,.duty-share-form fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;overflow-wrap:anywhere}
-.duty-share-form>fieldset{padding:0;border:0;margin:0}
-.duty-share-form label,.duty-share-form label>span{display:grid;gap:5px;min-width:0}
-.duty-share-form label small,.duty-share-form p{color:var(--muted,#52667c)}
-.duty-share-form p{margin:0;font-size:.86rem;line-height:1.5}
-.duty-share-form .duty-share-stage-list{border:1px solid #cbd8e4;border-radius:8px;padding:8px 12px;max-height:14rem;overflow:auto}
-.duty-share-form .duty-share-stage-list label,.duty-share-form .duty-share-option{display:flex;align-items:flex-start;gap:8px}
+.shared-duty-centered-dialog:has(.duty-share-form) {
+  width: min(44rem, calc(100% - 1.25rem));
+  --drawer-inline-padding: 22px;
+  --drawer-accent: #205e94;
+  --drawer-pale: #edf5ff;
+  border: 1px solid var(--drawer-line);
+  border-radius: 16px;
+  box-shadow: 0 20px 65px #142f4933;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 4.5rem 5rem;
+}
+.shared-duty-centered-dialog:has(.duty-share-form[data-purpose="cooperate"]) {
+  --drawer-accent: #11695d;
+  --drawer-pale: #eaf7f2;
+}
+.shared-duty-centered-dialog:has(.duty-share-form) .shared-duty-calendar-drawer-heading {
+  border-top: 0;
+  border-bottom: 0;
+  padding: 13px var(--drawer-inline-padding) 0;
+}
+.shared-duty-centered-dialog:has(.duty-share-form) > .shared-duty-calendar-drawer-body {
+  padding: 2px var(--drawer-inline-padding) 0;
+}
+.duty-share-form, .duty-share-form > form, .duty-share-form fieldset, .duty-share-fields,
+.duty-share-target, .duty-share-dot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.duty-share-form {
+  --shared-duty-accent: var(--drawer-accent);
+  --shared-duty-green: var(--drawer-accent);
+  --shared-duty-pale: var(--drawer-pale);
+  color: var(--drawer-ink);
+  padding-bottom: 1rem;
+}
+.duty-share-form label, .duty-share-form label > span { display: grid; gap: 6px; min-width: 0; }
+.duty-share-form label small, .duty-share-form p { color: var(--drawer-muted); }
+.duty-share-form p { margin: 0; font-size: .86rem; line-height: 1.5; }
+.duty-share-form :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .duty-select-value) {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid #b9cbd9;
+  border-radius: 8px;
+  color: var(--drawer-ink);
+  font-size: .92rem;
+  font-weight: 450;
+  line-height: 1.4;
+}
+.duty-share-form select:disabled { background: #f3f6f9; color: var(--drawer-muted); opacity: 1; }
+/* Keep the native picker and its keyboard controls, but let long Korean option text wrap. */
+.duty-share-form label:has(> .duty-select-value) { grid-template-columns: minmax(0, 1fr); }
+.duty-share-form label > select:has(+ .duty-select-value) {
+  grid-area: 2 / 1; height: 100%; opacity: 0; cursor: pointer;
+}
+.duty-share-form label > span.duty-select-value {
+  display: grid; grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  pointer-events: none; min-height: 44px; word-break: keep-all; overflow-wrap: anywhere;
+}
+.duty-share-form .duty-select-value::after {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.duty-share-form select:focus-visible + .duty-select-value { outline: 2px solid var(--drawer-accent); outline-offset: 2px; }
+.duty-share-form select:disabled + .duty-select-value { background: #f3f6f9; color: var(--drawer-muted); }
+.duty-share-form :is(legend, label) { font-size: .92rem; line-height: 1.45; font-weight: 650; }
+.duty-share-context {
+  display: flex; gap: 7px; align-items: center; flex-wrap: wrap;
+  color: var(--drawer-muted); font-size: .9rem; line-height: 1.45;
+}
+.duty-share-context svg { color: var(--drawer-accent); flex: none; }
+.duty-share-context strong { font-weight: 600; flex: 1 1 9rem; }
+.duty-share-context > span { margin-inline-start: auto; font-size: .82rem; }
+.duty-share-purpose, .duty-share-mode { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.duty-share-purpose { gap: 10px; }
+.duty-share-form .duty-share-purpose button {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; text-align: left;
+  gap: 12px; padding: 14px; border: 1px solid var(--drawer-line); border-radius: 11px;
+  line-height: 1.45; color: var(--drawer-ink); background: #fff; word-break: keep-all;
+}
+.duty-share-purpose strong { font-size: 1.03rem; font-weight: 740; }
+.duty-share-purpose small { display: block; font-size: .84rem; font-weight: 450; color: var(--drawer-muted); }
+.duty-share-purpose .duty-purpose-symbol {
+  display: grid; place-items: center; width: 36px; height: 36px;
+  color: var(--drawer-muted); background: #f0f4f8; border-radius: 10px;
+}
+.duty-share-purpose button[aria-pressed="true"] .duty-purpose-symbol { color: #fff; background: var(--drawer-accent); }
+.duty-share-form .duty-share-purpose button[aria-pressed="true"] {
+  background: var(--drawer-pale); color: var(--drawer-accent);
+  border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor;
+}
+.duty-share-mode { background: #eff3f7; border-radius: 10px; padding: 4px; gap: 4px; }
+.duty-share-form .duty-share-mode > button {
+  font-size: .91rem; min-height: 38px; padding: 6px; white-space: normal; word-break: keep-all;
+  background: transparent; border: 1px solid transparent; color: var(--drawer-muted);
+}
+.duty-share-form .duty-share-mode > button[aria-pressed="true"] {
+  background: #fff; border-color: var(--drawer-line); color: var(--drawer-accent);
+  box-shadow: 0 1px 3px #23405c12; font-weight: 730;
+}
+.duty-share-form .duty-share-description { margin-top: -4px; color: var(--drawer-muted); }
+.duty-share-form .duty-share-transfer {
+  color: #854211; background: #fff5e6; padding: 9px 12px; border-radius: 8px;
+}
+.duty-share-fields { gap: 14px 20px; align-items: start; }
+.duty-share-note { display: grid; min-width: 0; gap: 6px; }
+.duty-share-fields:not([data-split]) .duty-share-choices { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.duty-share-fields[data-split] { grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr); }
+@media (min-width: 681px) {
+  .duty-share-fields[data-split] { grid-template-rows: auto 1fr; }
+  .duty-share-fields[data-split] .duty-share-target { grid-column: 2; }
+  .duty-share-fields[data-split="stages"] .duty-share-target { grid-row: 1 / 3; }
+  .duty-share-fields[data-split="dot"] .duty-share-people { grid-row: 1 / 3; }
+  .duty-share-fields[data-split="dot"] .duty-share-note { grid-column: 2; }
+}
+.duty-share-fields[data-split] .duty-share-toolbar { gap: 4px; }
+.duty-share-fields[data-split] .duty-share-toolbar:has(button + button) > span { flex-basis: 100%; }
+.duty-share-fields[data-split] .duty-share-choices { max-height: 19rem; }
+.duty-share-stage [role="group"] label:has(:disabled) { color: var(--drawer-muted); cursor: default; }
+.duty-share-form .duty-share-stage-list { margin: 0; padding: 4px 0 0; border: 0; gap: 6px; }
+.duty-share-stage-list legend { padding: 0; font-weight: 700; }
+.duty-share-stage { border: 1px solid var(--drawer-line); border-radius: 8px; }
+.duty-share-stage[data-selected] { border-color: var(--drawer-accent); }
+.duty-share-stage-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: inherit;
+}
+.duty-share-stage[data-selected] .duty-share-stage-head { background: var(--drawer-pale); }
+.duty-share-form .duty-share-stage label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+  cursor: pointer;
+  line-height: 1.4;
+  text-align: start;
+  font-size: .92rem;
+  scroll-margin-block: 5rem 7rem;
+}
+.duty-share-stage-head label { font-weight: 700; }
+.duty-share-form :is(.duty-share-stage-list, .duty-share-context, p) { word-break: keep-all; overflow-wrap: anywhere; }
+.duty-share-stage [role="group"] label > span { text-wrap: pretty; }
+.duty-share-form .duty-share-stage-head button {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center;
+  min-height: 44px; border: 0; padding: 6px 10px;
+  color: var(--drawer-accent); background: transparent; font-size: .84rem;
+}
+.duty-share-stage-head small { padding-right: 10px; color: var(--drawer-muted); }
+.duty-share-stage [role="group"] { margin: 0 10px 0 25px; }
+.duty-share-stage [role="group"] label { border-top: 1px solid var(--drawer-line); font-weight: 400; }
+.duty-share-stage [role="group"] label:has(:checked) { color: var(--drawer-accent); font-weight: 600; }
+.duty-share-form :is(.duty-share-stage label, .duty-share-stage-head button):hover { background: var(--drawer-pale); }
+.duty-share-form :is(.duty-share-stage label, .duty-share-stage-head button):focus-within {
+  outline: 2px solid var(--drawer-accent); outline-offset: -2px; border-radius: 6px;
+}
+.duty-share-form :is(input, select, textarea, button) { scroll-margin-block: 5rem 7rem; }
+.duty-share-form p[role="alert"] { color: #9b3a26; }
 .shared-duty-workspace .duty-share-form input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   width: 18px;
@@ -13,21 +173,68 @@
   margin: 2px 0;
   accent-color: var(--drawer-accent);
 }
-.duty-share-title{overflow-wrap:anywhere}
+.duty-share-form .duty-share-role {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.duty-share-role legend { font-weight: 700; padding: 0 0 6px; }
+.duty-share-role legend small { margin-inline-start: 3px; color: var(--drawer-accent); }
+.duty-share-form .duty-share-role label {
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: start;
+  border: 1px solid var(--drawer-line);
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+  word-break: keep-all;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.duty-share-form .duty-share-role label[data-selected] {
+  background: var(--drawer-pale);
+  border-color: var(--drawer-accent);
+  box-shadow: inset 0 0 0 1px var(--drawer-accent);
+}
+.duty-share-role label:focus-within { outline: 2px solid var(--drawer-accent); outline-offset: 2px; }
+.duty-share-role strong { display: flex; align-items: center; gap: 5px; color: var(--drawer-accent); font-size: .94rem; }
+.duty-share-role svg { width: 16px; height: 16px; flex: none; }
+@media (max-width: 430px) {
+  .duty-share-role svg { display: none; }
+  .duty-share-form .duty-share-role label { gap: 4px; }
+}
+@media (max-width: 350px) {
+  .duty-share-form .duty-share-role { grid-template-columns: minmax(0, 1fr); }
+}
+.duty-share-form .duty-share-role small { font-size: .82rem; color: var(--drawer-muted); }
+.duty-share-form .duty-share-handoff {
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px;
+  background: var(--drawer-pale);
+  border-radius: 7px;
+  color: var(--drawer-ink);
+}
+.duty-share-handoff strong { color: var(--drawer-accent); }
+.duty-share-form .duty-share-transfer p { color: inherit; }
+.duty-share-form .duty-share-transfer label { grid-template-columns: auto minmax(0,1fr); margin-top: 6px; font-size: .87rem; }
 .duty-share-actions {
   position: sticky;
+  z-index: 1;
   bottom: 0;
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding-block: 10px 2px;
+  padding-block: 12px 16px;
+  margin-bottom: -16px;
   border-top: 1px solid var(--drawer-line);
   background: white;
 }
-.duty-share-purpose { display: grid; gap: 4px; padding: 10px 12px; border-radius: 7px; background: var(--drawer-pale); }
-.duty-share-purpose p { display: grid; grid-template-columns: auto 1fr; gap: 10px; color: var(--drawer-ink); }
-.duty-share-purpose strong { color: var(--drawer-accent); }
+.duty-share-actions > span { margin-inline-end: auto; align-self: center; font-size: .84rem; font-weight: 650; color: var(--drawer-accent); }
 .duty-share-form .duty-share-people { padding: 4px 0 0; margin: 0; border: 0; gap: 8px; }
 .duty-share-people legend { padding: 0; font-weight: 700; }
 .duty-share-toolbar,.duty-share-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -39,6 +246,7 @@
 .duty-share-choices:empty { display: none; }
 .duty-share-form .duty-share-choices label {
   display: flex;
+  flex-flow: row nowrap;
   align-items: center;
   gap: 9px;
   min-height: 50px;
@@ -64,8 +272,39 @@
 .duty-share-progress [data-result="sent"] strong { color: #14604c; }
 .duty-share-progress [data-result="failed"] strong,.duty-share-progress small { grid-column-end: -1; color: #9b3a26; }
 .duty-share-progress small { grid-column: 1/-1; }
-@media (max-width: 420px) {
+.duty-share-form .workflow-help-content { padding: 0; }
+.duty-share-form .workflow-help-scope { border: 1px solid var(--drawer-line); background: var(--drawer-pale); }
+.duty-share-form .workflow-help-recipient-list { grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 6px; }
+.duty-share-form .workflow-help-recipient-list label.workflow-help-check { border: 1px solid var(--drawer-line); border-radius: 8px; padding-inline: 10px; }
+.duty-share-form .workflow-help-recipient-list label:has(:checked) { background: var(--drawer-pale); border-color: var(--drawer-accent); }
+.duty-share-form .duty-share-actions .workflow-primary {
+  background: var(--drawer-accent); color: white; border-color: var(--drawer-accent);
+}
+@media (max-width: 680px) {
+  .shared-duty-centered-dialog:has(.duty-share-form) { --drawer-inline-padding: 14px; scrollbar-gutter: auto; }
+  .duty-share-fields[data-split] { grid-template-columns: minmax(0,1fr); }
+  .duty-share-fields[data-split] .duty-share-target { padding-left: 0; border-left: 0; }
+  .duty-share-fields[data-split] .duty-share-choices { max-height: 13rem; }
+  .duty-share-form .duty-share-purpose button { padding: 10px; gap: 6px; position: relative; grid-template-columns: auto 1fr; }
+  .duty-share-purpose button > svg { position: absolute; top: 9px; right: 8px; }
+  .duty-share-purpose .duty-purpose-symbol { width: 28px; height: 28px; border-radius: 7px; }
+  .duty-share-form .duty-share-mode > button { font-size: .85rem; padding-inline: 3px; min-height: 44px; }
+}
+@media (max-width: 520px) {
+  .duty-share-form .duty-share-purpose button { display: flex; flex-flow: row wrap; gap: 5px 7px; }
+  .duty-share-purpose button > span:nth-child(2) { display: contents; }
+  .duty-share-purpose small { flex: 1 0 100%; font-size: .8rem; }
+  .duty-share-form .duty-share-purpose { gap: 6px; }
+  .duty-share-form .duty-share-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .duty-share-form .duty-share-choices label { padding: 6px; gap: 6px; }
+  .duty-share-form .duty-share-choices label[data-existing] { grid-column: 1 / -1; }
   .duty-share-form .duty-share-toolbar button, .duty-share-form .duty-share-chips button { min-height: 44px; }
-  .duty-share-toolbar > span { flex-basis: 100%; }
+  .duty-share-toolbar > span, .duty-share-actions > span { flex-basis: 100%; }
+  .duty-share-stage [role="group"] { margin-inline: 12px 4px; }
   .duty-share-actions button { flex-grow: 1; }
+}
+@media (max-width: 380px) {
+  .duty-share-form .duty-share-mode > button { font-size: .8rem; padding-inline: 1px; line-height: 1.3; letter-spacing: -.02em; }
+  .duty-share-form .duty-share-mode { gap: 2px; padding: 3px; }
+  .duty-share-form[data-purpose="cooperate"] .duty-share-mode { grid-template-columns: .91fr 1.09fr 1fr; }
 }

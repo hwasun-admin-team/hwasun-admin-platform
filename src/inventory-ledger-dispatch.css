@@ -9,13 +9,19 @@
   display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem;
   container-type: inline-size; text-align: start; overflow-wrap: anywhere;
 }
+.smart-inventory .si-dispatch:has(.si-ledger-dispatch),
+.smart-inventory .si-dispatch .si-scan-card:has(.si-ledger-dispatch) { max-width: 68rem; }
+.smart-inventory .si-ledger-dispatch-grid {
+  display: grid; align-items: start; gap: 1.25rem; grid-template-columns: minmax(0, 1fr);
+}
+.smart-inventory .si-ledger-more { margin-top: .65rem; }
 .smart-inventory .si-ledger-dispatch .si-actions { margin: 0; gap: .5rem; }
 .smart-inventory .si-ledger-dispatch-assignment {
   border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 1.2rem;
 }
 .smart-inventory .si-ledger-dispatch-assignment legend { font-weight: 700; padding: 0; }
 .smart-inventory .si-ledger-dispatch-assignment label {
-  display: flex; align-items: center; min-height: 44px; gap: .4rem; cursor: pointer; font-size: .93rem;
+  display: flex; flex-direction: row; align-items: center; min-height: 44px; gap: .4rem; cursor: pointer; font-size: .93rem;
 }
 .smart-inventory .si-ledger-dispatch-assignment input[type=radio] {
   flex: none; accent-color: var(--si-green); width: 1.15rem; height: 1.15rem;
@@ -25,29 +31,73 @@
   padding: .7rem .85rem; border-radius: .5rem; background: var(--si-pale);
 }
 .smart-inventory .si-ledger-dispatch-common > div { flex: 1 1 7rem; min-width: 0; }
+.smart-inventory .si-ledger-dispatch-common p { font-size: .9rem; margin: .5rem 0 0; }
+.smart-inventory .si-ledger-dispatch-common button[aria-pressed] { flex-wrap: wrap; }
+.smart-inventory .si-ledger-dispatch-common button[aria-pressed=true] {
+  background: var(--si-green); border-color: var(--si-green); color: white;
+}
+.smart-inventory .si-ledger-dispatch-common button[aria-pressed=true] small { color: inherit; }
 .smart-inventory .si-ledger-dispatch-lines {
   display: grid; grid-template-columns: minmax(0, 1fr); list-style: none; gap: .6rem; margin: 0; padding: 0;
 }
 .smart-inventory .si-ledger-dispatch-lines > li {
-  display: grid; align-items: center; gap: .6rem .85rem; grid-template-columns: minmax(0, 1fr) 6.75rem;
-  border: 1px solid var(--si-line); border-radius: .5rem; padding: .8rem;
+  display: grid; align-items: center; gap: .45rem .65rem; grid-template-columns: minmax(0, 1fr) auto;
+  border: 1px solid var(--si-line); border-radius: .5rem; padding: .65rem;
 }
-.smart-inventory .si-ledger-dispatch-lines[data-mode=one] > li { grid-template-columns: minmax(0, 1fr) 6.75rem auto; }
-.smart-inventory .si-ledger-dispatch-lines[data-mode=one] .si-actions { align-self: end; }
+.smart-inventory .si-ledger-dispatch-lines li:has(:checked) { border-color: #8fbcab; background: #f6fbf8; }
+.smart-inventory .si-ledger-dispatch-lines .si-check { flex-direction: row; font-size: .96rem; cursor: pointer; }
+.smart-inventory .si-ledger-dispatch-lines .si-check input { min-height: 0; }
+.smart-inventory .si-ledger-dispatch :is(button, input) { scroll-margin-block: 6rem; }
+.smart-inventory .si-ledger-dispatch-lines .si-ledger-remove { grid-column: 1 / -1; justify-self: end; }
 .smart-inventory .si-ledger-dispatch-lines[data-mode=review] > li { grid-template-columns: 1.25fr 1fr; }
 .smart-inventory .si-ledger-dispatch-lines[data-mode=review] li > div:last-of-type { text-align: end; }
 .smart-inventory .si-ledger-dispatch-lines[data-mode=separate] .si-actions { grid-column: 1 / -1; }
-.smart-inventory .si-ledger-dispatch-lines .si-field input { font-size: 1rem; }
+.smart-inventory .si-ledger-quantity { display: grid; grid-template-columns: 44px 4.5rem 44px; }
+.smart-inventory .si-ledger-quantity button { font-size: 1.25rem; padding: .2rem; touch-action: manipulation; }
+.smart-inventory .si-ledger-quantity button:first-child { border-radius: .5rem 0 0 .5rem; }
+.smart-inventory .si-ledger-quantity button:last-child { border-radius: 0 .5rem .5rem 0; }
+.smart-inventory .si-ledger-quantity input[type=number] {
+  font-size: 1rem; font-weight: 650; text-align: center; appearance: textfield;
+  border-radius: 0; border-inline: 0; padding: .25rem .1rem;
+}
+.smart-inventory .si-ledger-quantity input[type=number]::-webkit-inner-spin-button,
+.smart-inventory .si-ledger-quantity input[type=number]::-webkit-outer-spin-button { appearance: none; }
+.smart-inventory .si-ledger-quantity input[aria-invalid=true] { background: #fff0ec; color: var(--si-red); }
 .smart-inventory .si-ledger-dispatch-lines small, .smart-inventory .si-ledger-dispatch-common small {
   display: block; color: var(--si-muted); font-size: .85rem;
 }
 .smart-inventory .si-ledger-dispatch-issue { grid-column: 1 / -1; color: var(--si-red); margin: 0; font-size: .9rem; }
-@container (max-width: 27rem) {
-  .smart-inventory .si-ledger-dispatch-lines:not([data-mode=review]) > li {
-    grid-template-columns: minmax(0, 1fr) 5.6rem; gap: .5rem;
+.smart-inventory .si-ledger-summary {
+  padding: .85rem; min-width: 0; border: 1px solid var(--si-line); border-radius: .6rem;
+}
+.smart-inventory .si-ledger-summary table { min-width: 0; table-layout: fixed; }
+.smart-inventory .si-ledger-summary :is(th, td) { padding: .45rem; white-space: normal; }
+.smart-inventory .si-ledger-summary tr > :nth-child(2) { width: 3.5rem; text-align: right; }
+.smart-inventory .si-ledger-summary tr > :last-child { width: 38%; text-align: right; white-space: normal; }
+.smart-inventory .si-ledger-summary tfoot { background: var(--si-pale); font-weight: 700; }
+.smart-inventory .si-ledger-summary table + table { margin-top: 1rem; }
+.smart-inventory .si-ledger-summary .si-ledger-people tr > :last-child { width: 66%; text-align: start; }
+.smart-inventory .si-ledger-people th { vertical-align: top; overflow-wrap: anywhere; }
+.smart-inventory .si-ledger-people tr[aria-current=true] > * { background: var(--si-pale); }
+.smart-inventory .si-ledger-people tr[aria-current=true] th { box-shadow: inset 3px 0 var(--si-green); }
+.smart-inventory .si-dispatch-list-heading > span { flex-shrink: 0; white-space: nowrap; }
+.smart-inventory .si-ledger-people td > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); gap: .4rem; overflow-wrap: anywhere;
+}
+.smart-inventory .si-ledger-people td > div + div { border-top: 1px solid var(--si-line); margin-top: .4rem; padding-top: .4rem; }
+.smart-inventory .si-ledger-people b { color: var(--si-green); text-align: end; font-variant-numeric: tabular-nums; }
+@container (min-width: 52rem) {
+  .smart-inventory .si-ledger-dispatch-grid:has(.si-ledger-summary) { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .smart-inventory .si-ledger-summary {
+    position: sticky; top: var(--si-dispatch-top, 1rem); max-height: calc(100dvh - var(--si-dispatch-top, 1rem) - 1rem); overflow: auto;
   }
-  .smart-inventory .si-ledger-dispatch-lines .si-actions { grid-column: 1 / -1; }
-  .smart-inventory .si-ledger-dispatch-lines[data-mode=one] .si-actions { justify-content: end; }
+}
+@container (max-width: 27rem) {
+  .smart-inventory .si-ledger-dispatch-lines li:has(.si-ledger-quantity) > :first-child { grid-column: 1 / -1; }
+  .smart-inventory .si-ledger-dispatch-lines .si-ledger-quantity { grid-column: 1 / -1; justify-self: end; }
   .smart-inventory .si-ledger-dispatch > .si-actions > button { flex: 1 1 auto; }
   .smart-inventory .si-ledger-dispatch > .si-actions > button.si-text-button { flex-basis: 100%; }
+  .smart-inventory .si-ledger-summary { padding: .65rem; }
+  .smart-inventory .si-ledger-dispatch-common .si-actions button { flex: 1 1 auto; }
+  .smart-inventory .si-ledger-more { width: 100%; }
 }

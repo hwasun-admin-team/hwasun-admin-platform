@@ -26,7 +26,11 @@ export async function fetchSignupAwareAccess(client: SupabaseClient, name: Signu
   const signupParameters = { ...parameters, p_include_signups: true };
   const receivingParameters = { ...signupParameters, p_include_receiving: true };
   if (name === "portal_account_admin") {
-    const receivingDefaults = await client.rpc(name, { ...receivingParameters, p_include_receiving_defaults: true });
+    const defaults = { ...receivingParameters, p_include_receiving_defaults: true };
+    const alerts = await client.rpc(name, { ...defaults, p_include_access_alerts: true });
+    checkCurrent();
+    if (alerts.error?.code !== "PGRST202") return { response: alerts, withSignups: true };
+    const receivingDefaults = await client.rpc(name, defaults);
     checkCurrent();
     if (receivingDefaults.error?.code !== "PGRST202") return { response: receivingDefaults, withSignups: true };
   }

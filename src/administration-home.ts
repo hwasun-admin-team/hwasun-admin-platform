@@ -4,23 +4,45 @@ import { timetableRooms } from "./operations-timetable";
 import { compareEducationPrograms } from "./education-order";
 import type { OpsSnapshot } from "./operations-types";
 import { seoulToday } from "./directory-presentation";
-import { calendarDays, eventsInMonth, eventsOn, LocalScheduleRepository } from "./academic-schedule";
-import { academicScheduleSeed } from "./academic-schedule-seed";
+import { calendarDays } from "./academic-schedule";
+import { isDayOff } from "./calendar-projection";
+import { hasHolidayYear, type HolidayData } from "./shared-duty-business-days";
+import { academicPreview, mergeInstitutionEvents, type InstitutionEvent } from "./institution-calendar-data";
 import { educationProgramTitle } from "./education-order";
 
-function monthPreview(today: string) {
+export function monthPreview(today: string, published: InstitutionEvent[] = [], failed = false, holidayData?: HolidayData) {
   const [year, month] = today.split("-").map(Number);
-  try {
-    const data = new LocalScheduleRepository(window.localStorage).load(academicScheduleSeed);
-    const events = eventsInMonth(data.events, year, month);
-    const cells = calendarDays(year, month).map(day => day
-      ? `<span ${day === today ? 'aria-current="date"' : ""} title="${escape(eventsOn(events, day).map(event => event.text).join(" · "))}">${Number(day.slice(-2))}${eventsOn(events, day).length ? '<b aria-label="일정 있음">•</b>' : ""}</span>`
-      : "<span></span>").join("");
-    return `<div class="admin-mini-month" aria-label="${year}년 ${month}월 달력">${["일","월","화","수","목","금","토"].map(day => `<strong>${day}</strong>`).join("")}${cells}</div><ul class="admin-mini-events">${events.slice(0, 5).map(event => `<li>${escape(event.start.slice(5))} · ${escape(event.text)}</li>`).join("") || "<li>등록된 월중행사가 없습니다.</li>"}</ul>`;
-  } catch {
-    return "<p>월중행사표를 불러오지 못했습니다.</p>";
-  }
+  const days = calendarDays(year, month);
+  const dates = days.filter((day): day is string => !!day);
+  const first = dates[0], last = dates[dates.length - 1];
+  let drafts: InstitutionEvent[] = [];
+  let draftError = false;
+  try { drafts = academicPreview(window.localStorage); } catch { draftError = true; }
+  const items = mergeInstitutionEvents(published, drafts, { start: first, end: last }, holidayData);
+
+  const cells = days.slice(0, Math.ceil((days.lastIndexOf(last) + 1) / 7) * 7).map(day => {
+    if (!day) return '<span></span>';
+    const events = items.filter(e => e.start <= day && day <= e.end);
+    const dayOff = events.some(isDayOff);
+    const academic = events.some(e => e.source !== "service");
+    const service = events.some(e => e.source === "service");
+    const label = escape(day + " 학사일정" + (events.length ? " · " + events.map(e => e.source === "draft" ? "초안 " + e.title : e.title).join(" · ") : ""));
+    return `<a href="?view=academic-schedule&amp;date=${day}" data-academic-date="${day}" ${dayOff ? 'data-holiday="true"' : ""} ${day === today ? 'aria-current="date"' : ""} aria-label="${label}" title="${label}">${Number(day.slice(-2))}<i aria-hidden="true">${academic ? '<b></b>' : ""}${service ? '<b class="is-service"></b>' : ""}</i></a>`;
+  }).join("");
+  const upcoming = items.filter(e => e.end >= today);
+  const recent = items.filter(e => e.end < today).reverse();
+  const rows = [...upcoming, ...recent].slice(0, 5).sort((a,b) => a.start.localeCompare(b.start)).map(event => {
+    const date = event.start < first ? first : event.start;
+    const service = event.source === "service";
+    const kind = service ? event.kind === "trip" ? "출장" : "복무" : isDayOff(event) ? "휴일" : event.source === "draft" ? "초안" : "학사";
+    return `<li><a href="?view=academic-schedule&amp;date=${date}" data-academic-date="${date}"><time datetime="${date}">${date.slice(5).replace("-", ".")}</time><span class="mini-kind${service ? " is-service" : isDayOff(event) ? " is-holiday" : ""}">${kind}</span><span>${escape(event.title)}</span></a></li>`;
+  }).join("");
+  return `<div class="admin-mini-month" aria-label="${year}년 ${month}월 학사일정">${["일","월","화","수","목","금","토"].map(day => `<strong>${day}</strong>`).join("")}${cells}</div>
+    ${hasHolidayYear(today, holidayData) ? "" : `<p class="admin-card-footer">${year}년 공휴일 자료가 아직 없습니다. 고정 공휴일과 관리자 정정, 교육원 확정 휴일만 표시됩니다.</p>`}
+    ${rows ? `<ul class="admin-mini-events">${rows}</ul>` : !failed && !draftError ? '<p class="admin-card-footer">이번 달 등록된 일정이 없습니다.</p>' : ""}
+    ${failed || draftError ? `<p class="admin-card-footer">${failed ? "교육원 일정과 복무를 불러오지 못했습니다." : "학사일정 초안을 불러오지 못했습니다."} <button type="button" data-retry-month>다시 시도</button></p>` : ""}`;
 }
+
 /**
  * Administration home layouts.
  *
@@ -33,6 +55,7 @@ import { inventoryQuickScanHref } from "./inventory-quick-scan";
 export type BusinessRole = "director" | "staff" | "instructor";
 
 type DashboardContext = {
+  canReviewAccounts?: boolean;
   /** A page exception may open a different dashboard without its underlying datasets. */
   limitedDataView?: boolean;
   staffFocus?: "education" | "finance";
@@ -61,7 +84,6 @@ const iconPaths = {
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
   roadmap: '<path d="M12 6v5M4 16v-5h16v5M12 11v5"/><rect x="9" y="2" width="6" height="4" rx="1"/><rect x="1" y="16" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><rect x="17" y="16" width="6" height="5" rx="1"/>',
   box: '<path d="m3 7 9-4 9 4v12l-9 3-9-3Z"/><path d="m3 7 9 4 9-4M12 11v11M7 5l10 4"/>',
   notification: '<path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5ZM10 21h4"/>',
@@ -106,8 +128,8 @@ function heading(
   actions: string,
 ): string {
   return `<header class="admin-heading">
-    <div class="admin-heading-copy"><p class="admin-eyebrow">${escape(eyebrow)}</p><h1>${escape(title)}</h1><p class="admin-description">${escape(description)}</p></div>
-    <div class="admin-heading-actions">${actions}</div>
+    <div class="admin-heading-copy"><p class="admin-eyebrow">${escape(eyebrow)}</p><h1>${escape(title)}</h1>${description ? `<p class="admin-description">${escape(description)}</p>` : ""}</div>
+    ${actions ? `<div class="admin-heading-actions">${actions}</div>` : ""}
   </header>`;
 }
 
@@ -120,7 +142,7 @@ function card(
   actionLabel = "전체 보기",
 ): string {
   return `<section class="admin-card" aria-labelledby="${id}">
-    <header class="admin-card-header"><div><h2 id="${id}" class="admin-card-title">${escape(title)}</h2><p class="admin-card-description">${escape(description)}</p></div>${page ? `<button type="button" class="admin-card-action" data-go="${escape(page)}"><span>${escape(actionLabel)}</span>${icon("chevron")}</button>` : ""}</header>
+    <header class="admin-card-header"><div><h2 id="${id}" class="admin-card-title">${escape(title)}</h2>${description ? `<p class="admin-card-description">${escape(description)}</p>` : ""}</div>${page ? `<button type="button" class="admin-card-action" data-go="${escape(page)}"><span>${escape(actionLabel)}</span>${icon("chevron")}</button>` : ""}</header>
     ${body}
   </section>`;
 }
@@ -193,6 +215,35 @@ function scanShortcut(enabled: boolean | undefined): string {
   return enabled ? `<a class="admin-button is-secondary" data-inventory-quick-scan href="${inventoryQuickScanHref}">${icon("box")}<span>물품 QR 찍기</span></a>` : "";
 }
 
+function directorShortcuts(visible: (page: string) => boolean): string {
+  const actions = [
+    visible(staffDutyPage) && `<a class="admin-start-calendar" href="?view=${staffDutyView}&amp;dutyView=personal" aria-label="나의 업무 캘린더">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="4" y="7" width="32" height="30" rx="7" fill="#159278"/>
+        <rect x="5" y="6" width="30" height="28" rx="6" fill="#fff"/>
+        <path fill="#31bc99" d="M5 15v-3a6 6 0 0 1 6-6h18a6 6 0 0 1 6 6v3Z"/>
+        <path d="M13 4v5m14-5v5m-13 15 4 4 8-8" fill="none" stroke="#08725f" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>업무 캘린더</a>`,
+    visible("알림") && `<button type="button" class="admin-start-alerts" data-go="알림">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="31" r="6" fill="#d7721e"/><circle cx="20" cy="6" r="4" fill="#ffc349"/>
+        <path d="M8 18a12 12 0 1 1 24 0c0 9 5 8 5 11 0 4-34 4-34 0 0-3 5-2 5-11" fill="#ffb238"/>
+        <path d="M13 18q0-5 5-7" fill="none" stroke="#ffedb1" stroke-width="3" stroke-linecap="round"/>
+        <path d="M3 29q17 2 34 0c0 5-34 5-34 0" fill="#e88b29"/>
+      </svg>운영 알림</button>`,
+    visible("결재할 문서") && `<button type="button" class="admin-start-approval" data-go="결재할 문서">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="5" y="5" width="27" height="32" rx="6" fill="#598ce3"/>
+        <rect x="9" y="9" width="19" height="23" rx="3" fill="white"/>
+        <rect x="13" y="3" width="11" height="7" rx="3" fill="#395fa5"/>
+        <path d="M14 16h9m-9 6h5" stroke="#9cbeef" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="30" cy="29" r="9" fill="#36b594"/>
+        <path d="m26 29 3 3 5-6" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>결재할 문서</button>`,
+  ].filter(Boolean).join("");
+  return actions ? `<nav id="admin-director-actions" aria-label="업무 바로가기">${actions}</nav>` : "";
+}
+
 function directorView(context: DashboardContext): string {
   const visible = context.pageVisible ?? (() => true);
   const today = seoulToday();
@@ -207,7 +258,7 @@ function directorView(context: DashboardContext): string {
   const extraRooms = [...new Set(scheduled.flatMap(({ data }) => timetableRooms(data.room)))].filter(room => !rooms.includes(room));
   rooms.push(...extraRooms);
   const slots = [...new Set(scheduled.map(({ data }) => `${data.startTime}–${data.endTime}`))];
-  const timetable = slots.length ? `<div class="admin-room-scroll"><table class="admin-room-table" aria-label="오늘 수업 시간과 강의실"><thead><tr><th scope="col">시간대</th>${rooms.map((room, i) => `<th scope="col" data-room-tone="${i % 3}">${escape(room)}</th>`).join("")}</tr></thead><tbody>${slots.map(slot => `<tr><th scope="row">${slot < "12:00" ? "오전" : "오후"} <span>${escape(slot)}</span></th>${rooms.map((room, i) => {
+  const timetable = slots.length ? `<div class="admin-room-scroll"><table class="admin-room-table" aria-label="오늘 수업 시간과 강의실"><thead><tr><th scope="col">시간대</th>${rooms.map((room, i) => `<th scope="col" data-room-tone="${i % 3}">${escape(room)}</th>`).join("")}</tr></thead><tbody>${slots.map(slot => `<tr><th scope="row">${slot < "12:00" ? "오전" : "오후"} <span>${escape(slot).replace("–", "–<wbr>")}</span></th>${rooms.map((room, i) => {
     const classes = scheduled.filter(({ data }) => `${data.startTime}–${data.endTime}` === slot && timetableRooms(data.room).includes(room));
     return `<td data-room-tone="${i % 3}">${classes.map(({ data }) => `<strong>${escape(educationProgramTitle(data.title))}</strong>`).join("") || "—"}</td>`;
   }).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="admin-card-footer">${context.limitedDataView && !context.operations ? "시간표에서 조회 권한이 있는 수업을 확인하세요." : "오늘 편성된 수업이 없습니다."}</p>`;
@@ -219,15 +270,17 @@ function directorView(context: DashboardContext): string {
     .map(({ data }) => data.learnerId)).size : null;
   const counts = `<div class="admin-attendance-counts"><span>출석 예정 <strong>${expected === null ? "조회 대기" : `${expected}명`}</strong></span><span>현재 출석 <strong data-director-attendance>${expected === null ? "조회 대기" : "조회 중"}</strong></span></div>`;
   return `${heading("오늘의 기관 운영", "", "원장 업무 공간",
-    scanShortcut(context.showInventoryScan) + go("시간표", "시간표", "calendar") + go("결재할 문서", "결재할 문서", "approval"))}
-  ${card("admin-director-actions", "바로 이어서 할 수 있는 일", "", `<div class="admin-quick-links">${visible(staffDutyPage) ? `<a class="admin-quick-link" href="?view=${staffDutyView}&dutyView=personal"><span class="admin-quick-icon">${icon("list")}</span><span><strong>나의 업무 캘린더</strong><small>오늘 일정과 완료 확인</small></span></a>` : ""}${quickLink("확인할 운영 항목", "운영 알림 보기", "알림", "notification")}${quickLink("결재할 문서", "결재함 연결 준비", "결재할 문서", "approval")}</div>`)}
-  ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", context.operations ? "공동 원장 시간표 기준" : context.limitedDataView ? "" : "제공 시간표 기준", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
+    (context.canReviewAccounts && !context.preview && !context.limitedDataView && visible("사용자·권한")
+      ? `<a class="admin-button is-primary" data-admin-review href="?view=settings-access&amp;permissionTab=review">${icon("lock")}관리자 검토</a>` : "") +
+    scanShortcut(context.showInventoryScan) + (visible("시간표") ? go("시간표", "시간표", "calendar") : ""))}
+  ${directorShortcuts(visible)}
+  ${visible("시간표") ? card("admin-today-lessons", "오늘 수업", "", (visible("출결") ? counts : "") + timetable, "시간표") : ""}
   <div class="admin-director-grid">
-    <div class="admin-director-calendar">
-      ${!context.limitedDataView && visible("월중행사표") && visible("월중계획·행사") ? card("admin-institution-schedule", "이번 달 월중행사", "", monthPreview(today), "월중계획·행사") : ""}
+    ${!context.limitedDataView && visible("학사일정") ? card("admin-institution-schedule", "이번 달 학사일정", "", `<div data-academic-month>${monthPreview(today)}</div>`, "학사일정") : ""}
+    <div class="admin-director-summary">
+      ${visible("예산현황") ? financePanel() : ""}
       ${visible("연차·복무") ? card("admin-personal-leave", "개인 연차 현황", "", '<dl class="admin-personal-leave" data-director-leave><div><dt>잔여</dt><dd data-leave-value>—</dd></div><div><dt>사용</dt><dd data-leave-value>—</dd></div><div><dt>사용 예정</dt><dd data-leave-value>—</dd></div></dl><p class="admin-personal-leave-status" data-director-leave-status role="status">로그인 후 본인 연차 확인</p>', "연차·복무") : ""}
     </div>
-    ${visible("예산현황") ? financePanel() : ""}
   </div>
 `;
 }
@@ -308,13 +361,6 @@ export function administrationDashboard(
   role: BusinessRole,
   context: DashboardContext,
 ): string {
-  const date = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    weekday: "long",
-  }).format(new Date());
   const view = role === "director"
     ? directorView(context)
     : role === "staff"
@@ -323,6 +369,5 @@ export function administrationDashboard(
 
   return `<section class="admin-dashboard" data-business-role="${role}" aria-label="${role === "director" ? "원장" : role === "staff" ? "직원" : "외부강사"} 업무 대시보드">
     ${view}
-    <footer class="admin-data-caption"><span>${icon("info")}${context.preview ? "업무 화면 미리보기 · " : ""}업무 집계가 연결되면 담당 범위의 실제 자료를 표시합니다.</span><time>${escape(date)} · 서울 기준</time></footer>
   </section>`;
 }

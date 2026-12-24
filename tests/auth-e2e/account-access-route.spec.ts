@@ -8,6 +8,12 @@ import { goTo } from "../ui-navigation";
 
 const person = (page: Page, id: string) =>
   page.locator(`[data-pw-person="${id}"]`);
+async function showAccountDetails(page: Page, id: string) {
+  const toggle = page.locator(`[data-aa-disclosure="${id}"]`);
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
 async function openAdvancedPermissions(page: Page) {
   const panel = page.locator("#aa-advanced-permissions");
   if (!(await panel.evaluate(element => (element as HTMLDetailsElement).open))) await panel.locator("summary").click();
@@ -244,7 +250,16 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockAccountAccessRoutes(page, { seedRequest: true });
     await loginAccessActor(page, "operator");
+    await page.route("**/rpc/portal_account_review_overview", route => {
+      expect(route.request().postDataJSON()).toEqual({ p_project_id: ids.project, p_expected_actor_id: ids.operator });
+      return route.fulfill({ json: { actorId: ids.operator, projectId: ids.project, asOf: new Date().toISOString(),
+        signups: 0, links: api.requests.filter(row => row.status === "pending").length,
+        pages: 0, autoLinks: 0, changes: 0, activity: [] } });
+    });
     await page.goto("/?view=settings-access");
+    await page.locator("#aa-tab-review").click();
+    await page.locator('[data-review-queue="links"]').click();
+    await expect(page).toHaveURL(/reviewQueue=links/);
     const request = page.locator(`[data-aa-request="${ids.request}"]`);
     const reviewURL = page.url();
     await expect(request).toContainText("SYNTHETIC_NEW_INSTRUCTOR");
@@ -258,6 +273,7 @@ for (const mobile of [false, true]) {
     await request.locator("[data-aa-approve]").click();
     await expect(request).toHaveCount(0);
     expect(page.url()).toBe(reviewURL);
+    await page.locator("#aa-tab-people").click();
     await expect(
       page.locator(`[data-aa-account="${ids.applicant}"]`),
     ).toContainText("SYNTHETIC_NEW_INSTRUCTOR");
@@ -266,6 +282,7 @@ for (const mobile of [false, true]) {
       status: "active",
       instructorId: ids.candidate,
     });
+    await showAccountDetails(page, ids.staff);
     await page.locator(`[data-aa-edit="${ids.staff}"]`).click();
     await expect(
       page.locator('[data-aa-permission="learners.read"]'),
@@ -303,6 +320,7 @@ for (const mobile of [false, true]) {
       commands.map((call) => (call.command as { type: string }).type),
     ).toEqual(["approveLink", "saveAccount"]);
     await page.reload();
+    await showAccountDetails(page, ids.staff);
     await expect(
       page.locator(`[data-aa-account="${ids.staff}"]`),
     ).toContainText("삭제");
@@ -326,6 +344,7 @@ for (const mobile of [false, true]) {
     await loginAccessActor(page, "operator");
     await page.goto("/?view=permissions");
     const settingsURL = page.url();
+    await showAccountDetails(page, ids.staff);
     await page.locator(`[data-aa-edit="${ids.staff}"]`).click();
     await page.locator('[data-aa-preset="education"]').click();
     await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
@@ -345,11 +364,13 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#aa-account-form")).toHaveCount(0);
     expect(api.accounts.get(ids.staff)).toMatchObject({ kind: "staff", instructorId: null, permissions: { programs: { read: true, write: false, delete: false }, learners: { read: false, write: false, delete: false }, enrollments: { read: false, write: false, delete: false }, inventory: { read: true, write: true, delete: false }, instructors: { read: true, write: false, delete: false }, documents: { read: true, write: false, delete: false } } });
     await page.reload();
+    await showAccountDetails(page, ids.staff);
     await page.locator(`[data-aa-edit="${ids.staff}"]`).click();
     await expect(page.locator('[data-aa-permission="programs.read"]')).toBeChecked();
     await expect(page.locator('[data-aa-permission="inventory.write"]')).toBeChecked();
     await expect(page.locator('[data-aa-permission="learners.read"]')).not.toBeChecked();
     await page.locator("#aa-account-close").click();
+    await showAccountDetails(page, ids.teacher);
     await page.locator(`[data-aa-edit="${ids.teacher}"]`).click();
     await page.locator('[data-aa-preset="instructor"]').click();
     await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);

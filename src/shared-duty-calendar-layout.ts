@@ -1,3 +1,4 @@
+import { repeatWeekdays } from "./shared-duty-repeat-rule";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import { dutyDateAdd, isDutyScheduledDate } from "./staff-duty-progress";
 import type { DutySchedule } from "./staff-duty-progress-types";
@@ -42,6 +43,7 @@ export function dutyDatePlan(task: CalendarTask, childIndex?: number): SharedDut
     dueOn: task.dueOn,
     recurring: task.calendar?.recurring ?? false,
     ...(task.calendar?.repeat ? { repeat: task.calendar.repeat } : {}),
+    ...(task.calendar?.repeatRule ? { repeatRule: task.calendar.repeatRule } : {}),
   };
 }
 
@@ -49,6 +51,24 @@ export function calendarOccurrenceDates(plan: SharedDutyDatePlan, occurrence?: P
   if (!occurrence?.occurrenceOn) return plan;
   // A manually placed date has no deadline. A scheduled repeat carries its own deadline.
   return { ...plan, startOn: occurrence.dueOn ? null : occurrence.occurrenceOn, dueOn: occurrence.dueOn };
+}
+
+/** Resolve the visible occurrence only. Editing still targets the saved plan. */
+export function calendarDetailDates(task: CalendarTask, childIndex: number | undefined, day?: string, completedOn?: string) {
+  const plan = dutyDatePlan(task, childIndex);
+  if (!day || (!plan.repeat && !task.datePresence?.length)) return plan;
+  const explicitOnly = childIndex === undefined && !!task.structure?.checklist.some(child => !child.schedule && child.childKind !== "dot");
+  const occurrence = dutyCalendarOccurrences(task, childIndex, { start: day, end: day }, completedOn, explicitOnly)
+    .find(item => item.occurrenceOn === day);
+  return calendarOccurrenceDates(plan, occurrence);
+}
+
+/** Changing the priority must never turn a DOT into a band or detach a stage. */
+export function dutyPriority(calendar?: {priority?: Importance; importance: Importance} | null): Importance {
+  return calendar?.priority ?? calendar?.importance ?? "normal";
+}
+export function calendarWithShape<T extends {priority?: Importance; importance: Importance}>(calendar: T, shape: "dot" | "bar"): Omit<T,"priority"|"importance"> & {priority:Importance; importance:"high"|"low"} {
+  return { ...calendar, priority: dutyPriority(calendar), importance: shape === "bar" ? "high" as const : "low" as const };
 }
 
 export function compareDotPriority(left: CalendarInterval, right: CalendarInterval) {
@@ -88,10 +108,11 @@ export function dutyCalendarOccurrences(task: CalendarTask, childIndex: number |
   }
   if (original && !explicitOnly && plan.recurring && plan.repeat) {
     const anchor = original.through;
-    const bounds = { startDate: anchor, endDate: completedOn ?? null };
+    const until = plan.repeatRule?.until;
+    const bounds = { startDate: anchor, endDate: until && (!completedOn || until < completedOn) ? until : completedOn ?? null };
     const anchorDate = new Date(anchor + "T00:00:00Z");
     const rule: DutySchedule = plan.repeat === "daily" ? { ...bounds, kind: "daily", weekdaysOnly: false }
-      : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: [anchorDate.getUTCDay() || 7] }
+      : plan.repeat === "weekly" ? { ...bounds, kind: "weekly", weekdays: repeatWeekdays(anchor, plan.repeatRule) }
         : { ...bounds, kind: "monthly", days: [anchorDate.getUTCDate()] };
     const shape = dutyChecklistShape(task,childIndex) ?? (original.importance === "low" || !original.shared && original.importance === "normal" ? "dot" : "bar");
     const lastDate = bounds.endDate && bounds.endDate < end ? bounds.endDate : end;
@@ -210,7 +231,7 @@ export function layoutCalendarWeek<T>(items: readonly Item<T>[], weekStart: stri
         ...item, from: dates[column], through: dates[last], firstColumn: column, lastColumn: last, lane,
         continuesLeft: start < dates[column],
         continuesRight: end > dates[last],
-        deadline: dates[last] === interval.dueOn,
+        deadline: !item.done && dates[last] === interval.dueOn,
       });
       column = last + 1;
     }

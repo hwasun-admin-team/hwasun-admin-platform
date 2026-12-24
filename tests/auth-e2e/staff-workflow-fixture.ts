@@ -37,6 +37,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
   options: {
     browserContext?: ReturnType<Page["context"]>;
     staffRole?: "education" | "education-lead";
+    institutionRpc?: (route: Route) => Promise<void>;
     calendarOverrides?: ReadonlyMap<string, Partial<SharedDuty>>;
     files?: StaffWorkflowFile[];
     uploadFiles?: (typeof material)[];
@@ -45,6 +46,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
     flowRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     helpRpc?: (route: Route, rpc: string, actorId: string) => Promise<void>;
     helpAlertsRpc?: (route: Route) => Promise<void>;
+    memoPreviewsRpc?: (route: Route) => Promise<void>;
   } = {}) {
   const service = rolePageRouteService(options.staffRole ?? "education", true);
   const network = options.browserContext ?? page;
@@ -56,13 +58,21 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
   const stagedFiles = new Map<string, StaffWorkflowFile>();
   const cases = new Map(initial.map(row => [row.id, row]));
   const histories = new Map<string, Entry[]>();
-  const workComplete = new Set(initial.filter(row => row.status === "closed").map(row => row.dutyId));
+  const checkedWithStep = new Map<string, Set<string>>();
+  const workComplete = new Map(initial.filter(row => row.status === "closed").map(row => [row.dutyId, recordedAt]));
   const people = [{ id: ids.operator, name: managerName, team: null }, { id: ids.staff, name: staffName, team: "교육팀" }];
   function record(id: string, action: string, stepKey: string | null, note: string, previousStatus: Entry["previousStatus"] = null, resultingStatus: Entry["resultingStatus"] = null) {
     const history = histories.get(id) ?? [];
     history.push({ action, actorName, recordedAt, stepKey, note, previousStatus, resultingStatus });
     histories.set(id, history);
   }
+  await network.route("**/rest/v1/rpc/portal_institution_calendar_*", async route => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: ids[actor] });
+    if (options.institutionRpc) return options.institutionRpc(route);
+    expect(route.request().url()).toMatch(/_read_v1$/);
+    return route.fulfill({ json: { projectId: ids.project, actorId: ids[actor], canManage: manager, events: [] } });
+  });
   await network.route("**/storage/v1/object/**", async route => {
     if (!new URL(route.request().url()).pathname.includes("/hwasun-staff-workflow/")) return route.fallback();
     const id = new URL(route.request().url()).pathname.split("/").pop()!;
@@ -79,12 +89,20 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
   await network.route("**/rest/v1/rpc/portal_staff_*", async route => {
     const rpc = new URL(route.request().url()).pathname.split("/").pop();
     const body = route.request().postDataJSON();
+    if (rpc === "portal_staff_work_receipts_v1") {
+      if(body.p_command.op==="inbox")return route.fulfill({json:{rows:[],fromDate:"2026-11-24",toDate:"2026-12-23",nextDate:null}});
+      expect(body).toMatchObject({p_actor_id:ids[actor],p_project_id:ids.project,p_command:{op:"list"}});
+      return route.fulfill({json:{rows:[]}});
+    }
     expect(body).toMatchObject({ p_expected_actor_id: ids[actor], p_project_id: ids.project });
+    if (rpc === "portal_staff_dot_adjustments_v1" && body.p_command?.op === "notices") {
+      return route.fulfill({json:{rows:[]}});
+    }
     const visible = [...cases.values()].filter(row => owner || manager || row.status === "open");
     const duty = (c: Case) => ({
       id: c.dutyId, title: c.title, assigneeId: c.assigneeId, assigneeName: staffName, assignedAt: recordedAt,
       dueOn: c.dueOn, visibility: "team", assignedByName: managerName, structure: null,
-      completedAt: workComplete.has(c.dutyId) ? recordedAt : null, completedByName: workComplete.has(c.dutyId) ? staffName : null,
+      completedAt: workComplete.get(c.dutyId) ?? null, completedByName: workComplete.has(c.dutyId) ? staffName : null,
       dotExpenses: c.steps.flatMap(({ subtasks }) => subtasks ?? []).flatMap(({ expense }) =>
         expense ? [{ budgetSource: expense.budgetSource, paymentMethod: expense.paymentMethod }] : []),
       ...options.calendarOverrides?.get(c.dutyId),
@@ -101,6 +119,10 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       throw new Error("Unexpected DOT plan command");
     }
     switch (rpc) {
+      case "portal_staff_workflow_dot_references_v1":
+        return route.fulfill({ json: { items: [] } });
+      case "portal_staff_calendar_progress_v1":
+        return route.fulfill({ status: 404, json: { code: "PGRST202", message: "Legacy deployment" } });
       case "portal_staff_workflow_map_v2":
         return route.fulfill({ json: { cases: [], links: [] } });
       case "portal_staff_workflow_map_files_v1":
@@ -111,6 +133,8 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       case "portal_staff_workflow_stage_references_v1":
         if(body.p_command.op!=="list")throw new Error("Unexpected stage reference command");
         return route.fulfill({json:{items:[],canEdit:owner||manager}});
+      case "portal_staff_stage_memo_previews_v1":
+        return options.memoPreviewsRpc ? options.memoPreviewsRpc(route) : route.fulfill({ json: { previews: [] } });
       case "portal_staff_workflow_stage_memos_v1":
         return route.fulfill({ json: { memos: [] } });
       case "portal_staff_workflow_help_history_v1":
@@ -120,6 +144,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
       case "portal_staff_workflow_help_alerts_v1":
         return options.helpAlertsRpc ? options.helpAlertsRpc(route) : route.fulfill({ status: 404, json: { code: "PGRST202" } });
       case "portal_staff_workflow_help_v1":
+      case "portal_staff_workflow_help_ack_v1":
       case "portal_staff_workflow_help_command_v1":
         if (options.helpRpc) return options.helpRpc(route, rpc, ids[actor]);
         if (rpc.endsWith("command_v1")) throw new Error("Unexpected stage request");
@@ -138,13 +163,14 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         const row = visible.find(c => c.id === body.p_case_id);
         if (!row) return route.fulfill({ status: 403, json: { code: "42501" } });
         return route.fulfill({ json: { case: row, history: histories.get(row.id) ?? [],
-          canManage: manager, canEdit: owner && row.status === "open", workCompletedAt: workComplete.has(row.dutyId) ? recordedAt : null } });
+          canManage: manager, canEdit: owner && row.status === "open", workCompletedAt: workComplete.get(row.dutyId) ?? null } });
       }
       case "portal_staff_workflow_file_list_v1":
         return route.fulfill({ json: files.filter(file => file.caseId === body.p_case_id) });
+      case "portal_staff_workflow_dot_plan_file_prepare_v1":
       case "portal_staff_workflow_dot_file_prepare_v1":
       case "portal_staff_workflow_file_prepare_v1": {
-        const forDot = rpc === "portal_staff_workflow_dot_file_prepare_v1";
+        const forDot = rpc === "portal_staff_workflow_dot_file_prepare_v1" || rpc === "portal_staff_workflow_dot_plan_file_prepare_v1";
         const file = options.uploadFiles?.find(entry => entry.name === body.p_name) ??
           (forDot || body.p_kind === "material" ? material : finalFile);
         expect(body).toMatchObject({ p_case_id: activeId, p_name: file.name, p_mime: file.mimeType,
@@ -178,7 +204,7 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
         }
         const row = cases.get(command.id)!;
         if (rpc === "portal_staff_duty_command_v1" && command.op === "complete") {
-          workComplete.add(command.id);
+          workComplete.set(command.id, new Date().toISOString());
           return route.fulfill({ json: { id: command.id } });
         }
         if (command.expectedRevision !== row.revision) {
@@ -189,6 +215,14 @@ export async function scenario(page: Page, actor: "operator" | "staff" | "applic
           record(row.id, command.op, null, command.expenditure ? "지출 있음" : "지출 없음");
         } else if (command.op === "step") {
           const step = row.steps.find(s => s.key === command.stepKey)!;
+          const target = row.id + "/" + step.key;
+          if (command.status === "done" && step.status !== "done") {
+            checkedWithStep.set(target, new Set(step.subtasks?.filter(dot => !dot.done).map(dot => dot.key)));
+            step.subtasks = step.subtasks?.map(dot => ({ ...dot, done: true }));
+          } else if (command.status !== "done" && checkedWithStep.has(target)) {
+            step.subtasks = step.subtasks?.map(dot => checkedWithStep.get(target)?.has(dot.key) ? { ...dot, done: false } : dot);
+            checkedWithStep.delete(target);
+          }
           record(row.id, command.op, step.key, command.note, step.status, command.status);
           Object.assign(step, { status: command.status, note: command.note, followUpOn: command.followUpOn });
         } else if (command.op === "approveSkip") {
@@ -241,11 +275,48 @@ export async function openCalendarRecord(page: Page, title: string) {
   return drawer;
 }
 
+export async function openCalendarTools(drawer: Locator) {
+  const toggle = drawer.getByRole("button", { name: "업무 도구", exact: true });
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  return toggle;
+}
+
+export async function openAdditionalTools(drawer: Locator) {
+  const more = drawer.getByRole("button", { name: "추가 기능", exact: true });
+  await expect(more).toBeVisible();
+  if (await more.getAttribute("aria-expanded") === "false") await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  return more;
+}
+
+export async function openCalendarTool(drawer: Locator,
+  name: "단계 연결" | "체크 항목" | "업무 원본 첨부" | "연결된 참고 자료" | "지출·증빙" | "변경 이력" | "최종업무 연결") {
+  const toggle = await openCalendarTools(drawer);
+  if (["단계 연결", "최종업무 연결", "변경 이력"].includes(name)) await openAdditionalTools(drawer);
+  await drawer.getByRole("button", { name, exact: true }).click();
+  return toggle;
+}
+
 export async function openCalendarRelations(page: Page, drawer: Locator) {
-  await drawer.getByRole("button", { name: "단계 연결과 인계", exact: true }).click();
-  const relations = page.getByRole("dialog", { name: "단계 연결과 인계", exact: true });
+  await openCalendarTool(drawer, "단계 연결");
+  const relations = page.getByRole("dialog", { name: "단계 연결", exact: true });
   await expect(relations).toBeVisible();
   return relations;
+}
+
+export async function openArchiveInbox(page: Page) {
+  const inbox = page.getByRole("region", { name: "받은 업무 인계", exact: true });
+  await expect(inbox).toHaveCount(0);
+  await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
+  const archive = page.getByRole("region", { name: "공유 업무 보관함", exact: true });
+  await expect(archive.getByRole("region", { name: "받은 업무 인계", exact: true })).toBeVisible();
+  const toggle = inbox.getByRole("button", { name: /^받은 업무 인계/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  return inbox;
 }
 
 export async function expandCalendarStage(drawer: Locator, key: string) {

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { InventoryQrCamera, type InventoryQrCameraStatus } from "./inventory-qr-camera";
 
 type Props = {
+  organizing?: boolean;
   busy: boolean;
   paused: boolean;
   location: string;
   onRead: (code: string, review: boolean) => Promise<boolean>;
 };
-export function InventoryAuditScanner({ busy, paused, location, onRead }: Props) {
+export function InventoryAuditScanner({ busy, paused, location, onRead, organizing = false }: Props) {
   const [mode, setMode] = useState<"camera" | "reader" | null>(null);
   const [review, setReview] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -62,22 +63,22 @@ export function InventoryAuditScanner({ busy, paused, location, onRead }: Props)
     void read(raw);
   }
 
-  return <section className="si-audit-scan" aria-label="현장 검수">
-    <div className="si-audit-scan-context">
+  return <section className="si-audit-scan" aria-label={organizing ? "용도·위치 지정용 스캔" : "현장 검수"}>
+    {!organizing && <div className="si-audit-scan-context">
       <strong>현장 검수</strong><span>검수 위치 · {location}</span>
-    </div>
+    </div>}
     <div className="si-audit-scan-actions">
       <button type="button" className="si-primary" aria-pressed={mode === "camera"}
         disabled={busy || paused} onClick={() => { setStatus(null); setMode(mode === "camera" ? null : "camera"); }}>
         {mode === "camera" ? "카메라 종료" : "카메라 연속 스캔"}</button>
       <button type="button" disabled={busy || paused} aria-expanded={mode === "reader"}
         onClick={() => setMode(mode === "reader" ? null : "reader")}>바코드 리더기</button>
-      <label className="si-check"><input type="checkbox" checked={review} disabled={busy || paused}
-        onChange={event => setReview(event.target.checked)} />스캔 후 위치·수량 확인</label>
+      {!organizing && <label className="si-check"><input type="checkbox" checked={review} disabled={busy || paused}
+        onChange={event => setReview(event.target.checked)} />스캔 후 위치·수량 확인</label>}
     </div>
-    <p className="si-audit-scan-mode">{review
+    {!organizing && <p className="si-audit-scan-mode">{review
       ? "현재 방식 · 라벨을 읽은 뒤 위치와 수량을 확인하고 저장합니다."
-      : "현재 방식 · 라벨을 읽어 실물 확인을 기록합니다. 장부 수량이 0이거나 선택한 위치와 다르면 확인 화면이 열립니다."}</p>
+      : "현재 방식 · 라벨을 읽어 실물 확인을 기록합니다. 장부 수량이 0이거나 선택한 위치와 다르면 확인 화면이 열립니다."}</p>}
     {paused && <p className="si-audit-scan-mode">지금 입력을 저장하거나 취소하면 다음 라벨을 스캔할 수 있습니다.</p>}
     {mode && <div className="si-audit-read-area">
       {mode === "camera" && !paused && <>

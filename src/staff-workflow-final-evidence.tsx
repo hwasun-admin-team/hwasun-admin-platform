@@ -1,5 +1,7 @@
 import { stageMaterialSources } from "./workflow-stage-materials";
-import { useMemo, useState } from "react";
+import { atDot, missingDotMaterial, pendingCaption, usePendingRows, type PendingRows } from "./dot-material-status";
+import { materialHint, needsNewMaterial } from "./duty-material-reminder";
+import { useMemo, useRef, useState } from "react";
 import { WorkflowEvidenceBundleDownload } from "./staff-workflow-evidence-bundle-download";
 import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
@@ -29,7 +31,7 @@ export type EvidenceRequestDraft = { dotKey: string; note: string; material?: st
 type EvidenceGap = { dotKey: string; title: string; hint: string };
 
 export function collectFinalEvidence(details: WorkflowDetails, files: readonly StaffWorkflowFile[] | null,
-  links: readonly WorkflowFlowLink[]) {
+  links: readonly WorkflowFlowLink[], pending?: PendingRows) {
   const entry = details.case;
   const originals = new Map<string, StaffWorkflowFile>();
   function addFile(rows: Map<string, EvidenceRow>, file: StaffWorkflowFile, origin: string, materialHint?: string) {
@@ -63,9 +65,10 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
     const gaps: EvidenceGap[] = [];
     if (files !== null && step.status !== "skipped" && step.status !== "not_applicable") {
       for (const dot of dots) {
-        const hint = dot.evidenceHint?.trim();
-        if (hint && !ownStage.some(file => file.kind === "material" && file.dotKey === dot.key)) {
-          gaps.push({ dotKey: dot.key, title: dot.title, hint });
+        const hint = materialHint(dot.evidenceHint) || (needsNewMaterial(dot.evidenceHint) ? "이번 업무의 새 자료" : "");
+        const rows = atDot(pending, entry.id, step.key, dot.key);
+        if (hint && missingDotMaterial(dot, ownStage, rows)) {
+          gaps.push({ dotKey: dot.key, title: dot.title, hint: [hint, pendingCaption(rows)].filter(Boolean).join(" · ") });
         }
       }
     }
@@ -89,19 +92,31 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
   return { stages, originals: [...originals.values()], gapCount: stages.reduce((sum, stage) => sum + stage.gaps.length, 0) };
 }
 
-export function WorkflowFinalEvidence({ details, files, links, editable, disabled, active, download, refreshFiles, openStage }: {
+export function WorkflowFinalEvidence({ details, files, links, filesError, linksError, onRetry,
+  editable, disabled, active, download, refreshFiles, openStage, initiallyOpen = false }: {
+  initiallyOpen?: boolean;
   details: WorkflowDetails; files: readonly StaffWorkflowFile[] | null; links: readonly WorkflowFlowLink[] | null;
+  filesError: string; linksError: string; onRetry: () => void;
   editable: boolean; disabled: boolean; active: () => boolean; download: (file: StaffWorkflowFile) => Promise<Blob>;
   refreshFiles: () => Promise<readonly StaffWorkflowFile[]>;
   openStage: (stepKey: string, request?: EvidenceRequestDraft) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const evidence = useMemo(() => collectFinalEvidence(details, files, links ?? []), [details, files, links]);
+  const [expanded, setExpanded] = useState(initiallyOpen);
+  const summary = useRef<HTMLElement>(null);
+  const pending = usePendingRows();
+  const evidence = useMemo(() => collectFinalEvidence(details, files, links ?? [], pending), [details, files, links, pending]);
   const loaded = files !== null && links !== null;
   return <details className="workflow-final-evidence" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>최종업무 증빙 {loaded && <small>원본 {evidence.originals.length}건 · DOT 미첨부 {evidence.gapCount}건</small>}</summary>
+    <summary ref={summary}>최종업무 증빙 {loaded && <small>원본 {evidence.originals.length}건 · DOT 미첨부 {evidence.gapCount}건</small>}</summary>
     {expanded && <>
-      {!loaded && <p role="status">파일과 연결 DOT의 조회가 끝나면 전체 제출 현황을 확인할 수 있습니다.</p>}
+      {filesError || linksError ? <div className="workflow-flow-error">
+        {filesError && <p className="workflow-error" role="alert"><strong>증빙 파일 조회 실패</strong> · {filesError}</p>}
+        {linksError && <p className="workflow-error" role="alert"><strong>단계 연결 조회 실패</strong> · {linksError}</p>}
+        <button type="button" disabled={disabled} onClick={() => {
+          summary.current?.focus({ preventScroll: true });
+          onRetry();
+        }}>증빙 다시 조회</button>
+      </div> : !loaded && <p role="status">증빙 파일과 단계 연결을 확인하고 있습니다.</p>}
       <ol>{evidence.stages.map(stage => <li key={stage.key}>
         <div className="workflow-flow-line"><strong>{stage.title}</strong>{stage.key && <button type="button" disabled={disabled}
           aria-label={stage.title + " 단계 보기"} onClick={() => openStage(stage.key)}>단계 보기</button>}</div>
@@ -111,7 +126,7 @@ export function WorkflowFinalEvidence({ details, files, links, editable, disable
           <span>{file.name}</span>{materialHint && <small>요청 자료 · {materialHint}</small>}<small>{origins.join(" · ")} · {file.uploaderName} · <time dateTime={file.uploadedAt}>{time.format(new Date(file.uploadedAt))}</time></small>
           {file.originalCaseTitle && <small>원본 업무 · {file.originalCaseTitle}</small>}
         </div>)}
-        {stage.gaps.map(gap => <div key={gap.dotKey} className="workflow-evidence-gap">
+        {loaded && stage.gaps.map(gap => <div key={gap.dotKey} className="workflow-evidence-gap">
           <strong>{gap.title} · 자료 미첨부</strong><span>{gap.hint}</span>
           {editable && <button type="button" disabled={disabled} aria-label={gap.title + " 자료 요청"}
             onClick={() => openStage(stage.key, { dotKey: gap.dotKey, material: gap.hint, note: gap.title + " · " + gap.hint })}>자료 요청</button>}

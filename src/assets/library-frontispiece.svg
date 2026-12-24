@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="520" height="128" viewBox="0 0 520 128" fill="none">
+  <defs>
+    <linearGradient id="ink"><stop stop-color="#839bb4" stop-opacity="0"/><stop offset=".54" stop-color="#91adca"/><stop offset="1" stop-color="#91adca" stop-opacity=".46"/></linearGradient>
+    <path id="star" d="M0-8Q.8-.9 6 0 .8.9 0 8-.8.9-6 0-.8-.9 0-8" fill="#f7da9e" />
+    <g id="leaf" stroke="#efd39b" stroke-linejoin="round">
+      <path d="M0 94Q-5 94-9 90L-126 78l30-45Q-45 27 0 56" stroke-width="1.8" fill="#142944"/>
+      <path d="M-119 73q52 2 111 15l29-31-114-25Z" fill="#243957" />
+      <path d="M0 88C-29 70-72 70-116 69l24-39Q-47 30 0 56" fill="#182c48" />
+      <path d="M-112 66Q-44 63-1 85M-109 63Q-47 58-1 84M-107 60Q-51 53-1 82" />
+      <path d="M0 82C-29 57-60 54-104 57l19-35Q-42 18 0 53" fill="#1c324f" stroke-width="1.5"/>
+      <path d="M0 81Q-30 44-94 48l16-32Q-36 12 0 52" fill="#182c48" />
+      <path d="M0 81C-16 53-48 41-83 40l15-30C-46 10-10 29 0 51Z" fill="#203854" stroke-width="1.6"/>
+      <g stroke-width=".85" opacity=".75">
+        <path d="M-73 34Q-28 36-6 67M-72 31Q-31 33-7 63M-70 28Q-30 30-8 59M-67 22Q-34 25-9 53M-65 19Q-33 23-10 50" />
+        <path d="m-109 73 9 4m-6-4 9 4m-5-4 10 5m-6-5 10 5m-6-4 11 5m-7-5 10 5m-5-4 11 5m-6-5 10 5m-6-4 11 5" />
+      </g>
+    </g>
+  </defs>
+  <g stroke="url(#ink)" stroke-width=".85" opacity=".75">
+    <path d="M0 56C143 69 169 3 308 12S451 113 548 78M-10 90C78 99 209-25 334 4S465 120 524 88" />
+    <path d="M-12 106Q82 114 198 64T528 8M-8 92Q85 104 160 70T529 2" stroke-dasharray="2 5" />
+    <path d="M0 83C231 78 238 173 554 61M77 143C198 29 394 10 512 162" />
+  </g>
+  <g stroke="#eac588" opacity=".45" stroke-width=".8" transform="translate(327 90)">
+    <circle r="85"/><circle r="82"/><circle r="99" stroke-dasharray="1 5"/>
+    <path d="M-31-115 0 0l31-115M-61-113 0 0l61-113M0 0v-116M-13-96 0 0l13-96" />
+  </g>
+  <use xlink:href="#star" x="119" y="74"/><use xlink:href="#star" x="211" y="33"/>
+  <use xlink:href="#star" x="327" y="26"/><use xlink:href="#star" x="436" y="24"/>
+  <use xlink:href="#star" x="483" y="77"/><use xlink:href="#star" x="170" y="103"/>
+  <path fill="#ecd2a0" d="M180 48h3v3h-3zM221 109h3v3h-3zM454 47h3v3h-3zM473 103h3v3h-3zM136 22h2v2h-2z"/>
+  <use xlink:href="#leaf" transform="translate(327 16)"/>
+  <use xlink:href="#leaf" transform="translate(327 16) scale(-1 1)"/>
+  <path d="M363 82q12 1 24-2l19 40-11-4-7 8Z" fill="#e56b4d" />
+  <path d="M363 82q12 1 24-2L399 104" stroke="#ef9669" stroke-width=".8" />
+</svg>

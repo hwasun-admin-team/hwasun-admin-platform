@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { seoulToday } from "../../src/directory-presentation";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { activeId, activeTitle, earlierId, earlierNote, earlierTitle, finalFile, managerName, material, expandCalendarStage, openCalendarRecord, openCalendarRelations, openDotMaterials,
-  recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+  openCalendarTool, openArchiveInbox, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const archive = (page: Page) => page.getByRole("region", { name: "공유 업무 보관함", exact: true });
 const detail = (page: Page) => page.getByRole("region", { name: "업무 진행과 증빙", exact: true });
@@ -43,11 +43,13 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   ]);
   const stage = drawer.locator('[data-workflow-step="run"]');
   await stage.getByRole("button", { name: "점 업무 추가" }).click();
-  await stage.getByText("기존 점 업무 가져오기", { exact: true }).click();
-  await stage.getByRole("combobox", { name: "원본 업무", exact: true }).selectOption(earlierId);
-  await stage.getByRole("combobox", { name: "가져올 단계", exact: true }).selectOption(seedStep.key);
-  await stage.getByRole("combobox", { name: "가져올 점 업무", exact: true }).selectOption(previousDot.key);
-  await stage.getByRole("button", { name: "작성 중인 점 업무에 적용" }).click();
+  await stage.getByRole("button", { name: "기존 업무 복사" }).click();
+  const finder = page.getByRole("dialog", {name:"복사할 점 업무 찾기"});
+  await finder.getByRole("button", {name: /합성 지난 분기 안전 점검/}).click();
+  await finder.getByRole("button", {name: /대피 안내도 확인/}).click();
+  await expect(stage.getByRole("switch", {name:/보관함에서 같은 업무로 묶기/})).toBeChecked();
+  await expect(stage.getByRole("button", {name:"그대로 복사"})).toBeEnabled();
+  await stage.getByText("세부 설정 · 선택", {exact:true}).click();
   await expect(stage.getByLabel("점 업무명", { exact: true })).toHaveValue(previousDot.title);
   await expect(stage.getByLabel("점 업무 구분", {exact:true})).toHaveValue("repeat");
   await expect(stage.getByLabel("점 업무 표시 색상", {exact:true})).toHaveValue("#3f67ab");
@@ -55,7 +57,7 @@ test("goal first: a new ribbon reuses one historical DOT and saves new evidence 
   await stage.getByLabel("점 업무 표시 색상", {exact:true}).fill("#27745d");
   await expect(stage.getByLabel("준비할 자료", { exact: true })).toHaveValue(previousDot.evidenceHint);
   await stage.getByLabel("준비할 자료", { exact: true }).fill("이번 분기 안내도");
-  await stage.getByRole("button", { name: "점 업무 저장", exact: true }).click();
+  await stage.getByRole("button", { name: "수정해서 복사", exact: true }).click();
   const dot = stage.locator("[data-workflow-subtask]").filter({ hasText: previousDot.title });
   await expect(dot).toBeVisible();
   const key = await dot.getAttribute("data-workflow-subtask");
@@ -107,28 +109,29 @@ test("an open DOT can be reused without files or with a deliberate subset of ori
   for (const include of [false,true]) {
     await stage.getByRole("button", {name:"점 업무 추가"}).click();
     await expect(stage.getByLabel("점 업무명", {exact:true})).toBeFocused();
-    await stage.getByText("기존 점 업무 가져오기", {exact:true}).click();
-    const mapLink = stage.getByRole("button", {name:"업무지도에서 독립 점 업무 연결"});
+    const mapLink = stage.getByRole("button", {name:"원본 연결",exact:true});
     await expect(mapLink).toBeVisible();
     const title = stage.getByLabel("점 업무명", {exact:true});
     await title.fill("작성 중인 점 업무");
-    await expect(mapLink).toHaveCount(0);
+    await mapLink.click();
+    await stage.getByRole("button", { name: "계속 작성" }).click();
+    await expect(title).toHaveValue("작성 중인 점 업무");
     await title.clear();
-    await expect(mapLink).toBeVisible();
-    await stage.getByRole("searchbox", {name:"업무명·분류 검색"}).fill(open.title);
-    await stage.getByRole("combobox", {name:"원본 업무"}).selectOption(activeId);
-    await stage.getByRole("combobox", {name:"가져올 단계"}).selectOption(seedStep.key);
-    await stage.getByRole("combobox", {name:"가져올 점 업무"}).selectOption("seed-dot");
+    await stage.getByRole("button", {name:"기존 업무 복사"}).click();
+    const finder = page.getByRole("dialog", {name:"복사할 점 업무 찾기"});
+    await finder.getByRole("searchbox", {name:"원본 업무 검색"}).fill(open.title);
+    await finder.locator(".dot-copy-results button").first().click();
+    await finder.getByRole("button", {name:/^제출물 확인/}).click();
+    await stage.locator(".dot-copy-files > summary").click();
     const materials = stage.getByRole("group", {name:/함께 연결할 원본 자료/});
     await expect(materials.getByRole("checkbox", {name:original.name})).not.toBeChecked();
     await expect(materials.getByRole("checkbox", {name:linked.name})).not.toBeChecked();
     if (include) await materials.getByRole("checkbox", {name:linked.name}).check();
-    await stage.getByRole("button", {name:"작성 중인 점 업무에 적용"}).click();
     const newTitle = include ? "자료와 함께 확인" : "업무만 확인";
     await stage.getByLabel("점 업무명", {exact:true}).fill(newTitle);
     const response = page.waitForResponse(res => res.url().endsWith("/rpc/" +
       (include ? "portal_staff_workflow_reuse_dot_v1" : "portal_staff_workflow_command_v1")));
-    await stage.getByRole("button", {name:"점 업무 저장",exact:true}).click();
+    await stage.getByRole("button", {name:"수정해서 복사",exact:true}).click();
     expect((await response).ok()).toBe(true);
     const stored = stage.locator("[data-workflow-subtask]").filter({hasText:newTitle});
     await expect(stored).toBeVisible();
@@ -198,6 +201,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   const { cases, commands } = await scenario(page, "staff", [source], options);
   await registerGoal(page, goalTitle);
   let drawer = await openCalendarRecord(page, source.title);
+  await openCalendarTool(drawer, "최종업무 연결");
   await drawer.getByRole("button", { name: "최종업무에 연결", exact: true }).click();
   await drawer.getByRole("combobox", { name: "최종업무", exact: true }).selectOption(activeId);
   await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
@@ -211,11 +215,15 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   await expect(linked.getByText("수행 완료", { exact: true })).toBeVisible();
   await linked.getByText("원본 자료 1건", { exact: true }).click();
   await expect(linked.getByRole("button", { name: sourceFile.name + " 다운로드" })).toBeVisible();
-  await drawer.getByRole("button", { name: "기존 DOT 연결", exact: true }).click();
+  await drawer.getByRole("button", { name: "캘린더 점 업무 연결", exact: true }).click();
   await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
-  await drawer.getByRole("combobox", { name: "연결할 DOT", exact: true }).selectOption({ label: source.title + " · " + seoulToday() + " · 완료" });
+  await drawer.getByRole("combobox", { name: "연결할 점 업무", exact: true }).selectOption({ label: source.title + " · " + seoulToday() + " · 완료" });
   await expect(drawer.getByRole("button", { name: "단계에 연결", exact: true })).toBeDisabled();
-  await drawer.locator("form").filter({ has: page.getByRole("combobox", { name: "연결할 DOT", exact: true }) }).getByRole("button", { name: "취소" }).click();
+  await drawer.locator("form").filter({ has: page.getByRole("combobox", { name: "연결할 점 업무", exact: true }) }).getByRole("button", { name: "취소" }).click();
+  await expect(drawer.getByRole("button", { name: "단계 인계", exact: true })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.getByRole("dialog", { name: goalTitle, exact: true }).getByRole("button", { name: "보관함·인계", exact: true }).click();
+  drawer = archive(page).getByRole("region", { name: "단계 연결과 인계", exact: true });
   await drawer.getByRole("button", { name: "단계 인계", exact: true }).click();
   await drawer.getByRole("combobox", { name: "인계할 단계", exact: true }).selectOption(stepKey);
   await drawer.getByRole("combobox", { name: "받는 담당자", exact: true }).selectOption(ids.operator);
@@ -228,7 +236,7 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   try {
     const second = await receiver.newPage();
     await scenario(second, "operator", [...cases.values()], options);
-    const inbox = second.getByRole("region", { name: "받은 업무 인계" });
+    const inbox = await openArchiveInbox(second);
     await expect(inbox.getByText(goalTitle, { exact: true })).toBeVisible();
     await inbox.getByRole("button", { name: "접수", exact: true }).click();
     await expect.poll(() => handoffs[0].state).toBe("accepted");
@@ -236,8 +244,11 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
     await receiver.close();
   }
   await page.reload();
+  await expect(archive(page).getByText("접수 완료", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "내 캘린더", exact: true }).click();
   drawer = await openCalendarRelations(page, await openCalendarRecord(page, goalTitle));
-  await expect(drawer.getByText("접수 완료", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("list", { name: "단계 인계 이력" })).toHaveCount(0);
+  await expect(drawer.getByText("접수 완료", { exact: true })).toHaveCount(0);
   await drawer.getByText("다음 작업 초안", { exact: true }).click();
   await drawer.getByText("초안 내보내기", { exact: true }).click();
   const [download] = await Promise.all([
@@ -300,12 +311,15 @@ for (const [mode, label] of [["repeat", "그대로 반복"], ["adapt", "수정 �
     if (mode === "new") {
       await expect(source).toHaveCount(0);
     } else {
-      await expect(submit).toBeDisabled();
+      await expect(page.locator(".duty-editor-section-actions").getByRole("button", { name: "초안 적용", exact: true })).toBeDisabled();
       await source.click();
     }
     const sequence = page.getByRole("region", { name: "진행 순서" });
     await expect(sequence.getByText("수량·규격·상태 확인", { exact: true })).toBeVisible();
-    if (mode === "adapt") await sequence.getByLabel("단계 1", { exact: true }).fill("합성 이번 회차 추가 확인");
+    if (mode === "adapt") {
+      await sequence.getByRole("button", { name: /^1단계 펼치기/ }).click();
+      await sequence.getByLabel("단계 1", { exact: true }).fill("합성 이번 회차 추가 확인");
+    }
     if (mode === "repeat") {
       await modePicker.scrollIntoViewIfNeeded();
       await screenshot(page, "staff-workflow-mobile-start.png");
@@ -340,7 +354,7 @@ for (const [mode, label] of [["repeat", "그대로 반복"], ["adapt", "수정 �
 }
 
 async function openActive(page: Page) {
-  await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+  await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
   await archive(page).getByRole("button", { name: new RegExp(activeTitle) }).press("Enter");
   const screen = detail(page);
   await expect(screen.getByRole("heading", { name: activeTitle, exact: true })).toBeVisible();
@@ -494,7 +508,7 @@ test("mobile field fits its Korean category and the keyboard file picker announc
   const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
   await registration.getByRole("button", { name: "취소", exact: true }).click();
   await registration.getByRole("button", { name: "닫기", exact: true }).click();
-  await registration.getByRole("button", { name: "변경 버리기", exact: true }).click();
+  await registration.getByRole("button", { name: "저장 없이 닫기", exact: true }).click();
   await expect(registration).toHaveCount(0);
 
   const screen = await openActive(page);

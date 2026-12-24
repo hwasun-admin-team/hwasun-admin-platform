@@ -19,7 +19,7 @@ async function chart(page: Page) {
   await map.getByLabel("배치 방향").selectOption("vertical");
   await map.getByRole("button", {name:"전체 맞춤"}).click();
   const dot = node(map, extra + "/stage:" + step + "/dot:receipt");
-  return {map, dot, preview:map.getByRole("region", {name:"DOT 미리보기"}), selected:focusPanel(map)};
+  return {map, dot, preview:map.getByRole("region", {name:"점 업무 미리보기"}), selected:focusPanel(map)};
 }
 
 test("vertical DOT previews the complete calendar step without selecting it and pins the editable inspector", async ({page}) => {
@@ -59,7 +59,7 @@ test("vertical DOT previews the complete calendar step without selecting it and 
     await map.getByRole("button", {name:"전체보기", exact:true}).click();
     const full = page.getByRole("dialog", {name:"공유 업무 지도"});
     const fullDot = full.locator('button[data-node-kind="dot"]').filter({hasText:longName});
-    const shortcut = full.getByRole("navigation", {name:"띠업무 바로가기"}).getByRole("button").first();
+    const shortcut = full.getByRole("navigation", {name:"띠 업무 바로가기"}).getByRole("button").first();
     await shortcut.hover();
     const tip = full.getByRole("tooltip");
     await expect(tip).toContainText(names.extra);
@@ -71,9 +71,9 @@ test("vertical DOT previews the complete calendar step without selecting it and 
     await expect(tip).toHaveCount(0);
     await expect(full).toBeVisible();
     await fullDot.focus();
-    await expect(full.getByRole("region", {name:"DOT 미리보기"})).toContainText(longName);
+    await expect(full.getByRole("region", {name:"점 업무 미리보기"})).toContainText(longName);
     await fullDot.press("Escape");
-    await expect(full.getByRole("region", {name:"DOT 미리보기"})).toHaveCount(0);
+    await expect(full.getByRole("region", {name:"점 업무 미리보기"})).toHaveCount(0);
     await expect(full).toBeVisible();
     await fullDot.press("Enter");
     const pinned = full.getByRole("region", {name:"선택한 업무"});

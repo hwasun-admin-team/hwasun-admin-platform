@@ -219,7 +219,7 @@ export function LibraryShelfAuditCopyDialog({ copy, api, editable, location, clo
     {view && "error" in view && <div className="lb-error" role="alert">
       <p>{view.error}</p><button type="button" onClick={reloadBook}>도서 다시 조회</button>
     </div>}
-    {notice && <p role="status" className="lb-feedback">{notice}</p>}
+    {notice && <p role="status" data-status-toast="" className="lb-feedback">{notice}</p>}
     {editable && <>
       <section className="lb-audit-copy-scan" aria-label="실물 확인">
         <p>현재 서가 위치 <strong>{location.trim() || "지정 필요"}</strong></p>

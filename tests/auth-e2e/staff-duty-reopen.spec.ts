@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
+import { openAdditionalTools, openCalendarTools } from "./staff-workflow-fixture";
 import { call, connect, day, names, seedMap } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
@@ -55,6 +56,7 @@ test("calendar completion can be cancelled and undone; a daily schedule returns 
     await expect(drawer.getByRole("button", { name: "완료 저장", exact: true })).toBeVisible();
     await drawer.getByRole("button", { name: "취소", exact: true }).click();
     await expect(status).toBeFocused();
+    await openCalendarTools(drawer);
     await complete.click();
     await drawer.getByRole("button", { name: "완료 저장", exact: true }).click();
     await expect(drawer.getByRole("button", { name: "업무 상태 · 완료", exact: true })).toBeVisible();
@@ -74,10 +76,12 @@ test("calendar completion can be cancelled and undone; a daily schedule returns 
     await agendaEntry(other, title).click();
     const readonly = details(other, title);
     await expect(readonly.locator('[data-completed="true"]')).toHaveText("완료");
+    await openCalendarTools(readonly);
     await expect(readonly.getByRole("button", { name: /^(업무 상태 · 완료|완료|완료 되돌리기)$/ })).toHaveCount(0);
 
     await page.goto(workView);
     await openCompleted(page, title);
+    await openCalendarTools(drawer);
     await reopen.click();
     await drawer.getByRole("button", { name: "진행 중으로 되돌리기", exact: true }).click();
     await expect(status).toBeVisible();
@@ -119,20 +123,23 @@ test("previously completed duties and individual checklist items reopen from com
     await drawer.getByRole("button", { name: "업무 상태 · 완료", exact: true }).click();
     await drawer.getByRole("button", { name: "진행 중으로 되돌리기", exact: true }).click();
     await expect(drawer.getByRole("button", { name: "업무 상태 · 진행 중", exact: true })).toBeFocused();
-    await expect(drawer.getByRole("button", { name: "업무 보관함", exact: true })).toBeVisible();
+    await openCalendarTools(drawer);
+    await openAdditionalTools(drawer);
+    await expect(drawer.getByRole("button", { name: "보관함·인계", exact: true })).toBeVisible();
     expect(await evidence()).toEqual(original);
     await page.goto(workView);
     const completedParent = await expandCompletionRecord(page, title);
-    await completedParent.getByRole("list", { name: title + " 하위업무", exact: true })
+    await completedParent.getByRole("list", { name: title + " 체크 항목", exact: true })
       .getByRole("button", { name: "업무 상세 보기 · " + child, exact: true }).click();
     const target = details(page, child);
+    await openCalendarTools(target);
     await target.getByRole("button", { name: "완료 되돌리기", exact: true }).click();
     await target.getByRole("button", { name: "진행 중으로 되돌리기", exact: true }).click();
     await expect(target.getByRole("button", { name: "업무 상태 · 진행 중", exact: true })).toBeVisible();
     const saved = await db.query("select completed_at, completed_subtasks from portal_private.staff_duty_tasks where id=$1", [parent.id]);
     expect(saved.rows).toEqual([{ completed_at: null, completed_subtasks: [expect.objectContaining({ index: 1 })] }]);
     await target.getByRole("button", { name: "닫기", exact: true }).click();
-    const checklist = page.getByRole("list", { name: title + " 하위업무", exact: true });
+    const checklist = page.getByRole("list", { name: title + " 체크 항목", exact: true });
     await expect(checklist.getByRole("button", { name: "업무 상세 보기 · " + child, exact: true })).toBeFocused();
     await expect(checklist.getByRole("button", { name: "완료 · " + child, exact: true })).toBeVisible();
     await expect(checklist.getByRole("listitem").filter({ hasText: sibling }).getByText("완료", { exact: true })).toBeVisible();

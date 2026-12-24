@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import type { CalendarQuickCategory, CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 import { dutyStorageKey, type DutyStorageScope } from "./staff-duty-storage";
 
-export type FavoriteDutyShape = "all" | "bar" | "dot";
+// Keep the existing storage field so switching the list does not reset saved categories.
+export type FavoriteDutyShape = "mine" | "shared";
 type PersonalCategorySelection = {
   selected: readonly string[]; includeOther: boolean;
   favoriteShape?: FavoriteDutyShape; includeBoardTemplates?: boolean;
@@ -15,7 +17,7 @@ export function dutyPersonalCategoryStorageKey(scope: DutyStorageScope): string 
   return dutyStorageKey(scope) + ":calendar-personal-categories";
 }
 
-function readIsolated(key: string) {
+function readDutyIds(key: string) {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
     if (Array.isArray(value)) return new Set(value.filter((id): id is string => typeof id === "string"));
@@ -23,10 +25,10 @@ function readIsolated(key: string) {
   return new Set<string>();
 }
 
-/** Isolate only the selected history entry. Titles, schedules and shared duty records stay untouched. */
-export function useDutyHistoryIsolation(scope: DutyStorageScope) {
-  const key = dutyStorageKey(scope) + ":calendar-isolated-history";
-  const load = () => ({ key, ids: readIsolated(key), temporary: false });
+/** Browser preferences store references only, scoped to the signed-in person and institution. */
+export function useDutyIdSet(scope: DutyStorageScope, suffix: string) {
+  const key = dutyStorageKey(scope) + ":" + suffix;
+  const load = () => ({ key, ids: readDutyIds(key), temporary: false });
   const [stored, setStored] = useState(load);
   const current = stored.key === key ? stored : load();
   useEffect(() => {
@@ -36,9 +38,9 @@ export function useDutyHistoryIsolation(scope: DutyStorageScope) {
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, [key]);
-  function update(id: string, isolated: boolean) {
-    const ids = current.temporary ? new Set(current.ids) : readIsolated(key);
-    if (isolated) ids.add(id);
+  function update(id: string, included: boolean) {
+    const ids = current.temporary ? new Set(current.ids) : readDutyIds(key);
+    if (included) ids.add(id);
     else ids.delete(id);
     let temporary = false;
     try { window.localStorage.setItem(key, JSON.stringify([...ids])); }
@@ -47,7 +49,40 @@ export function useDutyHistoryIsolation(scope: DutyStorageScope) {
   }
   return { ids: current.ids, temporary: current.temporary, update };
 }
-export type DutyHistoryIsolation = ReturnType<typeof useDutyHistoryIsolation>;
+
+/** Resolve references against today's authorized sources before filtering or grouping favorites. */
+export function railTrashEntries(groups: readonly CalendarQuickCategory[], ids: ReadonlySet<string>) {
+  if (!ids.size) return [];
+  const available = new Map<string, CalendarQuickTask>();
+  for (const group of groups) for (const task of group.tasks) {
+    if (ids.has(task.id) && (task.personal || task.favoriteSource === "shared" || task.kind === "template" && task.assigned)) {
+      available.set(task.id, task);
+    }
+  }
+  return [...ids].reverse().flatMap(id => available.get(id) ?? []);
+}
+
+export function useDutyRailTrash(scope: DutyStorageScope, rail: "favorites" | "recurring", sources: readonly CalendarQuickCategory[]) {
+  // Keep the old isolation key so earlier hidden tasks are immediately restorable.
+  const stored = useDutyIdSet(scope, rail === "favorites" ? "calendar-isolated-history" : "calendar-isolated-repeats");
+  const entries = useMemo(() => railTrashEntries(sources, stored.ids), [sources, stored.ids]);
+  return { ...stored, entries };
+}
+
+/** A favorite's source is still in the calendar. Keep its existing hidden ID
+ * and suppress just the restore entry so it cannot be suggested again on reload. */
+export function useFavoriteRailTrash(scope: DutyStorageScope, sources: readonly CalendarQuickCategory[]) {
+  const bin = useDutyRailTrash(scope, "favorites", sources);
+  const dismissed = useDutyIdSet(scope, "calendar-dismissed-favorites");
+  const entries = useMemo(() => bin.entries.filter(task => !dismissed.ids.has(task.id)), [bin.entries, dismissed.ids]);
+  const ids = useMemo(() => new Set([...bin.ids, ...dismissed.ids]), [bin.ids, dismissed.ids]);
+  return { ...bin, ids, entries, dismissed, temporary: bin.temporary || dismissed.temporary };
+}
+
+export type DutyRailTrash = ReturnType<typeof useDutyRailTrash> & {
+  dismissed?: ReturnType<typeof useDutyIdSet>;
+  deleteAction?: (task: CalendarQuickTask) => ((opener: HTMLButtonElement) => void) | undefined;
+};
 
 function readSelection(key: string): StoredSelection | null {
   try {
@@ -56,7 +91,7 @@ function readSelection(key: string): StoredSelection | null {
     const value = JSON.parse(text) as Partial<StoredSelection> | null;
     if (value?.version !== 1 || !Array.isArray(value.selected) || typeof value.includeOther !== "boolean") return null;
     return { version: 1, selected: [...new Set(value.selected.filter(categoryId))], includeOther: value.includeOther,
-      favoriteShape: value.favoriteShape === "bar" || value.favoriteShape === "dot" ? value.favoriteShape : "all",
+      favoriteShape: value.favoriteShape === "shared" ? "shared" : "mine",
       includeBoardTemplates: value.includeBoardTemplates === true };
   } catch {
     return null;
@@ -94,7 +129,7 @@ export function useDutyPersonalCategories(storageKey: string, officialCategoryKe
   return {
     selected,
     includeOther: value?.includeOther ?? emptySelection.includeOther,
-    favoriteShape: value?.favoriteShape ?? "all",
+    favoriteShape: value?.favoriteShape ?? "mine",
     includeBoardTemplates: value?.includeBoardTemplates ?? false,
     hasDefault: value !== null,
     save: (next: PersonalCategorySelection) => write({

@@ -1,0 +1,43 @@
+.calendar-copy-check {
+  display:grid; gap:.25rem; min-width:0; margin-top:.6rem; color:#264c46; overflow-wrap:anywhere;
+  font-size:.9rem; line-height:1.5;
+}
+.calendar-copy-check p {margin:0; max-height:4.5em; overflow:auto; padding:0;}
+.calendar-copy-check p + p {font-size:.85rem; color:#405d60;}
+.calendar-copy-check p + p::before {content:"● "; color:#086556;}
+.copy-material-summary {color:#09614e; font-weight:700;}
+.copy-material-summary button {min-height:44px;}
+.shared-duty-workspace details.calendar-copy-outline {
+  margin:12px 0; min-width:0; border-radius:12px; background:#f4faf8; border:1px solid #bdded5;
+  color:#16493d; padding:0 12px; overflow-wrap:anywhere;
+}
+.calendar-copy-outline summary {padding:13px 0; cursor:pointer; font-weight:700;}
+.calendar-copy-outline summary span {float:right; color:#086556; font-size:.87rem;}
+.calendar-copy-outline p {font-size:.87rem; line-height:1.55; margin:0 0 10px;}
+.shared-duty-workspace .calendar-copy-outline fieldset {margin:0 0 10px; padding:10px; border:1px solid #c4dbd5; border-radius:10px; min-width:0; background:white;}
+.calendar-copy-outline legend {font-weight:700; color:#076a56; font-size:.9rem;}
+.calendar-copy-outline fieldset div {padding:8px 0 0 10px; margin-top:10px; border-left:3px solid #bdded5; display:grid; gap:6px;}
+.calendar-copy-outline label {display:grid; gap:4px; font-size:.85rem;}
+.calendar-copy-outline input {min-width:0; width:100%; box-sizing:border-box; background:white; color:#173652;}
+.calendar-copy-outline input:invalid {border-color:#b93619;}
+
+.shared-duty-workspace fieldset.calendar-copy-source {
+  align-items:stretch; max-height:15rem; overflow-y:auto; background:#f5faf8;
+}
+.shared-duty-workspace fieldset.calendar-copy-source button {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  flex:1 1 118px; gap:2px; font-size:.84rem; line-height:1.35; padding:6px 4px;
+}
+.shared-duty-workspace fieldset.calendar-copy-source button span:first-child {font-size:.79rem;}
+.shared-duty-calendar-drawer-body:has(.shared-calendar-drop-summary) {row-gap:7px;}
+.shared-duty-calendar-drawer-body .shared-calendar-drop-summary {gap:7px; padding-block:4px 8px;}
+.shared-duty-calendar-drawer-body .calendar-copy-check {margin-top:0;}
+.shared-duty-calendar-drawer-body .calendar-copy-check + details.calendar-copy-outline {margin-block:2px;}
+.shared-duty-workspace .calendar-copy-source {
+  min-width:0; margin:5px 0; padding:10px; border-radius:12px; border:1px solid #bdded5;
+  display:flex; flex-wrap:wrap; gap:8px;
+}
+.calendar-copy-source legend {font-weight:700; color:#076a56;}
+.calendar-copy-source p {flex:0 0 100%; font-size:.87rem; line-height:1.55; margin:0;}
+.calendar-copy-source button {min-height:44px; padding:6px 10px; overflow-wrap:anywhere; font-size:.86rem;}
+.shared-duty-workspace .calendar-copy-source button[aria-pressed=true] {background:#086556;color:white;border-color:#086556;}

@@ -1,5 +1,7 @@
 # 화순장애인평생교육원 행정서비스 통합망
 
+**공동개발자는 [최신 로컬 화면 열기](docs/collaboration/LOCAL-PREVIEW.md)부터 확인하세요.** 처음 한 번 소스를 갱신한 뒤 `npm run team:update`와 `npm run dev:collab`으로 시작합니다.
+
 **직원 인사 → 직원·업무분장**에 확보한 업무분장표의 드래그 배정·반복 일정·캘린더·직책별 체크리스트를 연결합니다. 기존 보호 직원 명부는 별도 탭으로 유지합니다. 업무분장과 현황은 현재 브라우저의 계정·기관별 계획이며 직원 계정 간 공동 저장과 구분합니다. [업무분장 사용과 저장 범위](docs/staff-duty-planner.md)를 확인하세요.
 
 **구매·물품**의 관·항·목별 재고 현황, 증빙 검수 입고, A4 10행 스피드랙 물품요약표와 제품 부착용 10칸 시트, 모바일 QR 바로가기, 취소·수량 정정의 SQL·화면 흐름·핵심 코드와 기존 행정망 배포 절차는 [스마트 구매·물품 안내](docs/SMART-INVENTORY.md)를 확인하세요.
@@ -94,11 +96,11 @@
 Node.js 22.12 이상(검증 환경: 24.19.0), npm이 필요합니다.
 
 ```sh
-npm ci --cache /tmp/hwasun-npm-cache
-npm run dev -- --port 4173
+npm ci
+npm run dev:collab
 ```
 
-개발 서버 주소: `http://localhost:4173`. 클라우드의 localhost는 원장님 컴퓨터의 localhost와 다릅니다. 외부 접속은 별도 호스팅 또는 환경이 제공하는 포트 공유 기능이 필요합니다.
+공동개발 서버는 기본적으로 `http://127.0.0.1:4173`에서 열립니다. 클라우드의 localhost는 원장님 컴퓨터의 localhost와 다릅니다. 외부 접속은 별도 호스팅 또는 환경이 제공하는 포트 공유 기능이 필요합니다.
 
 ```sh
 npm run typecheck

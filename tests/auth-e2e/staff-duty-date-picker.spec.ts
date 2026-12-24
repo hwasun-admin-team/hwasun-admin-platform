@@ -159,7 +159,7 @@ test.describe("mobile single-date picker", () => {
     for (const point of points.slice(1)) await touches.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
     await touches.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await touches.detach();
-    await expect(range.locator(".duty-date-summary")).toHaveText("1900년 1월 15일 – 1900년 1월 20일");
+    await expect(range.locator(".duty-date-summary")).toHaveText("1900년 1월 15일 – 1900년 1월 20일 (마감일 포함)");
     await range.getByRole("button", { name: "적용" }).tap();
     await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("1900-01-15");
     await expect(due).toHaveValue("1900-01-20");

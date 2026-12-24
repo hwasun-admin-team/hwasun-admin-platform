@@ -9,6 +9,12 @@ export const stageHelpDirections = {
 
 export const stageHelpParticipants = { sender: "요청자", recipient: "자료 담당" } as const;
 
+// A readable instruction also works on older clients. Never infer permissions or status from it.
+export const materialHandoffMessage = "[자료만 제출] 자료를 첨부해 답변을 보내 주세요. 점 업무 완료는 기존 담당자가 처리합니다.";
+export function isMaterialHandoff(row: StageHelpRequest) {
+  return !!row.dotKey && !!row.material && row.note.startsWith(materialHandoffMessage);
+}
+
 export function stageHelpPresentation(row: StageHelpRequest, actorId?: string) {
   const received = row.recipientId === actorId;
   const sent = row.senderId === actorId;
@@ -18,7 +24,7 @@ export function stageHelpPresentation(row: StageHelpRequest, actorId?: string) {
   return {
     directionLabel: stageHelpDirections[direction],
     stateLabel: stageHelpLabel[row.state],
-    actionLabel: canAnswer ? "답변하기" : canConfirm ? "답변 확인" : "요청 열기",
+    actionLabel: canAnswer ? (isMaterialHandoff(row) ? "자료 보내기" : "답변하기") : canConfirm ? "답변 확인" : "요청 열기",
     originLabel: row.dotKey ? "요청한 점 업무 열기" : "업무 단계 열기",
     needsAction: canAnswer || canConfirm,
     receivedNeedsAnswer: canAnswer,
@@ -30,5 +36,5 @@ export function stageHelpNeedsAction(row: StageHelpRequest, actorId: string) {
 }
 
 export function stageHelpActivity(row: StageHelpRequest) {
-  return Math.max(...[row.requestedAt, row.answeredAt, row.resolvedAt, row.lastRecalledAt].map(value => value ? Date.parse(value) : 0));
+  return Math.max(...[row.requestedAt, row.answeredAt, row.resolvedAt, row.lastRecalledAt, row.alertAt].map(value => value ? Date.parse(value) : 0));
 }

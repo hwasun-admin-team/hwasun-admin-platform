@@ -15,6 +15,10 @@ export async function reserveSharedDutyRequest(
     return reserveScopedDutyRequest(scope, "hwasun.shared-duty-reopen.v1.",
       [command.id, command.childIndex, command.expectedRevision, command.expectedCompletedAt]);
   }
+  if (command.op === "setOccurrenceDone") {
+    return reserveScopedDutyRequest(scope, "hwasun.shared-duty-day.v1.",
+      [command.id, command.date, command.done, command.expectedRevision, ...(command.checkIndex === undefined ? [] : [command.checkIndex])]);
+  }
   if (command.op === "create" && (command.metadata || command.calendar?.startTime || command.calendar?.endTime) ||
       command.op === "editDetails" && (command.metadata || command.calendar || command.schedule)) {
     return reserveScopedDutyRequest(scope, "hwasun.shared-duty-settings.v1.",
@@ -35,11 +39,13 @@ export async function reserveSharedDutyRequest(
         command.schedule.startOn, command.schedule.dueOn, command.schedule.recurring, command.schedule.repeat ?? null]
     : [command.op, command.id];
   const structure = command.op === "create" ? command.structure : undefined;
-  const payload = structure ? [...fields, structure.section, structure.workType,
+  const payload: unknown[] = structure ? [...fields, structure.section, structure.workType,
     structure.checklist.map(item => item.childKind ? [item.title, item.workType, item.childKind] : [item.title, item.workType])] : fields;
   if (command.op === "create" && command.calendar?.repeat) {
     payload.push(command.calendar.startOn, command.calendar.repeat);
+    if (command.calendar.repeatRule) payload.push(command.calendar.repeatRule);
   }
+  if (command.op === "setSchedule" && command.schedule.repeatRule) payload.push(command.schedule.repeatRule);
   const assignees = command.op === "create" ? normalizeDutyAssignment(command).coAssigneeIds : undefined;
   return reserveScopedDutyRequest(scope, "hwasun.shared-duty-request.v1.", assignees?.length ? [...payload, { coAssigneeIds: assignees }] : payload);
 }

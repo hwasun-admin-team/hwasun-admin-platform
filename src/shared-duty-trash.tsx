@@ -11,6 +11,16 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : "
 export function SharedDutyTrash({ api, onClose, restored }: {
   api: DutyTrashApi; onClose: () => void; restored: (item: DutyTrashItem) => void;
 }) {
+  const [pending, setPending] = useState(false);
+  return <CalendarDrawerShell title="업무 휴지통" taskDetail blocked={pending} onClose={onClose}>
+    <DutyTrashContents api={api} restored={restored} onPending={setPending}/>
+  </CalendarDrawerShell>;
+}
+
+export function DutyTrashContents({ api, restored, onPending, disabled = false }: {
+  api: DutyTrashApi; restored: (item: DutyTrashItem) => void;
+  onPending: (value: boolean) => void; disabled?: boolean;
+}) {
   const [filter, setFilter] = useState<DutyTrashKind | "all">("all");
   const [version, setVersion] = useState(0);
   const [load, setLoad] = useState<{ api: DutyTrashApi; version: number; items: DutyTrashItem[]; error?: string }>();
@@ -44,8 +54,9 @@ export function SharedDutyTrash({ api, onClose, restored }: {
   }, []);
 
   async function restore(item: DutyTrashItem) {
-    if (working.current) return;
+    if (disabled || working.current) return;
     working.current = true;
+    onPending(true);
     setPending(item.id);
     setReply(undefined);
     try {
@@ -59,12 +70,12 @@ export function SharedDutyTrash({ api, onClose, restored }: {
     } finally {
       working.current = false;
       setPending(null);
+      onPending(false);
     }
   }
 
   const rows = current?.items.filter(item => filter === "all" || item.kind === filter);
-  return <CalendarDrawerShell title="업무 휴지통" taskDetail blocked={pending !== null} onClose={onClose}>
-    <div className="shared-duty-trash" aria-busy={pending !== null || !current}>
+  return <div className="shared-duty-trash" aria-busy={pending !== null || !current}>
       <p className="shared-duty-trash-intro">내가 삭제한 업무만 표시됩니다. 삭제 후 3일 동안 원래 위치로 복원할 수 있습니다.</p>
       <div className="shared-duty-trash-tools">
         <div role="group" aria-label="삭제한 업무 종류">
@@ -80,13 +91,12 @@ export function SharedDutyTrash({ api, onClose, restored }: {
         <ul className="shared-duty-trash-items">{rows.map(item => <li key={item.id}>
           <div className="shared-duty-trash-row">
             <div><span className="shared-duty-trash-kind">{kinds[item.kind]}</span><h3>{item.title}</h3></div>
-            <button type="button" disabled={pending !== null}
+            <button type="button" disabled={disabled || pending !== null}
               aria-label={item.title + " 복원"} onClick={() => void restore(item)}>{pending === item.id ? "복원 중" : "복원"}</button>
           </div>
           {item.context && <p className="shared-duty-trash-context">{item.context}</p>}
           <dl><div><dt>삭제 시각</dt><dd><time dateTime={item.deletedAt}>{time.format(new Date(item.deletedAt))}</time></dd></div>
             <div><dt>자동 삭제</dt><dd><time dateTime={item.expiresAt}>{time.format(new Date(item.expiresAt))}</time></dd></div></dl>
         </li>)}</ul> : <p className="shared-duty-trash-empty">휴지통에 {filter === "all" ? "업무가" : kinds[filter] + "가"} 없습니다.</p>}
-    </div>
-  </CalendarDrawerShell>;
+    </div>;
 }

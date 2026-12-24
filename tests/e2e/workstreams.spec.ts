@@ -1,4 +1,4 @@
-import { goTo } from "../ui-navigation";
+import { goTo, openWorkspacePicker } from "../ui-navigation";
 import { test, expect } from "@playwright/test";
 test("manager guides developer, versions feedback and resolves decisions without shared writes", async ({
   page,
@@ -10,8 +10,10 @@ test("manager guides developer, versions feedback and resolves decisions without
   });
   await page.goto("/");
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
-  if (await page.locator("#workspace-route").isVisible()) {
-    await page.locator("#workspace-route").selectOption("분야별 공동개발");
+  await expect(page.locator("#admin-menu-toggle")).toBeAttached();
+  if (await page.locator("#admin-menu-toggle").isVisible()) {
+    const picker = await openWorkspacePicker(page);
+    await picker.selectOption("분야별 공동개발");
     await page.locator("#workspace-go").focus();
   } else {
     const legacy = page.locator(".admin-legacy-menu");

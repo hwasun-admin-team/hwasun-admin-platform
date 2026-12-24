@@ -1,4 +1,5 @@
 import { staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
+import { materialHint } from "./duty-material-reminder";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import type { WorkflowStep } from "./staff-workflow-model";
 
@@ -12,7 +13,7 @@ export function stageMaterialSources(caseId: string, step: WorkflowStep, files: 
     const dot = step.subtasks?.find(item => item.key === file.dotKey);
     const title = dot?.title ?? (file.dotKey ? "이전 점 업무" : "단계 자료");
     entries.push({ file, source: file.dotKey
-      ? { key: "dot:" + file.dotKey, title, label: "점 업무 · " + title, hint: dot?.evidenceHint }
+      ? { key: "dot:" + file.dotKey, title, label: "점 업무 · " + title, hint: materialHint(dot?.evidenceHint) || undefined }
       : { key: "stage", title, label: "단계 공통 자료" } });
   }
   for (const link of links) {

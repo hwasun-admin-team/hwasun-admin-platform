@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { encodeInventoryOrder, readInventoryOrder } from "../../src/inventory-orders";
 import type { OpsRecord } from "../../src/operations-types";
@@ -6,10 +6,17 @@ import { goTo } from "../ui-navigation";
 import { downloadedBytes } from "../document-support/files";
 import { expectInventorySheets } from "../document-support/inventory-label-sheets";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
+import { mockInventoryDashboardReads } from "./inventory-dashboard-fixture";
 import { mockInventoryReview, openInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
 
+async function mockInventoryWithDashboard(page: Page, writable = true) {
+  const api = await mockInventoryReview(page, writable);
+  await mockInventoryDashboardReads(page);
+  return api;
+}
+
 test("a shortage opens a preselected order and subsequently its existing order detail", async ({ page }) => {
-  const fixture = await mockInventoryReview(page);
+  const fixture = await mockInventoryWithDashboard(page);
   const state = fixture.data.get(projects.first)!;
   state.operations.items[0].data.minimumQuantity = 8;
   state.reorderIntents.push({ itemId: reviewItems[0], revision: 1, at: "2026-11-19T08:12:00Z", actorId: actors.a,
@@ -55,7 +62,7 @@ test("a shortage opens a preselected order and subsequently its existing order d
 });
 
 test("a checklist keeps the saved order when the second row fails and retries the outstanding row", async ({ page }) => {
-  const api = await mockInventoryReview(page);
+  const api = await mockInventoryWithDashboard(page);
   const state = api.data.get(projects.first)!;
   state.operations.items[0].data.name = "[합성] 커피믹스 280개입";
   state.operations.items[1].data.name = "종이컵";
@@ -106,7 +113,7 @@ test("a checklist keeps the saved order when the second row fails and retries th
 
 test("two off-template purchases print as one original requisition after an order amendment", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const api = await mockInventoryReview(page);
+  const api = await mockInventoryWithDashboard(page);
   const state = api.data.get(projects.first)!;
   await openInventoryWorkbench(page);
   await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
@@ -184,7 +191,7 @@ test("two off-template purchases print as one original requisition after an orde
 });
 
 test("a reader can open the existing stockout order but cannot start an order from a shortage", async ({ page }) => {
-  const fixture = await mockInventoryReview(page, false);
+  const fixture = await mockInventoryWithDashboard(page, false);
   const state = fixture.data.get(projects.first)!;
   state.operations.items[0].data.minimumQuantity = 8;
   state.reorderIntents.push({ itemId: reviewItems[2], revision: 2, actorId: actors.a, at: "2026-11-19T08:12:00Z", status: "ordered",
@@ -206,7 +213,7 @@ test("a reader can open the existing stockout order but cannot start an order fr
 
 for (const width of [1109, 390]) test(`the read-only workbench separates stock changes and links supply shortages to labels at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 901 });
-  const api = await mockInventoryReview(page, false);
+  const api = await mockInventoryWithDashboard(page, false);
   const state = api.data.get(projects.first)!;
   state.stockExpiries = [];
   const learnerId = "86000000-0000-4000-8000-000000000001";
@@ -231,12 +238,15 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
     state.transactions.push({ entity: "movement", record: movement, voided });
   }
   await openInventoryWorkbench(page);
-  await expect(page.locator(".foundation-context, .admin-breadcrumb")).toHaveCount(0);
+  await expect(page.locator(".foundation-context, .admin-breadcrumb, .admin-environment-note")).toHaveCount(0);
   await expect(page.locator(".admin-footer").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveAttribute("href", "/privacy.html");
   await expect(page.getByText("로그인한 계정의 회원 권한을 확인합니다.", { exact: true })).toHaveCount(0);
   const changes = page.getByRole("region", { name: "최근 변화", exact: true });
   await expect(changes).not.toContainText("구분별 최근");
-  await expect(page.getByRole("region", { name: "소비기한 임박" })).toContainText("소비기한이 임박한 품목이 없습니다.");
+  const expiry = page.getByRole("region", { name: "소비기한 임박" });
+  await expect(expiry).toContainText(/0\s*건/);
+  await expect(expiry).not.toContainText("소비기한이 임박한 품목이 없습니다.");
+  await expect(page.getByRole("button", { name: "휴지통", exact: true })).toHaveCount(0);
   const incoming = changes.getByRole("region", { name: "입고 요약", exact: true });
   const outgoing = changes.getByRole("region", { name: "출고 요약", exact: true });
   await expect(incoming.locator("time")).toHaveText(["2026-11-19", "2026-11-18"]);
@@ -250,8 +260,8 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await expect(outgoing).not.toContainText(reviewNames[1]);
   await expect(changes).not.toContainText(reviewNames[2]);
   const shortages = page.getByRole("region", { name: "수량 부족" });
-  await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[0]) })).toBeVisible();
-  await expect(shortages.getByRole("button", { name: new RegExp(reviewNames[1]) })).toBeVisible();
+  await expect(shortages.locator(".si-workbench-row").filter({ hasText: reviewNames[0] })).toBeVisible();
+  await expect(shortages.locator(".si-workbench-row").filter({ hasText: reviewNames[1] })).toBeVisible();
   await expect(shortages).not.toContainText(reviewNames[2]);
   await latestReceipt.getByRole("button", { name: /입고 전표 보기/ }).click();
   const detail = page.getByRole("dialog", { name: "입출고 전표 상세", exact: true });
@@ -269,7 +279,7 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await review.locator(".si-product-copies").fill("3");
   await review.press("Escape");
   await page.getByRole("tab", { name: "작업 홈", exact: true }).click();
-  await shortages.getByRole("button", { name: new RegExp(reviewNames[0]) }).click();
+  await shortages.locator(".si-workbench-row").filter({ hasText: reviewNames[0] }).click();
   const stock = page.getByRole("tabpanel", { name: "물품 대장" });
   const item = stock.locator(`tbody.si-stock-row[data-item-id="${reviewItems[0]}"]`);
   await expect(item.locator(".si-stock-detail")).toBeVisible();
@@ -301,7 +311,8 @@ for (const width of [1109, 390]) test(`the read-only workbench separates stock c
   await expect(review.getByLabel(reviewNames[0] + " 부착용 매수")).toHaveValue("1");
   await review.press("Escape");
   await goTo(page, "내 계정");
-  await expect(page.locator(".admin-breadcrumb")).toBeAttached();
+  await expect(page).toHaveURL(/view=account(?:&|$)/);
+  await expect(page.locator(".admin-breadcrumb, .admin-environment-note")).toHaveCount(0);
   await expect(page.locator(".admin-footer")).toBeAttached();
   expect(api.attempts).toHaveLength(0);
   expect(api.unexpected()).toEqual([]);

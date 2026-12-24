@@ -41,9 +41,15 @@ it("binds a password write to the same freshly verified actor and its captured t
 
 it("rejects a short new password before authentication or network access", async () => {
   const f = fixture();
-  await expect(f.repository.change(actorA, { password: "seven77" }, f.context)).rejects.toMatchObject({ kind: "validation", uncertain: false });
+  await expect(f.repository.change(actorA, { password: "short" }, f.context)).rejects.toMatchObject({ kind: "validation", uncertain: false });
   expect(f.getSession).not.toHaveBeenCalled();
   expect(f.fetcher).not.toHaveBeenCalled();
+});
+
+it("allows a six-character replacement without imposing its minimum on the current password", async () => {
+  const f = fixture();
+  await f.repository.change(actorA, { password: "six!6?", currentPassword: "old!" }, f.context);
+  expect(JSON.parse(f.fetcher.mock.calls[0][1]!.body as string)).toEqual({ password: "six!6?", current_password: "old!" });
 });
 
 it("does not send a write for a missing or different account", async () => {
@@ -131,6 +137,7 @@ it.each([
   f.fetcher.mockResolvedValueOnce(response({ code: 400, error_code: code, msg: `untrusted echo ${password}` }, 400));
   const error = await f.repository.change(actorA, { password }, f.context).then(() => { throw new Error("Expected a rejected synthetic request"); }, error => error as AccountPasswordError);
   expect(error).toMatchObject({ code, kind, uncertain: false });
+  if (code === "weak_password") expect(error.message).toContain("6자 이상");
   expect(error.message).not.toContain(password);
   expect(f.fetcher).toHaveBeenCalledTimes(1);
 });

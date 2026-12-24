@@ -7,10 +7,22 @@ const operator = (page: Page, userId: string) => page.locator(`[data-oa-operator
 const candidate = (page: Page, userId: string) => page.locator(`[data-oa-candidate="${userId}"]`);
 const partialAccount = (page: Page, userId: string) => page.locator(`[data-aa-account="${userId}"]`);
 
-async function openPermissions(page: Page) {
-  await page.goto("/?view=settings-access");
+async function showOperators(page: Page) {
+  await page.locator("#aa-tab-operations").click();
+  await expect(page.locator("#aa-tab-operators")).toHaveAttribute("aria-selected", "true");
   await expect(operator(page, ids.operator)).toBeVisible();
   await expect(page.locator("#oa-refresh")).toBeEnabled();
+}
+
+async function showAccounts(page: Page) {
+  await page.locator("#aa-tab-people").click();
+  await expect(page.locator("#aa-panel-people #aa-account-list")).toBeVisible();
+  await expect(page.locator("#aa-refresh")).toBeEnabled();
+}
+
+async function openPermissions(page: Page) {
+  await page.goto("/?view=settings-access");
+  await showOperators(page);
 }
 
 async function applyChange(page: Page, userId: string, action: "appoint" | "demote", reason: string) {
@@ -65,7 +77,15 @@ for (const mobile of [false, true]) {
     await loginAccessActor(page, "operator");
     await openPermissions(page);
     await expect(candidate(page, ids.staff)).toContainText("SYNTHETIC_READ_ONLY_STAFF");
+    await expect(page.locator("#aa-institution-settings")).not.toBeVisible();
+    await page.locator("#aa-tab-institution").click();
+    await expect(page.locator("#aa-panel-institution #aa-institution-settings")).toBeVisible();
+    await expect(page.locator("#aa-panel-institution #aa-refresh")).toBeEnabled();
+    await expect(page.locator("#operator-access-workspace")).not.toBeVisible();
+    await page.locator("#aa-tab-operators").click();
+    await showAccounts(page);
     await expect(partialAccount(page, ids.staff)).toBeVisible();
+    await showOperators(page);
     await expect(page.locator(`[data-oa-demote="${ids.operator}"]`)).toBeDisabled();
     await page.locator("#oa-search").fill("does-not-match");
     await expect(candidate(page, ids.staff)).toHaveCount(0);
@@ -86,7 +106,9 @@ for (const mobile of [false, true]) {
     await page.locator("#oa-apply").click();
     await expect(operator(page, ids.staff)).toBeVisible();
     await expect(candidate(page, ids.staff)).toHaveCount(0);
+    await showAccounts(page);
     await expect(partialAccount(page, ids.staff)).toHaveCount(0);
+    await showOperators(page);
     expect(api.commands).toHaveLength(1);
     expect(api.commands[0]).toMatchObject({ actor: ids.operator, projectId: ids.project, command: {
       type: "appointOperator", userId: ids.staff, expectedAccountRevision: 1,
@@ -100,7 +122,12 @@ for (const mobile of [false, true]) {
     await applyChange(page, ids.staff, "demote", "SYNTHETIC_REVOCATION_REASON");
     await expect(operator(page, ids.staff)).toHaveCount(0);
     await expect(candidate(page, ids.staff)).toBeVisible();
+    await showAccounts(page);
+    const details = partialAccount(page, ids.staff).locator("[data-aa-disclosure]");
+    if (await details.getAttribute("aria-expanded") === "false") await details.click();
+    await expect(details).toHaveAttribute("aria-expanded", "true");
     await expect(partialAccount(page, ids.staff)).toContainText("허용된 업무 없음");
+    await showOperators(page);
     expect(api.commands).toHaveLength(2);
     expect(api.commands[1].command).toEqual({ type: "revokeOperator", userId: ids.staff, expectedRevision: 1, reason: "SYNTHETIC_REVOCATION_REASON" });
     expect(api.legacyMemberships.has(ids.staff)).toBe(false);
@@ -207,7 +234,9 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mockOperatorAccessRoutes(page);
     await loginAccessActor(page, "applicant");
-    await expect(page.locator("#project-select")).toHaveValue(ids.project);
+    await expect(page.locator(".ac-hero .ac-role")).toHaveText("개발 담당자");
+    await expect(page.locator("#project-select")).toHaveCount(0);
+    expect(api.reads).toContainEqual({ kind: "memberships", actor: operatorRouteIds.legacy, projectId: ids.project });
     await expect(page.locator("[data-oa-operator], [data-oa-candidate]")).toHaveCount(0);
     expect(api.legacyRoles.get(operatorRouteIds.legacy)).toBe("developer");
     expect(api.entryResponses.filter(row => row.actorId === operatorRouteIds.legacy).at(-1)?.projects).toEqual([]);
@@ -215,8 +244,9 @@ for (const mobile of [false, true]) {
     await expect(page.locator("#ae-refresh")).toBeEnabled();
     api.appointLegacy();
     await freshAccess(page, "focus");
-    await expect(page.locator(".auth-panel")).toContainText("전체 관리자");
+    await expect(page.locator(".ac-hero .ac-role")).toHaveText("전체 관리자");
     await goTo(page, "사용자·권한");
+    await showOperators(page);
     await expect(operator(page, operatorRouteIds.legacy)).toBeVisible();
     expect(api.entryResponses.filter(row => row.actorId === operatorRouteIds.legacy).at(-1)?.projects[0]).toMatchObject({ mode: "operator", canManage: true });
     expect(api.reads.some(row => row.kind === "memberships" && row.actor === operatorRouteIds.legacy)).toBe(true);
@@ -240,18 +270,21 @@ for (const mobile of [false, true]) {
       await freshAccess(page, refresh);
       await expect(page.locator("#pw-new")).toBeEnabled();
       await goTo(page, "내 계정");
-      await expect(page.locator(".auth-panel")).toContainText("전체 관리자");
-      await expect(page.locator("#project-select")).toHaveValue(ids.project);
+      await expect(page.locator(".ac-hero .ac-role")).toHaveText("전체 관리자");
+      await expect(page.locator("#project-select")).toHaveCount(0);
+      expect(api.entryResponses.filter(row => row.actorId === ids.staff).at(-1)?.projects.map(p => p.id)).toEqual([ids.project]);
       await expect(page.locator(".account-state")).not.toContainText("직원");
       await goTo(page, "구매·물품");
       await page.locator("#si-tab-items").click();
       await expect(page.locator("#operations-inventory .si-table-wrap")).toContainText("SYNTHETIC_LOAN_ITEM");
-      await expect(page.getByRole("button", { name: "물품 정보만 등록", exact: true })).toBeEnabled();
-      await expect(page.getByRole("tab", { name: "배부", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "물품 등록", exact: true })).toBeEnabled();
+      await expect(page.getByRole("tab", { name: "물품 배부", exact: true })).toBeEnabled();
       expect(api.reads).toContainEqual({ kind: "portal_inventory_field_read_v1", actor: ids.staff, projectId: ids.project });
       await openPermissions(page);
       await expect(operator(page, ids.staff)).toBeVisible();
+      await showAccounts(page);
       await expect(partialAccount(page, ids.staff)).toHaveCount(0);
+      if (refresh === "reload") await showOperators(page);
       expect(api.accounts.has(ids.staff)).toBe(false);
       expect(api.entryResponses.filter(row => row.actorId === ids.staff).at(-1)?.projects[0]).toMatchObject({ mode: "operator", canManage: true });
       expect(api.reads.some(row => row.kind === "memberships" && row.actor === ids.staff)).toBe(true);

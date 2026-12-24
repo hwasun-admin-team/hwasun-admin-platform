@@ -4,6 +4,33 @@ import { createStaffWorkflowFilesApi, type StaffWorkflowFile } from "../src/staf
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("renames an editable DOT original only in its current case, with its existing filename as the version check", async () => {
+  const scope = { projectId: crypto.randomUUID(), userId: crypto.randomUUID() };
+  const file: StaffWorkflowFile = {
+    id: crypto.randomUUID(), caseId: crypto.randomUUID(), stepKey: "ready", dotKey: "review", kind: "material",
+    name: "검토.초안.pdf", canRename: true, mime: "application/pdf", size: 3, sha256: "b".repeat(64),
+    uploaderName: "담당자", uploadedAt: "2026-12-15T01:00:00Z",
+  };
+  const rpc = vi.fn().mockResolvedValueOnce({ error: { code: "40001" } }).mockResolvedValueOnce({ data: true });
+  let active = true;
+  const api = createStaffWorkflowFilesApi({rpc} as unknown as SupabaseClient, scope, () => active);
+  for (const name of [".pdf", "검토.txt", "자료/검토.pdf", "x".repeat(197) + ".pdf"]) {
+    await expect(api.renameDotFile(file, name)).rejects.toMatchObject({code: "invalid"});
+  }
+  await expect(api.renameDotFile({...file, canRename: false}, "새 이름.pdf")).rejects.toMatchObject({code: "invalid"});
+  await expect(api.renameDotFile({...file, originalFileId: crypto.randomUUID()}, "새 이름.pdf")).rejects.toMatchObject({code: "invalid"});
+  expect(rpc).not.toHaveBeenCalled();
+  await expect(api.renameDotFile(file, "검토 완료.pdf")).rejects.toThrow("이미 파일명이 변경되었습니다");
+  await api.renameDotFile(file, "검토 완료.pdf");
+  expect(rpc).toHaveBeenLastCalledWith("portal_staff_workflow_dot_file_rename_v1", {
+    p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_case_id: file.caseId,
+    p_step_key: "ready", p_dot_key: "review", p_file_id: file.id, p_expected_name: file.name, p_name: "검토 완료.pdf",
+  });
+  active = false;
+  await expect(api.renameDotFile(file, "다른 이름.pdf")).rejects.toMatchObject({code: "access"});
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
 it("retries the same target and original set across a lost append response, and verifies the returned duty", async () => {
   const scope = { projectId: crypto.randomUUID(), userId: crypto.randomUUID() };
   const dutyId = crypto.randomUUID(), sourceCaseId = crypto.randomUUID();

@@ -57,7 +57,7 @@ export function ProductLabelOption({ w, id, local }: {
         if (local) local.onChange(event.target.checked);
         else { w.ui.includeProductLabels = event.target.checked; w.notify(); }
       }} />
-    제품 부착용 라벨도 인쇄
+    부착용 별지 추가
   </label>;
 }
 
@@ -233,10 +233,10 @@ export function QuickInventoryPanel({ workspace: w }: { workspace: SmartInventor
             <span>수량</span><span className="si-quick-quantity-value">{quantity} {unit}</span>
             {line.quantityInvalid && <span aria-hidden="true">!</span>}
           </button>
-          <button type="button" className="si-quick-details-toggle" aria-expanded={!!line.expanded}
+          <button type="button" className="si-quick-details-toggle" data-disclosure="" aria-expanded={!!line.expanded}
             aria-controls={nameId + "-details"} aria-label={`${index + 1}행 세부정보`}
             onClick={event => toggleDetails(line, event.currentTarget)}>
-            {line.expanded ? "접기" : "상세"}
+            상세
           </button>
           <button type="button" disabled={locked} aria-label={String(index + 1) + "행 간단추가 삭제"} onClick={() => {
             w.cancelQuickVoiceForRow(line.key);

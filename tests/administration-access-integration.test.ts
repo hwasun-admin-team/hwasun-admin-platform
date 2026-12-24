@@ -7,7 +7,7 @@ import {
 } from "../src/supabase-repository";
 import { findScreen } from "../src/administration-catalog";
 import {
-  administrationMobileNavigation,
+  administrationNavigation,
   administrationTabs,
   administrationVisible,
   type AdministrationContext,
@@ -228,7 +228,7 @@ describe("verified role boundaries in route presentation", () => {
   );
 
   it("does not reintroduce restricted business screens through development mobile navigation", () => {
-    const html = administrationMobileNavigation(
+    const html = administrationNavigation(
       "외부강사 대시보드",
       instructor,
       workspacePages,

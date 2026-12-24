@@ -1,0 +1,27 @@
+.smart-inventory .si-audit-mode, .smart-inventory .si-place-choices { display: flex; flex-wrap: wrap; gap: .375rem; }
+.smart-inventory .si-audit-mode { margin-block: 1rem; }
+.smart-inventory .si-audit-mode button { flex: 1; min-height: 44px; }
+.smart-inventory :is(.si-audit-mode, .si-place-choices) button[aria-pressed="true"] { background: var(--si-green); color: white; border-color: var(--si-green); }
+.smart-inventory .si-placement { border: 1px solid var(--si-line); border-radius: .75rem; padding: clamp(.75rem, 2vw, 1.25rem); }
+.smart-inventory .si-placement p { margin: .25rem 0; font-size: .9rem; }
+.smart-inventory .si-place-picker, .smart-inventory .si-place-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 17rem), 1fr)); gap: .875rem; margin-block: .75rem; }
+.smart-inventory .si-place-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: start; gap: .4rem; padding: .625rem; border-radius: .5rem; background: var(--si-pale); }
+.smart-inventory .si-place-field > :is(input,div) { grid-column: 1/-1; }
+.smart-inventory .si-placement .si-place-field > label { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; min-height:44px; gap:.5rem; font-size:.9rem; font-weight:650; }
+.smart-inventory .si-placement .si-place-field > label:first-child { font-size:1rem; }
+.smart-inventory .si-placement .si-place-field:has(input:checked) { box-shadow:inset 0 0 0 1px #68a496; }
+.smart-inventory .si-placement:has(.si-place-current) > .si-audit-scan { display:none; }
+.smart-inventory .si-placement > .si-actions { position:sticky; z-index:2; bottom:.25rem; padding-block:.5rem; background:white; }
+.smart-inventory .si-placement > .si-actions .si-primary { flex:auto; }
+@media (max-width:650px) {
+  .admin-content:has(> .admin-mobile-nav) .smart-inventory .si-placement > .si-actions {
+    bottom:max(66px, calc(58px + env(safe-area-inset-bottom)));
+  }
+  .smart-inventory .si-placement :is(input, button) { scroll-margin-bottom:9.5rem; }
+}
+.smart-inventory .si-place-field input[type=checkbox] { width:1.15rem; height:1.15rem; min-height:0; }
+.smart-inventory .si-place-choices button { min-height:44px; padding-inline:.6rem; font-size:.875rem; }
+.smart-inventory .si-place-current { display:grid; gap:.25rem; overflow-wrap:anywhere; border-inline-start:3px solid var(--si-green); padding-inline-start:.625rem; }
+.smart-inventory .si-place-current span { color:var(--si-muted); font-size:.9rem; }
+.smart-inventory .si-place-picker :is(label,select,input) { width:100%; min-width:0; }
+.smart-inventory .si-placement [role=status]:not(:empty) { margin-top:.75rem; color:var(--si-green); }

@@ -1,0 +1,44 @@
+.work-map .work-map-filter-summary,
+.workflow-archive .workflow-archive-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  color: var(--workflow-muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.work-map .work-map-filter-summary > span:first-child,
+.workflow-archive .workflow-archive-quick > span {
+  font-weight: 650;
+  color: var(--workflow-ink);
+}
+.work-map .work-map-filter-summary .work-map-active-group {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+.work-map .work-map-filter-summary button,
+.workflow-archive .workflow-archive-quick .workflow-due-sort { margin-inline-start: auto; }
+.workflow-archive .workflow-archive-quick button { padding-inline: 10px; }
+.workflow-archive .workflow-archive-quick button[aria-pressed="true"] {
+  background: var(--workflow-green);
+  border-color: var(--workflow-green);
+  color: #fff;
+}
+.workflow-archive .workflow-archive-quick button[aria-pressed="true"]::before { content: "✓ " / ""; }
+.workflow-archive .workflow-case-meta [data-deadline="overdue"] { color: #9b391c; font-weight: 700; }
+.workflow-archive .workflow-case-meta [data-deadline="today"] { color: var(--workflow-green); font-weight: 700; }
+@container staff-workflow (max-width: 34rem) {
+  .workflow-archive .workflow-archive-quick {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workflow-archive .workflow-archive-quick > span { grid-column: 1 / -1; }
+  .workflow-archive .workflow-archive-quick button { padding-inline: 4px; }
+  .workflow-archive .workflow-archive-quick .workflow-due-sort { margin-inline-start: 0; }
+}
+@container staff-workflow (max-width: 23rem) {
+  .workflow-archive .workflow-archive-query { grid-template-columns: minmax(0, 1fr); }
+  .workflow-archive .workflow-archive-query-actions { flex-wrap: wrap; }
+}

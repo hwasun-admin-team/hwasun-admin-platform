@@ -1,0 +1,203 @@
+.shared-calendar-left-rail .shared-calendar-overdue-list {
+  min-width: 0;
+  padding: 0;
+  border-top: 3px solid var(--stripe);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.shared-calendar-left-rail .shared-calendar-overdue-list > summary {
+  --disclosure-room: 20px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-inline-start: 8px;
+  background: var(--surface);
+  border-radius: 6px;
+  font: 400 .94rem/1.3 "Inventory Jua", "Entry Sans", sans-serif;
+}
+.shared-calendar-overdue-list[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; }
+.shared-calendar-overdue-list > summary > span {
+  padding: 1px 5px;
+  border-radius: 12px;
+  color: var(--lane);
+  background: var(--soft);
+  font: 700 .75rem/1.4 "Entry Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-overdue-items {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: clamp(16rem, 42vh, 28rem);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  overflow: auto;
+  scroll-padding-block: 8px;
+}
+.calendar-overdue-items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  border-top: 1px solid var(--shared-duty-line, #d4e0e8);
+}
+.calendar-overdue-items > li[data-expanded] {
+  grid-template-columns: minmax(0, 1fr);
+  box-shadow: inset 3px 0 var(--stripe);
+  background: var(--surface);
+}
+.shared-duty-calendar .shared-calendar-overdue-list button {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 3px;
+  font-size: .82rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.shared-duty-calendar .shared-calendar-overdue-list :is(button,summary):focus-visible {
+  outline: 2px solid var(--shared-duty-accent, #245b88);
+  outline-offset: -2px;
+}
+.shared-duty-calendar .shared-calendar-overdue-list .calendar-overdue-row {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr);
+  gap: 3px 5px;
+  padding: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--shared-duty-muted, #526477);
+  text-align: start;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-overdue-row > .shared-calendar-quick-shape {
+  justify-self: center;
+  margin-block-start: .5rem;
+}
+.calendar-overdue-row strong {
+  color: var(--shared-duty-ink, #203447);
+  font-size: .875rem;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.calendar-overdue-row[aria-expanded="false"] strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.shared-duty-calendar .shared-calendar-overdue-list .calendar-overdue-row:hover { background: var(--soft); }
+.shared-duty-calendar .shared-calendar-overdue-list .calendar-overdue-row[aria-expanded="false"] {
+  padding-inline: 6px 2px;
+  gap: 3px 4px;
+}
+.shared-duty-calendar .shared-calendar-overdue-list li > .calendar-overdue-dismiss {
+  width: auto;
+  min-width: 38px;
+  margin-inline-end: 4px;
+  padding: 4px;
+  border: 1px solid var(--shared-duty-line, #d4e0e8);
+  border-radius: 8px;
+  color: var(--shared-duty-muted, #526477);
+  background: #fff;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.shared-duty-calendar .shared-calendar-overdue-list .calendar-overdue-dismiss:hover:not(:disabled) {
+  color: var(--lane);
+  border-color: var(--stripe);
+  background: var(--surface);
+}
+.calendar-overdue-meta {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  align-items: center;
+}
+@media (forced-colors: active) {
+  .calendar-overdue-row .shared-calendar-quick-shape { outline: 1px solid ButtonText; }
+}
+.calendar-overdue-meta time { white-space: nowrap; }
+.calendar-overdue-meta .duty-late-badge { padding-inline: 4px; }
+.calendar-overdue-actions, .calendar-overdue-undo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 6px;
+}
+.calendar-overdue-actions { border-top: 1px solid var(--edge); }
+.calendar-overdue-actions p, .calendar-overdue-undo strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.calendar-overdue-undo {
+  background: var(--shared-duty-pale, #eff4f9);
+  border-radius: 6px;
+}
+.calendar-overdue-excluded {
+  border-top: 1px solid var(--shared-duty-line, #d4e0e8);
+  padding-inline: 8px;
+  font-size: .875rem;
+}
+.shared-calendar-overdue-list .calendar-overdue-excluded summary {
+  color: var(--shared-duty-muted, #526477);
+  padding-block: 12px;
+}
+.calendar-overdue-excluded ul {
+  max-height: min(18rem, 36dvh);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.calendar-overdue-excluded li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--shared-duty-line, #d4e0e8);
+  padding-block: 6px;
+}
+.calendar-overdue-excluded time {
+  display: block;
+  color: var(--shared-duty-muted, #526477);
+  font-size: .8rem;
+}
+.shared-calendar-overdue-list :is(.calendar-overdue-actions, .calendar-overdue-undo) p { margin: 0; }
+.shared-duty-calendar .calendar-overdue-actions button:first-of-type {
+  border-color: var(--shared-duty-accent, #245b88);
+  background: var(--shared-duty-accent, #245b88);
+  color: white;
+  font-weight: 700;
+}
+.shared-duty-calendar .calendar-overdue-actions button:first-of-type:not(:disabled):hover { background: #183f61; }
+@container shared-duties (max-width: 720px) {
+  .shared-duty-calendar .shared-calendar-overdue-list button { min-height: 44px; }
+  .calendar-overdue-items > li { column-gap: 6px; }
+  .shared-duty-calendar .shared-calendar-overdue-list li > .calendar-overdue-dismiss {
+    min-width: 44px;
+    margin-inline-end: 8px;
+    font-size: .875rem;
+  }
+  .shared-duty-calendar .shared-calendar-overdue-list .calendar-overdue-row {
+    grid-template-columns: 11px minmax(0, 1fr) minmax(0, 42%);
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 48px;
+    padding: 9px 12px;
+    font-size: .875rem;
+  }
+  .calendar-overdue-row > .shared-calendar-quick-shape { margin-block-start: 0; }
+  .calendar-overdue-row[aria-expanded="false"] .calendar-overdue-meta { grid-column: 3; }
+  .calendar-overdue-row[aria-expanded="true"] :is(strong, .calendar-overdue-meta) { grid-column: 2 / -1; }
+  .calendar-overdue-actions { grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); }
+  .calendar-overdue-actions p { grid-column: 1 / -1; }
+}

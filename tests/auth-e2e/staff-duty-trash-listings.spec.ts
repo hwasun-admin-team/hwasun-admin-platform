@@ -108,7 +108,7 @@ test("confirmed collaboration deletion removes one shared duty from listings and
     await pin(rail, templateKey);
 
     const archive = page.locator(".workflow-archive");
-    const openArchive = () => page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+    const openArchive = () => page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
     await openArchive();
     await expect(archive.locator(`[data-archive-case="${target}"]`)).toBeVisible();
     await expect(archive.locator(`[data-archive-case="${survivor}"]`)).toBeVisible();
@@ -124,7 +124,8 @@ test("confirmed collaboration deletion removes one shared duty from listings and
     await expect(agenda).toContainText("진행 2건 · 완료 0건");
     await calendarDuty(target).click();
     const drawer = page.getByRole("dialog", { name: sharedTitle, exact: true });
-    await drawer.getByRole("button", { name: "삭제", exact: true }).click();
+    await drawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
+    await expect(drawer.locator(".duty-delete-scope")).toContainText(sharedTitle);
     await expect(drawer.getByRole("alert")).toHaveText("이 업무에 협조 이력이 있습니다. 협조 연결을 해제하고 업무를 삭제하시겠습니까?");
     expect(commands).toEqual([]);
     expect(await peerInbox()).toEqual(originalHelp);

@@ -86,8 +86,8 @@ export function ReceiptReviewPrintButton(props: Props) {
 
   return <>
     <div className="receipt-review-controls">
-      <button type="button" disabled={blocked} aria-expanded={preview && !blocked} aria-controls={viewport}
-        onClick={() => setPreview(open => !open)}>{preview ? "미리보기 접기" : "검수표 미리보기"}</button>
+      <button type="button" disabled={blocked} data-disclosure="" aria-expanded={preview && !blocked} aria-controls={viewport}
+        aria-label={preview ? "미리보기 접기" : undefined} onClick={() => setPreview(open => !open)}>검수표 미리보기</button>
       <button type="button" disabled={blocked} onClick={() => {
         if (blocked) return;
         const at = Date.now(), next = nextEdition(edition, receiptReviewSheet(props), at);

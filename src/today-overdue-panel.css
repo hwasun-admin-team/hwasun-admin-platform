@@ -1,0 +1,58 @@
+.today-timeline .to-list .tt-late-list > li, .today-timeline .to-group li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center;
+}
+.tt-late-marker {
+  display: inline-block; width: 9px; height: 9px; margin-inline-end: 5px;
+  border-radius: 50%; box-shadow: inset 0 0 0 1px #20344740; vertical-align: 1px;
+}
+.tt-late-marker[data-shape="bar"] { height: 6px; width: 13px; border-radius: 2px; vertical-align: 2px; }
+.today-timeline .to-list .to-minus {
+  padding: 0; width: 44px; color: var(--lane); border-color: var(--edge); font-size: 14px;
+}
+.today-timeline .to-list .to-minus:hover { background: var(--soft); }
+.today-timeline .to-trash {
+  --drawer-accent: var(--today-green);
+  --drawer-line: #cbdfd7;
+  --drawer-muted: #45655b;
+  --drawer-ink: #183e38;
+  display: grid; gap: 12px; max-width: 760px; margin-inline: auto;
+}
+.to-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.today-timeline .to-tabs button { padding-inline: 4px; }
+.today-timeline .to-trash button[aria-pressed="true"] {
+  color: white; background: var(--today-green); border-color: #075947; box-shadow: 0 2px #044337;
+}
+.to-trash h3 { margin: 0; font: 400 18px/1.4 "Today Jua", sans-serif; }
+.to-trash .to-hint, .to-trash .shared-duty-trash-intro { color: var(--drawer-muted); font-size: 13px; }
+.today-timeline .to-trash :is(.today-warning,.today-success) { padding: 10px; }
+.today-timeline .to-trash :is(.to-group,.to-empty,.shared-duty-trash-empty,.shared-duty-trash-items li) {
+  background: white; border: 1px solid var(--drawer-line); border-radius: 13px; padding: 12px;
+}
+.to-trash .to-group h3 span { margin-left: 4px; color: var(--today-green); font: 700 14px/1.5 "Pretendard", sans-serif; }
+.to-trash .to-group ol { list-style: none; }
+.today-timeline .to-group li { padding-block: 9px; }
+.today-timeline .to-group li + li { border-top: 1px solid #e1eee9; }
+.today-timeline .to-group li:last-child { padding-bottom: 0; }
+.to-group small { display: block; margin-top: 3px; color: var(--drawer-muted); font-size: 13px; }
+.to-trash .shared-duty-trash { padding-block-start: 0; gap: 12px; }
+.to-trash .shared-duty-trash-items h3 { font: 700 14px/1.5 "Pretendard", "Malgun Gothic", sans-serif; }
+.today-timeline .to-trash .shared-duty-trash-tools button { padding-inline: 8px; }
+.today-timeline .to-trash :is(.shared-duty-trash-row,.to-group) button { min-width: 58px; }
+.today-timeline .to-trash :is(.to-empty,.shared-duty-trash-empty) { color: var(--drawer-muted); text-align: center; }
+.today-timeline .to-exclude {
+  position: fixed; margin: auto; inset: 0; width: min(390px, 100vw - 24px); max-height: 90dvh;
+  padding: 18px; border: 1px solid var(--edge); border-radius: 18px; background: white; color: #163c34;
+  box-shadow: 0 10px 40px #0f352d33; font: inherit; text-align: left; overflow: auto;
+}
+.to-exclude::backdrop { background: rgb(15 42 52 / 41%); }
+.today-timeline .to-exclude h3 { font: 400 21px/1.4 "Today Jua", sans-serif; margin: 0; }
+.today-timeline .to-exclude p { margin-top: 6px; line-height: 1.55; }
+.to-exclude .to-details { display: grid; gap: 4px; background: var(--surface); padding: 12px; margin: 12px 0; border-radius: 10px; }
+.to-details strong { font-size: 16px; }
+.to-details b { color: var(--lane); }
+.to-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.to-actions span { font-size: 20px; }
+.today-timeline .to-actions button:last-child { color: white; background: #086853; border-color: #045542; }
+@container (max-width: 390px) {
+  .today-timeline .to-list .tt-late-list a { align-items: start; flex-direction: column; gap: 2px; }
+}

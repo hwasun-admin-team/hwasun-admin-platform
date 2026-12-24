@@ -1,10 +1,12 @@
 import { useState } from "react";
-import type { InventoryLineEvidence, ReceiptCellSources } from "./inventory-receipt";
+import { WorkflowActionIcon } from "./workflow-action-button";
+import { receiptQuantity, receiptStockLines, type InventoryLineEvidence, type ReceiptCellSources } from "./inventory-receipt";
 import "./inventory-intake-flow.css";
 import { hasReceiptPacking, printedPackChoice } from "./receipt-review-unit";
 import { inventorySheetColumns } from "./inventory-sheet-columns";
 
-export type IntakeStage = "upload" | "review" | "confirm";
+const intakeStages = ["upload", "review", "confirm"] as const;
+export type IntakeStage = typeof intakeStages[number];
 export const intakeStageTitles: Record<IntakeStage, string> = {
   upload: "증빙 준비",
   review: "품목 검수",
@@ -15,12 +17,15 @@ export function IntakeSteps({ stage, blockStage, onSelect }: {
   stage: IntakeStage; blockStage: (stage: IntakeStage) => string; onSelect: (stage: IntakeStage) => void;
 }) {
   return <ol className="si-intake-stages" aria-label="물품 등록 흐름">
-    {(["upload", "review", "confirm"] as const).map((name, index) => {
+    {intakeStages.map((name, index) => {
       const id = "si-intake-step-" + name, reason = blockStage(name);
+      const previous = !reason && index < intakeStages.indexOf(stage);
       return <li key={name}>
         <button id={id} type="button" aria-label={`${index + 1}단계 ${intakeStageTitles[name]}`} aria-current={name === stage ? "step" : undefined}
           aria-disabled={!!reason || undefined} aria-describedby={reason ? id + "-help" : undefined} onClick={() => onSelect(name)}>
-          <span aria-hidden="true" className="si-intake-stage-number">{index + 1}</span>
+          <span aria-hidden="true" className="si-intake-stage-number" data-previous={previous}>
+            {previous ? <WorkflowActionIcon icon="check" /> : index + 1}
+          </span>
           <strong>{intakeStageTitles[name]}</strong>
         </button>
         {reason && <span id={id + "-help"} hidden>{reason}</span>}
@@ -64,19 +69,21 @@ export function unprintedUnitRows(lines: readonly SummaryLine[]) {
 }
 
 function receiptLineAmount(line: Pick<SummaryLine, "quantity" | "unitPrice">) {
-  if (!line.quantity.trim() || !line.unitPrice.trim()) return null;
-  const quantity = Number(line.quantity), price = Number(line.unitPrice), amount = quantity * price;
-  return Number.isSafeInteger(quantity) && quantity > 0 && Number.isSafeInteger(price) && price >= 0 && Number.isSafeInteger(amount) ? amount : null;
+  if (!line.unitPrice.trim()) return null;
+  const quantity = Number(receiptQuantity(line.quantity)), price = Number(line.unitPrice), amount = quantity * price;
+  return Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 1_000_000 &&
+    Number.isSafeInteger(price) && price >= 0 && price <= 10_000_000_000 && Number.isSafeInteger(amount) ? amount : null;
 }
 
-export function receiptReviewTotal(lines: readonly Pick<SummaryLine, "quantity" | "unitPrice">[]) {
+export function receiptReviewTotal(lines: readonly Pick<SummaryLine, "name" | "quantity" | "unitPrice">[]) {
   let total = 0, unpriced = 0;
-  for (const line of lines) {
+  const items = receiptStockLines(lines);
+  for (const line of items) {
     const amount = receiptLineAmount(line);
     if (amount === null || !Number.isSafeInteger(total + amount)) unpriced++;
     else total += amount;
   }
-  return { total, unpriced };
+  return { total, unpriced, count: items.length };
 }
 
 export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview, locked, onComplete, onUnits }: {
@@ -103,8 +110,8 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
     <div className="si-row-heading"><h3>입고할 물품 {lines.length}행</h3><button type="button" onClick={onReview}>검수표 수정</button></div>
     <p>{date || "입고일 미입력"} · {vendor || "거래처 미입력"}</p>
     {gaps.size > 0 && <fieldset className="si-stock-completion" disabled={locked}>
-      <legend>실수령 정보 입력</legend>
-      <p>실제로 받은 수량과 단위를 확인하고 선택하세요. 단가는 비워도 됩니다.</p>
+      <legend>실수령 정보 수정(선택)</legend>
+      <p>빈 수량은 1, 빈 단위는 ‘개’로 입고합니다. 실제로 받은 수량이나 단위가 다르면 수정하세요.</p>
       {onUnits && missing.length > 1 && <section className="si-actual-units" id="si-actual-unit-all" aria-label="같은 실수령 단위 확인">
         <strong>단위가 없는 {missing.length}행을 모두 같은 단위로 받으셨나요?</strong>
         <p>{missing.map(l => l.name).join(" · ")}</p>
@@ -129,11 +136,11 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
           </strong>
           {gap.quantity && <label className="si-field"><span>실수령 수량{line.unit && ` (${line.unit})`}</span>
             <input id={actualReceiptFieldId(line.key, "quantity")} type="number" inputMode="numeric"
-              min={1} max={1000000} step={1} required aria-label={row + " 실수령 수량"}
+              min={1} max={1000000} step={1} placeholder="1" aria-label={row + " 실수령 수량"}
               value={line.quantity} onChange={event => onComplete(line.key, "quantity", event.target.value)} />
           </label>}
           {gap.unit && !line.itemId && <label className="si-field"><span>단위</span>
-            <input id={actualReceiptFieldId(line.key, "unit")} aria-describedby={unitNote} required maxLength={30} aria-label={row + " 실수령 단위"}
+            <input id={actualReceiptFieldId(line.key, "unit")} aria-describedby={unitNote} placeholder="개" maxLength={30} aria-label={row + " 실수령 단위"}
               value={line.unit} onChange={event => onComplete(line.key, "unit", event.target.value)} />
           </label>}
           {gap.quantity && <div className="si-actual-picks" role="group" aria-label={row + " 실제 수량 선택"}>
@@ -160,10 +167,13 @@ export function ReceiptPostingSummary({ lines, date, vendor, serialFor, onReview
           <th scope="row">{line.name || "물품명 미입력"}
             {line.evidence?.source.printedNumber && <small>원문 연번 {line.evidence.source.printedNumber}</small>}
             {line.expiresOn && <small>소비기한 {line.expiresOn}</small>}</th><td>{compactLabel(2)}{line.spec || "미기재"}</td>
-          <td>{compactLabel(3)}{line.quantity || "미입력"} {line.unit || "단위 미입력"}{line.unitSuggested && <small>기본 단위 · 검수표에서 수정 가능</small>}</td><td>{compactLabel(4)}{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
+          <td>{compactLabel(3)}{receiptQuantity(line.quantity)} {line.unit.trim() || "개"}{line.unitSuggested && <small>기본 단위 · 검수표에서 수정 가능</small>}</td><td>{compactLabel(4)}{line.unitPrice.trim() && Number.isSafeInteger(price) && price >= 0 ? won(price) : "미기재"}</td>
           <td>{compactLabel(5)}{amount === null ? "미확인" : won(amount)}</td></tr>;
       })}</tbody>
     </table></div>
-    <p><strong>{unpriced === lines.length ? "입고 금액 미확인" : `확인된 입고 금액 ${won(total)}`}</strong>{unpriced > 0 && <small>금액 미확인 {unpriced}행 제외</small>}</p>
+    <p className="si-posting-total">
+      <strong>{unpriced === lines.length ? "입고 금액 미확인" : <>확인된 입고 금액 <span>{won(total)}</span></>}</strong>
+      <span>배송비 제외{unpriced > 0 && ` · 금액 미확인 ${unpriced}행 제외`}</span>
+    </p>
   </section>;
 }

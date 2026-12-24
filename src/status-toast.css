@@ -1,0 +1,66 @@
+/* The same layer serves the existing shell, React workspaces and quick actions. */
+.portal-status-toast:empty, .portal-status-toast[data-status-expired] { display: none !important; }
+
+:is(#notice, .portal-status-toast).portal-status-toast[popover]:not(:empty) {
+  position: fixed;
+  inset: auto 0 calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 1600;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  width: fit-content;
+  max-width: min(36rem, 100% - 2rem);
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: .875rem 1.125rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: #183d37;
+  color: #fff;
+  box-shadow: 0 6px 24px #122e2940;
+  font: 500 .9375rem/1.5 system-ui, "Noto Sans KR", sans-serif;
+  text-align: start;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-wrap: pretty;
+  pointer-events: none;
+}
+
+.portal-status-toast::before {
+  content: "";
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  background: #9de9ce;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 10a6 6 0 0 1 12 0v2.5l2.2 3.5a.7.7 0 0 1-.6 1H4.4a.7.7 0 0 1-.6-1L6 12.5ZM10 20a2.6 2.6 0 0 0 4 0'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+@media (max-width: 650px) {
+  body:has(.admin-mobile-nav) :is(#notice, .portal-status-toast).portal-status-toast[popover]:not(:empty) {
+    bottom: calc(var(--admin-mobile-nav-height, calc(76px + env(safe-area-inset-bottom, 0px))) + 8px);
+  }
+}
+
+/* Leave room for the interactive cooperation cards and their close controls. */
+body:has(.stage-help-popups) :is(#notice, .portal-status-toast).portal-status-toast[popover]:not(:empty) {
+  inset-block: calc(1rem + env(safe-area-inset-top, 0px)) auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portal-status-toast:not(:empty):not([data-status-expired]) {
+    animation-name: portal-status-fade;
+    animation-fill-mode: both;
+  }
+  @keyframes portal-status-fade {
+    0%, 100% { opacity: 0; }
+    5%, 93% { opacity: 1; }
+  }
+}
+
+@media print {
+  .portal-status-toast { display: none !important; }
+}

@@ -185,7 +185,7 @@ export function inspectReceipt(lines: readonly InspectionLine[],
 }
 
 // A single missing name takes precedence over populated cells. This only
-// changes where an already open comparison starts, never which values pass.
+// selects the first comparison without accepting any value.
 export function firstBlankTitle(report: ReturnType<typeof inspectReceipt>, names: readonly string[]) {
   if (report.needTable || report.notices.length || report.headingCount || report.targets.length > receiptProbeLimit ||
       report.targets.some(t => t.held || t.ambiguous || t.badGlyph || t.heading || t.fixed || t.tableReading || t.pdfReads) ||

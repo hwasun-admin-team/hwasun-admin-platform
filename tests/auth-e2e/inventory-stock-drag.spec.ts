@@ -27,7 +27,7 @@ test("the move handle supports keyboard choice and dragging selected items to a 
   await expect(stock.locator(".si-stock-drag-preview")).toHaveAttribute("data-count", "2종");
   await expect(target).toHaveAttribute("open", "");
   await page.mouse.up();
-  await expect(stock.getByText("이동 완료 · 2종 · 행정")).toBeVisible();
+  await expect(stock.locator(".portal-status-toast").filter({ hasText: "이동 완료 · 2종 · 행정" })).toBeVisible();
   expect(fixture.attempts).toHaveLength(1);
 });
 
@@ -63,7 +63,7 @@ test.describe("touch inventory moves", () => {
     expect(fixture.attempts).toHaveLength(0);
     await beginDrag();
     await touch("touchEnd");
-    await expect(stock.getByText("이동 완료 · 1종 · 합성 새 선반")).toBeVisible();
+    await expect(stock.locator(".portal-status-toast").filter({ hasText: "이동 완료 · 1종 · 합성 새 선반" })).toBeVisible();
     await expect(target.locator(".si-stock-item > summary")).toContainText(reviewNames[0]);
     expect(fixture.attempts).toHaveLength(1);
   });

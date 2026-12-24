@@ -69,12 +69,21 @@ export function CompletedDutyRecord({record, entry, section, blocked, loading, l
   const completedChildren = new Map(task.completedSubtasks?.map(item => [item.index,item]));
   return <li className="shared-duty-task"><details className="shared-duty-audit shared-duty-record" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary aria-label={`완료 기록 · ${title}`} aria-description={`${dutyAssigneeLabel(task)} · ${seoulToday(new Date(completedAt))} 완료`}>
-      <span className="shared-duty-record-heading"><strong>{title}</strong><span>{dutyAssigneeLabel(task)}</span>
-        <time dateTime={completedAt}>{seoulToday(new Date(completedAt))} 완료</time></span>
+      <span className="shared-duty-record-heading">
+        <span>
+          <span className="duty-log-meta">
+            <span className="duty-log-kind" data-child={child ? "" : undefined}>{child ? "체크 항목" : "업무 완료"}</span>
+            {child ? task.title : section}
+          </span>
+          <strong>{title}</strong>
+        </span>
+        <span>{dutyAssigneeLabel(task)}</span>
+        <time dateTime={completedAt}>{seoulToday(new Date(completedAt))} 완료</time>
+      </span>
     </summary>
     {open && <div>
       <dl>
-        {child && <><dt>상위 업무</dt><dd>{task.title}</dd></>}
+        {child && <><dt>등록 업무</dt><dd>{task.title}</dd></>}
         <dt>분류</dt><dd>{child?.section || section || "미지정"}</dd>
         {owner && <><dt>주관</dt><dd>{owner}</dd></>}
         <dt>담당자</dt><dd>{dutyAssigneeLabel(task)}</dd>
@@ -82,7 +91,7 @@ export function CompletedDutyRecord({record, entry, section, blocked, loading, l
         <dt>배정</dt><dd>{task.assignedByName} · <time dateTime={task.assignedAt}>{dutyRecordTime.format(new Date(task.assignedAt))}</time></dd>
         <dt>완료</dt><dd>{completedBy ?? "완료자 미기록"} · <time dateTime={completedAt}>{dutyRecordTime.format(new Date(completedAt))}</time></dd>
       </dl>
-      {!child && !!checklist?.length && <ul className="shared-duty-checklist" aria-label={`${title} 하위업무`}>
+      {!child && !!checklist?.length && <ul className="shared-duty-checklist" aria-label={`${title} 체크 항목`}>
         {checklist.map((item,index) => {
           const done = completedChildren.get(index);
           return <li key={index}><button type="button" className="shared-duty-list-detail" disabled={blocked}
@@ -97,7 +106,7 @@ export function CompletedDutyRecord({record, entry, section, blocked, loading, l
         <button type="button" disabled={blocked} data-duty-list-record={child ? task.id + "/" + childIndex : task.id}
           onClick={event => openDetail(task.id, childIndex, event.currentTarget)}>업무 열기</button>
         {entry && <button type="button" disabled={blocked} aria-label={`업무 보관함 · ${task.title}`}
-          onClick={() => openWorkflow(entry.id)}>{child ? "상위 업무 보관함" : "업무 보관함"}</button>}
+          onClick={() => openWorkflow(entry.id)}>{child ? "등록 업무 보관함" : "업무 보관함"}</button>}
       </div>
     </div>}
   </details></li>;

@@ -133,3 +133,8 @@ export function parseMealState(v: unknown): MealState {
   }
   return structuredClone(s);
 }
+export const mealTabLabels: Record<MealTab, string> = {
+  applications: "급간식 신청 현황",
+  photos: "월별 급식 사진",
+  menu: "급식 식단표",
+};

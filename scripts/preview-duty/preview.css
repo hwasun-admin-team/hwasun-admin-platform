@@ -1,0 +1,56 @@
+.preview-duty {
+  margin-inline: auto;
+  max-width: 1500px;
+  min-width: 0;
+  padding: clamp(8px, 1.7vw, 24px);
+}
+.preview-duty-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: 14px;
+  padding: 12px 16px;
+  border: 1px solid #b5dbcd;
+  border-radius: 14px;
+  color: #12483d;
+  background: #eef9f5;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.preview-duty-guide div { flex: 1 1 30rem; }
+.preview-duty-guide p { margin: 3px 0 0; font-size: 14px; }
+.preview-duty-guide nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.preview-duty-guide a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  background: white;
+  border: 1px solid #a2cabf;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 #053a3320;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  color: #095947;
+}
+.preview-duty-guide a:last-child { background: #066b58; border-color: #066b58; color: white; }
+.preview-duty-guide a:focus-visible { outline: 3px solid #165487; outline-offset: 2px; }
+.preview-duty-guide a:active { box-shadow: none; transform: translateY(1px); }
+
+/* Detached windows occupy the top layer and hide the outer preview guide. */
+.preview-duty .today-timeline::before,
+.preview-duty .shared-calendar-focus-surface[data-calendar-focus]::before {
+  content: "합성 예시 · DB 미연결 · 업무 저장 불가";
+  display: block;
+  flex: none;
+  padding: 5px 8px;
+  background: #e1f3ec;
+  color: #10483b;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}

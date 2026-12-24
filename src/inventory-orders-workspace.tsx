@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useResultNotice } from "./status-toast-view";
 import { seoulToday } from "./directory-presentation";
 import { InventoryDialog } from "./inventory-dialog";
 import { OfficePurchaseForm } from "./inventory-office-purchase-form";
@@ -65,7 +66,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [error, setError] = useState(""), [message, setMessage] = useState("");
+  const [error, setError] = useState(""), [message, setMessage, toastMode] = useResultNotice();
   const [copyManually, setCopyManually] = useState(false);
   const [saving, setSaving] = useState(false);
   const posting = useRef(false);
@@ -74,7 +75,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
     if (!uncertain || !snapshot.reorderIntents?.some(entry => entry.itemId === uncertain.id && entry.note === uncertain.note)) return;
     setUncertain(null);
     setForm(previous => previous?.order.id === readInventoryOrder(uncertain.note)?.id ? null : previous);
-    setMessage("공동 원장에서 발주 저장을 확인했습니다.");
+    setMessage("공동 원장에서 발주 저장을 확인했습니다.", true);
   }, [uncertain, snapshot]);
   const locked = busy || saving;
   const selected = rows.find(row => row.order.id === dialog);
@@ -134,7 +135,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
       if (mounted.current) {
         onPendingBatchChange?.(undefined); setRecoveryError("");
         setDialog(initialCaseId && lines.some(line => line.request) ? savedIds[0] ?? null : null);
-        setForm(null); setQuery(""); setFilter("open"); setMessage("발주 " + savedIds.length + "건을 원장에서 확인했습니다.");
+        setForm(null); setQuery(""); setFilter("open"); setMessage("발주 " + savedIds.length + "건을 원장에서 확인했습니다.", true);
       }
       return { savedIds };
     } catch (reason) {
@@ -160,7 +161,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
     try {
       const ok = await onConfirm({ type: "saveReorderIntent", id: order.itemId, expectedRevision: form.revision, status: "ordered", note });
       if (ok) {
-        setUncertain(null); setForm(null); setDialog(null); setFilter("open"); setQuery(""); setMessage(order.vendor + " 발주를 저장했습니다.");
+        setUncertain(null); setForm(null); setDialog(null); setFilter("open"); setQuery(""); setMessage(order.vendor + " 발주를 저장했습니다.", true);
       } else {
         setUncertain({ id: order.itemId, note }); setDialog(null); setMessage("공동 원장의 저장 결과를 확인하세요.");
       }
@@ -183,7 +184,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
     try {
       const success = await onConfirm(command);
       if (success) {
-        setClosing(null); setDialog(null); setFilter("closed"); setQuery(""); setMessage("발주의 미입고 잔량을 종결했습니다.");
+        setClosing(null); setDialog(null); setFilter("closed"); setQuery(""); setMessage("발주의 미입고 잔량을 종결했습니다.", true);
       } else {
         const result = getSaveState?.();
         if (result && !result.pending) setError(result.message || "종결 요청이 반영되지 않았습니다. 최신 잔량을 확인하세요.");
@@ -206,7 +207,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
   async function copy(row: InventoryOrderRow) {
     try {
       await navigator.clipboard.writeText(slip(row));
-      setMessage("발주서를 복사했습니다.");
+      setMessage("발주서를 복사했습니다.", true);
     } catch { setCopyManually(true); }
   }
   return <section className="si-purchase-orders" aria-labelledby="si-order-title">
@@ -233,7 +234,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
       }}>남은 발주 확인·저장</button>
         <button type="button" disabled={locked} onClick={() => { onPendingBatchChange?.(undefined); setRecoveryError(""); setMessage("이어쓰기 목록을 닫았습니다. 저장된 발주는 아래 목록에서 확인하세요."); }}>이어쓰기 종료</button></div>
     </section> : null}
-    {message && !selected && <p role="status">{message}</p>}
+    {message && !selected && <p role="status" data-status-toast={toastMode}>{message}</p>}
     {uncertain && form && writable && !dialog && <button type="button" disabled={locked} onClick={() => { setError(""); setDialog("edit"); }}>
       저장 요청한 입력값 확인</button>}
     <div className="si-table-wrap" role="region" tabIndex={0} aria-label="발주 목록"><table>
@@ -317,7 +318,7 @@ function OrdersPanel({ workflow, initialCaseId = null, initialOrderId = null, on
         {onPrintLabel && <button type="button" disabled={locked} onClick={() => { setDialog(null); onPrintLabel(selected.order.itemId); }} aria-haspopup="dialog">QR 라벨 확인</button>}
         {onOpenStorage && <button type="button" disabled={locked} onClick={() => { setDialog(null); onOpenStorage(selected.order.itemId); }}>보관 위치 확인</button>}
       </div>}
-      {message && <p role="status">{message}</p>}{copyManually && <label className="si-field"><span>복사할 발주서</span><textarea rows={8} readOnly value={slip(selected)} onFocus={e => e.target.select()}/></label>}
+      {message && <p role="status" data-status-toast={toastMode}>{message}</p>}{copyManually && <label className="si-field"><span>복사할 발주서</span><textarea rows={8} readOnly value={slip(selected)} onFocus={e => e.target.select()}/></label>}
     </InventoryDialog>}
   </section>;
 }

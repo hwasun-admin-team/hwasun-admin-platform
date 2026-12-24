@@ -1,11 +1,11 @@
-import { findScreen, groupForPage, type AdministrationScreen } from "./administration-catalog";
+import { findScreen, sidebarPageTitle, type AdministrationScreen } from "./administration-catalog";
 
 const esc = (value: string): string => value.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]!);
 
 // These views already have real controllers. Leave their content and event binding intact.
-const existingScreenIds = new Set(["AUTH-01", "HR-02", "EDU-01", "EDU-02", "EDU-03", "EDU-04", "OPS-03", "OPS-07", "EDU-06", "EDU-08", "EDU-09", "EDU-11", "HR-04", "DEV-01", "DEV-02", "DEV-03", "DOC-05"]);
+const existingScreenIds = new Set(["AUTH-01", "HR-02", "EDU-01", "EDU-02", "EDU-03", "EDU-04", "OPS-03", "OPS-07", "EDU-06", "EDU-08", "EDU-09", "EDU-11", "EDU-12", "HR-04", "DEV-01", "DEV-02", "DEV-03", "DEV-05", "DOC-05"]);
 
 interface AvailableLink {
   page: string;
@@ -15,8 +15,8 @@ interface AvailableLink {
 
 const documentLink: AvailableLink = {
   page: "교육일지 작업실",
-  label: "문서 작업실 열기",
-  description: "보유한 문서를 열고 원본·수정본을 확인합니다.",
+  label: "교육일지 열기",
+  description: "담당 수업의 교육일지를 작성하고 제출 상태를 확인합니다.",
 };
 const accountLink: AvailableLink = {
   page: "내 계정",
@@ -84,21 +84,52 @@ function shortcuts(screen: AdministrationScreen): string {
   return `<section class="admin-card" aria-labelledby="admin-links-${screen.id}"><header class="admin-card-header"><div><h2 class="admin-card-title" id="admin-links-${screen.id}">지금 이용할 수 있는 기능</h2><p class="admin-card-description">기존 작업을 이어서 이용할 수 있습니다.</p></div></header><div class="admin-card-body admin-available-links">${links.map((link) => `<div class="admin-available-link"><button type="button" class="admin-button is-subtle" data-go="${esc(link.page)}">${esc(link.label)} <span aria-hidden="true">↗</span></button><p>${esc(link.description)}</p></div>`).join("")}</div></section>`;
 }
 
-/** Renders new business pages only. A null result leaves existing controllers untouched. */
+/** No rows, cached workspace state, record totals or editing controls enter this view. */
+function pageOverview(screen: AdministrationScreen, requirement: string): string {
+  const inventory = screen.view === "operations-inventory";
+  const title = esc(sidebarPageTitle(screen));
+  const sections = [
+    ["업무 구성", screen.tabs],
+    ["진행 상태", screen.states],
+  ] as const;
+  return `<section class="admin-screen" data-page-overview="${esc(screen.view)}" aria-label="${title}">
+    <header class="admin-heading">
+      <div class="admin-heading-copy"><h1>${title}</h1><p class="admin-description">${esc(screen.purpose)}</p></div>
+      <span class="admin-badge">조회 전용</span>
+    </header>
+    <section class="admin-card">
+      <header class="admin-card-header"><h2 class="admin-card-title">업무 안내</h2></header>
+      <div class="admin-card-body admin-stack">${sections.map(([heading, values]) => values.length
+        ? `<div><strong>${heading}</strong><p class="admin-card-description">${values.map(esc).join(" · ")}</p></div>` : "").join("")}</div>
+    </section>
+    <section class="admin-card" ${inventory ? 'id="inventory-ledger-access-gate"' : ""} aria-labelledby="page-overview-access-title">
+      <header class="admin-card-header"><div>
+        <h2 class="admin-card-title" id="page-overview-access-title">${inventory ? "물품관리 원장 조회 권한이 필요합니다" : "자료 열람 범위"}</h2>
+        <p class="admin-card-description">${esc(requirement)}</p>
+      </div></header>
+      <footer class="admin-card-footer">
+        <button type="button" class="admin-button" data-go="내 계정">내 계정 · 소속 기관 확인</button>
+        <button type="button" class="admin-button is-subtle" id="role-page-retry">${inventory ? "물품관리" : "자료"} 권한 다시 확인</button>
+      </footer>
+    </section>
+  </section>`;
+}
+
+/** Renders an approved page overview or a prepared screen. Null preserves existing controllers. */
 export function administrationScreen(page: string, dataRequirement?: string): string | null {
   const screen = findScreen(page);
   if (!screen || screen.accessPolicy === "application" || !dataRequirement && (existingScreenIds.has(screen.id) || screen.menu === "dashboard")) return null;
-  const group = groupForPage(page)!;
+  if (dataRequirement) return pageOverview(screen, dataRequirement);
   const noteId = `admin-connection-${screen.id}`;
   const panelId = `admin-panel-${screen.id}`;
-  const emptyTitle = dataRequirement ? "자료 열람 범위" : "업무 자료 연결을 준비하고 있습니다";
-  const emptyDescription = dataRequirement ?? `연결 후 ${screen.title} 자료를 이 목록에서 확인할 수 있습니다.`;
-  const dataState = dataRequirement ? "페이지 열람" : "업무 자료 연결 전";
+  const emptyTitle = "업무 자료 연결을 준비하고 있습니다";
+  const emptyDescription = `연결 후 ${screen.title} 자료를 이 목록에서 확인할 수 있습니다.`;
+  const dataState = "업무 자료 연결 전";
   const filterLabels = screen.filters.filter((label) => label !== "검색어");
   const tabs = screen.tabs.length ? screen.tabs : ["전체"];
   return `<section class="admin-screen" data-admin-screen="${esc(screen.id)}" aria-labelledby="admin-title-${screen.id}">
     <header class="admin-heading">
-      <div class="admin-heading-copy"><p class="admin-breadcrumb">${esc(group.label)} <span aria-hidden="true">/</span> ${esc(screen.title)}</p><h1 id="admin-title-${screen.id}">${esc(screen.title)}</h1><p class="admin-description">${esc(screen.purpose)}</p></div>
+      <div class="admin-heading-copy"><h1 id="admin-title-${screen.id}">${esc(screen.title)}</h1><p class="admin-description">${esc(screen.purpose)}</p></div>
       <div class="admin-heading-actions"><span class="admin-badge is-muted">${dataState}</span><button type="button" class="admin-button is-primary" disabled aria-describedby="${noteId}">${esc(primaryActions[screen.id] ?? screen.actions[0] ?? "업무 처리")}</button></div>
     </header>
     <div class="admin-status-tabs" role="tablist" aria-label="${esc(screen.title)} 보기">${tabs.map((tab, index) => `<button type="button" role="tab" id="admin-tab-${screen.id}-${index}" data-admin-tab="${esc(tab)}" aria-controls="${panelId}" aria-selected="${index === 0}" tabindex="${index === 0 ? "0" : "-1"}" class="${index === 0 ? "is-active" : ""}">${esc(tab)}</button>`).join("")}</div>
@@ -106,7 +137,7 @@ export function administrationScreen(page: string, dataRequirement?: string): st
       <div class="admin-toolbar"><label class="admin-field admin-search-field" for="admin-search-${screen.id}"><span>목록 검색</span><input id="admin-search-${screen.id}" type="search" data-admin-search placeholder="제목·이름·내용 검색" autocomplete="off"></label><div class="admin-fields">${filterLabels.map((label, index) => filterField(screen, label, index)).join("")}</div><button type="button" class="admin-button is-subtle" data-admin-clear>조건 초기화</button></div>
       <div class="admin-card-header"><h2 class="admin-card-title" data-admin-view-title>${esc(tabs[0])}</h2><span class="admin-badge is-muted">조회 전</span></div>
       <p class="admin-status-note" data-admin-filter-summary data-admin-data-state="${esc(dataState)}" aria-live="polite">전체 조건 · ${dataState}</p>
-      <div class="admin-table-wrap" tabindex="0" role="region" aria-label="${esc(screen.title)} 목록"><table class="admin-table"><caption class="sr-only">${esc(screen.title)} 목록 · ${esc(dataState)}</caption><thead><tr>${screen.columns.map((column) => `<th scope="col">${esc(column)}</th>`).join("")}</tr></thead><tbody><tr><td colspan="${screen.columns.length}"><div class="admin-empty"><span class="admin-empty-icon" aria-hidden="true">▤</span><h3 class="admin-empty-title">${esc(emptyTitle)}</h3><p class="admin-empty-description">${esc(emptyDescription)}</p><p class="admin-status-note" id="${noteId}">${dataRequirement ? esc(screen.scope) : "자료가 연결되기 전에는 등록·저장·결재를 처리하지 않습니다. 현재 기록 건수와 금액도 표시하지 않습니다."}</p></div></td></tr></tbody></table></div>
+      <div class="admin-table-wrap" tabindex="0" role="region" aria-label="${esc(screen.title)} 목록"><table class="admin-table"><caption class="sr-only">${esc(screen.title)} 목록 · ${esc(dataState)}</caption><thead><tr>${screen.columns.map((column) => `<th scope="col">${esc(column)}</th>`).join("")}</tr></thead><tbody><tr><td colspan="${screen.columns.length}"><div class="admin-empty"><span class="admin-empty-icon" aria-hidden="true">▤</span><h3 class="admin-empty-title">${esc(emptyTitle)}</h3><p class="admin-empty-description">${esc(emptyDescription)}</p><p class="admin-status-note" id="${noteId}">자료가 연결되기 전에는 등록·저장·결재를 처리하지 않습니다. 현재 기록 건수와 금액도 표시하지 않습니다.</p></div></td></tr></tbody></table></div>
     </section>
     ${shortcuts(screen)}
   </section>`;

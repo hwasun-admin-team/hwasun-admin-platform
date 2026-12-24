@@ -14,6 +14,8 @@ const change = (actor:string, plan:WorkflowDotPlan, op:string, args={}) =>
 beforeAll(async () => {
   await setupDotPlanDatabase();
   await db.exec(readFileSync("supabase/migrations/20261211001000_staff_workflow_dot_occurrence_expense.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261218012604_staff_workflow_dot_amount.sql","utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261218012746_staff_workflow_dot_amount_check.sql","utf8"));
 },60000);
 afterAll(() => db.close());
 
@@ -149,9 +151,9 @@ it("saves DOT expense classification through the timeline revision and projects 
   const scheduled={key:"inspect",title:"구매 확인",important:false,done:false};
   const undated={key:"undated",title:"일정 없는 이체",important:false,done:false};
   const duplicate={key:"another",title:"다른 이체",important:false,done:false};
-  const card={budgetSource:"교육청",paymentMethod:"카드",subject:"준비물"};
+  const card={budgetSource:"교육청",paymentMethod:"카드",subject:"준비물",amount:18000};
   const transfer={budgetSource:"지자체",paymentMethod:"계좌이체",subject:"재료비"};
-  const subtasks=[{...scheduled,expense:card},{...undated,expense:transfer},{...duplicate,expense:transfer}];
+  const subtasks=[{...scheduled,expense:card},{...undated,expense:transfer},{...duplicate,expense:{...transfer,amount:0}}];
   const {id:planId}=await changeDotPlan(owner,saveDotPlan(caseId,{
     startOn:"2026-12-12",dueOn:"2026-12-12",assigneeId:colleague,note:"구매 확인 요청",
   }));
@@ -191,12 +193,19 @@ it("saves DOT expense classification through the timeline revision and projects 
   expect(await timeline()).toMatchObject(subtasks);
   for(const expense of [false,"교육청",[],{budgetSource:"교육청"},{...card,budgetSource:"일반"},
     {...card,paymentMethod:"현금"},{...card,subject:123},{...card,subject:" "},{...card,subject:"줄\n바꿈"},
-    {...card,subject:"가".repeat(121)},{...card,amount:100},
+    {...card,subject:"가".repeat(121)},{...card,amount:-1},{...card,amount:2.5},
+    {...card,amount:"100"},{...card,amount:true},{...card,amount:Number.MAX_SAFE_INTEGER+1},{...card,extra:1},
   ]) {
     await expect(stageEdit([{...scheduled,expense},undated,duplicate],compatible.revision)).rejects.toMatchObject({code:"22023"});
   }
   expect(await timeline()).toMatchObject(subtasks);
-  const cleared=await stageEdit([{...scheduled,expense:null},undated,duplicate],compatible.revision);
+  const max=await stageEdit([{...scheduled,expense:{...card,amount:Number.MAX_SAFE_INTEGER}},undated,duplicate],compatible.revision);
+  expect(await detail(colleague,planId)).toMatchObject({expense:{...card,amount:Number.MAX_SAFE_INTEGER}});
+  const unpriced=await stageEdit([{...scheduled,expense:{...card,amount:null}},undated,duplicate],max.revision);
+  expect((await detail(colleague,planId)).expense).toEqual({...card,amount:null});
+  const omitted=await stageEdit([{...scheduled,expense:transfer},undated,duplicate],unpriced.revision);
+  expect((await detail(colleague,planId)).expense).toEqual(transfer);
+  const cleared=await stageEdit([{...scheduled,expense:null},undated,duplicate],omitted.revision);
   expect(await detail(colleague,planId)).toMatchObject({expense:null,expenseSuppressed:true});
   await stageEdit([scheduled,undated,duplicate],cleared.revision);
   expect(await detail(colleague,planId)).toMatchObject({expense:null,expenseSuppressed:true});
@@ -206,8 +215,8 @@ it("saves DOT expense classification through the timeline revision and projects 
 
 it("keeps occurrence expense overrides independent of the canonical DOT and its collaboration lifecycle", async () => {
   const caseId=await createDotCase();
-  const baseExpense={budgetSource:"교육청",paymentMethod:"카드",subject:"기본 준비물"};
-  const occurrenceExpense={budgetSource:"지자체",paymentMethod:"계좌이체",subject:"회차 준비물"};
+  const baseExpense={budgetSource:"교육청",paymentMethod:"카드",subject:"기본 준비물",amount:6700};
+  const occurrenceExpense={budgetSource:"지자체",paymentMethod:"계좌이체",subject:"회차 준비물",amount:0};
   await asActor(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",[project,owner,randomUUID(),{
     op:"editTimeline",action:"update",id:caseId,stepKey:sourceStep,expectedRevision:1,title:"준비",estimatedMinutes:null,
     subtasks:[{key:"inspect",title:"점검",important:false,done:false,recurrence:"repeat",expense:baseExpense}],
@@ -230,7 +239,8 @@ it("keeps occurrence expense overrides independent of the canonical DOT and its 
   await expect(detail(dotHelperC,id)).rejects.toMatchObject({code:"42501"});
   await expect(changeDotPlan(colleague,{...first,expectedRevision:1,expenseOverride:false})).rejects.toMatchObject({code:"42501"});
 
-  for (const expenseOverride of [true,"none",[],{budgetSource:"일반",paymentMethod:"현금"},{...baseExpense,amount:50}]) {
+  for (const expenseOverride of [true,"none",[],{budgetSource:"일반",paymentMethod:"현금"},
+    {...baseExpense,amount:-1},{...baseExpense,amount:"500"},{...baseExpense,amount:0.1},{...baseExpense,amount:Number.MAX_SAFE_INTEGER+1}]) {
     await expect(changeDotPlan(owner,{...first,expectedRevision:1,expenseOverride})).rejects.toMatchObject({code:"22023"});
   }
   await change(colleague,await detail(colleague,id),"reschedule",{startOn:"2026-12-11",dueOn:"2026-12-11"});

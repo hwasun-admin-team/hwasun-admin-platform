@@ -34,7 +34,7 @@ for (const instructor of [false, true]) {
     } finally {
       release();
     }
-    await expect(page.locator(instructor ? "#logout" : "#pw-new")).toBeVisible();
+    await expect(page.locator(instructor ? "#account-password-workspace" : "#pw-new")).toBeVisible();
     await expect(refresh).toHaveCount(0);
     expect(api.unexpected).toEqual([]);
   });

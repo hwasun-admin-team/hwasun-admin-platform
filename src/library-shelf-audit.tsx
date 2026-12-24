@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useResultNotice } from "./status-toast-view";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FieldWorkflowGuide } from "./field-workflow-guide";
 import { downloadInventoryCsv } from "./inventory-csv";
@@ -130,7 +131,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
   const [filter, setFilter] = useState<ReportFilter>("");
   const [shown, setShown] = useState(30);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice, toastMode] = useResultNotice();
   const [error, setError] = useState("");
   const pendingStart = useRef<string | null>(null);
   const pendingTransition = useRef<{ auditId: string; action: Transition; requestId: string; location?: string } | null>(null);
@@ -215,7 +216,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       pendingStart.current = null;
       rememberSession(next);
       showReport(next);
-      setNotice("새 서가 점검을 시작했습니다.");
+      setNotice("새 서가 점검을 시작했습니다.", true);
     });
   }
 
@@ -245,7 +246,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         else sequenceComplete = true;
       }
       const result = recorded ? statusLabels[next.status] : `이미 확인한 도서 · 기존 확인 위치 ${observed}`;
-      setNotice(`도서 번호 ${libraryBookNumber({ serial: next.serial, bookNumber })} · ${result}`);
+      setNotice(`도서 번호 ${libraryBookNumber({ serial: next.serial, bookNumber })} · ${result}`, recorded && next.status === "confirmed");
       return { recorded, observed, sequenceComplete };
     });
   }
@@ -260,7 +261,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         p_payload: { requestId, note, ...(command ? { command } : {}) } }));
       if (next.id !== id) invalid();
       setCurrentReport(previous => previous && { ...previous, copies: previous.copies.map(copy => copy.id === id ? next : copy) });
-      setNotice(`도서 번호 ${libraryBookNumber(next)} 점검 메모${command ? "와 도서 정보" : ""}를 저장했습니다.`);
+      setNotice(`도서 번호 ${libraryBookNumber(next)} 점검 메모${command ? "와 도서 정보" : ""}를 저장했습니다.`, true);
     });
   }
 
@@ -287,7 +288,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
       rememberSession(next);
       showReport(next);
       setNotice({ pause: "점검을 일시중지했습니다. 저장된 점검에서 이어서 진행할 수 있습니다.",
-        resume: "이전 기록에서 점검을 이어갑니다.", submit: "점검 결과를 제출했습니다.", approve: "점검 결과를 승인하고 마감했습니다." }[action]);
+        resume: "이전 기록에서 점검을 이어갑니다.", submit: "점검 결과를 제출했습니다.", approve: "점검 결과를 승인하고 마감했습니다." }[action], true);
     });
   }
 
@@ -438,7 +439,7 @@ export function LibraryShelfAudit({ api, canWrite, ...scope }: Scope & { api: Li
         {shown < filtered.length && <button type="button" onClick={() => setShown(count => count + 30)}>결과 더 보기</button>}
       </> : <p className="lb-empty">표시할 점검 결과가 없습니다.</p>}
     </>}
-    {notice && <p className="lb-feedback" role="status">{notice}</p>}
+    {notice && <p className="lb-feedback" role="status" data-status-toast={toastMode}>{notice}</p>}
     {error && <p className="lb-error" role="alert">{error}</p>}
     {selectedCopy && <LibraryShelfAuditCopyDialog copy={selectedCopy} api={api} editable={scanning} location={location}
       close={closeCopy} onScan={scanCopy} onEdit={editCopy} />}

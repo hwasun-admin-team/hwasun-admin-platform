@@ -56,7 +56,7 @@ function boardPatch(patch: WorkflowWhiteboardPatch): WorkflowWhiteboardPatch {
         positions.some(p => !validWorkflowMapNodeId(p.nodeId) || !validCoordinate(p.x) || !validCoordinate(p.y)))
       invalid("이동한 업무 카드와 위치를 다시 확인해 주세요.");
     normalized.positions = positions.map(({ nodeId, x, y, dutyRevision }) => {
-      if (nodeId.includes("/child:") && dutyRevision === undefined) invalid("하위업무 위치를 저장하려면 최신 캘린더에서 다시 선택해 주세요.");
+      if (nodeId.includes("/child:") && dutyRevision === undefined) invalid("체크 항목 위치를 저장하려면 최신 캘린더에서 다시 선택해 주세요.");
       return { nodeId, x, y, ...(dutyRevision === undefined ? {} : { dutyRevision: version(dutyRevision) }) };
     }).sort((a, b) => a.nodeId.localeCompare(b.nodeId));
   }
@@ -145,7 +145,7 @@ export function createWorkflowWhiteboardApi(scope: SharedDutyScope, call: Call) 
       for (const id of selected) {
         const dutyId = id.slice("duty:".length).split("/")[0];
         if (Object.hasOwn(expectedDuties, dutyId)) revisions[dutyId] = version(expectedDuties[dutyId]);
-        else if (id.includes("/child:")) invalid("캘린더를 새로고침한 뒤 하위업무를 다시 선택해 주세요.");
+        else if (id.includes("/child:")) invalid("캘린더를 새로고침한 뒤 체크 항목을 다시 선택해 주세요.");
       }
       const args = { p_node_ids: selected, p_period: period, p_anchor_on: anchorOn, p_expected_duties: revisions };
       return mutate("portal_staff_workflow_map_register_v1", args, r => registration(r, selected, bounds), requestId);

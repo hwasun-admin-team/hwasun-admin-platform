@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createElement, Fragment } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { mobileBackStack } from "./mobile-back-stack";
 import type { RolePageAccessRole } from "./role-page-access-types";
 import { effectiveDutyWorkType, type DutyPlan } from "./staff-duty-model";
 import { StaffDutyWorkspace } from "./staff-duty-workspace";
@@ -14,7 +15,7 @@ import { calendarDrawerAccessRestored, calendarDrawerLeaveRequest, protectedCale
 import "./common-staff-duty-workspace.css";
 import "./staff-duty-default-changes.css";
 
-type WorkspaceScope = DutyStorageScope & { pageRole: RolePageAccessRole; canManage: boolean; canViewTeam?: boolean };
+type WorkspaceScope = DutyStorageScope & { pageRole: RolePageAccessRole; canManage: boolean; canViewTeam?: boolean; canUseForms?:boolean };
 
 function boardTemplates(plan: DutyPlan, boardRoleId?: string | null): SharedDutyTemplate[] {
   const domains = new Map(plan.domains.map(domain => [domain.id, domain.title]));
@@ -49,6 +50,7 @@ export class CommonStaffDutyWorkspace {
     this.reloadDefaults?.();
   });
   private scope: WorkspaceScope | null = null;
+  private allowedMenuKeys: readonly string[] = [];
   private host: HTMLElement | null = null;
   private root: Root | null = null;
   private renderShared: (() => void) | null = null;
@@ -59,6 +61,7 @@ export class CommonStaffDutyWorkspace {
   private boardOpen = false;
   private suspended = false;
   private heldControls: HTMLElement[] = [];
+  private heldFocus: HTMLElement | null = null;
   private pending = false;
   private procedurePending = false;
   private procedureReloadToken = 0;
@@ -69,19 +72,31 @@ export class CommonStaffDutyWorkspace {
   get hasPendingWork() { return this.pending || this.procedurePending || this.duties.hasPendingWork || this.mounted && !!protectedCalendarDrawer(); }
   view() {
     const params = new URLSearchParams(window.location.search);
-    const detached = params.get("view") === "common-staff-duties" && params.get("dutyWindow") === "calendar";
+    const detached = params.get("view") === "common-staff-duties" && ["calendar","today"].includes(params.get("dutyWindow") ?? "");
     return `<section id="common-staff-duty-workspace" aria-label="공통업무 통합 업무분장">
       <p class="common-duty-notice" data-common-duty-notice role="status" hidden></p>
       <div class="common-duty-shared"><p role="status"${detached ? ' class="shared-calendar-window-loading"' : ""}>계정·기관을 확인하고 있습니다.</p></div>
     </section>`;
   }
-  connect(scope: WorkspaceScope, policyVerified = false) {
+  connect({ allowedMenuKeys, ...scope }: WorkspaceScope & { allowedMenuKeys: readonly string[] }, policyVerified = false) {
     const sameActor = this.scope?.userId === scope.userId && this.scope.projectId === scope.projectId;
     if (sameActor && !this.suspended && this.scope?.canManage === scope.canManage
       && !!this.scope.canViewTeam === !!scope.canViewTeam && this.scope.pageRole === scope.pageRole) {
-      if (policyVerified && this.heldControls.length) {
-        this.releaseControls();
+      const restoring = this.heldControls.length > 0;
+      if (restoring && !policyVerified) return;
+      const focus = this.heldFocus;
+      if (restoring) this.releaseControls();
+      // Keep the same React tree, draft and API scope. Publish any changed
+      // choices before a previously suspended drawer resumes handling input.
+      if (!!this.scope.canUseForms !== !!scope.canUseForms || this.allowedMenuKeys.length !== allowedMenuKeys.length ||
+          allowedMenuKeys.some((key,index) => key !== this.allowedMenuKeys[index])) {
+        this.allowedMenuKeys = allowedMenuKeys;
+        this.scope.canUseForms = scope.canUseForms;
+        flushSync(() => this.renderShared?.());
+      }
+      if (restoring) {
         window.dispatchEvent(new Event(calendarDrawerAccessRestored));
+        if (focus?.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
       }
       return;
     }
@@ -91,6 +106,7 @@ export class CommonStaffDutyWorkspace {
     else if (managementChanged) this.clearDraft();
     const currentScope = { ...scope };
     this.scope = currentScope;
+    this.allowedMenuKeys = allowedMenuKeys;
     this.suspended = false;
     this.boardApi = this.client ? createDutyBoardApi(this.client, currentScope, () => this.scope === currentScope && !this.suspended) : null;
     if (scope.canManage) this.duties.setScope(currentScope, this.boardApi ?? undefined);
@@ -141,7 +157,7 @@ export class CommonStaffDutyWorkspace {
     }
     const query = new URLSearchParams(window.location.search), view = query.get("dutyView");
     // Old role-preview addresses return to the verified account's calendar.
-    this.boardOpen = query.get("dutyWindow") !== "calendar" && (view === "board" || !query.has("dutyRole") && (view === "plan" || view === "admin"));
+    this.boardOpen = !["calendar","today"].includes(query.get("dutyWindow") ?? "") && (view === "board" || !query.has("dutyRole") && (view === "plan" || view === "admin"));
     this.syncBoardAddress();
     board.hidden = !this.boardOpen;
     if (this.boardOpen) this.mountDraft();
@@ -197,6 +213,7 @@ export class CommonStaffDutyWorkspace {
   private syncBoardAddress(push = false) {
     const url = this.boardAddress(window.location.href);
     if (url.href !== window.location.href) {
+      if (push && mobileBackStack.replaceMenuEntry(url)) return;
       if (push) window.history.pushState(window.history.state, "", url);
       else window.history.replaceState(window.history.state, "", url);
     }
@@ -327,6 +344,7 @@ export class CommonStaffDutyWorkspace {
         ) : null;
         root.render(createElement(Fragment, null, createElement(SharedStaffDuty, {
           client, scope, canManage: scope.canManage, canViewTeam: scope.canViewTeam,
+          canUseForms: scope.canUseForms, allowedMenuKeys: this.allowedMenuKeys,
           templates: savedBoard ? boardTemplates(savedBoard, defaults?.boardRoleId) : undefined,
           boardOpen: this.boardOpen,
           boardDomains: savedBoard?.domains, defaults, defaultsUnavailable, onSaveDefault: saveDefault, onRefreshDefaults: readDefaults,
@@ -343,15 +361,30 @@ export class CommonStaffDutyWorkspace {
       if (active()) root.render(createElement("p", { role: "alert" }, "업무 목록을 불러오지 못했습니다. 이 페이지를 새로고침해 주세요."));
     });
   }
-  /** Keep an active draft or native file chooser in its hidden, inert DOM until
+  /** Keep an active draft, file chooser or today's selection hidden and inert until
    * the same actor, project and page role are verified again. */
   holdDraftForPolicyCheck() {
     if (this.heldControls.length) return true;
     if (!this.host?.isConnected || this.suspended) return false;
     const input = document.querySelector<HTMLInputElement>('input[type="file"][data-workflow-file-choice]');
-    if (!input && !document.querySelector("dialog.shared-duty-calendar-drawer[open][data-duty-editing]")) return false;
+    // The same timeline root can move between documents during the check.
+    // A floating root does not inherit the workspace's inert or hidden state.
+    const pip = (window as Window & { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window;
+    const timeline = document.querySelector<HTMLElement>(".today-pin-slot .today-pin-root")
+      ?? (pip && !pip.closed ? pip.document.querySelector<HTMLElement>(".today-pin-root") : null);
+    // The copy preview, expanded timeline and sticker editor own local state
+    // even before they register a dirty form. Don't rebuild the calendar on focus.
+    const calendar = this.renderShared && !this.pending && !this.procedurePending && !this.boardOpen &&
+      this.host.querySelector('.shared-duty-content > div:not([hidden]) .shared-duty-calendar[aria-busy="false"]');
+    if (!timeline && !input && !calendar && !document.querySelector("dialog.shared-duty-calendar-drawer[open][data-duty-editing]")) return false;
     if (input?.closest('.workflow-case[aria-busy="true"]')) return false;
-    this.heldControls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>("#admin-duty-submenu, dialog:modal"))].filter(node => !node.inert);
+    const controls = [this.host, ...Array.from(document.querySelectorAll<HTMLElement>(
+      "#admin-duty-submenu, dialog:modal, body > :is(.shared-calendar-task-context, .shared-calendar-action-menu, .shared-calendar-memo-preview, .shared-calendar-overflow)"
+    ))];
+    if (timeline) controls.push(timeline);
+    const focus = document.activeElement;
+    this.heldFocus = focus instanceof HTMLElement && controls.some(node => node.contains(focus)) ? focus : null;
+    this.heldControls = controls.filter(node => !node.inert);
     for (const node of this.heldControls) {
       node.inert = true;
       node.classList.add('workflow-permission-check');
@@ -364,6 +397,7 @@ export class CommonStaffDutyWorkspace {
       node.inert = false;
     }
     this.heldControls = [];
+    this.heldFocus = null;
   }
   suspend() {
     this.releaseControls();
@@ -398,6 +432,7 @@ export class CommonStaffDutyWorkspace {
     this.host?.replaceChildren();
     this.host = null;
     this.scope = null;
+    this.allowedMenuKeys = [];
     this.suspended = false;
   }
   leave() {

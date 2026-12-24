@@ -5,6 +5,7 @@ import type { ReceiptTitleRead } from "./operations-types";
 import { inventoryPackageName, splitInventoryPrintedTitle } from "./inventory-package-name";
 import {
   adaptReceiptDraft, InventoryReceiptItemLimitError, inventoryCategorySuggestion, inventoryReceiptLimits, inventorySheetImportHeadings,
+  invalidReceiptQuantity, isReceiptShipping,
   type InventoryDocumentEvidence, type InventoryEvidenceSource,
   type InventoryLineEvidence, type InventoryReceiptLine, type InventoryReceiptPreview, type InventoryReceiptUnconfirmedField,
 } from "./inventory-receipt";
@@ -101,7 +102,7 @@ const summaryKey = (value: string): "documentAmount" | "itemAmount" | "taxAmount
   const key = normalized(value).replace(/[()（）]/gu, "");
   if (/^(?:총거래액합계|상품금액합계|물품금액합계|상품합계|subtotal)$/u.test(key)) return "itemAmount";
   if (/^(?:실제총결제금액|총결제금액|결제금액|합계금액|합계액|금액|총금액|총액|총합계|합계|청구금액|grandtotal|total)$/u.test(key)) return "documentAmount";
-  if (/^(?:배송비합계|배송비|배송료|운임|추가배송비|shipping|shippingfee)$/u.test(key)) return "shippingAmount";
+  if (isReceiptShipping(key)) return "shippingAmount";
   if (/^(?:할인금액|할인액|총할인(?:금액|액)?|할인|discount)$/u.test(key)) return "discountAmount";
   if (/^(?:부가세|부가가치세|세액|세액합계|vat|tax)$/u.test(key)) return "taxAmount";
   return null;
@@ -302,6 +303,7 @@ export function parseInventoryEvidenceTables(tables: readonly InventoryEvidenceT
       const location = get("location").trim();
       const raw = [get("date"), code, name, spec, get("unit"), q === null ? "" : get("quantity"), price === null ? "" : get("unitPrice"), amount === null ? "" : String(amount), location, category].join("\t").trimEnd();
       output.push({ category: suggestion.value, categorySource: suggestion.source, categoryReason: suggestion.reason, name: inventoryPackageName(name, spec), spec, unit: get("unit").trim(), quantity: q, unitPrice: price, acquisitionDate: lineDate, raw,
+        invalidQuantity: q === null ? invalidReceiptQuantity(get("quantity")) : undefined,
         ...(location ? { location } : {}),
         evidence: { source: source(row, table, context, printedNumber), ...(code ? { productCode: code } : {}),
           ...(unconfirmedFields.length ? { unconfirmedFields } : {}),

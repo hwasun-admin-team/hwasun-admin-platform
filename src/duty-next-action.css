@@ -1,0 +1,80 @@
+.shared-duty-workspace .duty-next-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  background: #eef9f5;
+  border: 1px solid #b9ded2;
+  border-radius: 12px;
+  color: #123f37;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.shared-duty-workspace .duty-next-action > div { flex: 1 1 195px; min-width: 0; }
+.shared-duty-workspace .workflow-timeline-panel .duty-next-action { margin-bottom: 0; }
+.shared-duty-workspace .duty-next-action :is(small, strong, p) { display: block; margin: 0; line-height: 1.5; }
+.shared-duty-workspace .duty-next-action small { color: #116350; font-size: .81rem; font-weight: 700; }
+.shared-duty-workspace .duty-next-action strong { font-size: .99rem; color: #123f37; }
+.shared-duty-workspace .duty-next-action p { font-size: .85rem; color: #435e57; }
+.shared-duty-workspace .duty-next-action button.duty-next-primary {
+  flex: 1 0 auto;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 14px;
+  background: #076854;
+  color: #fff;
+  font-weight: 700;
+  border: 1px solid #055341;
+  border-radius: 10px;
+  box-shadow: 0 2px 2px #052d231f;
+}
+.shared-duty-workspace .duty-next-action button.duty-next-primary:not(:disabled,[aria-disabled="true"]):hover {
+  background: #055341;
+  color: white;
+}
+.shared-duty-workspace .duty-next-action button.duty-next-primary:not(:disabled,[aria-disabled="true"]):active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.shared-duty-workspace .duty-next-action button:focus-visible { outline: 3px solid #205f9d; outline-offset: 2px; }
+.shared-duty-workspace .duty-next-files {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0,1fr);
+  margin-top: 4px;
+  padding: 4px;
+  max-height: 154px;
+  overflow: auto;
+}
+.shared-duty-workspace .duty-next-files button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 9px;
+  min-height: 44px;
+  text-align: left;
+  color: #115c52;
+  background: #fff;
+  border: 1px solid #acd1c6;
+  border-radius: 9px;
+  font-size: .88rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.shared-duty-workspace .duty-next-files button svg { flex-shrink: 0; }
+.shared-duty-workspace .duty-next-action button.duty-next-source {
+  display: inline;
+  color: #115c52;
+  background: transparent;
+  font-size: .86rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 34px;
+  padding: 2px 0;
+  border: none;
+  box-shadow: none;
+}

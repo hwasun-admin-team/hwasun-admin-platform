@@ -1,0 +1,44 @@
+.duty-repeat-dates {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  min-width: 0;
+  background: var(--duty-tint);
+  color: var(--duty-ink);
+  border: 1px solid var(--duty-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font-size: .89rem;
+  line-height: 1.5;
+}
+.duty-repeat-dates > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.duty-editor-form .duty-repeat-dates button { min-height: 44px; font-size: .87rem; }
+.shared-duty-task-drawer .duty-editor-form .duty-repeat-dates label {
+  display: grid;
+  text-align: left;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: .86rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.duty-editor-form .duty-repeat-dates input[type=checkbox] {
+  accent-color: var(--drawer-accent);
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+}
+.duty-repeat-dates label small { display: block; overflow-wrap: anywhere; }
+.duty-repeat-dates summary { cursor: pointer; line-height: 1.55; padding-block: 11px; }
+.duty-repeat-dates p { margin: 0; white-space: pre-wrap; max-height: 6rem; overflow: auto; }
+.duty-repeat-dates small { color: var(--duty-hint); font-size: .83rem; }

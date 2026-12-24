@@ -108,24 +108,8 @@
 .smart-inventory .si-gpt-source-tools details[open] { flex-basis: 100%; min-width: 0; max-width: 100%; }
 .smart-inventory .si-gpt-source-tools summary { cursor: pointer; padding: .8rem .5rem; color: var(--si-green); font-weight: 650; }
 .smart-inventory .si-intake-start .si-document-files { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
-.smart-inventory .si-intake-start .si-document-files .si-upload {
-  justify-items: start;
-  padding: .85rem 1rem;
-  border-color: var(--si-line);
-  background: white;
-  text-align: left;
-  gap: .25rem;
-}
-.smart-inventory .si-intake-start .si-document-files #si-evidence-heading { font-size: .95rem; }
-.smart-inventory .si-intake-start .si-document-files .si-evidence-sources { width: 100%; }
-.smart-inventory .si-intake-start .si-document-files .si-evidence-source-action {
-  min-height: 44px; flex-direction: row; flex-wrap: wrap; font-size: .875rem;
-}
-.smart-inventory .si-intake-start .si-document-files .si-upload[data-drag-active=true] { background:#e1f0e4; }
 .smart-inventory .si-intake-start .si-evidence-manager { padding: 0 .5rem; }
 @container (max-width: 32rem) {
-  .smart-inventory .si-intake-start .si-document-files .si-upload { padding: .65rem; }
-  .smart-inventory .si-intake-start .si-document-files .si-evidence-source-action { flex-direction: column; }
   .smart-inventory .si-original-drop { flex-direction: column; align-items: stretch; }
   .smart-inventory #si-gpt-choose { justify-content: center; }
 }

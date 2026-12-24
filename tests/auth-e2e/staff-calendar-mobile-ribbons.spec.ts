@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { seoulToday } from "../../src/directory-presentation";
 import type { SharedDuty } from "../../src/shared-staff-duty-api";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
@@ -24,7 +25,27 @@ for (const width of [320, 360, 390]) {
         calendar: { startOn: band ? from : null, recurring: false, importance: band ? "normal" : "low", color: "#703998" } });
       return { ...seedCase(false), id, dutyId: id, title, dueOn };
     });
-    await scenario(page, "staff", cases, { calendarOverrides: overrides });
+    // Two cooperation symbols and three ordinary dots share this date with eight ribbons.
+    const crowded = dutyDateAdd(weekStart, 4);
+    for (let i = 0; i < 3; i++) {
+      const id = "98000000-0000-4000-8000-00000000010" + i;
+      overrides.set(id, { visibility: "private",
+        calendar: { startOn: null, recurring: false, importance: "low", color: "#097254" } });
+      cases.push({ ...seedCase(false), id, dutyId: id, title: "일반 점검 " + i, dueOn: crowded });
+    }
+    const plans = [0, 1].map(i => {
+      const id = "98000000-0000-4000-8000-00000000020" + i;
+      return { id, caseId: id, dutyId: id, caseTitle: "교육 자료", stepKey: "check", stepTitle: "준비",
+        dotKey: "check-" + i, dotTitle: "자료 준비 협조 " + i, occurrenceOn: null, startOn: crowded, dueOn: crowded,
+        done: false, revision: 1, canManage: false, canWork: true, requesterId: ids.operator,
+        requesterName: "합성 요청자", assigneeId: ids.staff, assigneeName: "합성 협조자", color: "#b352ac",
+        metadata: { leadTeam: "행정팀", expenditure: true, budgetSource: "지자체", paymentMethod: "카드" },
+        note: "합성 요청", response: "", files: [], sharedFiles: [] };
+    });
+    await scenario(page, "staff", cases, { calendarOverrides: overrides,
+      institutionRpc: route => route.fulfill({ json: { projectId: ids.project, actorId: ids.staff, canManage: false,
+        events: [{ id: "service", title: "합성 담당자 · 반차", source: "service", kind: "leave", start: crowded, end: crowded, revision: 1 }] } }),
+      dotPlanRpc: route => route.fulfill({ json: { rows: plans } }) });
     const calendar = page.getByRole("region", { name: "업무 캘린더", exact: true });
     const week = calendar.locator(`[data-week-start="${weekStart}"]`);
     // The mobile stack must preserve the board width and the seven date columns.
@@ -62,6 +83,51 @@ for (const width of [320, 360, 390]) {
     const moreBox = (await more.boundingBox())!;
     const firstCardBox = (await cards.first().boundingBox())!;
     expect(moreBox.y + moreBox.height).toBeLessThanOrEqual(firstCardBox.y + 1);
+    const cell = week.locator(`[data-calendar-cell="${crowded}"]`);
+    await expect(cell.locator("[data-calendar-header-dot] .shared-calendar-dot-bulb")).toHaveCount(2);
+    await expect(cell.locator("[data-calendar-header-dot] .shared-duty-calendar-dot")).toHaveCount(2);
+    const combined = cell.locator("[data-calendar-overflow]");
+    await expect(combined).toHaveText("+2");
+    expect(await cell.locator("[data-shared-calendar-date]").evaluate(button =>
+      button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    for (const date of [crowded, overlap, single]) {
+      const head = calendar.locator(`[data-calendar-cell="${date}"] .shared-duty-calendar-date-head`);
+      const number = (await head.locator(".shared-duty-calendar-day-number").boundingBox())!;
+      const area = (await head.boundingBox())!;
+      const marks = head.locator("[data-calendar-header-dot] > :first-child");
+      await expect(marks).toHaveCount(date === crowded ? 4 : 1);
+      for (const mark of await marks.all()) {
+        const rect = (await mark.boundingBox())!;
+        expect(rect.x).toBeGreaterThanOrEqual(number.x + number.width - 1);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(area.x + area.width + 1);
+        expect(rect.y + rect.height / 2).toBeGreaterThanOrEqual(number.y);
+        expect(rect.y + rect.height / 2).toBeLessThanOrEqual(number.y + number.height);
+        if (date !== single) expect(rect.y + rect.height).toBeLessThanOrEqual(firstCardBox.y);
+      }
+    }
+    const event = cell.locator(".institution-calendar-day-events");
+    await expect(event).toBeVisible();
+    const eventBox = (await event.boundingBox())!;
+    const combinedBox = (await combined.boundingBox())!;
+    expect(combinedBox.y + combinedBox.height).toBeLessThanOrEqual(eventBox.y);
+    expect(eventBox.y + eventBox.height).toBeLessThanOrEqual(firstCardBox.y + 3);
+    if (width === 390) {
+      // A week with leave markers uses a different minimum date size on wider screens.
+      await page.setViewportSize({ width: 481, height: 820 });
+      await expect(board).toHaveAttribute("data-calendar-width", /medium/);
+      const digits = (await cell.locator(".shared-duty-calendar-day-number").boundingBox())!;
+      for (const mark of await cell.locator("[data-calendar-header-dot]").all()) {
+        const rect = (await mark.boundingBox())!;
+        expect(rect.y + rect.height / 2).toBeLessThanOrEqual(digits.y + digits.height);
+      }
+      await page.setViewportSize({ width, height: 820 });
+      await expect(board).toHaveAttribute("data-calendar-width", /compact/);
+    }
+    await combined.click();
+    await expect(page.locator(".shared-calendar-overflow li")).toHaveCount(13);
+    await expect(page.locator(".shared-calendar-overflow [data-overflow-hidden]")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(combined).toBeFocused();
     const empty = calendar.locator(".shared-duty-calendar-week").filter({ hasNot: page.locator(".shared-duty-calendar-tracks") }).first();
     await expect(empty).toBeVisible();
     await expect(empty.locator(".shared-duty-calendar-cell")).toHaveCount(7);
@@ -69,7 +135,7 @@ for (const width of [320, 360, 390]) {
     if (width === 320) {
       // Wider text metrics must wrap the account link inside the header's available space.
       const largerText = await page.addStyleTag({ content: ".admin-topbar .account-nav a { letter-spacing: .09em; }" });
-      const account = page.getByRole("navigation", { name: "계정 메뉴" }).getByRole("link", { name: "내 계정 · 프로젝트" });
+      const account = page.getByRole("navigation", { name: "계정 메뉴" }).getByRole("link", { name: "내 계정", exact: true });
       const accountBox = (await account.boundingBox())!;
       expect(accountBox.x + accountBox.width).toBeLessThanOrEqual(width);
       expect(await account.evaluate(link => link.scrollWidth <= link.clientWidth + 1)).toBe(true);
@@ -116,7 +182,8 @@ for (const width of [320, 360, 390]) {
     const fold = drawer.getByRole("button", { name: "업무 요약 접기", exact: true });
     const expand = drawer.getByRole("button", { name: "업무 요약 펼치기", exact: true });
     await expect(fold).toHaveAttribute("aria-expanded", "true");
-    await expect(fold).toHaveText("접기");
+    await expect(fold).toHaveText("");
+    await expect(drawer.getByRole("heading", { name: "진행 요약도" })).toBeVisible();
     await expect(drawer.locator("[data-calendar-share-mark=drawer]")).toHaveText("팀 공유");
     await body.evaluate(el => { el.scrollTop = 80; });
     const position = () => body.evaluate(el => el.scrollTop);
@@ -127,6 +194,8 @@ for (const width of [320, 360, 390]) {
     expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await fold.click();
     await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(expand).toHaveText("");
+    await expect(drawer.getByRole("heading", { name: "진행 요약도" })).toBeVisible();
     await expect(summary).toBeHidden();
     expect(await dock.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(52);
     expect((await expand.boundingBox())!.height).toBeGreaterThanOrEqual(44);

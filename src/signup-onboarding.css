@@ -4,16 +4,93 @@
 .access-entry .auth-panel .signup-kind-options label { display: flex; align-items: center; gap: .7rem; padding: .6rem; border: 1px solid #d6e5df; border-radius: 8px; cursor: pointer; }
 .access-entry .auth-panel .signup-kind-options input[type="radio"] { width: 1.2rem; min-height: auto; height: 1.2rem; margin: 0; accent-color: #176b5a; }
 .signup-kind-options label:has(input:checked) { background: #e7f3ec; border-color: #176b5a !important; }
-.signup-own-profile { margin: 1rem 0; padding: 1rem; border: 1px solid #c9ddd5; border-radius: 10px; background: #f4f8f5; }
-.signup-own-profile h3 { margin: 0 0 .7rem; }
-.signup-own-profile dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: .5rem 1rem; margin: 0; }
-.signup-own-profile dd { margin: 0; overflow-wrap: anywhere; }
-.signup-own-profile dt { color: #476068; }
-.signup-validation-dialog { max-width: min(460px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem; border: 1px solid #a3bdb4; border-radius: 16px; color: #173f49; box-shadow: 0 15px 60px #122d3855; overflow: auto; }
-.signup-validation-dialog::backdrop { background: #142d3b99; }
-.signup-validation-dialog h2 { margin-top: 0; font-size: 1.25rem; }
-.signup-validation-dialog p { line-height: 1.7; overflow-wrap: anywhere; }
-.signup-validation-dialog button { min-height: 44px; width: 100%; padding: .75rem; border: 0; border-radius: 8px; background: #176b5a; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.signup-validation-dialog {
+  width: min(27rem, calc(100% - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  padding: 2rem clamp(1rem, 5vw, 2rem) 1.5rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 1.375rem;
+  background: #fff;
+  box-shadow: 0 24px 72px -12px #0d302f4d, 0 3px 12px #0d302f0d;
+  color: #143c3c;
+  font-family: "Entry Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: -.025em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.signup-validation-dialog::backdrop { background: #08292880; backdrop-filter: blur(3px); }
+.signup-dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: #e1f6ee;
+  color: #08715b;
+}
+.signup-validation-dialog[role="alertdialog"] .signup-dialog-icon { background: #fff2e2; color: #a65315; }
+.signup-validation-dialog h2 {
+  margin: 0;
+  font-size: clamp(1.125rem, 5vw, 1.375rem);
+  line-height: 1.45;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.signup-validation-dialog p {
+  margin: .625rem 0 1.5rem;
+  color: #425e5c;
+  font-size: 1rem;
+  line-height: 1.65;
+  white-space: pre-line;
+  text-wrap: balance;
+}
+.signup-validation-dialog strong { color: #08614f; }
+.signup-validation-dialog button {
+  display: block;
+  min-height: 48px;
+  width: 100%;
+  padding: .75rem 1rem;
+  border: 1px solid transparent;
+  border-radius: .75rem;
+  background: #105d50;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: inherit;
+}
+.signup-validation-dialog button:hover { background: #084b40; }
+.signup-validation-dialog #auth-guidance-help {
+  margin-top: .5rem;
+  border-color: #c9ded8;
+  background: #fff;
+  color: #105d50;
+}
+.signup-validation-dialog #auth-guidance-help:hover { background: #eef8f5; }
+.signup-validation-dialog :focus-visible { outline: 3px solid #096e9c; outline-offset: 3px; }
+@media (max-height: 27rem) {
+  .signup-validation-dialog { padding-block: 1rem; }
+  .signup-validation-dialog .signup-dialog-icon { width: 2.5rem; height: 2.5rem; margin-bottom: .5rem; }
+  .signup-dialog-icon svg { width: 1.5rem; height: 1.5rem; }
+  .signup-validation-dialog p { margin: .35rem 0 .8rem; }
+}
+@media (max-height: 22rem) and (min-width: 32rem) {
+  .signup-validation-dialog { padding-inline: 1.25rem; }
+  .signup-validation-dialog:has(#auth-guidance-help) button {
+    display: inline-block;
+    width: calc(50% - .375rem);
+    padding-inline: .4rem;
+    vertical-align: middle;
+  }
+  .signup-validation-dialog #auth-guidance-help { margin: 0 0 0 .75rem; }
+}
 .pending-observer { max-width: 1080px; margin: 0 auto; padding: clamp(1rem,3vw,2rem); border: 1px solid #d2e3dc; border-radius: 16px; background: #fff; color: #173f49; }
 .pending-observer h1 { font-size: clamp(1.5rem,4vw,2.1rem); line-height: 1.4; }
 .pending-observer p { line-height: 1.8; }
@@ -26,10 +103,7 @@
 .observer-sidebar nav { display: grid; gap: .7rem; }
 .observer-sidebar p { padding: 1rem; color: #49616a; line-height: 1.7; }
 @media(max-width:700px) { .observer-area-list { grid-template-columns: minmax(0,1fr); } }
-.access-entry .auth-panel .signup-institution { display:flex; align-items:baseline; flex-wrap:wrap; gap:.7rem; margin:0; padding:.6rem .8rem; border:1px solid #d1e1d7; border-radius:7px; background:#f3f8f3; }
 
 .access-entry .auth-panel .signup-kind-choices { display: flex; flex-wrap: wrap; gap: .4rem; }
 .access-entry .auth-panel .signup-kind-choices label { min-height: 44px; flex: 1 1 auto; }
 .access-entry .auth-panel #signup-kind-help { margin: 0; }
-.signup-guidance-steps { padding-inline-start: 1.45rem; line-height: 1.6; }
-.signup-guidance-steps li + li { margin-top: .5rem; }

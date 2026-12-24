@@ -1,11 +1,17 @@
 import type { CSSProperties } from "react";
+import { calendarPersonalDone, dutyDeadline } from "./shared-duty-calendar-signals";
+import { DutyDeadlineBadge } from "./duty-late-badge";
+import { seoulToday } from "./directory-presentation";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { dutyOwnerLabel } from "./shared-duty-calendar-colors";
+import { CalendarStateChip, calendarStageTone } from "./calendar-state-chip";
 import { dutyBudgetSummary, emptyDutyMetadata } from "./shared-duty-metadata";
 import type { SharedDuty, SharedDutyDatePlan } from "./shared-staff-duty-api";
 import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
+import { materialPerDay, needsNewMaterial } from "./duty-material-reminder";
+import type { PendingRows } from "./dot-material-status";
 import { projectCalendarTimeline } from "./shared-duty-calendar-timeline";
 import { WorkflowDotCompletionButton, WorkflowDotMark } from "./staff-workflow-dot-actions";
 import { workflowCurrentStep, type WorkflowDetails, type WorkflowRequirement, type WorkflowStepStatus } from "./staff-workflow-model";
@@ -24,6 +30,7 @@ type Occurrence = {
   })[];
 };
 type OverviewMaterials = {
+  pending?: PendingRows;
   files: readonly StaffWorkflowFile[] | null;
   links: readonly WorkflowFlowLink[] | null;
 };
@@ -60,6 +67,7 @@ export type DutyStageSnapshot =
       dutyId: string;
       stepCount: number;
       dotCount: number;
+      includesDots: boolean;
       doneDots: number | null;
       dotDate?: string;
       requirements: Record<WorkflowRequirement, number>;
@@ -83,6 +91,7 @@ export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence, material
   const steps = occurrenceDone ? entry.steps.map(step => ({ ...step, status: workflowOccurrenceStepStatus(step, occurrenceDone) })) : entry.steps;
   const stages: { key: string; title: string; state: StageState }[] = [];
   let done = 0, total = 0, dotCount = 0, doneDots = 0;
+  let includesDots = false;
   for (const step of steps) {
     const state = step.status === "skipped" || step.status === "not_applicable" ? "excluded" : step.status;
     stages.push({ key: step.key, title: step.title, state });
@@ -93,6 +102,7 @@ export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence, material
       if (state === "done") done++;
     }
     for (const dot of step.subtasks ?? []) {
+      if (state !== "excluded") includesDots = true;
       dotCount++;
       if (occurrenceDone ? occurrenceDone(step, dot) : dot.done) doneDots++;
     }
@@ -107,7 +117,7 @@ export function dutyStageSnapshot(entry: Case, occurrence?: Occurrence, material
   ).map(item => item.key));
   return {
     id: entry.id, dutyId: entry.dutyId, state: "ready",
-    total, done, stepCount: steps.length, requirements, states, stages, dotCount, pending, recommendedStageKeys,
+    total, done, stepCount: steps.length, requirements, states, stages, dotCount, includesDots, pending, recommendedStageKeys,
     linksAvailable: materials?.links != null,
     unitProgress: occurrence && !occurrenceDone ? null : workflowUnitProgress(steps, occurrenceDone),
     doneDots: occurrence && !occurrence.plans ? null : doneDots, dotDate: occurrence?.date,
@@ -130,10 +140,17 @@ function pendingStages(
     ...step, subtasks: step.subtasks?.map(dot => ({ ...dot, done: occurrenceDone(step, dot) })),
   })) : steps;
   const files = materials?.files ?? [];
+  // Keep a once-only requirement visible across dates, without treating a
+  // different day's submission as the current date's evidence.
   const projectedFiles = occurrence
-    ? [...files.filter(file => !file.dotKey), ...(relevantPlans?.flatMap(plan => plan.files ?? []) ?? [])]
-    : files;
-  const timeline = projectCalendarTimeline({ ...entry, steps: stepsForDate }, projectedFiles, materials?.links ?? []);
+    ? [...new Map([...files.filter(file => {
+        if (!file.dotKey) return true;
+        const dot = steps.find(s => s.key === file.stepKey)?.subtasks?.find(d => d.key === file.dotKey);
+        return needsNewMaterial(dot?.evidenceHint) && !materialPerDay(dot?.evidenceHint);
+      }), ...(relevantPlans?.flatMap(plan => plan.files ?? []) ?? [])].map(file => [file.id, file])).values()]
+    : materials?.files ?? null;
+  const timeline = projectCalendarTimeline({ ...entry, steps: stepsForDate }, projectedFiles, materials?.links ?? [],
+    materials?.pending, occurrence?.date);
   const pending: PendingStage[] = [];
   for (const [index, stage] of timeline.stages.entries()) {
     if (stage.status === "skipped" || stage.status === "not_applicable") continue;
@@ -146,7 +163,8 @@ function pendingStages(
       if (done && !retained) continue;
       const target = dot.linked ? { stepKey: stage.key, linkId: key } : { stepKey: stage.key, dotKey: key };
       dots.push({
-        key: dot.key, title: dot.title, target, done, color: dot.color, important: dot.important, evidenceHint: dot.evidenceHint, date: dot.date,
+        key: dot.key, title: dot.title, target, done, color: dot.color, important: dot.important,
+        evidenceHint: dot.materialPending && !completionUnknown ? ["자료 등록 필요", dot.materialCaption, dot.evidenceHint].filter(Boolean).join(" · ") : dot.evidenceHint, date: dot.date,
         materialCount: (dot.linked || (occurrence ? !!relevantPlans : materials?.files != null)) ? dot.files.length : null,
         completionUnknown,
       });
@@ -170,6 +188,7 @@ export function DutyDetailOverview({
   task,
   completed,
   schedule,
+  occurrenceOn,
   startTime,
   endTime,
   caseId,
@@ -181,6 +200,7 @@ export function DutyDetailOverview({
   task: SharedDuty;
   completed: boolean;
   schedule: SharedDutyDatePlan;
+  occurrenceOn?: string;
   startTime?: string | null;
   endTime?: string | null;
   caseId?: string;
@@ -205,13 +225,16 @@ export function DutyDetailOverview({
           ? `${units.done}/${units.total}개 완료`
           : resolved?.unitProgress === null ? "이 회차의 완료 기록 확인 중" : "진행률을 계산할 업무 없음");
   const current =
-    (!caseId && workflowStatus) || (loading ? "확인 중" : failed ? "조회 불가" : resolved?.current || "없음");
+    (!caseId && (workflowStatus ? (workflowStatus.includes("확인하는 중") ? "단계 확인 중" : "단계 확인 필요") : completed ? "완료" : "단계 없이 진행")) || (loading ? "확인 중" : failed ? "조회 불가" : resolved?.current || "없음");
   const metadata = task.metadata ?? emptyDutyMetadata;
   const budget =
     metadata.expenditure == null && resolved?.expenditure != null
       ? { ...metadata, expenditure: resolved.expenditure }
       : metadata;
   const { startOn: start, dueOn: end } = schedule;
+  // An automatic repeat's base date is not the deadline of the selected occurrence.
+  const today = seoulToday();
+  const deadline = !completed && !calendarPersonalDone(task) && end && (!schedule.repeat || occurrenceOn === end) ? end : null;
   const times = startTime && endTime ? `${startTime}–${endTime}` : startTime ? `시작 ${startTime}` : endTime ? `종료 ${endTime}` : "";
   return (
     <div className="duty-detail-overview" data-without-progress={percent === null || undefined}>
@@ -228,7 +251,7 @@ export function DutyDetailOverview({
           >
             <strong aria-hidden="true">{percent}%</strong>
           </div>
-        <small>{caption}</small>
+        <small>{caption}{resolved?.includesDots && <span>점 업무 포함</span>}</small>
       </div>}
       <div className="duty-detail-overview-body">
         <dl>
@@ -237,7 +260,7 @@ export function DutyDetailOverview({
             <dd>{stepKey && onGoToStep ?
               <button type="button" aria-label={current + " 단계로 이동"} disabled={locked}
                 onClick={() => onGoToStep({ stepKey })}>
-                <span>{current}</span><span aria-hidden="true">이동 ↓</span>
+                <span>{current}</span><span aria-hidden="true">이동</span>
               </button> : (percent === null && caseId && (loading || failed) ? caption : current)}
               {percent === null && caseId && !loading && !failed && <small className="duty-progress-note">{caption}</small>}</dd>
           </div>
@@ -259,7 +282,10 @@ export function DutyDetailOverview({
               ) : (
                 "미정"
               )}
-              {!(start && end && start !== end) && times && <> · {times}</>}
+              {!(start && end && start !== end) && times && <> · <span>{times}</span></>}
+              {deadline && deadline < today && <CalendarStateChip className="duty-deadline-overdue" tone="late">기한 지남</CalendarStateChip>}
+              {deadline && deadline >= today && <DutyDeadlineBadge state={dutyDeadline(deadline, today)}
+                className={deadline === today ? "duty-deadline-today" : ""} />}
             </dd>
           </div>
           {dutyOwnerLabel(task) && <div>
@@ -294,6 +320,7 @@ export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenItem, co
       {ready.pending.length ? <ol className="workflow-timeline duty-stage-diagram" aria-label="진행 단계 순서" role="list">
         {ready.pending.map(item => {
           const current = item.key === ready.currentKey;
+          const dotsLeft = item.state === "done" && item.dots.some(dot => !dot.done);
           return <li key={item.key} data-stage-status={item.state} aria-current={current ? "step" : undefined}>
             <span className="workflow-stage-marker" aria-label={item.position + "단계"}>
               <span className="workflow-marker-number">{item.position}</span>
@@ -303,9 +330,10 @@ export function DutyStageProgressSummary({ taskId, caseId, stage, onOpenItem, co
               <div className="duty-stage-summary-row">
                 <button type="button" className="duty-stage-title" aria-label={`단계로 이동 · ${item.title}`} disabled={!onOpenItem}
                   onClick={() => onOpenItem?.({ stepKey: item.key })}><strong>{item.title}</strong></button>
-                <small className="workflow-step-status" data-status={item.state}>
-                  {current ? "현재 · " : ""}{item.state === "done" && item.dots.some(dot => !dot.done) ? "점 업무 남음" : stateLabels[item.state]}
-                </small>
+                <CalendarStateChip className="workflow-step-status" data-status={item.state}
+                  tone={dotsLeft ? "action" : calendarStageTone(item.state)}>
+                  {current ? "현재 · " : ""}{dotsLeft ? "점 업무 남음" : stateLabels[item.state]}
+                </CalendarStateChip>
               </div>
               {!!item.materialCount && <small className="duty-stage-attachment-count">단계 첨부 {item.materialCount}개</small>}
               {!!item.dots.length && <div className="workflow-timeline-branches">

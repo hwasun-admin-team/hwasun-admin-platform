@@ -1,0 +1,14 @@
+.coop-remind { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.coop-remind p { flex-basis:100%; line-height:1.55; margin:0; overflow-wrap:anywhere; }
+.coop-remind p[role=alert] { color:#8c3021; }
+.coop-remind button { min-height:44px; padding:8px 16px; border:1px solid #c38b4a; border-radius:9px; background:#fff9ef; color:#78410a; font-weight:700; }
+.coop-remind button.coop-send { color:#fff; background:#934109; border-color:#783604; }
+.coop-remind button:focus-visible { outline:3px solid #185b94; outline-offset:2px; }
+.coop-reminder-mark, .calendar-cooperation-row .coop-reminder-label, .today-timeline .coop-reminder-label {
+  display:inline-block; font-size:13px; line-height:1.45; padding:3px 7px; border-radius:6px;
+  color:#823109; background:#ffedd4; font-weight:700; white-space:normal;
+}
+.coop-reminder-mark { margin:8px 0; }
+.calendar-cooperation-row[data-reminded], .tt-inbox > li[data-reminded] { box-shadow:inset 4px 0 #bd4c0d; background:#fffbf5; }
+.today-timeline .coop-reminder-label { margin-inline-start:4px; }
+.tt-inbox .tt-request-info strong { overflow-wrap:anywhere; }

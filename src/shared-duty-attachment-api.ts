@@ -46,9 +46,9 @@ export function createDutyAttachmentApi(client: SupabaseClient, scope: SharedDut
   return {
     access: createEvidenceAccessApi(client,scope,active),
     list,
-    async download(dutyId: string, file: DutyOriginal) {
+    async download(dutyId: string, file: DutyOriginal, allow?: (current: DutyOriginal) => boolean) {
       const data = await bytes(dutyId,file.id,file.size,file.sha256);
-      if (!(await list(dutyId)).some(row => row.id === file.id && row.sha256 === file.sha256)) throw denied();
+      if (!(await list(dutyId)).some(row => row.id === file.id && row.sha256 === file.sha256 && (!allow || allow(row)))) throw denied();
       return data;
     },
     async upload(dutyId: string, file: File, requestId: string) {

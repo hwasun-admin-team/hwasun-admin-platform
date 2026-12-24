@@ -1,19 +1,12 @@
 import { expect, test } from "vitest";
-import { releaseStage, requiresLoginEntry } from "../src/release-access";
+import { requiresLoginEntry } from "../src/release-access";
 
-test("prelaunch preserves public exploration and private document opening", () => {
-  expect(releaseStage).toBe("prelaunch");
-  for (const page of ["안내", "교육일지 작업실", "학사일정", "월중행사표"]) {
-    expect(requiresLoginEntry("prelaunch", true, false, page)).toBe(false);
+test("logged-out hosted visitors have only the account routes", () => {
+  for (const page of ["안내", "원장 대시보드", "업무 캘린더", "문서·자료", "구매·물품", "도서관리", "알림", "설정", "unknown"]) {
+    expect(requiresLoginEntry(true, false, page)).toBe(true);
+    expect(requiresLoginEntry(true, true, page)).toBe(false);
   }
-});
-
-test("launched connected app requires login for anonymous deep links", () => {
-  for (const page of ["안내", "교육일지 작업실", "학사일정", "원장 대시보드"]) {
-    expect(requiresLoginEntry("launched", true, false, page)).toBe(true);
-    expect(requiresLoginEntry("launched", true, true, page)).toBe(false);
-  }
-  expect(requiresLoginEntry("launched", true, false, "내 계정")).toBe(false);
-  expect(requiresLoginEntry("launched", true, false, "계정 생성")).toBe(false);
-  expect(requiresLoginEntry("launched", false, false, "안내")).toBe(false);
+  expect(requiresLoginEntry(true, false, "내 계정")).toBe(false);
+  expect(requiresLoginEntry(true, false, "계정 생성")).toBe(false);
+  expect(requiresLoginEntry(false, false, "안내")).toBe(false);
 });

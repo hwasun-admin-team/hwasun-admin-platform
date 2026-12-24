@@ -59,6 +59,7 @@ export class DocumentWorkroom {
   private busy = false;
   private engineLoading = false;
   private message = "실제 문서를 올려 시작하세요. 예시 문서는 자동으로 생성하지 않습니다.";
+  private resultMessage = "";
   private uncertain = false;
   private importIssues: DocumentImportIssue[] = [];
   private removeImportEvents: (() => void) | null = null;
@@ -157,7 +158,11 @@ export class DocumentWorkroom {
     this.editorGeneration++; this.editorAbort?.abort(); this.editorAbort = null;
     return true;
   }
-  private say(message: string) { this.message = message; this.update(); }
+  private say(message: string, result = false) {
+    this.message = message;
+    this.resultMessage = result ? message : "";
+    this.update();
+  }
   private freeze(value: boolean) {
     this.busy = value;
     const canvas = this.root?.querySelector<HTMLElement>("#document-canvas");
@@ -189,7 +194,9 @@ export class DocumentWorkroom {
   }
   private update() {
     if (!this.root?.isConnected) return;
-    this.root.querySelector("#document-notice")!.textContent = this.message;
+    const notice = this.root.querySelector<HTMLElement>("#document-notice")!;
+    notice.dataset.statusToast = this.resultMessage === this.message ? "" : "inline";
+    if (notice.textContent !== this.message) notice.textContent = this.message;
     this.root.querySelector("#document-import-report")!.innerHTML = this.importIssues.length ? `<details class="document-import-issues" open><summary>추가하지 못한 파일 ${this.importIssues.length}개</summary><ul>${this.importIssues.map(issue => `<li><strong>${esc(issue.filename)}</strong> — ${esc(issue.reason)}</li>`).join("")}</ul></details>` : "";
     this.root.querySelector("#document-library-status")!.innerHTML = this.verified
       ? `<p>공동 보관함 · ${this.canWrite ? "편집·저장 가능" : "열람 권한"}</p>`
@@ -324,7 +331,7 @@ export class DocumentWorkroom {
       if (token !== this.generation || !this.verified) return;
       this.replace({key:id,filename:loaded.version.filename,mime:loaded.version.mime,bytes:loaded.bytes,original,record:loaded.document,version:loaded.version,loadedRevision:loaded.version.version,dirty:false,local:false});
       this.versions = versions; this.uncertain = false;
-      this.say("공동 보관함의 실제 문서를 열었습니다. 원본은 보존됩니다.");
+      this.say("공동 보관함의 실제 문서를 열었습니다. 원본은 보존됩니다.", true);
     } catch (error) { if (token === this.generation) this.failure(error); }
     finally { if (token === this.generation) this.freeze(false); }
   }
@@ -387,7 +394,7 @@ export class DocumentWorkroom {
       if (epoch === this.editEpoch) { doc.dirty = false; try { await this.editor?.markSaved?.(); } catch { /* Server receipt, rather than editor chrome, defines the saved version. */ } }
       if (token !== this.generation || !this.verified || !sameScope(scope, this.scope)) return;
       this.records = [record, ...this.records.filter(r => r.id !== record!.id)];
-      this.say(`공동 보관함에 버전 ${record.revision}을 저장했습니다. 원본과 이전 버전을 보존했습니다.`);
+      this.say(`공동 보관함에 버전 ${record.revision}을 저장했습니다. 원본과 이전 버전을 보존했습니다.`, true);
       try {
         const versions = await this.repository.history(scope, record.id);
         if (token !== this.generation || !this.verified) return;
@@ -411,7 +418,7 @@ export class DocumentWorkroom {
       const url = URL.createObjectURL(new Blob([bytes.slice().buffer], {type:doc.mime}));
       const a = document.createElement("a"); a.href = url; a.download = original ? doc.filename : doc.filename.replace(/(\.[^.]+)$/, "_수정본$1");
       a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      this.say(original ? "업로드한 원본을 다운로드했습니다." : "현재 수정본을 다운로드했습니다. 공동 보관함 저장은 별도입니다.");
+      this.say(original ? "업로드한 원본을 다운로드했습니다." : "현재 수정본을 다운로드했습니다. 공동 보관함 저장은 별도입니다.", true);
     } catch { if (token === this.generation) this.say("문서 다운로드를 준비하지 못했습니다. 원본은 보존되어 있습니다."); }
     finally { if (token === this.generation) this.freeze(false); }
   }

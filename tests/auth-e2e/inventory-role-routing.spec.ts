@@ -98,7 +98,7 @@ test("education inventory read-only bookmark survives login and opens the curren
   await inventory.getByRole("tab", { name: "물품 라벨 인쇄", exact: true }).click();
   await expect(inventory.getByRole("button", { name: "물품 정보만 등록", exact: true })).toBeDisabled();
   await expect(inventory.getByRole("button", { name: "간편 실물 확인", exact: true })).toBeDisabled();
-  await inventory.getByRole("tab", { name: "배부", exact: true }).click();
+  await inventory.getByRole("tab", { name: "물품 배부", exact: true }).click();
   await expect(inventory.getByText("물품 수정과 수령인 확인 권한이 있어야 물품 배부를 진행할 수 있습니다.")).toBeVisible();
   await expect(inventory.getByRole("button", { name: "카메라 열기", exact: true })).toHaveCount(0);
   await expect(page.locator("[data-inventory-quick-scan], #inventory-ledger-access-gate")).toHaveCount(0);

@@ -71,8 +71,8 @@ export function dutyEntryTitle(draft: DutyHierarchyDraft) {
   return draft.checklist.find(row => row.title.trim())?.title.trim() || draft.middleTitle.trim();
 }
 
-export function buildDutyEntry(draft: DutyHierarchyDraft, templates: ReadonlyMap<string, RailBoardTemplate>, section: string) {
-  const title = dutyEntryTitle(draft);
+export function buildDutyEntry(draft: DutyHierarchyDraft, templates: ReadonlyMap<string, RailBoardTemplate>, section: string,
+  title = dutyEntryTitle(draft)) {
   const rows = draft.checklist.filter(row => row.title.trim());
   const source = draft.boardSource;
   const singleBoardChild = !!source?.itemId && rows.length === 1 && rows[0].boardItemId === source.itemId;
@@ -82,16 +82,20 @@ export function buildDutyEntry(draft: DutyHierarchyDraft, templates: ReadonlyMap
   const leaf = singleBoardChild || !source && rows.length === 1 ? rows[0] : undefined;
   const workType = leaf?.workTypeEdited ? leaf.workType : draft.workType;
   const storedWorkType = template && workType === template.structure.workType ? template.originalWorkType : workType;
-  const children = singleBoardChild || !source && rows.length <= 1 ? [] : rows;
-  const checklist = children.map(child => {
+  // The first editor row names the duty. Only an imported board item has its own
+  // completion identity there. Keep board IDs aligned with the stored checks.
+  const children = singleBoardChild ? [] : rows.slice(rows[0]?.boardItemId || rows[0]?.seedPosition !== undefined ? 0 : 1);
+  const checklist: SharedDutyStructure["checklist"] = children.map(child => {
     const original = child.boardItemId && source ? templates.get(boardQuickId({ taskId: source.taskId, itemId: child.boardItemId })) : undefined;
     return {
+      // Unscheduled DOT children are internal checks and do not inherit the band interval.
+      childKind: "dot" as const,
       title: original && child.title.trim() === original.title ? original.originalTitle : child.title.trim(),
       workType: original && child.workType === original.structure.workType ? original.originalWorkType : child.workType,
       ...(child.section && child.section !== original?.structure.section ? { section: child.section } : {}),
     };
   });
-  const storedTitle = checklist[0]?.title ?? (template && title === template.title ? template.originalTitle : title);
+  const storedTitle = (children[0] === rows[0] ? checklist[0]?.title : undefined) ?? (template && title === template.title ? template.originalTitle : title);
   const hasStructure = !!(source || section || workType || children.length || storedTitle.length > 200);
   return {
     title: storedTitle,

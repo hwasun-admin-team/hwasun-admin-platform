@@ -1,3 +1,5 @@
-import { privacyNoticeView } from "./privacy-notice";
+import { bindPrivacyContents, privacyNoticeView } from "./privacy-notice";
 
-document.querySelector<HTMLElement>("#main")!.innerHTML = privacyNoticeView();
+const main = document.querySelector<HTMLElement>("#main")!;
+main.innerHTML = privacyNoticeView();
+bindPrivacyContents(main, location.hash.slice(1));

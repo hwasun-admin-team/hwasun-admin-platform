@@ -31,10 +31,69 @@
 .swr-panel .swr-head label select { min-width:0; max-width:65%; width:auto; flex:1; }
 .swr-panel .swr-head h4 { font-size:.98rem; margin:0; }
 .swr-panel .swr-file { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; border-top:1px solid var(--swr-line); padding-top:10px; }
-.swr-panel .swr-file-name { display:flex; align-items:baseline; gap:6px; }
-.swr-file-name > span { flex:none; font-size:.75rem; padding:2px 5px; border-radius:5px; color:var(--swr-blue); background:var(--swr-pale); }
-.swr-file-name > strong { font-size:.93rem; }
-.swr-panel .swr-reasons { margin:0; font-size:.82rem; color:#14604e; }
+.swr-browser, .swr-browser > *, .swr-meta > details, .swr-diagram, .swr-box { min-width:0; }
+.swr-browser > summary {
+  cursor:pointer; display:flex; align-items:center; gap:8px; color:var(--swr-blue);
+  font-size:.9rem; list-style:none; min-height:36px;
+}
+.swr-browser > summary strong { flex:none; }
+.swr-browser > summary span { margin-left:auto; color:var(--swr-muted); font-weight:500; }
+.swr-browser > :not(summary) { margin-top:8px; }
+.swr-panel:has(> .swr-browser:not([open])) { padding-block:4px; gap:4px; }
+.swr-panel:has(.swr-selected) { padding-block:8px; }
+.swr-browser .swr-results { max-height:min(40dvh,22rem); overflow:auto; scrollbar-width:thin; }
+.swr-results:empty { display:none; }
+.swr-file-actions, .swr-meta {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center;
+}
+.swr-meta { margin-bottom:4px; }
+.swr-meta summary { cursor:pointer; color:var(--swr-muted); font-size:.8rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.swr-meta details[open] summary { white-space:normal; }
+.swr-box { display:flex; border:1px solid var(--swr-line); background:white; border-radius:7px; color:var(--swr-blue); }
+.swr-box:hover, .swr-box:focus-within { border-color:var(--swr-blue); }
+.swr-grab {
+  flex:0 0 25px; cursor:grab; touch-action:none; user-select:none; display:grid; place-items:center;
+}
+.swr-grab::after {
+  content:""; width:12px; height:18px;
+  background:radial-gradient(circle,#72879b 1.3px,transparent 1.5px) 0 0/6px 6px;
+}
+.swr-panel .swr-box > button, .swr-saved .swr-box > button {
+  display:grid; flex:1; gap:2px; align-content:center; justify-items:start;
+  grid-template-columns:minmax(0,1fr); text-align:left; background:transparent; border:0;
+  min-width:0; min-height:40px; padding:6px 8px; color:inherit; font-size:.875rem;
+}
+.swr-box > button strong, .swr-box > button small {
+  display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.swr-box .swr-grab + button { padding-left:0; }
+.swr-edges { display:grid; gap:5px; max-height:13rem; overflow:auto; padding:2px; scrollbar-width:thin; }
+.swr-edge {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(13px, 4%, 24px) minmax(3rem,22%) auto;
+  align-items:center; min-width:0;
+}
+.swr-wire { height:2px; background:#7b99b4; position:relative; }
+.swr-wire::after {
+  position:absolute; content:""; top:-2px; right:-2px; border-radius:50%;
+  width:6px; height:6px; background:var(--swr-blue);
+}
+.swr-target {
+  border-radius:6px; border:1px solid #b3cfca; color:#16574e; background:#e7f5ef;
+  padding:8px 4px; font-size:.875rem; line-height:1.35; text-align:center;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.swr-diagram .swr-edge .swr-break { margin-inline-start:5px; font-size:.82rem; color:#91342f; min-height:38px; padding:5px; }
+.swr-unlink-zone { display:none; padding:9px; text-align:center; color:#953f2d; background:#fff6f2; border:1px dashed currentColor; border-radius:6px; }
+[data-material-drag="linked"] .swr-unlink-zone { display:block; }
+[data-material-drag] [data-stage-target]:not(:disabled) { outline:1px dashed #286da4; outline-offset:-2px; }
+[data-material-drag] [data-material-over="true"]:not(:disabled) {
+  outline:3px solid #165e9c; outline-offset:-3px; background:#e1f1ff; color:#15456e;
+}
+[data-material-drag] [data-material-unlink][data-material-over="true"] { outline-color:#ae4237; background:#ffebe5; color:#842c20; }
+@media (pointer:coarse) {
+  .swr-grab { flex-basis:36px; }
+  .swr-browser > summary { min-height:44px; }
+}
 .swr-panel .swr-tools { margin-top:4px; }
 .shared-duty-workspace :is(.swr-panel,.swr-saved) button, .sw-composer .swr-jump {
   padding:6px 8px; font-size:.82rem; min-height:38px; width:auto;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { goTo } from "../ui-navigation";
+import { goTo, openWorkspacePicker } from "../ui-navigation";
 
 const areas = [
   ["budget", "예산 업무실", "예산·회계"],
@@ -33,8 +33,8 @@ test("all practical areas expose scoped capabilities, timeline panels, active co
     );
     await expect(page.locator(".pending-capabilities")).toContainText("미구현");
     await expect(page.locator(".pending-capabilities button")).toHaveCount(0);
-    if (await page.locator("#workspace-route").isVisible())
-      await expect(page.locator("#workspace-route")).toHaveValue(home);
+    if (await page.locator("#admin-menu-toggle").isVisible())
+      await expect(page.locator("#admin-sidebar #workspace-route")).toHaveValue(home);
     else
       await expect(
         page.locator(`.practical-nav > [data-go="${home}"]`),
@@ -150,7 +150,9 @@ test("director home separates unconnected business totals from working developme
   await expect(page.getByRole("heading", { name: "오늘의 기관 운영", exact: true })).toBeVisible();
   await expect(page.locator(".admin-attendance-counts strong")).toHaveText(["조회 대기", "조회 대기"]);
   await expect(page.locator("[data-director-leave] [data-leave-value]")).toHaveText(["—", "—", "—"]);
-  await expect(page.locator(".admin-data-caption")).toContainText("업무 화면 미리보기");
+  const summary = page.locator(".admin-director-summary");
+  await expect(summary.locator(":scope > section > header h2")).toHaveText(["사업별 예산 현황", "개인 연차 현황"]);
+  await expect(page.locator(".admin-data-caption")).toHaveCount(0);
   // A demo director label is not a verified current-institution staff membership.
   await expect(page.getByRole("link", { name: /오늘의 업무 체크리스트/ })).toHaveCount(0);
   await goTo(page, "AI 공동개발 시작");
@@ -169,7 +171,13 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?view=education");
   const menu = page.locator("#workspace-route");
-  const pendingBudget = () => menu.selectOption("예산 업무실");
+  const pendingBudget = async () => {
+    await openWorkspacePicker(page);
+    await menu.selectOption("예산 업무실");
+    await page.locator("#admin-menu-toggle").click();
+    await expect(menu).toBeHidden();
+    await expect(menu).toHaveValue("예산 업무실");
+  };
   await pendingBudget();
   await page.locator("[data-workflow-start=templates]").click();
   await expect(page).toHaveURL(/view=foundation#start-templates/);
@@ -177,9 +185,11 @@ test("mobile pending destination is cleared by document links, page links and hi
   await expect(page.locator("#start-templates > summary")).toBeFocused();
   await pendingBudget();
   await page.goBack();
+  await expect(page).toHaveURL(/view=education/);
   await expect(menu).toHaveValue("교육 업무실");
-  await pendingBudget();
+  // Reopening the mobile menu would push an overlay entry and discard Forward.
   await page.goForward();
+  await expect(page).toHaveURL(/view=foundation#start-templates/);
   await expect(menu).toHaveValue("사업 설계 · start.md");
   await pendingBudget();
   await page.locator(".brand").click();
@@ -188,9 +198,10 @@ test("mobile pending destination is cleared by document links, page links and hi
   await page.locator('.admin-dashboard [data-go="시간표"]').first().click();
   await expect(menu).toHaveValue("시간표");
   await pendingBudget();
-  await page.locator('.admin-tabs [data-go="교육과정"]').click();
+  await page.getByRole('navigation', { name: '교육운영 업무 구분' }).getByRole('button', { name: '학기 준비' }).click();
   await expect(menu).toHaveValue("교육과정");
   await pendingBudget();
+  await page.getByRole('navigation', { name: '교육운영 업무 구분' }).getByRole('button', { name: '수업 운영' }).click();
   await page.locator('.admin-tabs [data-go="교육일지 작업실"]').click();
   await expect(menu).toHaveValue("교육일지 작업실");
 });

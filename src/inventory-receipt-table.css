@@ -133,6 +133,12 @@
   color: var(--si-green);
 }
 .smart-inventory .si-receipt-summary-row :is(.si-receipt-toggle, .si-receipt-delete) { border: 0; background: transparent; }
+.smart-inventory .si-receipt-summary-row .si-receipt-toggle {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  word-break: keep-all;
+}
 .smart-inventory .si-receipt-summary-row button.si-receipt-delete { color: var(--si-red); }
 .smart-inventory .si-receipt-summary-row button.si-receipt-delete:hover:enabled { background: #fbefee; }
 .smart-inventory .si-receipt-category { display: flex; gap: 4px; align-items: center; }

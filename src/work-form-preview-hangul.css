@@ -1,0 +1,5 @@
+.wf-hangul{min-width:0;max-width:100%}
+.wf-hangul .wf-read-page[hidden]{display:none}
+.wf-hangul canvas{display:block}
+.wf-hangul-text summary{cursor:pointer;color:var(--green);font-weight:600;line-height:1.5;padding-block:12px}
+.wf-hangul-text p{white-space:pre-wrap;overflow-wrap:anywhere}

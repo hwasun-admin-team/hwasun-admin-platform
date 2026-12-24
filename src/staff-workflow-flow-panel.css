@@ -48,12 +48,26 @@
 .workflow-flow-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .55rem; }
 .workflow-flow-docs > summary { cursor: pointer; }
 .workflow-flow-docs[open] > summary { margin-block-end: .65rem; }
-.workflow-flow-inbox-toggle { text-align: start; width: 100%; }
+.workflow-archive > .workflow-flow-inbox { padding: 0; }
+.workflow-archive .workflow-flow-inbox-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  min-height: 44px;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  border-radius: inherit;
+}
+.workflow-inbox-content:not([hidden]) { display: grid; gap: .7rem; min-width: 0; padding: 0 .75rem .75rem; }
 .workflow-flow-inbox-toggle span { margin-inline-start: .4rem; font-size: .82rem; }
-.workflow-flow-inbox .workflow-flow-feedback { margin-block-start: .5rem; }
-.workflow-flow-feedback { color: #216347; }
 .workflow-flow-inbox .workflow-handoff-filter { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 2.5rem; gap: 5px; }
 .workflow-flow-inbox .workflow-handoff-filter input { grid-column: 1 / -1; }
+@media (min-width: 720px) {
+  .workflow-archive .workflow-handoff-filter { grid-template-columns: minmax(0, 1fr) minmax(9rem, 14rem) 44px; }
+  .workflow-archive .workflow-handoff-filter input { grid-column: auto; }
+}
 .workflow-flow-inbox .workflow-handoff-filter :is(input, select, button) {
   min-width: 0; width: 100%; min-height: 44px; padding-inline: 6px; font-size: .82rem;
 }
@@ -108,7 +122,8 @@
 
 .shared-duty-calendar-drawer.workflow-relation-drawer {
   inset: 0 auto 0 0;
-  width: min(40rem, calc(100% - 31rem));
+  /* Leave the detail column visible beside the map, including at tablet widths. */
+  width: min(40rem, calc(100% - min(38rem, 53vw)));
   border-inline-start: 0;
   border-inline-end: 1px solid #cbd7e3;
   box-shadow: 8px 0 28px #2034472e;
@@ -117,6 +132,6 @@
 .workflow-relation-drawer .shared-duty-calendar-drawer-body { display: grid; gap: 1rem; }
 .workflow-relation-drawer .workflow-flow { padding: .75rem 0; border: 0; border-top: 1px solid #bdcbd7; border-radius: 0; }
 .workflow-case .workflow-relation-launch { width: 100%; display: flex; gap: .5rem; align-items: center; justify-content: space-between; text-align: start; font-weight: 700; padding: .7rem .85rem; border: 1px solid #c4d1dd; color: #214a70; background: #f3f7fb; }
-@media (max-width: 54rem) {
+@media (width < 54rem) {
   .shared-duty-calendar-drawer.workflow-relation-drawer { width: min(35rem, 100%); }
 }

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { PDFDocument, PrintScaling } from "pdf-lib";
+import { PDFDocument, PrintScaling, TextRenderingMode } from "pdf-lib";
 import type { PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
 import fontkit from "@pdf-lib/fontkit";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
@@ -93,6 +93,10 @@ async function inspectSheet(page: PDFPageProxy) {
   const runs = content.items.filter((run): run is TextItem => "str" in run && !!run.str.trim());
   return {
     ...await printMarks(page), runs,
+    cropMm(left: number, top: number, width: number, height: number) {
+      const px = (value: number) => Math.round(mm(value) * viewport.scale);
+      return canvas.getContext("2d").getImageData(px(left), px(top), px(width), px(height));
+    },
     hasInk(xMm: number, yFromTopMm: number) {
       const x = Math.round(mm(xMm) * viewport.scale), y = Math.round(mm(yFromTopMm) * viewport.scale);
       const pixels = canvas.getContext("2d").getImageData(x - 2, y - 2, 5, 5).data;
@@ -123,6 +127,133 @@ const batch = Array.from({ length: 11 }, (_, index) => ({
 }));
 const compact = (s: string) => s.replace(/\s/gu, "");
 const joined = (runs: TextItem[]) => compact(runs.map(run => run.str).join(""));
+
+type BookBands = readonly [classification: string, color: string, stars: 0 | 1 | 2];
+const proofBands = [
+  ["004총류", "#475569", 2], ["180철학", "#6D45AC", 0],
+  ["220종교", "#993966", 1], ["370사회과학", "#1B56A5", 0],
+  ["430자연과학", "#166440", 2], ["590기술과학", "#006A75", 1],
+  ["650예술", "#AE3535", 0], ["710언어", "#A34B08", 1],
+  ["813문학", "#3F4091", 2], ["980역사", "#744E36", 0],
+] as const satisfies readonly BookBands[];
+
+async function inspectBookSheet(page: PDFPageProxy, labels: number) {
+  const sheet = await inspectSheet(page);
+  const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { fnArray, argsArray } = await page.getOperatorList();
+  // Text extraction omits the stroke added to the regular Korean typeface.
+  // Inspect the effective graphics state when each text run actually prints.
+  let style = { size: 0, mode: TextRenderingMode.Fill, width: 1 };
+  const stack: (typeof style)[] = [];
+  let titles = 0;
+  for (const [index, op] of fnArray.entries()) {
+    const args = argsArray[index];
+    if (op === OPS.save || op === OPS.paintFormXObjectBegin) stack.push({ ...style });
+    else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) style = stack.pop()!;
+    else if (op === OPS.setFont) style.size = args[1];
+    else if (op === OPS.setLineWidth) style.width = args[0];
+    else if (op === OPS.setTextRenderingMode) style.mode = args[0];
+    else if (op === OPS.showText) {
+      if (style.size === 15.5) {
+        expect(style.mode).toBe(TextRenderingMode.FillAndOutline);
+        expect(style.width).toBeCloseTo(.55, 2);
+        titles++;
+      } else expect(style.mode).toBe(TextRenderingMode.Fill);
+    }
+  }
+  expect(titles).toBeGreaterThanOrEqual(labels);
+  return sheet;
+}
+
+// Measure from the top left of the printed A4, independently of the PDF layout code.
+function bookRuns(runs: TextItem[], left: number, top: number, width: number, height: number) {
+  return runs.filter(({ transform: [,,,, x, y] }) => x >= mm(left) && x < mm(left + width)
+    && y <= mm(297 - top) && y > mm(297 - top - height));
+}
+
+// PDF.js coordinates start at the bottom left. After turning the spine strip
+// counterclockwise its right edge is at the top, and the rating is on the left.
+function bandText(runs: TextItem[], spine: boolean, left: number, centerY: number, where: string) {
+  const ordered = [...runs].sort((a, b) => (spine ? -1 : 1) * (a.transform[4] - b.transform[4]));
+  for (const [index, run] of ordered.entries()) {
+    const [a, b, c, d, x, y] = run.transform;
+    if (spine) {
+      expect(Array.from(compact(run.str).replaceAll("...", "…")), where).toHaveLength(1);
+      expect(a, where).toBeCloseTo(0, 2);
+      expect(b, where).toBeLessThan(0);
+      expect(c, where).toBeCloseTo(-b, 2);
+      expect(d, where).toBeCloseTo(0, 2);
+      expect(Math.abs(y - run.width / 2 - mm(297 - centerY)), where).toBeLessThan(mm(.35));
+      if (index) expect(ordered[index - 1].transform[4] - x, where).toBeGreaterThan(c * .7);
+    } else {
+      expect(a, where).toBeGreaterThan(0);
+      expect(b, where).toBeCloseTo(0, 2);
+      expect(c, where).toBeCloseTo(0, 2);
+      expect(d, where).toBeCloseTo(a, 2);
+      expect(x + run.width, where).toBeLessThanOrEqual(mm(left + 47.5));
+    }
+  }
+  return joined(ordered).replaceAll("...", "…");
+}
+
+function expectBookBands(sheet: Awaited<ReturnType<typeof inspectSheet>>, slot: number, [classification, color, stars]: BookBands) {
+  const top = 13 + 54 * Math.floor(slot / 2) + 42;
+  for (const half of [0, 1]) {
+    const left = 10 + 95 * (slot % 2) + half * 47.5;
+    const where = `label ${slot + 1}, half ${half + 1}`;
+    const upper = bookRuns(sheet.runs, left, top, 47.5, 5.3);
+    const lower = bookRuns(sheet.runs, left, top + 5.3, 47.5, 6.7);
+    const spine = half === 1;
+    const printed = bandText(lower, spine, left, top + 5.3 + 6.7 / 2, where).replaceAll("·", "");
+    if (classification.startsWith("기타") && classification.length > 15) {
+      expect(printed, where).toMatch(/^기타.{3,}…$/u);
+      expect(classification.startsWith(printed.slice(0, -1)), where).toBe(true);
+    } else expect(printed, where).toBe(classification);
+    expect(bandText(upper, spine, left, top + 5.3 / 2, where), where).toBe(["", "권장도서", "추천도서"][stars]);
+
+    const { data, width } = sheet.cropMm(left, top, 47.5, 12);
+    const px = (value: number) => Math.round(value * width / 47.5);
+    // Sample both edges and both sides of the 5.3 / 6.7 mm boundary, clear of the cut guides.
+    for (const x of [0.6, 46.9]) for (const y of [0.5, 5, 5.6, 11.5]) {
+      const hex = y >= 5.3 ? color : stars ? "#FFDA78" : "#FFFFFF";
+      const offset = (px(y) * width + px(x)) * 4;
+      const delta = [0, 1, 2].map(i => Math.abs(data[offset + i] - parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)));
+      expect(Math.max(...delta), `${where} at (${x},${y}) mm, expected ${hex}`).toBeLessThanOrEqual(2);
+    }
+
+    // Stars are paths. Inspect the ink before the caption in reading order,
+    // excluding the cut guides. With no caption the entire band must be blank.
+    const start = spine && upper.length ? Math.max(...upper.map(({ transform: t }) => (t[4] + t[2]) / mm(1) - left)) : .5;
+    const end = !spine && upper.length ? Math.min(...upper.map(({ transform: t }) => t[4] / mm(1) - left)) - .25 : 47;
+    const dark = (x: number, y: number) => data[(y * width + x) * 4] < 160;
+    const marks: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    for (let x = px(start); x < px(end); x++) {
+      for (let y = px(.45); y < px(4.85); y++) {
+        if (!dark(x, y)) continue;
+        const last = marks.at(-1);
+        if (!last || last.x1 < x - 1) marks.push({ x0: x, x1: x, y0: y, y1: y });
+        else {
+          last.x1 = x;
+          last.y0 = Math.min(last.y0, y);
+          last.y1 = Math.max(last.y1, y);
+        }
+      }
+    }
+    const symbols = marks.filter(mark => mark.x1 - mark.x0 >= px(1));
+    expect(symbols, where).toHaveLength(stars);
+    for (const { x0, x1, y0, y1 } of symbols) {
+      // The tip and the notch between the lower points should face the
+      // same way as the letters, even if the correct number of stars prints.
+      const ink = (u: number, v: number) => dark(
+        Math.round(x0 + (x1 - x0) * (spine ? 1 - v : u)),
+        Math.round(y0 + (y1 - y0) * (spine ? u : v)),
+      );
+      expect(ink(.5, .17), where).toBe(true);
+      expect(ink(.5, .94), where).toBe(false);
+      expect(ink(.25, .8) && ink(.75, .8), where).toBe(true);
+    }
+  }
+}
 
 describe("physical inventory label PDFs", () => {
   it("reads the actual printed payloads for QR layouts that mislead generic finder detection", async () => {
@@ -166,7 +297,8 @@ describe("physical inventory label PDFs", () => {
           const under = sheet.runs.filter(({ transform: [,,,, x, y], width }) =>
             Math.abs(x + width / 2 - code.x - code.width / 2) < mm(11) && y < code.y && y > code.y - mm(18));
           expect(joined(under)).toContain(compact(entry.qrCode));
-          expect(joined(sheet.runs)).toContain("고유번호" + entry.productCode);
+          if (number === 1) expect(joined(sheet.runs)).toContain("고유번호" + entry.productCode);
+          else expect(joined(sheet.runs)).not.toContain("고유번호" + entry.productCode);
         }
       }
     } finally { await task.destroy(); }
@@ -191,7 +323,7 @@ describe("physical inventory label PDFs", () => {
     const { task, pdf } = await openedPDF(await generateLibraryLabelPreview({ fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(1);
-      const sheet = await inspectSheet(await pdf.getPage(1));
+      const sheet = await inspectBookSheet(await pdf.getPage(1), 10);
       for (const x of [10, 105, 200])
         for (const y of [40, 94, 148, 202, 256]) expect(sheet.hasInk(x,y)).toBe(true);
       for (const y of [13, 67, 121, 175, 229, 283])
@@ -206,52 +338,87 @@ describe("physical inventory label PDFs", () => {
             transform[4] > mm(x) && transform[4] < mm(x + 95) &&
             transform[5] < mm(297 - top) && transform[5] > mm(297 - top - 9))).toHaveLength(1);
         }
-      expect(text).toContain("비가그친뒤의우체국");
-      expect(text).toContain("도서번호0504");
-      expect(text).toContain("지은이서다은출판사온기문고");
-      expect(text.match(/301국내소설/gu)).toHaveLength(2);
-      expect(text.match(/스테디/gu)).toHaveLength(6);
-      expect(sheet.hasInk(28.2, 57.7)).toBe(true); // Printed stars in the two orange bands.
-      expect(sheet.hasInk(75.7, 57.7)).toBe(true);
-      expect(sheet.hasInk(123.2, 57.7)).toBe(false); // The adjacent non-steady sample.
+      const first = bookRuns(sheet.runs, 10, 13, 95, 42);
+      const sample = joined(first);
+      expect(sample).toContain("처음만나는컴퓨터");
+      expect(sample).toContain("도서번호0001");
+      expect(sample).toContain("지은이서다은출판사온기문고");
+      expect(sample).toContain("컴퓨터과학");
+      expect(first.find(run => run.str.includes("처음"))?.transform[0]).toBeCloseTo(15.5, 2);
+      expect(text).not.toContain("스테디");
+      for (const [slot, expected] of proofBands.entries()) expectBookBands(sheet, slot, expected);
       expect(sheet.logos).toHaveLength(10);
       expect(sheet.codes).toHaveLength(10);
-      const codes = new Set(sheet.codes.map(code => sheet.readCode(code,30)));
+      const codes = new Set(sheet.codes.map(code => {
+        const payload = sheet.readCode(code, 30);
+        expect(sheet.readCode(code, 30, true)).toBe(payload);
+        return payload;
+      }));
       expect(codes.size).toBe(10);
       for (const value of codes) {
         expect(value).toMatch(/^hwasun:library:preview:/);
         expect(() => parseLibraryQR(value,projectId)).toThrow();
       }
     } finally { await task.destroy(); }
-  });
+  }, 60_000);
   it("decodes each library copy at 55% scale and 3.5-degree rotation, including duplicate titles", async () => {
     const libraryProject = "c6b1c3e7-a829-490a-b6db-43eabf533ca0";
     const ids = batch.map((entry, index) => index === 0 ? "fa4f3e90-3df0-4c80-9c3b-54d2ba94d852" : entry.itemId);
-    const labels = batch.map((entry, index) => ({ serial: entry.serial,
+    // The legacy number is not a KDC. Its final digit only supplies a missing
+    // recommendation level, never overriding an explicit level (including 0).
+    const cases = [
+      [{ kdcClassification: "004", classificationCode: 301, recommendationLevel: 2 }, proofBands[0]],
+      [{ kdcClassification: "813", classificationCode: 301, recommendationLevel: 0 }, ["813문학", "#3F4091", 0]],
+      [{ classificationCode: 220 }, ["미분류", "#E9EDF2", 0]],
+      [{ kdcClassification: "group:8", recommendationLevel: 1 }, ["임시문학", "#3F4091", 1]],
+      [{ kdcClassification: "other:지역 자료", recommendationLevel: 2 }, ["기타지역자료", "#555E67", 2]],
+      [{ classificationCode: 301 }, ["미분류", "#E9EDF2", 1]],
+      [{ kdcClassification: "220", classificationCode: 301 }, proofBands[2]],
+      [{ kdcClassification: "370", recommendationLevel: 0 }, proofBands[3]],
+      [{ kdcClassification: null, classificationCode: 301, recommendationLevel: 0 }, ["미분류", "#E9EDF2", 0]],
+      [{ kdcClassification: "other:우리동네평생교육공동체의활동을기록한사진자료" }, ["기타우리동네평생교육공동체의활동을기록한사진자료", "#555E67", 0]],
+      [{ kdcClassification: null }, ["미분류", "#E9EDF2", 0]],
+    ] as const;
+    const labels = cases.map(([fields], index) => ({ ...fields, serial: batch[index].serial,
       ...(index === 2 ? { bookNumber: "42-1" } : index === 3 ? { bookNumber: "57" } : {}),
-      title: index === 0 ? "한".repeat(300) : "같은 제목의 책",
-      classificationCode: index === 0 ? 301 : index === 1 ? 220 : null, payload: encodeLibraryQR(libraryProject, ids[index]) }));
+      ...(index === 0 ? { title: "한".repeat(300), author: "작".repeat(200), publisher: "출".repeat(200) }
+        : { title: "같은 제목의 책" }),
+      payload: encodeLibraryQR(libraryProject, ids[index]) }));
     const { task, pdf } = await openedPDF(await generateLibraryLabelSheets(labels, { fontBytes, institutionLogoBytes }));
     try {
       expect(pdf.numPages).toBe(2);
       for (let page = 1; page <= pdf.numPages; page++) {
-        const sheet = await inspectSheet(await pdf.getPage(page));
         const group = labels.slice((page-1)*10, page*10);
+        const sheet = await inspectBookSheet(await pdf.getPage(page), group.length);
         expect(sheet.codes).toHaveLength(group.length);
+        expect(sheet.logos).toHaveLength(group.length);
         const text = joined(sheet.runs);
         if (page === 1) {
-          expect(text.match(/301국내소설/gu)).toHaveLength(2);
-          expect(text.match(/220자기계발/gu)).toHaveLength(2);
-          expect(text.match(/스테디/gu)).toHaveLength(2);
+          const body = bookRuns(sheet.runs, 10, 13 + 9, 95, 33);
+          const title = body.filter(run => run.str.includes("한"));
+          expect(new Set(title.map(run => run.transform[5])).size).toBe(2);
+          for (const run of title) expect(run.transform[0]).toBeCloseTo(15.5, 2);
+          const printed = joined(body);
+          // PDF.js may normalize U+2026 into three periods.
+          expect(printed).toMatch(/한{2,}(?:…|\.{3})/u);
+          expect(printed).toMatch(/작{2,}(?:…|\.{3})/u);
+          expect(printed).toMatch(/출{2,}(?:…|\.{3})/u);
+          expect(printed).toContain("컴퓨터과학");
+          for (const run of body) {
+            expect(run.transform[4]).toBeGreaterThanOrEqual(sheet.codes[0].x + sheet.codes[0].width);
+            expect(run.transform[4] + run.width).toBeLessThan(mm(105));
+          }
         }
-        expect(text).toContain("분류미지정");
+        expect(text).not.toMatch(/스테디|국내소설|자기계발/u);
         expect(text).not.toContain("예시");
         for (const [index, code] of sheet.codes.entries()) {
+          expectBookBands(sheet, index, cases[(page - 1) * 10 + index][1]);
+          const fields = bookRuns(sheet.runs, 10 + (index % 2) * 95, 13 + Math.floor(index / 2) * 54, 95, 42);
           const scanned = sheet.readCode(code, 30, true);
           expect(scanned).toBe(group[index].payload);
           expect(parseLibraryQR(scanned, libraryProject)).toBe(ids[(page-1)*10+index]);
           expect(() => parseLibraryQR(scanned, token)).toThrow("현재 프로젝트");
-          expect(text).toContain(`도서번호${group[index].bookNumber ?? String(group[index].serial).padStart(4,"0")}`);
+          expect(joined(fields)).toContain(`도서번호${group[index].bookNumber ?? String(group[index].serial).padStart(4,"0")}`);
         }
       }
       expect(() => parseLibraryQR(encodeInventoryItemQR(projectId,itemId),projectId)).toThrow("도서 QR");
@@ -287,11 +454,13 @@ describe("physical inventory label PDFs", () => {
             expect(words).toContain(compact(field));
           }
           expect(rowText.some(run => run.str === serial && run.transform[4] < mm(20))).toBe(true);
-          const tag = sheet.runs.filter(run => run.transform[4] >= detachable.x
-            && run.transform[4] < detachable.x + detachable.width
-            && run.transform[5] >= detachable.y + detachable.height
-            && run.transform[5] < detachable.y + detachable.height + mm(5));
-          expect(joined(tag)).toBe(serial + "번");
+          for (const qr of [record, detachable]) {
+            const tag = sheet.runs.filter(run => run.transform[4] >= qr.x - mm(3)
+              && run.transform[4] < qr.x + qr.width + mm(3)
+              && run.transform[5] >= qr.y + qr.height
+              && run.transform[5] < qr.y + qr.height + mm(5));
+            expect(joined(tag)).toBe(serial + "번합성품목");
+          }
           const expected = encodeInventoryItemQR(projectId, entry.itemId);
           expect(sheet.readCode(record)).toBe(expected);
           expect(sheet.readCode(detachable)).toBe(expected);
@@ -377,7 +546,8 @@ describe("physical inventory label PDFs", () => {
         expect(sheets[0]).toContain("고유번호" + expectedCode);
         expect(sheets[0]).toContain(expectedSerial === "미확인" ? "미확인" : expectedSerial + "번");
         expect(sheets[1]).toContain("연번" + expectedSerial);
-        expect(sheets[1]).toContain("고유번호" + expectedCode);
+        expect(sheets[1]).not.toContain("고유번호" + expectedCode);
+        expect(sheets[1]).toContain(compact(input.name.trim().split(/\s+/)[0]));
       } finally { await task.destroy(); }
     }
   }, 30_000);

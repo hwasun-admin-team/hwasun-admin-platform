@@ -171,6 +171,7 @@ function PresetPicker({api,selected,tasks,locked,onApply,onPendingChange}: Prese
 }
 
 type CalendarProps = {
+  onRegistered?: (result: import("./staff-workflow-whiteboard").WorkflowMapRegistration) => void;
   api: Api; tasks: readonly SharedDuty[]; today: string; locked?: boolean; children: ReactNode;
   onPendingChange: (busy: boolean) => void; onChanged: () => void;
   initialItem?: WorkMapRegistrationItem;

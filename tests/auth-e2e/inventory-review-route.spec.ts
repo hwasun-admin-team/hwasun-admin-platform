@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseProject, revealAccount } from "../ui-navigation";
 import { actors, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
 
@@ -6,6 +7,33 @@ const modes = [
   { name: "desktop", viewport: { width: 1440, height: 1000 } },
   { name: "mobile", viewport: { width: 390, height: 844 } },
 ] as const;
+
+test("mobile inventory shortcut opens home and returns from stock without opening the menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockInventoryReview(page);
+  await page.goto("/?view=account");
+  await revealAccount(page);
+  await page.getByLabel("이메일", { exact: true }).fill("a@example.invalid");
+  await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-review-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await chooseProject(page, projects.first);
+  await expect(page.locator("#ae-refresh")).toBeEnabled();
+  const shortcut = page.locator(".admin-mobile-nav").getByRole("button", { name: /물품관리/ });
+  const openHome = async () => {
+    await expect(page.locator("#admin-menu-toggle")).toHaveAttribute("aria-expanded", "false");
+    await shortcut.click();
+    await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#si-panel-home")).toBeVisible();
+    await expect(page.locator("#workspace-route")).toBeHidden();
+  };
+  await openHome();
+  await page.getByRole("combobox", { name: "물품 업무 전체 목록" }).selectOption("stock");
+  await expect(page.locator("#si-tab-stock")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#si-panel-stock")).toBeVisible();
+  await openHome();
+  expect(api.reads).toContain(projects.first);
+  expect(api.attempts).toHaveLength(0);
+});
 
 test("mobile workbench puts its first action above mid-screen and reveals any tab from the picker", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -24,6 +52,11 @@ test("mobile workbench puts its first action above mid-screen and reveals any ta
   const last = page.locator("#si-tab-orders");
   await expect(last).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#si-panel-orders")).toBeVisible();
+  await expect.poll(() => last.evaluate(tab => {
+    const target = tab.getBoundingClientRect(), strip = tab.parentElement!.getBoundingClientRect();
+    return target.left >= strip.left - 1 && target.right <= strip.right + 1;
+  })).toBe(true);
+  await page.setViewportSize({ width: 320, height: 568 });
   await expect.poll(() => last.evaluate(tab => {
     const target = tab.getBoundingClientRect(), strip = tab.parentElement!.getBoundingClientRect();
     return target.left >= strip.left - 1 && target.right <= strip.right + 1;

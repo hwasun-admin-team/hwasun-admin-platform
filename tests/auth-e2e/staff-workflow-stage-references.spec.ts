@@ -114,6 +114,7 @@ test("a new plan links a received answer to a specific stage and preserves the o
     await enterSetting(drawer, "stages");
     await drawer.getByRole("button", { name: "새로 설계", exact: true }).click();
     const area = drawer.getByRole("region", { name: "받은 자료 추천" });
+    await area.locator(".swr-browser > summary").click();
     await expect(area.getByText(name, { exact: true })).toBeVisible();
     await expect(area).toContainText("접수 담당");
     await area.getByLabel("자료를 연결할 단계").selectOption("run");
@@ -146,9 +147,15 @@ test("a new plan links a received answer to a specific stage and preserves the o
     await page.reload();
     const view = await openCalendarRecord(page, title);
     const step = await expandCalendarStage(view, "run");
+    await expect(step.locator(".workflow-stage-notes")).toHaveCount(0);
+    await step.getByRole("button", { name: "진행 단계 더보기", exact: true }).click();
+    await step.getByRole("button", { name: "참고 자료 1건", exact: true }).click();
+    await expect(step.getByRole("button", { name: "참고 자료 1건", exact: true })).toBeHidden();
+    await expect(step.locator(".workflow-stage-notes")).toBeFocused();
+    await expect(step.getByRole("region", {name:"단계 메모", exact:true})).toBeVisible();
     const saved = step.getByRole("region", { name: "진행 단계 참고 자료", exact: true });
     await expect(saved).toContainText(name);
-    await saved.getByRole("button", { name: "원본 보기", exact: true }).click();
+    await saved.getByRole("button", { name: /^원본 보기 ·/ }).click();
     const preview = page.getByRole("dialog", { name: "받은 자료 미리보기" });
     await expect(preview.getByLabel("수정본 내용")).toHaveValue(bytes.toString());
     await snap("preview");
@@ -173,6 +180,11 @@ test("a new plan links a received answer to a specific stage and preserves the o
     await saved.getByRole("button", { name: "받은 자료 찾기" }).click();
     await saved.getByRole("button", { name: "이 단계에 연결", exact: true }).click();
     await saved.getByRole("button", { name: "단계에 적용" }).click();
+    await expect(saved.getByRole("button", { name: name + " 단계 연결 해제" })).toBeVisible();
+    const notes = step.getByRole("button", { name: "단계 메모·참고 자료" });
+    await notes.click();
+    await expect(saved).toBeHidden();
+    await notes.click();
     await expect(saved.getByRole("button", { name: name + " 단계 연결 해제" })).toBeVisible();
     expect(
       await service.run(actor, "select public.portal_staff_workflow_stage_references_v1($1,$2,$3,null,$4) result", [

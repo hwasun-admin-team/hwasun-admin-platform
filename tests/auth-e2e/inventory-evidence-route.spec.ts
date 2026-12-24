@@ -49,12 +49,7 @@ for (const mobile of [false, true]) {
     // A full reload clears this synthetic session's current project. Navigate
     // through its authorized shell once the account check finishes.
     await expect(page.locator(".admin-shell")).toBeVisible({ timeout: 15000 });
-    if (mobile) {
-      const menu = page.locator("#workspace-route");
-      await expect(menu).toBeVisible();
-      await menu.selectOption("구매·물품");
-      await page.locator("#workspace-go").click();
-    } else await goTo(page, "구매·물품");
+    await goTo(page, "구매·물품");
     await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab").first()).toHaveAttribute("id", "si-tab-home");
     await page.locator("#si-tab-receive").click();

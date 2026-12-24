@@ -1,0 +1,36 @@
+import {test,expect} from '@playwright/test';
+
+test('공동개발판에서 실제 업무 화면을 예시 자료로 열고 운영 서버와 분리한다',async({page},info)=>{
+  test.setTimeout(120000);
+  const remote:string[]=[], errors:string[]=[];
+  page.on('request',r=>{if(/^https?:/.test(r.url())&&!['127.0.0.1','localhost'].includes(new URL(r.url()).hostname))remote.push(new URL(r.url()).hostname)});
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/?view=ai-development');
+  await expect(page.locator('.local-source')).toContainText('운영 UI 기준',{timeout:60000});
+  await page.locator('.local-source').getByRole('link',{name:'업무 캘린더'}).click();
+  await expect(page.locator('.preview-duty-guide')).toContainText('DB 미연결');
+  const band=page.getByRole('button',{name:/업무 상세 보기 · 공개 수업 운영 준비/}).first();
+  await expect(band).toBeVisible({timeout:45000});
+  await page.screenshot({path:info.outputPath('calendar.png')});
+  await band.click();
+  await expect(page.getByRole('region',{name:'진행 타임라인'})).toBeVisible();
+  await page.screenshot({path:info.outputPath('timeline.png')});
+  await page.getByRole('button',{name:'닫기',exact:true}).click();
+  await page.locator('.preview-duty-guide').getByRole('link',{name:'오늘의 업무'}).click();
+  await expect(page.getByRole('heading',{name:'오늘의 업무',exact:true})).toBeVisible();
+  await expect(page.locator('.today-actions').filter({hasText:'협조 완료'})).toContainText('협조 완료');
+  await page.getByRole('button',{name:'교육실 좌석 수 확인 응답하기'}).click({timeout:10000});
+  await page.getByRole('button',{name:'교육실 좌석 수 확인 응답 접기'}).click();
+  const materials=page.getByRole('region',{name:'자료 등록 필요'});
+  await expect(materials).toBeVisible();
+  const toggle=materials.getByRole('button',{name:/자료 등록 필요/});
+  await toggle.click();
+  await expect(materials).toContainText('참여 인원과 이동 동선 확인');
+  await toggle.click();
+  await page.screenshot({path:info.outputPath('today.png')});
+  await page.getByRole('button',{name:'메뉴 열기',exact:true}).click();
+  await page.getByRole('button',{name:'메뉴 닫기',exact:true}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  expect(remote).toEqual([]);
+  expect(errors).toEqual([]);
+});

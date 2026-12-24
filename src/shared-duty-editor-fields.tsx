@@ -1,21 +1,29 @@
 import { useId, useState, type ReactNode } from "react";
-import { DutyRecurrenceFields, dutyRepeatLabels } from "./shared-duty-calendar-settings";
+import { DutyRecurrenceFields } from "./shared-duty-calendar-settings";
+import { repeatRuleError, repeatLabel } from "./shared-duty-repeat-rule";
 import { DutyBudgetAmount } from "./shared-duty-budget-amount";
 import { dutyBandPalette, dutyBandScopeForTeam } from "./shared-duty-calendar-colors";
 import { SharedDutyDateFields } from "./shared-duty-date-picker";
+import { DutyTimeFields, parseDutyTime } from "./shared-duty-time-entry";
 import { dutyDateSummary } from "./shared-duty-editor";
-import type { DutyMetadata } from "./shared-duty-metadata";
+import { withDutyExpenditure, type DutyMetadata } from "./shared-duty-metadata";
 import { opsDate } from "./operations-model";
 import { defaultDutyTimes, isDutyBandScope, validSharedDutyColor, type DutyBandScope, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 
 type MetadataFieldProps = { value: DutyMetadata; onChange: (value: DutyMetadata) => void };
-export function DutyExpenditureField({ value, onChange }: { value: boolean | null; onChange: (value: boolean) => void }) {
+export function DutyExpenditureField({ value, onChange }: MetadataFieldProps) {
   const name = useId();
-  return <fieldset className="duty-editor-choices">
-    <legend>지출 여부</legend>
-    <label><input type="radio" name={name} checked={value === true} onChange={() => onChange(true)} />지출 있음</label>
-    <label><input type="radio" name={name} checked={value === false} onChange={() => onChange(false)} />지출 없음</label>
-  </fieldset>;
+  return <>
+    <fieldset className="duty-editor-choices">
+      <legend>지출 여부</legend>
+      <label><input type="radio" name={name} checked={value.expenditure === true}
+        onChange={() => onChange(withDutyExpenditure(value, true))} />지출 있음</label>
+      <label><input type="radio" name={name} checked={value.expenditure === false}
+        onChange={() => onChange(withDutyExpenditure(value, false))} />지출 없음</label>
+    </fieldset>
+    {value.expenditure === true && <DutyBudgetAmount label="지출 예정 금액(원, 선택)" amount={value.amount}
+      onChange={amount => onChange({ ...value, amount })} />}
+  </>;
 }
 
 export function DutyBudgetFields({value,onChange,expenditureLocked = false}: MetadataFieldProps & { expenditureLocked?: boolean }) {
@@ -23,7 +31,7 @@ export function DutyBudgetFields({value,onChange,expenditureLocked = false}: Met
   return <>
     <label>지출 여부<select disabled={expenditureLocked} value={value.expenditure === null ? "" : String(value.expenditure)} onChange={event => {
       const expenditure = event.target.value === "" ? null : event.target.value === "true";
-      onChange(expenditure === true ? {...value,expenditure} : {...value,expenditure,budgetSource:null,paymentMethod:null,amount:null});
+      onChange(withDutyExpenditure(value, expenditure));
     }}><option value="">미입력</option><option value="false">무지출</option><option value="true">지출 있음</option></select></label>
     {expenditureLocked && <small>구매·지출 원장과 연결된 업무입니다. 계획 예산과 결제 방식은 수정할 수 있습니다.</small>}
     {value.expenditure === true && <>
@@ -78,43 +86,47 @@ export function calendarSummary(calendar: SharedDutyCalendarSettings, dueOn: str
   const times = startTime && endTime ? startTime + "–" + endTime : startTime ? "시작 " + startTime
     : endTime ? (dueOn ? "마감 " : "종료 ") + endTime : "시간 없음";
   return [allowTimes && (calendar.startOn || dueOn) ? times : dutyDateSummary(calendar.startOn,dueOn),
-    calendar.recurring ? calendar.repeat ? dutyRepeatLabels[calendar.repeat] : "반복" : "반복 안 함"].filter(Boolean).join(" · ");
+    calendar.recurring ? calendar.repeat ? repeatLabel(calendar,dueOn ?? calendar.startOn) : "반복" : "반복 안 함"].filter(Boolean).join(" · ");
+}
+// A DOT's repeating schedule is anchored to its first occurrence. If the user
+// selects a range, convert it into first date + inclusive cutoff, not an
+// interval with only two endpoint DOTs followed by unlimited repeats.
+export function repeatingDotDates<T extends {startOn:string|null; repeat?:string; repeatRule?:{until?:string}}>(
+  calendar:T, dueOn:string|null, dot:boolean,
+): [T, string|null] {
+  if (!dot || !calendar.repeat || !calendar.startOn || !dueOn || calendar.startOn > dueOn) return [calendar,dueOn];
+  return [{...calendar,startOn:null,...(calendar.startOn !== dueOn ?
+    {repeatRule:{...calendar.repeatRule,until:dueOn}} : {})},calendar.startOn];
 }
 export function DutyScheduleFields({calendar,dueOn,singleDay,onChange,disabled,dueLabel,allowTimes=true,newDuty=false}: {
   calendar: SharedDutyCalendarSettings; dueOn:string|null; singleDay:boolean;
   onChange:(calendar:SharedDutyCalendarSettings,dueOn:string|null)=>void; disabled?:boolean; dueLabel?:string; allowTimes?:boolean; newDuty?:boolean;
 }) {
   const dated=!!(calendar.startOn || dueOn);
-  const { startTime, endTime } = calendar;
-  function setTimes(startTime: string | null, endTime: string | null) {
-    onChange({ ...calendar, startTime, endTime }, dueOn);
-  }
+  const period = calendar.startOn && dueOn && calendar.startOn < dueOn;
   return <>
     <SharedDutyDateFields startOn={calendar.startOn} dueOn={dueOn} singleDay={singleDay} dueLabel={dueLabel} disabled={disabled}
-      onChange={({startOn,dueOn:end}) => onChange({...calendar,startOn,
-        ...(!startOn && !end ? {repeat:undefined,startTime:null,endTime:null} : newDuty && !dated ? defaultDutyTimes : {})},end)} />
-    {dated && allowTimes && <fieldset className="duty-editor-times" disabled={disabled}>
-      <legend>시간 <small>(선택)</small></legend>
-      <label>시작 시간<input type="time" value={startTime ?? ""} onChange={e => setTimes(e.target.value || null, endTime ?? null)} /></label>
-      <label>종료 시간<input type="time" value={endTime ?? ""} onChange={e => setTimes(startTime ?? null, e.target.value || null)} /></label>
-      <div className="duty-time-presets">
-        <button type="button" aria-pressed={startTime === defaultDutyTimes.startTime && endTime === defaultDutyTimes.endTime}
-          onClick={() => setTimes(defaultDutyTimes.startTime, defaultDutyTimes.endTime)}>{defaultDutyTimes.startTime}–{defaultDutyTimes.endTime}</button>
-        <button type="button" aria-pressed={!startTime && !!endTime}
-          onClick={() => setTimes(null, endTime || defaultDutyTimes.endTime)}>{dueOn ? "마감만" : "종료만"}</button>
-        <button type="button" aria-pressed={!startTime && !endTime} onClick={() => setTimes(null, null)}>시간 없음</button>
-      </div>
-      {calendar.startOn && dueOn && calendar.startOn < dueOn &&
-        <small>종료 시간은 마감일({dutyDateSummary(null, dueOn)})에 적용됩니다.</small>}
-    </fieldset>}
-    <DutyRecurrenceFields value={calendar} dueOn={dueOn} onChange={next => onChange(next,dueOn)} />
+      onChange={({startOn,dueOn:end}) => onChange(...repeatingDotDates({...calendar,startOn,
+        ...(!startOn && !end ? {repeat:undefined,repeatRule:undefined,startTime:null,endTime:null} : !dated && singleDay
+          ? {...(newDuty ? defaultDutyTimes : {}),...(calendar.recurring ? {repeat:"daily" as const} : {})} : {})},end,singleDay))} />
+    {period && <small role="status">{calendar.startOn} – {dueOn} · 마감일 포함</small>}
+    {dated && allowTimes && <DutyTimeFields calendar={calendar} dueOn={dueOn} disabled={disabled} onChange={onChange} />}
+    <DutyRecurrenceFields value={calendar} dueOn={dueOn} singleDay={singleDay}
+      onChange={next => onChange(...repeatingDotDates(next,dueOn,singleDay && !calendar.repeat))} />
+    {singleDay && calendar.repeat && <small>독립 점 업무와 그 안의 체크리스트는 날짜별로 완료해요.</small>}
   </>;
 }
 
 export function calendarSettingsError(calendar: SharedDutyCalendarSettings, dueOn: string | null) {
   if (calendar.startOn && dueOn && calendar.startOn > dueOn) return "시작일은 마감일과 같거나 그보다 앞서야 합니다.";
+  if (calendar.startTime != null && parseDutyTime(calendar.startTime) !== calendar.startTime)
+    return "시작 시간을 00:00부터 23:59 사이로 입력해 주세요.";
+  if (calendar.endTime != null && parseDutyTime(calendar.endTime) !== calendar.endTime)
+    return "종료 시간을 00:00부터 23:59 사이로 입력해 주세요.";
   if (calendar.startTime && calendar.endTime && calendar.startTime > calendar.endTime && !(calendar.startOn && dueOn && calendar.startOn < dueOn)) return "종료 시간은 시작 시간과 같거나 늦어야 합니다.";
   if (calendar.repeat && (!calendar.recurring || !calendar.startOn && !dueOn)) return "반복 주기를 지정하려면 시작일이나 마감일을 입력해 주세요.";
+  const ruleProblem=repeatRuleError(calendar.repeat,calendar.repeatRule,dueOn ?? calendar.startOn);
+  if (ruleProblem) return ruleProblem;
   if (calendar.startOn && !opsDate(calendar.startOn) || calendar.color !== null && !validSharedDutyColor(calendar.color) ||
       calendar.defaultColor !== undefined && !validSharedDutyColor(calendar.defaultColor) ||
       calendar.bandScope != null && !isDutyBandScope(calendar.bandScope)) {

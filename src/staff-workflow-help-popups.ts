@@ -1,16 +1,22 @@
 import { stageHelpHref } from "./staff-workflow-help-address";
-import type { StageHelpAlert } from "./staff-workflow-stage-help-api";
+import type { StageHelpAlert as StageAlert } from "./staff-workflow-stage-help-api";
+import { resultHref, resultLabel, resultPerson, type StaffResult } from "./staff-result-notifications";
+import type { StaffReminder } from "./staff-request-reminders";
+import { dotAssignmentHref } from "./workflow-dot-assignment-events";
+import { isTransferOffer, noticeAction, showTransferOffer } from "./dot-adjustment-notices";
+type StageHelpAlert = StageAlert | StaffResult | (StaffReminder & { kind:"reminder"; occurredAt:string });
 import { helpPopupsMuted, setHelpPopupsMuted, watchHelpPopupPreference, type HelpPopupScope } from "./staff-help-popup-preference";
 import "./staff-workflow-help-popups.css";
+import { statusToastDuration } from "./status-toast";
 
-const expiry = 12_000;
-const alertKey = (alert: StageHelpAlert) => [alert.kind, alert.id, alert.occurredAt].join(":");
+const alertKey = (alert: StageHelpAlert) => ["source" in alert ? alert.source : "stage", alert.kind, alert.id, alert.occurredAt,
+  alert.kind === "adjustment" && alert.change.canOpen].join(":");
 const alertOrder = (a: StageHelpAlert, b: StageHelpAlert) => b.occurredAt.localeCompare(a.occurredAt);
 const clock = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit",
 });
 
-export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
+export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean, onOpenReminder: (row: StaffReminder) => void) {
   const box = document.createElement("section");
   box.className = "stage-help-popups";
   box.setAttribute("aria-label", "새 업무 알림");
@@ -20,8 +26,9 @@ export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
   const cards = new Map<string, HTMLElement>();
   box.append(announcement);
   let timer: number | undefined;
-  let newest: string | undefined;
-  const seenAtNewest = new Set<string>();
+  let initialized = false;
+  // A later result from another feed must not suppress a delayed priority alert.
+  const streams = ["reminder","adjustment","work"].map(kind => ({kind, newest:"", seen:new Set<string>()}));
   let visible: StageHelpAlert[] = [];
   let returnFocus: HTMLElement | undefined;
 
@@ -49,7 +56,7 @@ export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
   function startTimer() {
     window.clearTimeout(timer);
     if (visible.length && !box.matches(":hover") && !box.contains(document.activeElement)) {
-      timer = window.setTimeout(clearVisible, expiry);
+      timer = window.setTimeout(clearVisible, statusToastDuration);
     }
   }
 
@@ -83,7 +90,9 @@ export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
     caption.className = "stage-help-popup-heading";
     const kind = document.createElement("strong");
     const request = alert.kind === "request";
-    kind.textContent = request ? "받은 자료 요청" : "자료 답변 도착";
+    const completion = alert.kind === "completion";
+    if (alert.kind === "reminder") item.dataset.priority = "reminder";
+    kind.textContent = alert.kind === "reminder" ? "재요청 · 우선 처리" : "source" in alert ? resultLabel(alert) : request ? "받은 자료 요청" : completion ? "요청한 업무 완료" : "자료 답변 도착";
     const at = document.createElement("time");
     at.dateTime = alert.occurredAt;
     at.textContent = clock.format(new Date(alert.occurredAt));
@@ -94,21 +103,34 @@ export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
 
     const task = document.createElement("p");
     task.className = "stage-help-popup-task";
-    task.textContent = alert.title === alert.stepTitle ? alert.title : alert.title + " · " + alert.stepTitle;
+    task.textContent = [...new Set([alert.kind === "reminder" ? "요청자 " + alert.person : "source" in alert ? resultPerson(alert) : "", alert.title, alert.stepTitle,
+      "source" in alert && alert.source === "handoff" ? "" : alert.target].filter(Boolean))].join(" · ");
     const actions = document.createElement("div");
     actions.className = "stage-help-popup-actions";
     const link = document.createElement("a");
-    link.href = stageHelpHref(alert.id);
+    if (alert.kind === "reminder") {
+      link.href = alert.source === "dot" ? dotAssignmentHref(alert.id) : stageHelpHref(alert.id);
+      link.onclick = () => { if (active()) onOpenReminder(alert); };
+    } else link.href = "source" in alert ? resultHref(alert) : stageHelpHref(alert.id);
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = request ? "요청 열기" : "답변 열기";
+    link.textContent = alert.kind === "adjustment" ? noticeAction(alert.change)
+      : alert.kind === "reminder" ? "협조 열기" : "source" in alert ? "결과 열기" : request || completion ? "요청 열기" : "답변 열기";
     link.setAttribute("aria-description", "새 탭에서 열기");
     const mute = labelledButton("팝업 끄기", "stage-help-popup-mute");
     mute.onclick = () => {
       setHelpPopupsMuted(scope, true);
       returnFocus?.focus({ preventScroll: true });
     };
-    actions.append(link, mute);
+    if (alert.kind === "adjustment" && isTransferOffer(alert.change)) {
+      const respond = labelledButton(noticeAction(alert.change), "stage-help-popup-offer");
+      respond.onclick = () => {
+        if (active()) showTransferOffer(alert.change);
+        dismiss(alert);
+      };
+      actions.append(respond);
+    } else if (alert.kind !== "adjustment" || alert.change.canOpen) actions.append(link);
+    actions.append(mute);
     item.append(caption, task, actions);
     return item;
   }
@@ -121,37 +143,43 @@ export function staffHelpPopups(scope: HelpPopupScope, active: () => boolean) {
       item.remove();
       cards.delete(key);
     }
-    for (const alert of [...visible].reverse()) {
+    let previous: HTMLElement = announcement;
+    for (const alert of visible) {
       const key = alertKey(alert);
-      if (cards.has(key)) continue;
-      const item = card(alert);
+      const item = cards.get(key) ?? card(alert);
       cards.set(key, item);
-      announcement.after(item);
+      if (previous.nextElementSibling !== item) previous.after(item);
+      previous = item;
     }
     attach();
     drawers.observe(document.body, { attributes: true, attributeFilter: ["open"], childList: true, subtree: true });
-    if (announced) requestAnimationFrame(() => { announcement.textContent = "새 단계 업무 알림 " + announced + "건"; });
+    if (announced) requestAnimationFrame(() => { announcement.textContent = (visible.some(row => row.kind === "reminder") ? "우선 재요청 포함 · 새 업무 알림 " : "새 단계 업무 알림 ") + announced + "건"; });
     startTimer();
   }
 
   function update(alerts: StageHelpAlert[]) {
     const sorted = [...alerts].sort(alertOrder);
-    const baseline = newest;
-    const found = baseline === undefined ? [] : sorted.filter(alert =>
-      alert.occurredAt > baseline || alert.occurredAt === baseline && !seenAtNewest.has(alertKey(alert)));
-    const latest = sorted[0]?.occurredAt;
-    if (newest === undefined || latest && latest > newest) {
-      newest = latest ?? "";
-      seenAtNewest.clear();
+    const found: StageHelpAlert[] = [];
+    for (const stream of streams) {
+      const group = sorted.filter(row => (row.kind === "reminder" || row.kind === "adjustment" ? row.kind : "work") === stream.kind);
+      if (initialized) found.push(...group.filter(row => row.occurredAt > stream.newest ||
+        row.occurredAt === stream.newest && !stream.seen.has(alertKey(row))));
+      if (group.length && group[0].occurredAt > stream.newest) {
+        stream.newest = group[0].occurredAt;
+        stream.seen.clear();
+      }
+      for (const row of group) {
+        if (row.occurredAt === stream.newest) stream.seen.add(alertKey(row));
+      }
     }
-    for (const alert of sorted) {
-      if (alert.occurredAt === newest) seenAtNewest.add(alertKey(alert));
-    }
+    initialized = true;
     if (helpPopupsMuted(scope)) return;
     const stillPending = new Set(alerts.map(alertKey));
     const retained = visible.filter(alert => stillPending.has(alertKey(alert)));
     if (found.length || retained.length !== visible.length) {
-      visible = [...found, ...retained].slice(0, 3);
+      // Keep the timestamp watermark chronological, prioritize only the display.
+      visible = [...found, ...retained]
+        .sort((a,b) => Number(b.kind === "reminder") - Number(a.kind === "reminder")).slice(0, 3);
       render(found.length);
     }
   }

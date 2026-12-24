@@ -27,15 +27,15 @@ export function WorkflowDotCompletionButton({ title, done, disabled, onToggle, c
     onClick={disabled ? undefined : onToggle} />;
 }
 
-export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense, onRemove, onToggleDone, onPlan, onHelp, onInspect, inspected, materialsId, moveControls }: {
+export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense, onRemove, onToggleDone, onHelp, onSchedule, onInspect, inspected, materialsId, moveControls }: {
   dot: WorkflowStageSubtask;
   done: boolean;
   disabled: boolean;
   onEdit?: (dot: WorkflowStageSubtask) => void;
   onEditExpense?: (dot: WorkflowStageSubtask) => void;
   onRemove?: (dot: WorkflowStageSubtask) => void;
-  onPlan?: (dot: WorkflowStageSubtask) => void;
   onHelp?: (dot: WorkflowStageSubtask) => void;
+  onSchedule?: (dot: WorkflowStageSubtask) => void;
   onInspect?: (dot: WorkflowStageSubtask, opener: HTMLElement) => void;
   inspected?: boolean;
   materialsId?: string;
@@ -47,7 +47,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [choosingRevision, setChoosingRevision] = useState<number | null>(null);
-  const more = !!(onEdit || onEditExpense || onRemove || moveControls || onPlan || onHelp || materialsId);
+  const more = !!(onEdit || onEditExpense || onRemove || moveControls || onHelp || onSchedule || materialsId);
 
   function dismiss(restoreFocus: boolean) {
     menu.current?.hidePopover();
@@ -100,7 +100,7 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
       case "End": next = last; break;
       default: return;
     }
-    event.preventDefault(); items[next]?.focus({ preventScroll: true });
+    event.preventDefault(); items[next]?.focus();
   }
 
   if (!onToggleDone && !onInspect && !more) return null;
@@ -143,10 +143,10 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
             onClick={() => { dismiss(true); setChoosingRevision(moveControls.revision); }}><WorkflowActionIcon icon="move" />이동</button>}
           {onEditExpense && <button type="button" role="menuitem" tabIndex={-1} aria-label={"지출 방법 · " + dot.title}
             onClick={() => { dismiss(true); onEditExpense(dot); }}><WorkflowActionIcon icon="payment" />지출 방법</button>}
-          {onPlan && <button type="button" role="menuitem" tabIndex={-1} aria-label={"점 업무 일정·협조 배정 · " + dot.title}
-            onClick={() => { dismiss(true); onPlan(dot); }}><WorkflowActionIcon icon="calendar" />일정·협조 배정</button>}
-          {onHelp && <button type="button" role="menuitem" tabIndex={-1} aria-label={"자료·도움 요청 · " + dot.title}
-            onClick={() => { dismiss(true); onHelp(dot); }}><WorkflowActionIcon icon="help" />자료·도움 요청</button>}
+          {onHelp && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" aria-label={"협조 · " + dot.title}
+            onClick={() => { dismiss(true); onHelp(dot); }}><WorkflowActionIcon icon="help" />협조</button>}
+          {onSchedule && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" aria-label={"일정·매일 반복 · " + dot.title}
+            onClick={() => { dismiss(true); onSchedule(dot); }}><WorkflowActionIcon icon="calendar" />일정·매일 반복</button>}
           {materialsId && <button type="button" role="menuitem" tabIndex={-1} aria-controls={materialsId}
             aria-label={"점 업무 자료 열기 · " + dot.title} onClick={() => {
               dismiss(true);
@@ -156,8 +156,8 @@ export function WorkflowDotActions({ dot, done, disabled, onEdit, onEditExpense,
                 materials.querySelector("summary")?.focus();
               }
             }}><WorkflowActionIcon icon="archive" />제출 자료</button>}
-          {onRemove && <button type="button" role="menuitem" tabIndex={-1} data-destructive aria-label={"점 업무 삭제 · " + dot.title}
-            onClick={() => { dismiss(true); onRemove(dot); }}><WorkflowActionIcon icon="remove" />삭제</button>}
+          {onRemove && <button type="button" role="menuitem" tabIndex={-1} data-destructive aria-haspopup="dialog" aria-label={"점 업무 삭제 · " + dot.title}
+            onClick={() => { dismiss(true); onRemove(dot); }}><WorkflowActionIcon icon="trash" />점 업무 삭제</button>}
         </div>
       </>}
     </div>

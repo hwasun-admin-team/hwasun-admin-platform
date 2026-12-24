@@ -1,0 +1,133 @@
+/* Keep the calendar and the board in the same first two tab positions. */
+@container shared-duties (max-width: 45rem) {
+  .shared-duty-workspace .shared-duty-main-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@container shared-duties (max-width: 27rem) {
+  .shared-duty-workspace .shared-duty-main-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .shared-duty-main-tabs button { grid-column: span 2; }
+  .shared-duty-main-tabs button:nth-child(-n+2) { grid-column: span 3; }
+}
+.shared-duty-workspace #shared-duty-view-roadmap[aria-selected="true"] {
+  background: #086752;
+  border-radius: .6rem .6rem 0 0;
+  border-color: #086752;
+  color: white;
+}
+.shared-duty-workspace #shared-duty-view-roadmap:focus-visible {
+  outline: 3px solid #1674c0;
+  outline-offset: 1px;
+}
+.january-roadmap {
+  --jan-line: #cddfd8;
+  --jan-muted: #45655f;
+  --jan-accent: #076550;
+  --jan-pad: clamp(.75rem, 1.8cqi, 1.3rem);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--jan-pad);
+  border-radius: 1.25rem;
+  background: #f2f8f5;
+  color: #183d37;
+  line-height: 1.5;
+  font-size: 1rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.january-roadmap :is(h2,h3,p) { margin: 0; color: inherit; }
+.january-roadmap h2 { font: 400 clamp(1.4rem, 3cqi, 1.9rem)/1.3 "Inventory Jua", "Entry Sans", sans-serif; }
+.january-roadmap h3 { font-size: 1.1rem; line-height: 1.45; }
+.january-roadmap p { color: var(--jan-muted); }
+.january-roadmap :is(header,footer,.january-modes,.january-filter,.january-tags) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem .8rem;
+  align-items: center;
+}
+.january-roadmap :is(header,footer) { justify-content: space-between; }
+.january-heading p { margin-block-start: .4rem; }
+.january-heading strong, .january-tags span {
+  color: var(--jan-accent);
+  background: #dff3eb;
+  border-radius: .65rem;
+  padding: .3rem .55rem;
+}
+.january-roadmap .january-warning { color: #973f17; }
+.shared-duty-workspace .january-roadmap button {
+  min-height: 44px;
+  color: var(--jan-accent);
+  border: 1px solid #92b5a9;
+  border-radius: .8rem;
+  box-shadow: 0 2px 0 #27534322, 0 4px 8px #2753430b;
+}
+.shared-duty-workspace .january-roadmap :is(button[aria-pressed="true"],.january-primary) {
+  background: var(--jan-accent);
+  border-color: var(--jan-accent);
+  color: #fff;
+}
+.shared-duty-workspace .january-roadmap button:not(:disabled):hover { background: #def2ea; color: #164739; }
+.shared-duty-workspace .january-roadmap :is(button[aria-pressed="true"],.january-primary):not(:disabled):hover {
+  background: #054d3e; color: white;
+}
+.shared-duty-workspace .january-roadmap button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+.shared-duty-workspace .january-roadmap :is(button,input,select,textarea):focus-visible {
+  outline: 3px solid #0d6098;
+  outline-offset: 2px;
+}
+.january-roadmap :is(input:not([type="checkbox"]),textarea,select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .65rem .75rem;
+  background-color: white;
+  border: 1px solid #839e95;
+  border-radius: .7rem;
+  color: #183d37;
+  font: 400 1rem/1.5 "Entry Sans",sans-serif;
+}
+.january-roadmap select {
+  appearance: none;
+  padding-inline-end: 2.3rem;
+  background-image: linear-gradient(45deg, transparent 50%, #45655f 50%), linear-gradient(135deg, #45655f 50%, transparent 50%);
+  background-position: right 1.25rem center, right .9rem center;
+  background-repeat: no-repeat;
+  background-size: .35rem .35rem;
+}
+.january-roadmap .january-filter input[type="search"] { flex: 1 1 16rem; }
+.shared-duty-workspace .january-filter label { min-height: 44px; display: inline-flex; flex-direction: row; align-items: center; gap: .5rem; }
+.shared-duty-workspace .january-filter input[type="checkbox"] { margin: 0; width: 1.2rem; height: 1.2rem; min-height: 0; accent-color: var(--jan-accent); }
+.january-grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.january-roadmap :is(.january-guide,.january-empty,.january-plan,.january-record) {
+  padding: var(--jan-pad);
+  background: white;
+  border: 1px solid var(--jan-line);
+  border-radius: 1rem;
+  box-shadow: 0 4px 18px -12px #305d4f44;
+  min-width: 0;
+}
+.january-guide { display: flex; flex-direction: column; gap: .6rem; }
+.january-roadmap .january-tags { font-size: .875rem; font-weight: 700; gap: .4rem; }
+.january-tags b { padding: .25rem .55rem; color: #843c12; background: #ffedce; border-radius: .65rem; }
+.january-roadmap footer { margin: auto 0 0; padding: .5rem 0 0; min-height: 0; color: var(--jan-muted); font-size: .94rem; }
+.january-roadmap .january-guide footer { border-top: 1px solid var(--jan-line); }
+.january-plan, .january-register, .january-empty, .january-weeks {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.january-roadmap .january-plan { width: min(100%,58rem); margin-inline: auto; box-sizing: border-box; }
+.january-plan label { display: grid; gap: .3rem; font-weight: 700; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.january-weeks label { border-inline-start: 3px solid #61ac90; padding-inline-start: .8rem; }
+.january-plan textarea { field-sizing: content; resize: vertical; }
+.january-weeks small { font-weight: 500; color: var(--jan-muted); font-size: .9rem; margin-inline-start: .6rem; }
+.january-record { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 1rem; }
+.january-record strong { color: var(--jan-accent); }
+.january-empty { justify-items: start; }
+@container shared-duties (max-width: 37rem) {
+  .shared-duty-workspace .shared-duty-view-controls:has(+ .shared-duty-content .january-roadmap) { flex-direction: row; align-items: center; }
+  .january-roadmap .january-record { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .january-roadmap .january-modes button, .january-plan footer button { flex: 1 1 auto; }
+  .january-roadmap .january-modes { gap: .5rem; }
+  .january-roadmap .january-weeks small { display: block; margin: 0; }
+}

@@ -3,7 +3,7 @@ import { loginAccessActor } from "../account-access-route-fixture";
 import { goTo } from "../ui-navigation";
 import { bookTitle, copyIds, isbn, libraryFixture } from "./library-fixture";
 
-test("previews a three-digit classification and saves it separately from the ISBN and existing label", async ({ page }) => {
+test("previews a three-digit classification and preserves the ISBN and existing label", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const service = await libraryFixture(page);
   Object.assign(service.books[0], { classificationCode: 201, isbn });
@@ -19,6 +19,7 @@ test("previews a three-digit classification and saves it separately from the ISB
     await dialog.getByRole("button", { name: "도서 정보 수정" }).click();
   }
   await openEditor();
+  await expect(dialog.getByText("기존 라벨 분류", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("책의 판본을 식별하는 번호입니다.", { exact: false })).toHaveCount(0);
   await input.fill("00");
   await expect(preview).toHaveText("분류번호 3자리를 모두 입력해 주세요.");
@@ -58,6 +59,73 @@ test("previews a three-digit classification and saves it separately from the ISB
   await save.click();
   await expect(dialog).toBeHidden();
   expect(service.commands[2]).toMatchObject({ op: "edit", kdcClassification: null });
+});
+
+test("validates, saves, reopens and clears a custom provisional subject at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const service = await libraryFixture(page);
+  service.books[0].kdcClassification = "430";
+  await loginAccessActor(page, "operator");
+  await goTo(page, "도서관리");
+  const book = page.getByRole("button", { name: `도서 번호 1 ${bookTitle}`, exact: true });
+  const dialog = page.getByRole("dialog", { name: "도서 확인" });
+  const edit = dialog.getByRole("button", { name: "도서 정보 수정" });
+  const numeric = dialog.getByRole("textbox", { name: "한국십진분류번호" });
+  const picker = dialog.getByRole("group", { name: "대표 분류" });
+  const other = picker.getByRole("button", { name: "기타", exact: true });
+  const custom = dialog.getByRole("textbox", { name: "기타 분류명", exact: true });
+  const preview = dialog.locator(".lb-classification-result");
+  const save = dialog.getByRole("button", { name: "변경 저장" });
+  await book.click();
+  await edit.click();
+  await expect(numeric).toHaveValue("430");
+  await dialog.getByText("번호 없이 임시 분류", { exact: true }).press("Enter");
+  await other.press("Space");
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  await expect(custom).toBeFocused();
+  await expect(numeric).toHaveValue("");
+  await expect(save).toBeDisabled();
+  await custom.fill("  \u3000 ");
+  await expect(custom).toHaveAttribute("aria-invalid", "true");
+  await expect(save).toBeDisabled();
+  const name = "지역문화자료집".repeat(5) + "화순편기록";
+  await custom.fill(name + "집");
+  await expect(preview).toContainText("40자");
+  await expect(save).toBeDisabled();
+  await custom.press("Enter");
+  expect(service.commands).toHaveLength(0);
+  await custom.fill(`　${name}  `);
+  await expect(custom).toHaveAttribute("aria-invalid", "false");
+  await expect(preview).toHaveText(`임시 · 기타 · ${name}`);
+  await expect.poll(() => dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  expect(service.commands[0]).toMatchObject({ op: "edit", id: copyIds[0], kdcClassification: `other:${name}` });
+
+  await book.click();
+  await expect(dialog.getByText(`임시 · 기타 · ${name}`, { exact: true })).toBeVisible();
+  await edit.click();
+  await expect(numeric).toHaveValue("");
+  await expect(custom).toHaveValue(name);
+  await dialog.getByText("번호 없이 임시 분류", { exact: true }).click();
+  await other.click();
+  await expect(custom).toHaveValue(name);
+  await picker.getByRole("button", { name: "문학", exact: true }).click();
+  await expect(custom).toHaveCount(0);
+  await expect(preview).toHaveText("임시 · 문학");
+  await other.click();
+  await custom.fill("지역사");
+  await numeric.fill("004");
+  await expect(other).toHaveAttribute("aria-pressed", "false");
+  await expect(custom).toHaveCount(0);
+  await expect(preview).toHaveText("004 · 컴퓨터과학");
+  await other.click();
+  await dialog.getByRole("button", { name: "분류 지우기" }).click();
+  await expect(custom).toHaveCount(0);
+  await expect(preview).toHaveText("미지정");
+  await save.click();
+  await expect(dialog).toBeHidden();
+  expect(service.commands[1]).toMatchObject({ op: "edit", kdcClassification: null });
 });
 
 test("sets the subject when registering a new scanned book", async ({ page }) => {

@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+import { januaryGuides } from "../../src/january-roadmap-guides";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
+import { db } from "../staff-workflow-db-fixture";
+import { setupCooperationDatabase } from "../staff-cooperation-db.fixture";
+import { activeId, scenario } from "./staff-workflow-fixture";
+import { workflowSqlService } from "./staff-workflow-sql-route";
+
+const url = "/?view=common-staff-duties";
+const createRpc = "portal_staff_workflow_create_with_dot_plans_v1";
+
+test("manager reviews and assigns a guide with four dated weekly tasks, then opens its completion link", async ({page}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1149, height: 909 });
+  await setupCooperationDatabase();
+  try {
+    await db.query("insert into public.portal_projects values ($1)", [ids.project]);
+    await db.query("insert into auth.users values($1),($2)", [ids.operator, ids.staff]);
+    await db.query("insert into public.portal_memberships values($1,$2,'coordinator')", [ids.project, ids.operator]);
+    await db.query("insert into public.portal_foundation_operators values($1,$2,true)", [ids.project, ids.operator]);
+    await db.query("insert into public.portal_operator_records values($1,$2,'담당 A','active')", [ids.project, ids.operator]);
+    await db.query("insert into public.portal_access_accounts values($1,$2,'담당 B','staff','active',false)", [ids.project,ids.staff]);
+    const service = workflowSqlService();
+    await scenario(page,"operator",[]);
+    await service.attachRpcs(page,ids.operator,[createRpc, "portal_staff_duty_list_v1", "portal_staff_workflow_list_v1", "portal_staff_workflow_get_v1"]);
+    await page.goto(url + "&dutyPanel=roadmap");
+    await expect(page.getByRole("tab", { name: "1월 로드맵" })).toHaveAttribute("aria-selected", "true");
+    const guide = januaryGuides[0];
+    if (process.env.ROADMAP_SCREENSHOTS) await page.screenshot({path:test.info().outputPath("gallery.png")});
+    await page.getByRole("searchbox", { name:"영역·직책·과제 검색" }).fill(guide.title);
+    const card = page.locator(".january-guide");
+    await expect(card).toHaveCount(1);
+    await card.getByRole("button", {name:"과제 선택"}).press("Enter");
+    await expect(page.getByLabel("과제명", {exact:true})).toBeFocused();
+    await page.getByRole("button", {name:"목록으로", exact:true}).click();
+    await expect(card.getByRole("button", {name:"과제 선택"})).toBeFocused();
+    await page.keyboard.press("Enter");
+    if (process.env.ROADMAP_SCREENSHOTS) await page.screenshot({path:test.info().outputPath("edit.png")});
+    await page.getByRole("combobox", {name:"대표 담당자",exact:true}).selectOption(ids.staff);
+    await page.getByRole("button", {name:"새 업무에서 검토"}).click();
+    const dialog = page.getByRole("dialog", { name:"새 업무", exact:true });
+    await expect(dialog.getByLabel("업무 명", {exact:true})).toHaveValue(guide.title);
+    await expect(dialog).toContainText("담당 B");
+    await expect(dialog).toContainText("비공개");
+    const created = page.waitForResponse(response => response.url().endsWith("/" + createRpc), {timeout:15_000});
+    await dialog.getByRole("button", {name:"저장",exact:true}).click();
+    const saved = await created;
+    expect(saved.ok()).toBe(true);
+    const {id} = await saved.json();
+    await expect(dialog).not.toBeVisible();
+    const result = await service.run<{rows:{caseId:string;assigneeId:string|null;startOn:string;dueOn:string;dotTitle:string}[]}>(
+      ids.staff,"select public.portal_staff_workflow_dot_plans_v1($1,$2,'mine') result",[ids.project,ids.staff]);
+    const rows = result.rows.sort((a,b) => a.startOn.localeCompare(b.startOn));
+    expect(rows.map(item => item.dotTitle)).toEqual(guide.weeks);
+    expect(rows.every(item => item.caseId === id && item.assigneeId === null)).toBeTruthy();
+    expect(rows.map(item => item.dueOn)).toEqual(["2027-01-08","2027-01-15","2027-01-22","2027-01-29"]);
+    await page.getByRole("button", {name:"상세 보기 · " + guide.title}).click();
+    const details = page.getByRole("dialog",{ name:guide.title });
+    await expect(details).toContainText(guide.goal);
+    await page.goto(url + "&resultDuty=" + id);
+    await expect(details).toBeVisible();
+    await expect(page).not.toHaveURL(/resultDuty/);
+    await page.keyboard.press("Escape");
+    await expect(details).not.toBeVisible();
+  } finally { await db.close(); }
+});
+
+test("own plan keeps its draft through switching and reload at 320px without manager controls", async ({page}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width:320, height:800 });
+  await scenario(page, "staff", []);
+  await page.getByRole("tab", {name:"1월 로드맵"}).press("Enter");
+  await expect(page).toHaveURL(/dutyPanel=roadmap/);
+  if (process.env.ROADMAP_SCREENSHOTS) await page.screenshot({path:test.info().outputPath("mobile.png")});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole("button", {name:"직접 작성"}).click();
+  await expect(page.getByRole("combobox", {name:"대표 담당자",exact:true})).toHaveCount(0);
+  const title = "개선할 업무".repeat(30);
+  await page.getByLabel("과제명", {exact:true}).fill(title);
+  await page.getByLabel("완료 기준", {exact:true}).fill("시범 자료 대조");
+  for (let i=1; i<=4; i++) await page.getByLabel(i+"주차 할 일").fill(i+"주에 확인할 내용");
+  await page.getByRole("button", {name:"가이드에서 선택"}).click();
+  await page.reload();
+  await page.getByRole("button", {name:/직접 작성/}).click();
+  await expect(page.getByLabel("과제명", {exact:true})).toHaveValue(title);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole("button", {name:"새 업무에서 검토"}).press("Enter");
+  const dialog = page.getByRole("dialog", {name:"새 업무", exact:true});
+  await expect(dialog.getByLabel("업무 명", {exact:true})).toHaveValue(title);
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("과제명", {exact:true})).toHaveValue(title);
+  await page.goto(url + "&resultDuty=" + activeId);
+  await expect(page.getByText("현재 계정에서 해당 업무를 찾을 수 없습니다.")).toBeVisible();
+  await expect(page).not.toHaveURL(/resultDuty/);
+});

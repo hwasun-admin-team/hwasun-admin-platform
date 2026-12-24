@@ -1,0 +1,47 @@
+#account-change-history { min-width:0; overflow-wrap:anywhere; word-break:keep-all; container-type:inline-size; }
+#account-change-history [hidden] { display:none !important; }
+#account-change-history .aa-heading h2 { margin:0; }
+#account-change-history .ach-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(160px,1fr) auto; align-items:end; gap:.75rem; }
+#account-change-history .ach-actions,#account-change-history .ach-feedback { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; }
+#account-change-history .ach-feedback { margin-block:1rem .65rem; }
+#account-change-history .ach-status { font-size:.9rem; color:#47625d; margin:0; }
+#account-change-history .ach-feedback:has(#ach-retry:not([hidden])) .ach-status { color:#8e382e; }
+#account-change-history .aa-table-scroll { max-width:100%; }
+#account-change-history table { table-layout:fixed; }
+#account-change-history thead th:first-child { width:23%; }
+#account-change-history thead th:nth-child(2) { width:14%; }
+#account-change-history td, #account-change-history th { overflow-wrap:anywhere; }
+#account-change-history tbody tr { scroll-margin-block:6rem; }
+#account-change-history tbody tr:focus { outline-offset:-3px; }
+#account-change-history .ach-field span { display:inline-block; padding:.13rem .5rem; border-radius:.4rem; background:#edf5f0; color:#215c4f; font-weight:650; }
+#account-change-history .ach-value > span,#account-change-history .ach-time > span { display:none; }
+#account-change-history .ach-value + .ach-value { font-weight:650; }
+#account-change-history .ach-value small { font-weight:400; }
+#account-change-history #ach-more { margin-top:.8rem; }
+@container (max-width:45rem) {
+  #account-change-history .ach-filters { grid-template-columns:minmax(0,1fr) auto; gap:.6rem; }
+  #account-change-history .ach-filters label:first-child { grid-column:1/-1; }
+  #account-change-history .aa-table-scroll { border:none; background:none; overflow:visible; }
+  #account-change-history table { display:block; min-width:0; font-size:.94rem; }
+  #account-change-history thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  #account-change-history tbody { display:grid; gap:.75rem; }
+  #account-change-history tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:.6rem .75rem;
+    border:1px solid var(--aa-line); border-radius:10px; padding:1rem; background:#fff; min-width:0;
+  }
+  #account-change-history tbody tr > :is(td,th) { width:auto; min-width:0; padding:0; border:0; }
+  #account-change-history tbody th { font-size:1rem; }
+  #account-change-history tbody th small { display:block; word-break:keep-all; font-weight:400; }
+  #account-change-history .ach-field { text-align:right; font-size:.875rem; }
+  #account-change-history .ach-value,#account-change-history .ach-time,#account-change-history .ach-password {
+    grid-column:1/-1; display:grid; grid-template-columns:4.5rem minmax(0,1fr); gap:.4rem;
+  }
+  #account-change-history .ach-value > span,#account-change-history .ach-time > span { display:block; color:#47625d; font-weight:500; }
+  #account-change-history .ach-password { display:block; }
+  #account-change-history tbody tr > .ach-time { border-top:1px solid var(--aa-line); padding-top:.65rem; font-size:.875rem; }
+}
+@container (max-width:21rem) {
+  #account-change-history .ach-filters { grid-template-columns:minmax(0,1fr); }
+  #account-change-history .ach-actions button { flex:1; }
+  #account-change-history tbody tr { padding:.75rem; }
+}

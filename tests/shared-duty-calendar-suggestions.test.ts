@@ -4,6 +4,7 @@ import type { SharedDutyTemplate } from "../src/shared-staff-duty";
 import type { WorkflowCaseSummary, WorkflowDetails, WorkflowStep } from "../src/staff-workflow-model";
 import { calendarEvidenceCases, calendarFavoriteGroups, calendarQuickCategories, calendarStageEvidence, type CalendarEvidenceSample } from "../src/shared-duty-calendar-suggestions";
 import { boardQuickId, dutyMiddleTitles, linkedDutyDefaults, railBoardTemplates, recordedDutyTitles } from "../src/shared-duty-board-defaults";
+import { railTrashEntries } from "../src/shared-duty-personal-categories";
 
 const today = "2026-12-01";
 
@@ -68,6 +69,20 @@ it("keeps each existing duty tied to its own identity even when names and shapes
   expect(section.tasks.map(t => [t.id, t.shape, t.recentCount])).toEqual([["task:a", "bar", 2], ["task:b", "bar", 2], ["task:point", "dot", 1]]);
   expect(section.category).toBe("교육");
   expect(calendarQuickCategories([], [], undefined, today)).toEqual([]);
+});
+
+it("restores only reachable personal favorites by ID, even for old, grouped, or assigned entries", () => {
+  const old = { ...task("past", "점검", "구매", "2025-01-01T00:00:00Z"), completedAt: "2025-01-02T00:00:00Z" };
+  const latest = task("latest", old.title, "구매", today);
+  const another = { ...latest, id: "another-actor", assigneeId: "other" };
+  const assigned = { ...board("assigned", "직급 양식", "권한"), assigned: true };
+  const other = board("unassigned", "다른 직급", "권한");
+  const sources = calendarQuickCategories([assigned, other], [latest, old, another], undefined, today, undefined, "actor");
+  const ids = new Set(["task:past", "task:another-actor", "task:revoked", "board:assigned", "board:unassigned"]);
+  expect(calendarFavoriteGroups(sources, today, () => true)[0].tasks.map(task => task.id)).toEqual(["task:latest"]);
+  expect(railTrashEntries(sources, ids).map(task => task.id)).toEqual(["board:assigned", "task:past"]);
+  expect(railTrashEntries([], ids)).toEqual([]);
+  expect(railTrashEntries(sources, new Set())).toEqual([]);
 });
 
 it("drops only the deleted instance from sidebar history and keeps its independent board template and same-title work", () => {

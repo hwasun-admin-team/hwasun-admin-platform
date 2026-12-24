@@ -1,0 +1,45 @@
+.workflow-help-content .workflow-help-targets,
+.workflow-help-content .workflow-help-recipients {
+  min-width: 0;
+  padding: .45rem .55rem;
+  border: 1px solid #c7ddd4;
+  border-radius: .75rem;
+  gap: .4rem;
+}
+.workflow-help-compose { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.workflow-help-compose legend { padding-inline: .25rem; color: #183d37; font-weight: 700; }
+.workflow-help-compose :is(.help-target-heading, .help-recipient-heading, .help-recipient-chips) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-width: 0;
+}
+.workflow-help-compose :is(.help-target-heading, .help-recipient-heading) { justify-content: space-between; }
+.workflow-help-compose :is(.help-target-heading, .help-recipient-heading) small { color: #405d54; }
+.help-dot-choices { display: grid; min-width: 0; gap: .25rem; max-height: min(15rem, 34dvh); overflow-y: auto; overscroll-behavior: contain; }
+.workflow-help-content .help-dot-choices label.workflow-help-check,
+.workflow-help-content .help-target-heading label.workflow-help-check {
+  min-height: 2.75rem; min-width: 0; box-sizing: border-box; padding: .4rem .5rem;
+  border: 1px solid #d7e5df; border-radius: .55rem; line-height: 1.45; color: #24493c;
+}
+.workflow-help-content .workflow-help-compose .workflow-help-check input { accent-color: #09654f; }
+.workflow-help-compose .workflow-help-check span { min-width: 0; overflow-wrap: anywhere; }
+.workflow-help-content .workflow-help-compose :is(.help-dot-choices,.help-target-heading,.workflow-help-recipient-list)
+  label.workflow-help-check:has(:checked) { color: #07523f; border-color: #519881; background: #e3f6ed; font-weight: 650; }
+.workflow-help-compose .workflow-help-recipient-list { overscroll-behavior: contain; }
+.workflow-help-compose :is(.help-recipient-heading,.help-recipient-chips) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 2.75rem; width: auto; max-width: 100%; min-width: 0; box-sizing: border-box;
+  padding: .35rem .7rem; color: #07523f; border: 1px solid #8ebdaa; border-radius: .65rem;
+  background: #f1faf6; font: inherit; font-weight: 650; box-shadow: 0 2px 0 #1b504514;
+  line-height: 1.4; white-space: normal; overflow-wrap: anywhere;
+}
+.workflow-help-compose .help-recipient-chips button { border-radius: 1.25rem; font-size: .9rem; }
+.workflow-help-compose .help-recipient-chips span { font-size: 1.25rem; line-height: 1; }
+.workflow-help-compose :is(.help-recipient-heading,.help-recipient-chips) button:enabled:hover { background: #def4e9; }
+.workflow-help-compose :is(.help-dot-choices,.help-recipient-heading,.help-recipient-chips,.workflow-help-recipient-list)
+  :is(input,button):focus-visible { outline: 2px solid #12669b; outline-offset: 2px; }
+.workflow-help-compose .help-delivery-count { padding: .6rem .75rem; border-radius: .5rem; color: #07523f; background: #eaf6f0; font-weight: 650; }
+.help-delivery-count small { display: block; color: #754519; }
+.workflow-help-compose .workflow-help-deliveries ul { max-height: 37dvh; overflow: auto; }
+.workflow-help-compose .workflow-help-deliveries li { min-width: 0; padding-block: .4rem; border-bottom: 1px solid #e2e9e5; }
+.workflow-help-compose .workflow-help-deliveries span { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.workflow-help-compose .workflow-help-deliveries strong { flex: none; }
+.workflow-help-compose .workflow-help-deliveries small { color: #754519; }

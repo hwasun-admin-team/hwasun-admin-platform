@@ -1,26 +1,37 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
+import { StatusToast } from "./status-toast-view";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { compareLibraryBookNumbers, createLibraryApi, createLibraryReferenceApi, libraryBookNumber, libraryBookStatus, libraryRecheckReasons, loadLibraryCatalogSource, parseLibraryBookNumber } from "./library-api";
-import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, LibraryCopyCondition, LibraryList, LibraryStatus } from "./library-api";
+import { compareLibraryBookNumbers, createLibraryApi, createLibraryReferenceApi, LibraryError, libraryBookNumber, libraryBookStatus, libraryRecheckReasons, loadLibraryCatalogSource, parseLibraryBookNumber } from "./library-api";
+import type { LibraryApi, LibraryBook, LibraryCatalogApi, LibraryCommand, LibraryCopyCondition, LibraryList, LibrarySort, LibraryStatus } from "./library-api";
 import { LibraryScanner, downloadLibraryInspectionLabel, downloadLibraryLabels, encodeLibraryQR, isbnFromBookBarcode, parseLibraryQR, physicalBarcodeError } from "./library-field";
 import type { LibraryScannerHandle } from "./library-field";
+import { BookReviews } from "./library-book-reviews";
 import { LibraryCirculation } from "./library-circulation";
+import { readerReportEnabled } from "./library-report-release";
 import { LibraryLabelPreview } from "./library-label-preview";
+import { libraryLabelBand } from "./library-label-layout";
 import { LibraryRecheckControl } from "./library-recheck";
 import { LibraryBookNumberField } from "./library-book-number-field";
 import type { BookNumberEdit } from "./library-book-number-field";
 import { LibraryShelfAudit } from "./library-shelf-audit";
 import { LibrarySharedBarcodeDialog } from "./library-shared-barcode-dialog";
-import { libraryBookFormats, libraryClassification, libraryShelfCategories } from "./library-label-layout";
+import { levelNames, recommendationLevel, recommendationText, type RecommendationLevel } from "./library-recommendation";
 import { LibraryClassificationField } from "./library-classification-field";
-import { isLibraryKdcClassification, libraryKdcLabel } from "./library-kdc";
+import { isLibraryKdcClassification, libraryKdcLabel, normalizeLibraryKdc } from "./library-kdc";
 import { useLibraryBookDictation } from "./library-title-dictation";
+import { LibraryIcon } from "./library-icons";
+import { ScanDeskDetail, ScanDeskRow } from "./library-scan-desk";
 import "./library-workspace.css";
+import "./library-scan-desk.css";
+
+const ReaderReport = readerReportEnabled
+  ? lazy(() => import("./library-reader-report").then(module => ({ default: module.LibraryReaderReport })))
+  : null;
 
 type LibraryPermissions = { projectId: string; canWrite: boolean; canDelete: boolean; canBorrow: boolean };
-type WorkspaceProps = LibraryPermissions & { client: SupabaseClient; userId: string; scopedTester: boolean; active: () => boolean; onReadDenied: () => void };
-type Stage = "ledger" | "labels" | "circulation" | "audit";
+type WorkspaceProps = LibraryPermissions & { canReport: boolean; client: SupabaseClient; userId: string; scopedTester: boolean; active: () => boolean; onReadDenied: () => void };
+type Stage = "ledger" | "labels" | "circulation" | "audit" | "report";
 type Target = { book: LibraryBook | null; edit?: boolean };
 const pageSize = 20;
 const maxLabels = 100;
@@ -28,6 +39,7 @@ const locationOptions = ["도서관", "강의실", "사무실", "기타"] as con
 const isbnLabel = "국제표준도서번호(ISBN)";
 const filters = [
   ["all", "전체 도서"], ["unverified", "실물 미확인"], ["available", "대여 가능"], ["loaned", "대여 중"],
+  ["recheck", "재확인 필요"], ["location-needed", "위치 확인 필요"],
 ] as const;
 const stages = [["ledger", "도서대장"], ["labels", "QR 라벨"], ["circulation", "대여·반납"], ["audit", "서가 점검"]] as const;
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
@@ -52,10 +64,18 @@ function QuickMark() {
   return <span className="lb-quick-mark" title="저자 또는 출판사 입력이 필요한 간단 등록 도서">간단</span>;
 }
 
-function BookSummary({ book, showDetails = true, reference = false, inspection = false }: {book: LibraryBook; showDetails?: boolean; reference?: boolean; inspection?: boolean}) {
-  const classification = libraryClassification(book.classificationCode);
+function BookSummary({ book, showDetails = true, reference = false, inspection = false, rating }: {
+  book: LibraryBook; showDetails?: boolean; reference?: boolean; inspection?: boolean; rating?: ReactNode;
+}) {
+  const level = recommendationLevel(book);
   return <div className="lb-detail">
-      <div className="lb-detail-meta"><strong>도서 번호 {libraryBookNumber(book)}</strong><Status book={book} inspection={inspection} /></div>
+      <div className="lb-detail-meta">
+        <strong>도서 번호 {libraryBookNumber(book)}</strong>
+        <div className="lb-detail-state">
+          {rating ?? (level > 0 && <strong className="lb-rating-label">{recommendationText(level)}</strong>)}
+          <Status book={book} inspection={inspection} />
+        </div>
+      </div>
       <h3>{book.title} {book.quick && <QuickMark />}</h3>
       {!reference && book.recheckReason && <p className="lb-recheck-summary">
         <strong>재확인할 항목</strong> {libraryRecheckReasons[book.recheckReason]}{book.recheckNote && ` · ${book.recheckNote}`}
@@ -64,9 +84,24 @@ function BookSummary({ book, showDetails = true, reference = false, inspection =
       {showDetails && <dl>{([["지은이", book.author], ["출판사", book.publisher], [isbnLabel, book.isbn], ["보관 위치", reference ? null : book.storageLocation || "확인 필요"],
         ["실물 상태", book.condition && book.condition !== "ok" ? copyConditions[book.condition] : null],
         ["한국십진분류", libraryKdcLabel(book.kdcClassification)],
-        ["라벨 분류", classification ? `${book.classificationCode} · ${classification.format}${classification.steady ? " · ★ 스테디" : ""}` : null],
         ["비고", reference ? null : book.note], ["실물 바코드", book.barcode]] as const)
         .filter(([,value]) => !!value).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+  </div>;
+}
+
+function labelChanged(original: LibraryBook, current: LibraryBook) {
+  return original.id !== current.id || original.revision !== current.revision ||
+    libraryBookNumber(original) !== libraryBookNumber(current) ||
+    (original.kdcClassification ?? null) !== (current.kdcClassification ?? null) ||
+    recommendationLevel(original) !== recommendationLevel(current) ||
+    original.title !== current.title || original.author !== current.author || original.publisher !== current.publisher;
+}
+
+function LabelSummary({ book }: { book: LibraryBook }) {
+  const { code, name, color } = libraryLabelBand(book.kdcClassification);
+  return <div className="lb-label-summary">
+    <strong>도서 번호 {libraryBookNumber(book)} · {book.title}</strong>
+    <span><i aria-hidden="true" style={{ backgroundColor: color }} />{code} {name} · {recommendationText(recommendationLevel(book))}</span>
   </div>;
 }
 
@@ -83,7 +118,14 @@ function ReferenceBook({ api, id, inspectionProjectId, close }: { api: LibraryCa
     printJob.current = job;
     setPrinting(true); setError("");
     try {
-      await downloadLibraryInspectionLabel(inspectionProjectId, book, job.signal);
+      const { book: current } = await api.book(id);
+      if (job.signal.aborted) return;
+      if (labelChanged(book, current)) {
+        setBook(current);
+        setError("도서 정보가 바뀌었습니다. 변경 내용을 확인한 뒤 다시 출력해 주세요.");
+        return;
+      }
+      await downloadLibraryInspectionLabel(inspectionProjectId, current, job.signal);
     } catch (reason) {
       if (!job.signal.aborted) setError(messageOf(reason));
     } finally {
@@ -133,7 +175,7 @@ function InspectionDialog({ api, projectId, close }: { api: LibraryCatalogApi; p
   return <BookDialog title="QR 실물 검수" close={() => close(scanned.current)} busy={busy} dirty={false}>
     <p>책에 붙인 교육원 도서 QR을 읽으면 실물 확인이 저장됩니다. 다음 책도 이어서 스캔하세요.</p>
     <LibraryScanner label="도서 QR" continuous onScan={inspect} />
-    {message && <p role="status" className="lb-feedback">{message}</p>}
+    {message && <StatusToast message={message} />}
   </BookDialog>;
 }
 
@@ -234,11 +276,13 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
     const update = { title: setTitle, author: setAuthor, publisher: setPublisher }[field];
     update(value);
   });
-  const [classificationCode, setClassificationCode] = useState(book?.classificationCode ?? null);
-  const classificationId = useId();
+  const originalLevel = recommendationLevel(book);
+  const [level, setLevel] = useState(originalLevel);
+  const nextLevel: RecommendationLevel = level === 2 ? 0 : level === 1 ? 2 : 1;
   const originalKdcClassification = book?.kdcClassification ?? "";
   const [kdcClassification, setKdcClassification] = useState(originalKdcClassification);
-  const classificationReady = !kdcClassification || isLibraryKdcClassification(kdcClassification);
+  const savedKdc = normalizeLibraryKdc(kdcClassification);
+  const classificationReady = !savedKdc || isLibraryKdcClassification(savedKdc);
   const existingLocation = book?.storageLocation ?? "";
   const presetLocation = locationOptions.find(value => value === existingLocation);
   const [locationChoice, setLocationChoice] = useState(presetLocation ?? (existingLocation ? "기타" : ""));
@@ -247,7 +291,6 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
   const originalNumber = book ? libraryBookNumber(book) : "";
   const [numberEdit, setNumberEdit] = useState<BookNumberEdit>({ value: originalNumber, slot: null });
   const [dismissQuick, setDismissQuick] = useState(false);
-  const classificationDismissesQuick = classificationCode !== null && classificationCode !== book?.classificationCode;
   const [copyCount, setCopyCount] = useState("1");
   const [note, setNote] = useState(book?.note ?? "");
   const [barcode, setBarcode] = useState("");
@@ -284,8 +327,8 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
   const numberChanged = editing && !!book && parseLibraryBookNumber(numberEdit.value) !== originalNumber;
   const numberConfirmed = !numberChanged || !!numberEdit.slot && numberEdit.slot.bookNumber === parseLibraryBookNumber(numberEdit.value);
   const dirty = unconfirmedBarcode || (!editing && !!barcode) || changingBarcode || title !== (book?.title ?? "") || author !== (book?.author ?? "") ||
-    publisher !== (book?.publisher ?? "") || note !== (book?.note ?? "") || classificationCode !== (book?.classificationCode ?? null) ||
-    storageLocation !== existingLocation || isbn !== existingIsbn || numberChanged || dismissQuick || kdcClassification !== originalKdcClassification;
+    publisher !== (book?.publisher ?? "") || note !== (book?.note ?? "") || level !== originalLevel ||
+    storageLocation !== existingLocation || isbn !== existingIsbn || numberChanged || dismissQuick || savedKdc !== originalKdcClassification;
 
   async function readBarcode(input: string) {
     if (!canWrite || editorLocked || busy.current || (editing && !canRescan)) return false;
@@ -325,11 +368,11 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
     const metadata = {
       ...(storageLocation.trim() === (book?.storageLocation ?? "") ? {} : { storageLocation: storageLocation.trim() }),
       ...(editionCode === existingIsbn ? {} : { isbn: editionCode || null }),
-      ...(kdcClassification === originalKdcClassification ? {} : { kdcClassification: kdcClassification || null }),
+      ...(savedKdc === originalKdcClassification ? {} : { kdcClassification: savedKdc || null }),
     };
     const command: LibraryCommand = editing && book
       ? { op: "edit", id: book.id, revision: book.revision, title: title.trim(), author: author.trim(), publisher: publisher.trim(), note: note.trim(),
-          ...metadata, ...(classificationCode === (book.classificationCode ?? null) ? {} : { classificationCode }),
+          ...metadata, ...(level === originalLevel ? {} : { recommendationLevel: level }),
           ...(book.quick && dismissQuick ? { dismissQuick: true as const } : {}),
           ...(numberChanged && numberEdit.slot ? { numberChange: { bookNumber: numberEdit.slot.bookNumber,
             expectedOccupant: numberEdit.slot.occupant ? { id: numberEdit.slot.occupant.id, revision: numberEdit.slot.occupant.revision } : null } } : {}),
@@ -409,7 +452,14 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
   return <BookDialog title={book ? "도서 확인" : "새 도서 간단 등록"} createBook={!book} close={() => onClose(stale || !!uncertainCopy || !!uncertainSave)} busy={saving}
     dirty={uncertainSave ? "저장 결과를 아직 받지 못했습니다. 창을 닫고 도서대장에서 최신 정보를 확인할까요?" :
       uncertainCopy ? "복본 등록 결과를 아직 받지 못했습니다. 창을 닫고 대장에서 도서 번호를 확인할까요?" : dirty}>
-    {book && <BookSummary book={book} showDetails={!editing} />}
+    {book && <BookSummary book={book} showDetails={!editing} rating={canWrite && !undo ?
+      <button type="button" className="lb-rating" data-level={level} disabled={editorLocked || !!uncertainCopy}
+        aria-label={levelNames[level] + " · " + levelNames[nextLevel] + "로 변경"}
+        title={levelNames[nextLevel] + "로 변경한 뒤 ‘변경 저장’을 눌러 주세요."}
+        onClick={() => { setLevel(nextLevel); setEditing(true); }}>
+        {level > 0 && <span aria-hidden="true">{"★".repeat(level)}</span>}
+        {levelNames[level]}
+      </button> : undefined} />}
     {canWrite && !editing && book && <div className="lb-detail-actions">
       {book.verified && circulation && <button type="button" className="lb-primary" disabled={editorLocked || !!uncertainCopy}
         onClick={() => setShowCirculation(true)}>{book.loaned || (book.condition ?? "ok") !== "ok" ? "대여 이력" : "대여하기"}</button>}
@@ -476,28 +526,10 @@ function BookEditor({ api, book, canWrite, canDelete, circulation, edit = false,
             </div>
             <LibraryClassificationField value={kdcClassification} onChange={setKdcClassification} />
           </div>
-          {editing && <details className="lb-legacy-classification">
-            <summary>기존 라벨 분류</summary>
-            <div className="lb-field">
-              <label htmlFor={classificationId}>도서 분류번호</label>
-              <select id={classificationId} value={classificationCode ?? ""} onChange={event => setClassificationCode(event.target.value ? Number(event.target.value) : null)} disabled={saving}>
-                <option value="">미지정</option>
-                {libraryShelfCategories.map(({ digit, name }) => <optgroup key={digit} label={name}>
-                  {libraryBookFormats.flatMap((format, index) => {
-                    const base = digit * 100 + index * 10;
-                    return [
-                      <option key={base} value={base}>{base} · {format}</option>,
-                      <option key={base + 1} value={base + 1}>{base + 1} · {format} · ★ 스테디</option>,
-                    ];
-                  })}
-                </optgroup>)}
-              </select>
-            </div>
-          </details>}
           {editing && book?.quick && <label className="lb-dismiss-quick">
-            <input type="checkbox" checked={classificationDismissesQuick || dismissQuick} disabled={saving || stale || classificationDismissesQuick}
+            <input type="checkbox" checked={dismissQuick} disabled={saving || stale}
               onChange={event => setDismissQuick(event.target.checked)} />
-            간단 등록 표시 해제{classificationDismissesQuick && " (분류번호 저장 시 적용)"}
+            간단 등록 표시 해제
           </label>}
           {editing && <section className="lb-book-barcode" aria-label="실물 바코드 관리">
             <div className="lb-barcode-record"><span>저장된 실물 바코드</span><strong>{savedBarcode || "미등록"}</strong></div>
@@ -580,14 +612,9 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
   const lastVerified = useRef<{ id: string; barcode: string } | null>(null);
   const heldGate = gate?.kind === "shared" && gate.held ? gate : null;
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  useEffect(() => {
-    if (!scanNotice) return;
-    const timer = window.setTimeout(() => setScanNotice(null), 2200);
-    return () => window.clearTimeout(timer);
-  }, [scanNotice]);
 
   function display(next: LibraryBook | null, message: string) {
-    setBook(next); setGate(null); setError(""); setFeedback(message);
+    setBook(next); setGate(null); setError(""); setFeedback(message); setScanNotice(null);
   }
   function showSharedBarcode(attempt: ShelfVerification, held = false) {
     setGate({ kind: "shared", held, attempt, matches: null });
@@ -697,12 +724,7 @@ function ShelfCheck({ api, first, onClose, onEdit }: {
   const attemptUncertain = gate?.kind === "retry" || gate?.kind === "manual" && gate.uncertain;
   return <BookDialog title="도서 확인" busy={working} dirty={attemptUncertain && "저장 결과를 아직 받지 못했습니다. 이 창을 닫고 대장에서 확인할까요?"} close={onClose}>
     <div className="lb-shelf-check">
-      <div className="lb-scan-notice" role="status" aria-atomic="true">
-        {scanNotice && <div className="lb-scan-success" key={scanNotice.number}>
-          <span aria-hidden="true">✓</span>
-          <div><strong>스캔이 완료되었습니다.</strong><small>도서 번호 {scanNotice.number} 실물 확인 저장</small></div>
-        </div>}
-      </div>
+      {scanNotice && <StatusToast message={`스캔이 완료되었습니다. 도서 번호 ${scanNotice.number} 실물 확인 저장`} />}
       <div aria-live="polite" aria-atomic="true">
         {feedback && <p className="lb-feedback">{feedback}</p>}
         {book ? <BookSummary book={book} /> : <p className="lb-shelf-end">이후 미확인 도서가 없습니다.</p>}
@@ -770,8 +792,28 @@ type CatalogProps =
 
 function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, labels, refresh, onRefresh, recheck, reference, inspectionProjectId, openInspector }: CatalogProps) {
   const resultsHeadingId = useId();
+  const desk = !labels && !reference;
+  const [activeId, setActiveId] = useState("");
+  const [reviewBook, setReviewBook] = useState<LibraryBook | null>(null);
+  const [advance, setAdvance] = useState(true);
+  const [transaction, setTransaction] = useState<LibraryBook | null>(null);
+  const [reviewDirty, setReviewDirty] = useState(false);
+  const [savingTransaction, setSavingTransaction] = useState(false);
+  const focusAfterTransaction = useRef(false);
+  useEffect(() => {
+    if (transaction || !focusAfterTransaction.current) return;
+    focusAfterTransaction.current = false;
+    searchBox.current?.focus({ preventScroll: true });
+    searchBox.current?.select();
+  }, [transaction]);
+  const pendingIndex = useRef<number | null>(null);
+  const results = useRef<HTMLElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<LibraryStatus>(labels ? "verified" : "all");
-  const [sort, setSort] = useState<"serial" | "status">("serial");
+  const [sort, setSort] = useState<LibrarySort>(desk ? "recommendations" : "serial");
+  const recommended = sort === "recommendations";
+  const initialRank = useRef(desk);
+  const [rankCount, setRankCount] = useState<{ total: number; refresh: number } | null>(null);
   const [needsInfo, setNeedsInfo] = useState(false);
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
@@ -801,18 +843,61 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
   const proofRequest = useRef(0);
   const printRequest = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  // Ordinary catalog requests don't carry the recommendation count. Only refresh
+  // it after a change, never per keystroke, filter or page.
+  useEffect(() => {
+    if (!desk || sort === "recommendations" || sort === "loans" || rankCount?.refresh === refresh) return;
+    let current = true;
+    void api.list("", "all", 0, 1, { sort: "recommendations" }).then(({ counts }) => {
+      if (current && counts.recommended != null) setRankCount({ total: counts.recommended, refresh });
+    }, () => { /* The catalog remains usable when this auxiliary count fails. */ });
+    return () => { current = false; };
+  }, [api, desk, sort, rankCount, refresh]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; printRequest.current?.abort(); }; }, []);
   useEffect(() => {
     if (checking) return;
     let current = true;
     setList(null); setError("");
-    api.list(search,status,offset,pageSize,{sort,needsInfo}).then(result => {
+    async function requestList() {
+      if (desk && projectId && /^hwasun:/i.test(search)) {
+        const id = parseLibraryQR(search, projectId);
+        const { book } = await api.book(id);
+        if (book.id !== id) throw new Error("도서 QR과 조회 결과가 일치하지 않습니다.");
+        const base = await api.list("", "all", 0, pageSize, { sort, needsInfo: false });
+        return { books: [book], total: 1, counts: base.counts };
+      }
+      return api.list(search, status, offset, pageSize, { sort, needsInfo });
+    }
+    void requestList().then(result => {
       if (!current) return;
+      if (desk && result.counts.recommended != null) {
+        setRankCount({ total: result.counts.recommended, refresh });
+        if (initialRank.current && sort === "recommendations" && !result.counts.recommended) {
+          initialRank.current = false;
+          setSort("serial");
+          return;
+        }
+      }
+      initialRank.current = false;
       if (offset && offset >= result.total) { setOffset(Math.max(0, Math.floor((result.total - 1) / pageSize) * pageSize)); return; }
+      if (pendingIndex.current !== null) {
+        const position = Math.min(result.books.length - 1, pendingIndex.current);
+        setActiveId(result.books[position]?.id ?? "");
+        pendingIndex.current = null;
+      }
       setList(result);
-    }).catch(e => { if (current) setError(messageOf(e)); });
+    }).catch(e => {
+      if (!current) return;
+      if (initialRank.current && sort === "recommendations" && e instanceof LibraryError && e.code === "unavailable") {
+        initialRank.current = false;
+        setFeedback("추천 순위를 불러오지 못해 전체 도서를 표시합니다. ‘추천 도서’를 누르면 다시 시도합니다.");
+        setSort("serial");
+        return;
+      }
+      setError(messageOf(e));
+    });
     return () => { current = false; };
-  }, [api,search,status,offset,sort,needsInfo,refresh,checking]);
+  }, [api,search,status,offset,sort,needsInfo,refresh,checking,desk,projectId]);
   async function refreshCatalog() {
     if (!recheck) { onRefresh(); return; }
     if (checkPending.current) return;
@@ -830,7 +915,7 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
   useEffect(() => {
     if (!focusAfterDeletion.current || target || (!list && !error)) return;
     focusAfterDeletion.current = false;
-    heading.current?.focus({ preventScroll: true });
+    (searchBox.current ?? heading.current)?.focus({ preventScroll: true });
   }, [target, list, error]);
 
   function clearLabelProof() {
@@ -865,23 +950,24 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
     }
   }
   async function print() {
-    if (reference || printRequest.current || !selected.size) return;
+    const picks = selected;
+    if (!labels || printRequest.current || !picks.size) return;
     const controller = new AbortController();
     printRequest.current = controller; setPrinting(true); setFeedback("");
     try {
-      const current = await api.labelBooks(Array.from(selected.keys()));
+      const current = await api.labelBooks(Array.from(picks.keys()));
       if (controller.signal.aborted) return;
-      if (current.some(book => {
-        const original = selected.get(book.id);
-        return !original || book.revision !== original.revision || libraryBookNumber(book) !== libraryBookNumber(original);
+      if (current.length !== picks.size || current.some(book => {
+        const original = picks.get(book.id);
+        return !original || labelChanged(original, book);
       })) {
         clearLabelProof();
         setSelected(new Map(current.map(book => [book.id, book])));
-        setFeedback("선택한 책의 정보가 바뀌었습니다. 아래 제목·도서 번호를 확인한 뒤 다시 출력해 주세요.");
+        setFeedback("선택한 책의 정보가 바뀌었습니다. 제목과 도서 번호, 분류와 별 등급을 확인한 뒤 다시 출력해 주세요.");
         return;
       }
       await downloadLibraryLabels(projectId,current.sort(compareLibraryBookNumbers),controller.signal);
-      if (mounted.current) setFeedback(`선택한 도서 ${selected.size}권의 QR 라벨 PDF를 준비했습니다.`);
+      if (mounted.current) setFeedback(`선택한 도서 ${picks.size}권의 QR 라벨 PDF를 준비했습니다.`);
     } catch (e) {
       if (mounted.current) {
         setFeedback(messageOf(e));
@@ -894,56 +980,130 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
   }
 
   const books = list?.books ?? [];
+  const activeBook = books.find(item => item.id === activeId) ??
+    books.find(item => search && libraryBookNumber(item) === search) ?? books[0];
+  const currentIndex = books.indexOf(activeBook);
+  const scanned = desk && /^hwasun:/i.test(search);
+  function resetDesk() {
+    pendingIndex.current = null; setActiveId(""); setFeedback("");
+    if (scanned) { setSearch(""); setInput(""); }
+  }
+  function moveBook(step: number) {
+    const next = currentIndex + step;
+    if (books[next]) setActiveId(books[next].id);
+    else if (list && offset + next >= 0 && offset + next < list.total) {
+      pendingIndex.current = step > 0 ? 0 : pageSize - 1;
+      setOffset(value => value + step * pageSize);
+    }
+  }
+  function completed(message: string) {
+    setTransaction(null); setFeedback(message);
+    if (advance) {
+      if (scanned) { setSearch(""); setInput(""); setActiveId(""); }
+      else if (books[currentIndex + 1]) setActiveId(books[currentIndex + 1].id);
+      else if (list && offset + currentIndex + 1 < list.total) moveBook(1);
+      else pendingIndex.current = currentIndex;
+      focusAfterTransaction.current = true;
+    }
+  }
   const allPicked = books.length > 0 && books.every(book => selected.has(book.id));
   function submittedSearch(e: React.FormEvent) {
-    e.preventDefault(); setSearch(input.trim()); setOffset(0);
+    e.preventDefault();
+    const query = input.trim();
+    if (desk) {
+      setFeedback(""); setActiveId(""); pendingIndex.current = null;
+      if (recommended) setSort("serial");
+      if (/^hwasun:/i.test(query)) { setStatus("all"); setNeedsInfo(false); setSort("serial"); }
+      if (query === search && !offset) onRefresh();
+    }
+    setSearch(query); setOffset(0);
   }
+  function showRecommendations() {
+    initialRank.current = false;
+    resetDesk(); setInput(""); setSearch(""); setNeedsInfo(false); setStatus("all"); setOffset(0);
+    setSort("recommendations");
+  }
+  function clearConditions() {
+    resetDesk(); setInput(""); setSearch(""); setOffset(0);
+    setStatus(labels ? "verified" : "all");
+    setNeedsInfo(false);
+    searchBox.current?.focus();
+  }
+  const filtered = !!search || needsInfo || status !== (labels ? "verified" : "all");
+  const resultsHeading = <h3 id={resultsHeadingId} aria-live="polite">
+    검색 결과 <strong>{list ? list.total.toLocaleString("ko-KR") : "—"}권</strong>
+  </h3>;
   if (checking) return <p role="status">도서대장 접근 권한을 확인하고 있습니다.</p>;
-  return <section className="lb-catalog" aria-label={labels ? "도서 QR 라벨" : "도서대장"}>
-    <div className="lb-section-head"><div><h2 ref={heading} tabIndex={-1}>{reference ? "운영 도서대장" : labels ? "도서 QR 라벨" : "도서대장"}</h2>
+  return <section className={desk ? "lb-catalog lb-scan-desk" : "lb-catalog"} aria-label={labels ? "도서 QR 라벨" : "도서대장"}>
+    <div className={reference || labels ? "lb-section-head" : "lb-visually-hidden"}><div><h2 ref={heading} tabIndex={-1}>{reference ? "운영 도서대장" : labels ? "도서 QR 라벨" : "도서대장"}</h2>
       {(inspectionProjectId || reference || labels) && <p>{inspectionProjectId ? "책에 붙인 QR을 스캔해 실물을 확인하세요. QR이 없는 책은 목록에서 선택해 라벨을 받을 수 있습니다." :
         reference ? "책을 선택하면 서지 정보와 현재 대여 상태를 확인할 수 있습니다." :
         "선택한 실물 도서의 QR만 출력합니다. 인쇄 설정에서 실제 크기 100%를 선택하세요."}</p>}
     </div>{inspectionProjectId && <button type="button" className="lb-primary" onClick={openInspector}>QR 실물 검수</button>}
-      {!reference && !labels && canWrite && <div className="lb-form-actions">
-        <button type="button" className="lb-primary" onClick={() => setTarget({book:null})}>새 도서 간단 등록</button>
-      </div>}</div>
-    <form className="lb-searchbar" role="search" aria-label="도서 찾기" onSubmit={submittedSearch}>
-      <label className="lb-field"><span>도서 찾기</span><input type="search" maxLength={160} placeholder="도서 번호·도서명·저자·ISBN·바코드" value={input} onChange={e => {
-        setInput(e.target.value); if (!e.target.value) { setSearch(""); setOffset(0); }
-      }} /></label>
-      <div className="lb-search-actions">
+    </div>
+    <div className="lb-find">
+      {desk && <strong className="lb-desk-brand"><LibraryIcon name="scan" />도서 찾기</strong>}
+      <form className="lb-searchbar" role="search" aria-label="도서 찾기" onSubmit={submittedSearch}>
+        <label className="lb-field">
+          <span className="lb-visually-hidden">도서 찾기</span>
+          <span className="lb-search-hint" aria-hidden="true">도서명·저자·번호</span>
+          <LibraryIcon name="search" />
+          <input ref={searchBox} type="search" maxLength={160} placeholder={desk ? "도서명, 저자, 번호, ISBN 또는 QR 스캔" : "도서명, 저자, 도서 번호, ISBN, 바코드"} value={input}
+            onKeyDown={e => {
+              if (!desk || e.nativeEvent.isComposing || !activeBook) return;
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                e.preventDefault(); moveBook(e.key === "ArrowUp" ? -1 : 1);
+              }
+            }} onChange={e => {
+            setInput(e.target.value); if (!e.target.value) { resetDesk(); setSearch(""); setOffset(0); }
+          }} />
+        </label>
         <button className="lb-primary" type="submit">검색</button>
-        <button type="button" onClick={() => void refreshCatalog()}>새로고침</button>
-      </div>
-    </form>
+        <button type="button" className="lb-refresh" aria-label="새로고침" title="새로고침" onClick={() => void refreshCatalog()}><LibraryIcon name="refresh" /></button>
+      </form>
+      {!reference && !labels && canWrite && <button type="button" className="lb-register" aria-label="새 도서 간단 등록" onClick={() => setTarget({book:null})}>
+        <LibraryIcon name="add" />도서 등록
+      </button>}
+    </div>
     {!labels && <section className="lb-catalog-controls" aria-label="도서 상태 및 정렬">
+      <div className={`lb-filters${reference ? "" : " lb-filters-operations"}`} role="group" aria-label="도서 상태">
+        {desk && <button className="lb-recommended" type="button" aria-pressed={recommended} onClick={showRecommendations}
+          title="별 두 개 추천도서, 권장도서와 독자가 추천한 책, 다른 도서 순입니다. 같은 그룹에서는 대여 횟수가 많은 책부터 표시합니다.">
+          <span>추천 도서</span><strong>{rankCount?.refresh === refresh ? rankCount.total.toLocaleString("ko-KR") : "—"}<small>권</small></strong>
+        </button>}
+        {filters.map(([value,label]) => {
+          if (reference && (value === "recheck" || value === "location-needed")) return null;
+          const count = list?.counts[value === "location-needed" ? "locationNeeded" : value];
+          return <button key={value} type="button" aria-pressed={!recommended && status === value}
+            onClick={() => { resetDesk(); if (recommended) setSort("serial"); setStatus(value); setOffset(0); }}>
+            <span>{label}</span><strong>{count?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
+          </button>;
+        })}
+      </div>
       <div className="lb-catalog-control-head">
-        <h3>도서 상태</h3>
+        {resultsHeading}
+        {filtered && <button type="button" className="lb-clear" onClick={clearConditions}><LibraryIcon name="clear" />조건 초기화</button>}
         <div className="lb-catalog-options">
           <button type="button" aria-label="정보 추가 필요" aria-pressed={needsInfo} title="저자 또는 출판사가 비어 있는 도서"
-            onClick={() => { setNeedsInfo(!needsInfo); setOffset(0); }}>정보 추가 필요 <strong>{list?.counts.needsInfo?.toLocaleString("ko-KR") ?? "—"}권</strong></button>
-          <label>정렬 <select aria-label="도서 정렬" value={sort} onChange={e => {
-            setSort(e.target.value === "status" ? "status" : "serial"); setOffset(0);
-          }}><option value="serial">도서 번호순</option><option value="status">상태순</option></select></label>
+            className="lb-info-filter" onClick={() => { resetDesk(); if (recommended) setSort("serial"); setNeedsInfo(!needsInfo); setOffset(0); }}>
+            <span>정보 추가 필요</span><strong>{list?.counts.needsInfo?.toLocaleString("ko-KR") ?? "—"}권</strong>
+          </button>
+          <label><LibraryIcon name="sort" /><select aria-label="도서 정렬" value={sort} onChange={e => {
+            const value = e.target.value;
+            if (desk && value === "recommendations") return showRecommendations();
+            resetDesk(); setSort(value === "loans" || value === "status" ? value : "serial"); setOffset(0);
+          }}>
+            {desk && <option value="recommendations">추천순</option>}
+            <option value="serial">도서 번호순</option><option value="status">상태순</option>
+            {desk && <option value="loans">대여 횟수순</option>}
+          </select></label>
         </div>
       </div>
-      <div className={`lb-filters${reference ? "" : " lb-filters-operations"}`} role="group" aria-label="도서 상태">{filters.map(([value,label]) =>
-        <button key={value} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setOffset(0); }}>
-          <span>{label}</span><strong>{list?.counts[value]?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-        </button>)}{!reference && <>
-          <button type="button" className="lb-recheck-filter" aria-pressed={status === "recheck"} onClick={() => { setStatus("recheck"); setOffset(0); }}>
-            <span>재확인 필요</span><strong>{list?.counts.recheck?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-          </button>
-          <button type="button" aria-pressed={status === "location-needed"} onClick={() => { setStatus("location-needed"); setOffset(0); }}>
-            <span>위치 확인 필요</span><strong>{list?.counts.locationNeeded?.toLocaleString("ko-KR") ?? "—"}<small>권</small></strong>
-          </button>
-        </>}</div>
     </section>}
     {labels && selected.size > 0 && <section className="lb-label-proof" aria-label="실제 도서 인쇄 대조">
       <h3>실제 도서 인쇄 대조</h3>
       <ul>{Array.from(selected.values()).sort(compareLibraryBookNumbers).map(book => <li key={book.id}>
-        <strong>도서 번호 {libraryBookNumber(book)} · {book.title}</strong>
+        <LabelSummary book={book} />
         <button type="button" aria-expanded={labelProof?.id === book.id}
           onClick={() => {
             if (labelProof?.id === book.id) clearLabelProof();
@@ -958,29 +1118,65 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
       <button type="button" disabled={!selected.size || printing} onClick={() => { setSelected(new Map()); clearLabelProof(); }}>선택 해제</button>
       <button type="button" className="lb-primary" disabled={!selected.size || printing} onClick={() => void print()}>{printing ? "PDF 준비 중…" : "QR 라벨 PDF 받기"}</button>
     </div>}
-    {feedback && <p role="status" className="lb-feedback">{feedback}</p>}
+    {feedback && <StatusToast message={feedback} />}
     {error && <p role="alert" className="lb-error">{error}</p>}
     {!list && !error && <p role="status" className="lb-empty">도서대장을 불러오는 중입니다.</p>}
-    {list && <section className="lb-results" aria-labelledby={resultsHeadingId}>
-      <div className="lb-list-head"><h3 id={resultsHeadingId} aria-live="polite">검색 결과 {list.total.toLocaleString("ko-KR")}권</h3>
-        {labels && books.length > 0 && <label className="lb-batch"><input type="checkbox" checked={allPicked} disabled={printing} onChange={e => changeSelected(books,e.target.checked)} />이 페이지 모두 선택</label>}
-      </div>
+    {list && <section ref={results} className="lb-results" aria-labelledby={resultsHeadingId} data-reference={reference} data-labels={labels}>
+      {labels && <div className="lb-list-head">{resultsHeading}
+        {books.length > 0 && <label className="lb-batch"><input type="checkbox" checked={allPicked} disabled={printing} onChange={e => changeSelected(books,e.target.checked)} />이 페이지 모두 선택</label>}
+      </div>}
+      {!desk && books.length > 0 && <div className="lb-columns" aria-hidden="true">
+        {labels && <span />}<span>도서 번호</span><span>도서 정보</span>{!reference && <span>보관 위치</span>}<span>상태</span>
+      </div>}
       {books.length === 0 ? <p className="lb-empty">{labels && !search ? "라벨을 출력할 도서가 없습니다. 도서대장에서 먼저 실물을 확인하세요." : "조건에 맞는 도서가 없습니다."}</p> :
-        <ul className="lb-books">{books.map(book => {
+        <ul className="lb-books">{books.map((book, position) => {
           const number = libraryBookNumber(book);
+          const details = [book.author, book.publisher, !reference && book.isbn && `ISBN ${book.isbn}`].filter(Boolean).join(" · ");
+          const description = [
+            book.quick && "간단 등록, 정보 추가 필요", details,
+            !reference && (book.storageLocation ? `위치 ${book.storageLocation}` : "위치 확인 필요"),
+            book.recheckReason && "재확인 필요", inspectionProjectId && book.verified && "실물 확인", libraryBookStatus(book),
+          ].filter(Boolean).join(", ");
+          if (desk) return <ScanDeskRow divider={recommended && offset + position === Math.max(offset, list.counts.recommended ?? 0)}
+            key={book.id} book={book} description={description} active={book.id === activeBook.id}
+            onSelect={() => {
+              setActiveId(book.id);
+              const detail = results.current?.querySelector(".lb-desk-detail");
+              if (detail && detail.clientWidth >= (results.current?.clientWidth ?? Infinity) - 4)
+                detail.scrollIntoView({ block: "nearest" });
+            }} onOpen={() => setTarget({ book })} />;
           const text = <><span className="lb-serial"><span>도서 번호 </span>{number}</span><span className="lb-book-info">
-            <strong>{book.title} {book.quick && <QuickMark />}</strong>{(book.author || book.publisher) && <span>{[book.author,book.publisher].filter(Boolean).join(" · ")}</span>}
-            {!reference && <span>{book.storageLocation ? `위치 ${book.storageLocation}` : "위치 확인 필요"}{book.isbn ? ` · ISBN ${book.isbn}` : ""}</span>}
+            <strong>{book.title} {book.quick && <QuickMark />}</strong>{details && <span>{details}</span>}
             {!reference && book.recheckReason && <span>재확인 · {libraryRecheckReasons[book.recheckReason]}
               {libraryBookStatus(book) !== "대여 가능" && ` · ${libraryBookStatus(book)}`}</span>}
-          </span><Status book={book} inspection={!!inspectionProjectId} /></>;
+          </span>
+          {!reference && <span className="lb-location">{book.storageLocation
+            ? <><span className="lb-visually-hidden">위치 </span>{book.storageLocation}</>
+            : "위치 확인 필요"}</span>}
+          <Status book={book} inspection={!!inspectionProjectId} /></>;
           return <li key={book.id}>{labels ? <label className="lb-book-row lb-selectable">
-            <input type="checkbox" aria-label={`도서 번호 ${number} ${book.title} 라벨 선택`} checked={selected.has(book.id)} disabled={!book.verified || printing} onChange={e => changeSelected([book],e.target.checked)} />{text}
-          </label> : <button type="button" className="lb-book-row" aria-label={`도서 번호 ${number} ${book.title}`} aria-description={book.quick ? "간단 등록, 정보 추가 필요" : undefined} onClick={() => setTarget({ book })}>{text}</button>}</li>;
+            <input type="checkbox" aria-label={`도서 번호 ${number} ${book.title} 라벨 선택`} aria-description={description}
+              checked={selected.has(book.id)} disabled={!book.verified || printing} onChange={e => changeSelected([book],e.target.checked)} />{text}
+          </label> : <button type="button" className="lb-book-row" aria-label={`도서 번호 ${number} ${book.title}`}
+            aria-description={description} onClick={() => setTarget({ book })}>{text}</button>}</li>;
         })}</ul>}
+      {desk && activeBook && <ScanDeskDetail api={api} book={activeBook} projectId={projectId} canWrite={canWrite} canBorrow={canBorrow}
+        index={offset + currentIndex} total={list.total} advance={advance} onAdvance={setAdvance} onMove={moveBook}
+        onDetails={() => setTarget({ book: activeBook })} onAction={() => setTransaction(activeBook)}
+        onReviews={() => setReviewBook(activeBook)} onRefresh={onRefresh} />}
       {list.total > pageSize && <BookPages page={Math.floor(offset / pageSize) + 1} total={Math.ceil(list.total / pageSize)} navRef={pager}
-        onChange={(page, focus) => { pageFocus.current = focus; setOffset((page - 1) * pageSize); }} />}
+        onChange={(page, focus) => { resetDesk(); pageFocus.current = focus; setOffset((page - 1) * pageSize); }} />}
     </section>}
+    {desk && reviewBook && <BookDialog title="책 소개·후기" close={() => setReviewBook(null)} busy={false} dirty={false}>
+      <BookReviews api={api} book={reviewBook} />
+    </BookDialog>}
+    {transaction && desk && canWrite && (transaction.loaned || canBorrow) &&
+      <BookDialog title={transaction.loaned ? "도서 반납" : "도서 대여"} close={() => setTransaction(null)} busy={savingTransaction} dirty={reviewDirty && "작성한 후기와 추천을 저장하지 않고 닫을까요?"}>
+        <LibraryCirculation api={api} projectId={projectId} userId={userId} canWrite={canWrite} canBorrow={canBorrow}
+          selectedBookId={transaction.loaned ? undefined : transaction.id}
+          deskReturn={transaction.loaned ? { id: transaction.id, number: libraryBookNumber(transaction) } : undefined}
+          onSaving={setSavingTransaction} onReviewDirty={setReviewDirty} onChange={onRefresh} onDeskCompleted={completed} />
+      </BookDialog>}
     {target && reference && target.book && <ReferenceBook key={target.book.id} api={api} id={target.book.id} inspectionProjectId={inspectionProjectId} close={() => setTarget(null)} />}
     {target && !reference && (canWrite && target.book && !target.book.verified && !target.edit ?
       <ShelfCheck api={api} first={target.book} onEdit={book => setTarget({ book, edit: true })} onClose={() => { setTarget(null); onRefresh(); }} /> :
@@ -989,7 +1185,7 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
         onClose={stale => { setTarget(null); if (stale || target.edit) onRefresh(); }}
         onDeleted={book => {
           focusAfterDeletion.current = true;
-          setTarget(null);
+          setList(null); setTarget(null);
           setFeedback(`도서 번호 ${libraryBookNumber(book)} ‘${book.title}’을 도서대장에서 삭제했습니다.`);
           onRefresh();
         }}
@@ -997,19 +1193,31 @@ function Catalog({ api, projectId, userId, canWrite, canDelete, canBorrow, label
   </section>;
 }
 
-function LibrarySession({ api, client, projectId, userId, active, onReadDenied, canWrite, canDelete, canBorrow }: WorkspaceProps & { api: LibraryApi }) {
+function LibrarySession({ api, client, projectId, userId, active, onReadDenied, canWrite, canDelete, canBorrow, canReport }: WorkspaceProps & { api: LibraryApi }) {
   const [stage, setStage] = useState<Stage>("ledger");
   const [preview, setPreview] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const reload = () => setRefresh(value => value + 1);
   return <>
     <nav className="lb-stages" aria-label="도서 업무">{stages.map(([value,name]) =>
-      <button type="button" key={value} aria-current={stage === value ? "page" : undefined} onClick={() => setStage(value)}>{name}</button>)}</nav>
+      <button type="button" key={value} aria-current={stage === value ? "page" : undefined} onClick={() => setStage(value)}><LibraryIcon name={value} />{name}</button>)}
+      {canReport && (ReaderReport
+        ? <button type="button" aria-current={stage === "report" ? "page" : undefined} onClick={() => setStage("report")}>
+          <LibraryIcon name="report" />대여 분석</button>
+        : <button type="button" disabled className="lb-report-pending" aria-label="대여 분석 준비중">
+          <span>대여 분석</span><small>준비중</small>
+        </button>)}
+    </nav>
     {stage === "labels" && <div className="lb-proof-switch" role="group" aria-label="QR 라벨 작업">
       <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>도서 선택</button>
       <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>양식 미리보기</button>
     </div>}
-    {stage === "audit" ? <LibraryShelfAudit api={api} client={client} projectId={projectId} userId={userId} active={active} onReadDenied={onReadDenied} canWrite={canWrite} /> :
+    {stage === "report" && canReport && ReaderReport ?
+      <Suspense fallback={<p role="status">대여 분석을 불러오고 있습니다.</p>}>
+        <ReaderReport client={client} projectId={projectId} userId={userId} active={active}
+          onDenied={() => { setStage("ledger"); onReadDenied(); }} />
+      </Suspense> :
+      stage === "audit" ? <LibraryShelfAudit api={api} client={client} projectId={projectId} userId={userId} active={active} onReadDenied={onReadDenied} canWrite={canWrite} /> :
       stage === "circulation" ? <LibraryCirculation api={api} projectId={projectId} userId={userId} canWrite={canWrite} canBorrow={canBorrow} onChange={reload} /> :
       <div hidden={stage === "labels" && preview}><Catalog key={stage} api={api} projectId={projectId} userId={userId} canWrite={canWrite} canDelete={canDelete}
         canBorrow={canBorrow} labels={stage === "labels"} refresh={refresh} onRefresh={reload} /></div>}
@@ -1102,7 +1310,9 @@ function ProjectLibrary(props: WorkspaceProps) {
 }
 
 export function LibraryWorkspace(props: WorkspaceProps) {
-  return <div className="library-workspace"><header className="lb-page-head"><h1>도서관리</h1></header>
+  return <div className="library-workspace"><header className="lb-page-head">
+    <div className="lb-masthead"><LibraryIcon name="ledger" /><h1>도서관리</h1></div>
+  </header>
     {props.scopedTester ? <ScopedLibrary {...props} /> : <ProjectLibrary {...props} />}
   </div>;
 }

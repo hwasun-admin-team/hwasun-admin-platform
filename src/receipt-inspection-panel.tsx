@@ -45,10 +45,12 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
   const [progress, setProgress] = useState("");
   const [selected, select] = useState("");
   const [page, setPage] = useState(1);
-  const [showChecks, setShowChecks] = useState(() => targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
+  // A single blank title may be the only comparison needed on a clear photo.
   const [entryTitle] = useState(() =>
-    showChecks && read && !afterTable && !firstFailed && !request && /^image\/(?:jpeg|png|webp)$/iu.test(file.type)
+    read && !afterTable && !firstFailed && !request && /^image\/(?:jpeg|png|webp)$/iu.test(file.type)
       && typeof IntersectionObserver !== "undefined" ? firstBlankTitle(report, names) : undefined);
+  const [showChecks, setShowChecks] = useState(() => !!entryTitle ||
+    targets.some(t => t.held || t.heading || t.badGlyph || t.otherReading || t.pdfReads || t.tableReading));
   const handledJump = useRef<typeof request>(undefined);
   useEffect(() => {
     if (!request || handledJump.current === request) return;
@@ -195,14 +197,17 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
     if (action !== "resume") select(next?.id ?? "");
     focusAfterReview();
   }
+  const heldLabel = held.length ? " · 보류 " + held.length : "";
+  const groupLabel = "같게 읽힌 글자 " + group.length + "칸";
   return <section id="si-receipt-probes" ref={guide} tabIndex={-1} className="si-ocr-guide" aria-label="원본 판독과 품목 검수" data-needs-table={needTable}
     data-issues={count} data-pending={active.length} data-held={held.length}>
     <div className="si-ocr-step">
       {(!names.length || firstFailed) && <span>품목이 보이는 영역을 선택하거나 직접 입력하세요.</span>}
       {onTable && <button type="button" id="si-read-table" className={needTable ? "si-primary" : undefined}
         disabled={disabled} onClick={onTable}>2차 · 선택 영역 재판독</button>}
-      {target && <button type="button" aria-expanded={showChecks} onClick={() => setShowChecks(value => !value)}>
-        {showChecks ? "대조 접기" : "원본 대조 " + targets.length + "건"}{held.length ? " · 보류 " + held.length : ""}
+      {target && <button type="button" data-disclosure="" aria-expanded={showChecks}
+        aria-label={showChecks ? "대조 접기" + heldLabel : undefined} onClick={() => setShowChecks(value => !value)}>
+        원본 대조 {targets.length}건{heldLabel}
       </button>}
       <div className="si-ocr-stash">
         <button type="button" id="si-stash" disabled={disabled || !names.some(n => n.trim())} onClick={onSave}>이 창에 초안 저장</button>
@@ -267,7 +272,9 @@ export function ReceiptInspectionPanel({ file, disabled, report, names, read, af
           setGroupView({ id: groupId, open: event.currentTarget.open });
           if (onlyGroup && !event.currentTarget.open) focusAfterReview(event.currentTarget.querySelector("summary"));
         }}>
-        <summary>같게 읽힌 글자 {group.length}칸 · {onlyGroup ? "한 칸씩 보기" : groupOpen ? "원본 접기" : "원본과 함께 보기"}</summary>
+        <summary aria-label={onlyGroup ? undefined : groupLabel + (groupOpen ? " · 원본 접기" : " · 원본과 함께 보기")}>
+          {groupLabel} · {onlyGroup ? "한 칸씩 보기" : "원본"}
+        </summary>
         <ul>{group.map(d => <li key={d.target.id}>
           <span>{label(d.target)} · {d.value}</span>
           {groupOpen && <ReceiptRegionExcerpt file={file} region={d.target.region!}

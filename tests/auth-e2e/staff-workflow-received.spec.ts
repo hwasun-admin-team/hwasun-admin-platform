@@ -59,6 +59,9 @@ for (const width of [1149, 360]) {
     await enterSetting(drawer, "stages");
     await drawer.getByRole("button", { name: "새로 설계", exact: true }).click();
     const picker = drawer.getByRole("region", { name: "받은 자료 추천" });
+    const browser = picker.locator("details.swr-browser");
+    await expect(browser).not.toHaveAttribute("open", "");
+    await browser.locator(":scope > summary").click();
     const card = picker.getByRole("article", { name: file.name + " · " + earlierTitle });
     await expect(card).toContainText("내 요청에 받은 답변");
     await expect(card).toContainText(managerName);
@@ -74,7 +77,22 @@ for (const width of [1149, 360]) {
     await expect(preview).toBeHidden();
     await expect(picker).toContainText(revision.name);
     await stage.selectOption("prepare");
+    const diagram = picker.getByRole("group", {name:"단계별 연결 자료"});
+    if (width === 1149) {
+      const drop = drawer.locator('[data-stage-target="prepare"]').first();
+      await card.locator(".swr-box").dragTo(drop);
+      await expect(diagram.locator(".swr-edge")).toHaveCount(1);
+      await card.locator(".swr-box").dragTo(drop);
+      await expect(diagram.locator(".swr-edge")).toHaveCount(1);
+      await diagram.locator(".swr-box").dragTo(diagram.locator(".swr-break"));
+      await expect(diagram).toHaveCount(0);
+    }
     await card.getByRole("button", { name: "이 단계에 연결" }).click();
+    await browser.locator(":scope > summary").click();
+    await diagram.getByRole("button", {name:/원본 보기/}).click();
+    await expect(preview).toContainText(original.name);
+    await preview.getByRole("button", {name:"닫기",exact:true}).click();
+    await browser.locator(":scope > summary").click();
     await expect(card.getByRole("button", { name: "연결됨" })).toBeDisabled();
     await stage.selectOption("run");
     await card.getByRole("button", { name: "최신본 요청" }).click();
@@ -83,7 +101,7 @@ for (const width of [1149, 360]) {
     await expect(request.getByLabel("요청할 자료")).toHaveValue(reply.material!);
     const note = "이번 회차 점검 명단을 보내 주세요.";
     await request.getByLabel("요청 내용").fill(note);
-    await expect(drawer.getByRole("button", { name: "1단계 받은 자료 찾기" })).toBeDisabled();
+    await expect(drawer.locator(".sw-step-route button").first()).toBeDisabled();
     await expect(stage).toBeDisabled();
     await request.getByRole("button", { name: "요청 담기" }).click();
     await expect(stage).toBeEnabled();

@@ -4,7 +4,7 @@ import { emptyDutyMetadata } from "../../src/shared-duty-metadata";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
 import type { WorkflowHandoff } from "../../src/staff-workflow-flow";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
-import { activeId, managerName, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, managerName, openArchiveInbox, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const day = seoulToday(), due = dutyDateAdd(day, 4), later = dutyDateAdd(due, 7);
 const dotId = "98000000-0000-4000-8000-000000000090";
@@ -14,7 +14,7 @@ const privateId = "98000000-0000-4000-8000-000000000093";
 const stageHelpId = "98000000-0000-4000-8000-000000000094";
 
 for (const width of [390, 1109]) {
-  test(`cooperation and handoffs locate permitted calendar work and preserve private follow-up at ${width}px`, async ({ page }) => {
+  test(`calendar cooperation preserves private follow-up and handoffs stay in the archive at ${width}px`, async ({ page }) => {
     test.setTimeout(80_000);
     await page.setViewportSize({ width, height: 901 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -79,15 +79,7 @@ for (const width of [390, 1109]) {
       await expect(mailbox).toHaveAttribute("open", "");
     };
 
-    const handoffs = page.getByRole("region", { name: "받은 업무 인계" });
-    const source = handoffs.locator('[data-inbox-handoff="' + handoffId + '"]');
-    await source.getByRole("button", { name: work.title, exact: true }).click();
-    await expect(page.locator('[data-inbox-highlight][data-inbox-identity="duty:' + activeId + '"]')).toBeFocused();
-    const restricted = handoffs.locator('[data-inbox-handoff="' + privateId + '"]');
-    await restricted.getByRole("button", { name: privateHandoff.caseTitle, exact: true }).click();
-    await expect(restricted.getByText(privateHandoff.note, { exact: true })).toBeVisible();
-    await restricted.getByRole("button", { name: "접수", exact: true }).click();
-    await expect(restricted.locator(".workflow-inbox-state")).toHaveText("접수 완료");
+    await expect(page.locator("[data-inbox-handoff]")).toHaveCount(0);
 
     await openMailbox();
     if (width === 1109) {
@@ -112,17 +104,35 @@ for (const width of [390, 1109]) {
     const stageDialog = page.getByRole("dialog", { name: "단계 자료 요청", exact: true });
     await expect(stageDialog).toContainText(stageHelp.note);
     await expect(stageDialog.locator('a[href*="dutyCase="]')).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp("stageHelp=" + stageHelpId));
+    if (width === 390) {
+      await page.goBack();
+      await expect(stageDialog).toHaveCount(0);
+      await expect(page).not.toHaveURL(/stageHelp=/);
+      await requestDetail.getByRole("button", { name: "답변하기", exact: true }).click();
+      await expect(stageDialog).toContainText(stageHelp.note);
+    }
     await stageDialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(stageDialog).toHaveCount(0);
     await inbox.getByRole("button", { name: dot.dotTitle, exact: true }).click();
     await expect(page.locator('[data-inbox-highlight][data-inbox-day="' + due + '"][data-inbox-identity="dot:' + dotId + '"]')).toBeFocused();
+    const bubble = page.getByRole("group", { name: "협조 요청 미리보기" });
+    await expect(bubble).toContainText(dot.note);
+    await expect(page.locator("[data-inbox-highlight]")).toHaveCSS("outline-color", "rgb(230, 106, 9)");
+    await page.keyboard.press("Tab");
+    await expect(bubble.getByRole("button", { name: "요청 열기" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(bubble).toHaveCount(0);
     await expect(requestDetail.getByRole("heading", { name: dot.dotTitle, exact: true })).toBeVisible();
     await expect(requestDetail.getByRole("heading", { name: "요청 내용", level: 4, exact: true })).toBeVisible();
     await expect(requestDetail).toContainText(dot.note);
     await requestDetail.getByRole("button", { name: "내 후속일 지정" }).click();
     await requestDetail.getByLabel("내 후속일", { exact: true }).fill(later);
     await requestDetail.getByRole("button", { name: "후속일 저장" }).click();
+    await expect(page).not.toHaveURL(/stageHelp=/);
     await page.reload();
     await openMailbox();
+    await expect(stageDialog).toHaveCount(0);
     await inbox.getByRole("button", { name: dot.dotTitle, exact: true }).click();
     await requestDetail.getByRole("button", { name: "내 후속일 " + later, exact: true }).click();
     const reminder = page.getByRole("region", { name: "내 협조 후속 일정" });
@@ -154,5 +164,121 @@ for (const width of [390, 1109]) {
     await expect(inbox).toHaveCount(0);
     await expect(reminder).toHaveCount(0);
     await expect(page.locator("[data-inbox-reminder]")).toHaveCount(0);
+    const handoffs = await openArchiveInbox(page);
+    const source = handoffs.locator('[data-inbox-handoff="' + handoffId + '"]');
+    await source.getByRole("button", { name: work.title, exact: true }).click();
+    await expect(source.locator("[data-inbox-source] > summary")).toBeFocused();
+    await expect(source.getByRole("button", { name: "원래 단계 열기" })).toBeVisible();
+    const restricted = handoffs.locator('[data-inbox-handoff="' + privateId + '"]');
+    await restricted.getByRole("button", { name: privateHandoff.caseTitle, exact: true }).click();
+    await expect(restricted.getByText(privateHandoff.note, { exact: true })).toBeVisible();
+    await expect(restricted.getByRole("button", { name: "원래 단계 열기" })).toHaveCount(0);
+    await restricted.getByRole("button", { name: "접수", exact: true }).click();
+    await expect(restricted.locator(".workflow-inbox-state")).toHaveText("접수 완료");
   });
 }
+
+test("a received DOT keeps submission and direct completion separate and protects unsent work", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 901 });
+  await page.clock.setFixedTime(new Date(day + "T20:00:00+09:00"));
+  const work = { ...seedCase(false), dueOn: due };
+  const dot = { id: dotId, caseId: activeId, dutyId: activeId, caseTitle: work.title, stepKey: seedStep.key,
+    stepTitle: seedStep.title, dotKey: "assigned", dotTitle: "합성 배정 업무", occurrenceOn: null, startOn: day, dueOn: due,
+    requesterId: ids.operator, requesterName: managerName, assigneeId: ids.staff, assigneeName: staffName,
+    note: "합성 요청", response: "", done: false, revision: 1, canManage: false, canWork: true,
+    completedAt: null as string | null,
+    metadata: emptyDutyMetadata, files: [], sharedFiles: [] };
+  const history = [1, 2, 3].map(index => ({
+    id: "98000000-0000-4000-8000-00000000010" + index, caseId: activeId, caseTitle: "합성 회신 " + index,
+    stepKey: seedStep.key, stepTitle: seedStep.title, senderId: ids.operator, senderName: managerName,
+    recipientId: ids.staff, recipientName: staffName, response: "제출 완료", state: "resolved", note: "",
+    requestedAt: recordedAt, answeredAt: recordedAt, resolverName: managerName,
+    resolvedAt: [dutyDateAdd(day, -1) + "T23:59:59+09:00", day + "T18:03:00+09:00", day + "T00:02:00+09:00"][index - 1],
+    canAnswer: false, canResolve: false, canOpenCase: false, files: [],
+  }));
+  const commands: string[] = [];
+  await scenario(page, "staff", [work], {
+    helpRpc: (route, rpc) => route.fulfill({ json: rpc.endsWith("_count_v1") ? 0 : [...history, history[0]] }),
+    dotPlanRpc: async (route, rpc) => {
+      if (!rpc.endsWith("command_v1")) return route.fulfill({ json: { rows: [dot] } });
+      const command = route.request().postDataJSON().p_command;
+      commands.push(command.op);
+      if (command.op === "respond") dot.response = command.response;
+      if (command.op === "setDone") {
+        dot.done = command.done;
+        dot.completedAt = command.done ? day + "T19:01:00+09:00" : null;
+      }
+      dot.revision++;
+      await route.fulfill({ json: { id: dot.id } });
+    },
+  });
+  const mailbox = page.getByRole("group", { name: "협조함", exact: true });
+  if (await mailbox.getAttribute("open") === null) await mailbox.locator(":scope > summary").click();
+  const row = mailbox.getByRole("button", { name: dot.dotTitle, exact: true });
+  const items = mailbox.locator(".calendar-cooperation-row");
+  const show = (name: string) => mailbox.getByRole("button", { name, exact: true });
+  const filters = show("받은 요청 필터");
+  await expect(filters).toHaveAccessibleDescription("처리할 1건");
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(show("완료 3건")).toHaveCount(0);
+  await expect(items).toHaveCount(1);
+  await expect(row).toContainText("마감 " + due.slice(5).replace("-", "."));
+  await filters.press("Enter");
+  await expect(show("처리할 1건")).toHaveAttribute("aria-pressed", "true");
+  await show("완료 3건").press("Enter");
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(show("완료 3건 필터 해제")).toBeVisible();
+  await expect(items).toHaveCount(3);
+  await expect(items.locator("time")).toHaveText(["오늘 18:03", "오늘 00:02", dutyDateAdd(day, -1).replaceAll("-", ".")]);
+  await mailbox.screenshot({ path: info.outputPath("cooperation-history-320.png") });
+  await filters.click();
+  await show("전체 4건").click();
+  await expect(items).toHaveCount(4);
+  await filters.press("Space");
+  await show("처리할 1건").press("Space");
+  await expect(items).toHaveCount(1);
+  expect(await mailbox.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await mailbox.screenshot({ path: info.outputPath("cooperation-320.png") });
+  await expect(row).toHaveAccessibleDescription(/점 업무 배정 · 직접 완료 필요/);
+  await row.click();
+  const preview = page.getByRole("region", { name: "협조 요청 상세" });
+  await expect(preview).toContainText("점 업무 배정 · 직접 완료 필요");
+  await preview.getByRole("button", { name: "요청 열기", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "점 업무 상세", exact: true });
+  const complete = dialog.getByRole("button", { name: "점 업무 완료", exact: true });
+  await expect(complete).toHaveAccessibleDescription(/합성 배정 업무.*직접 눌러/);
+  await dialog.getByLabel("제출할 파일", { exact: true }).setInputFiles({
+    name: "합성.txt", mimeType: "text/plain", buffer: Buffer.from("합성 자료"),
+  });
+  await expect(complete).toBeDisabled();
+  await dialog.getByRole("button", { name: "선택 취소", exact: true }).click();
+  await expect(complete).toBeEnabled();
+  await dialog.getByLabel("수행 내용").fill("합성 예약 확인");
+  await expect(complete).toBeDisabled();
+  await dialog.getByRole("button", { name: "내용 제출", exact: true }).click();
+  await expect(complete).toBeEnabled();
+  await expect(complete).toHaveAccessibleDescription(/제출 후에도.*직접 눌러/);
+  await expect(row).toContainText("제출됨 · 직접 완료 필요");
+  expect(commands).toEqual(["respond"]);
+  await complete.press("Enter");
+  await expect(dialog.getByRole("button", { name: "점 업무 완료 취소", exact: true })).toBeFocused();
+  await expect(row).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await filters.press("Enter");
+  await expect(show("처리할 0건")).toHaveAttribute("aria-pressed", "true");
+  await expect(show("완료 4건")).toBeVisible();
+  await show("완료 4건").click();
+  await page.reload();
+  await expect(filters).toHaveAccessibleDescription("처리할 0건");
+  await expect(items).toHaveCount(0);
+  await filters.click();
+  await show("완료 4건").click();
+  await expect(items).toHaveCount(4);
+  await expect(items.first()).toContainText(dot.dotTitle);
+  await expect(items.first()).toContainText("오늘 19:01");
+  await expect(row).toContainText("협조 완료");
+  await show("완료 4건 필터 해제").click();
+  await expect(items).toHaveCount(0);
+  expect(commands).toEqual(["respond", "setDone"]);
+});

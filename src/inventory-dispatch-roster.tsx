@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { inventoryPackageName } from "./inventory-package-name";
+import { dispatchRecipientNames } from "./inventory-ledger-dispatch";
 import type { InventorySnapshot } from "./smart-inventory-types";
 import type { SmartInventoryWorkspace } from "./smart-inventory-workspace";
 
@@ -8,8 +9,8 @@ const searchKey = (value: string) => value.normalize("NFKC").replace(/\s+/gu, ""
 
 export function filterDispatchRecipients(recipients: InventorySnapshot["recipients"], search: string) {
   const query = searchKey(search);
-  return recipients.filter(row => !query || searchKey(row.name).includes(query) || searchKey(row.institutionNumber).includes(query))
-    .sort((a, b) => a.name.localeCompare(b.name, "ko") || a.institutionNumber.localeCompare(b.institutionNumber, "ko", { numeric: true }) || a.id.localeCompare(b.id));
+  return recipients.filter(row => !query || searchKey(row.name).includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko") || a.id.localeCompare(b.id));
 }
 
 export function DispatchRecipientChoices({ id, groupName, search, rows, selectedId, locked, onSearch, onSelect }: {
@@ -18,8 +19,9 @@ export function DispatchRecipientChoices({ id, groupName, search, rows, selected
 }) {
   const [limit, setLimit] = useState(pageSize);
   const query = searchKey(search);
+  const names = useMemo(() => dispatchRecipientNames(rows), [rows]);
   return <>
-    <label className="si-field" htmlFor={id}><span>이름·기관번호 검색</span>
+    <label className="si-field" htmlFor={id}><span>이름 검색</span>
       <input id={id} type="search" autoComplete="off" maxLength={100} disabled={locked} value={search}
         onChange={event => { onSearch(event.target.value); setLimit(pageSize); }} />
     </label>
@@ -30,11 +32,11 @@ export function DispatchRecipientChoices({ id, groupName, search, rows, selected
         {rows.slice(0, limit).map(row => <label key={row.id}>
           <input type="radio" name={groupName ?? id + "-choice"} value={row.id} checked={selectedId === row.id}
             onChange={() => onSelect(row.id)} />
-          <span><strong>{row.name}</strong><small>기관번호 {row.institutionNumber}</small></span>
+          <span><strong>{names.get(row.id)}</strong></span>
         </label>)}
         {rows.length > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>수령인 더 보기</button>}
       </div>}
-      {!rows.length && <p>{query ? "일치하는 수령인이 없습니다. 이름이나 기관번호를 확인하세요." : "현재 명부에서 선택할 수 있는 수령인이 없습니다."}</p>}
+      {!rows.length && <p>{query ? "일치하는 수령인이 없습니다. 이름을 확인하세요." : "현재 명부에서 선택할 수 있는 수령인이 없습니다."}</p>}
     </fieldset>
   </>;
 }
@@ -57,7 +59,7 @@ export function DispatchRoster({ workspace: w, snapshot, locked }: {
       <dl>
         <div><dt>물품</dt><dd>{itemName}</dd></div>
         <div><dt>배부 수량</dt><dd>{quantity}</dd></div>
-        {verified && <div><dt>수령인</dt><dd>{current.name}<small>기관번호 {current.institutionNumber}</small></dd></div>}
+        {verified && <div><dt>수령인</dt><dd>{dispatchRecipientNames(snapshot.recipients).get(current.id)}</dd></div>}
       </dl>
       {!verified && <p role="alert">명부가 변경되었습니다. 수령인을 다시 선택하세요.</p>}
       <div className="si-actions"><button type="button" disabled={locked} onClick={() => w.nextRecipient("roster")}>수령인 다시 선택</button>
