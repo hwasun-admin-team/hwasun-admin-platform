@@ -26,7 +26,7 @@ export function monthPreview(today: string, published: InstitutionEvent[] = [], 
     const dayOff = events.some(isDayOff);
     const academic = events.some(e => e.source !== "service");
     const service = events.some(e => e.source === "service");
-    const label = escape(day + " 학사일정" + (events.length ? " · " + events.map(e => e.source === "draft" ? "초안 " + e.title : e.title).join(" · ") : ""));
+    const label = escape(day + " 학사일정" + (events.length ? " · " + events.map(e => e.title).join(" · ") : ""));
     return `<a href="?view=academic-schedule&amp;date=${day}" data-academic-date="${day}" ${dayOff ? 'data-holiday="true"' : ""} ${day === today ? 'aria-current="date"' : ""} aria-label="${label}" title="${label}">${Number(day.slice(-2))}<i aria-hidden="true">${academic ? '<b></b>' : ""}${service ? '<b class="is-service"></b>' : ""}</i></a>`;
   }).join("");
   const upcoming = items.filter(e => e.end >= today);
@@ -34,13 +34,13 @@ export function monthPreview(today: string, published: InstitutionEvent[] = [], 
   const rows = [...upcoming, ...recent].slice(0, 5).sort((a,b) => a.start.localeCompare(b.start)).map(event => {
     const date = event.start < first ? first : event.start;
     const service = event.source === "service";
-    const kind = service ? event.kind === "trip" ? "출장" : "복무" : isDayOff(event) ? "휴일" : event.source === "draft" ? "초안" : "학사";
+    const kind = service ? event.kind === "trip" ? "출장" : "복무" : isDayOff(event) ? "공휴일" : "학사";
     return `<li><a href="?view=academic-schedule&amp;date=${date}" data-academic-date="${date}"><time datetime="${date}">${date.slice(5).replace("-", ".")}</time><span class="mini-kind${service ? " is-service" : isDayOff(event) ? " is-holiday" : ""}">${kind}</span><span>${escape(event.title)}</span></a></li>`;
   }).join("");
   return `<div class="admin-mini-month" aria-label="${year}년 ${month}월 학사일정">${["일","월","화","수","목","금","토"].map(day => `<strong>${day}</strong>`).join("")}${cells}</div>
     ${hasHolidayYear(today, holidayData) ? "" : `<p class="admin-card-footer">${year}년 공휴일 자료가 아직 없습니다. 고정 공휴일과 관리자 정정, 교육원 확정 휴일만 표시됩니다.</p>`}
     ${rows ? `<ul class="admin-mini-events">${rows}</ul>` : !failed && !draftError ? '<p class="admin-card-footer">이번 달 등록된 일정이 없습니다.</p>' : ""}
-    ${failed || draftError ? `<p class="admin-card-footer">${failed ? "교육원 일정과 복무를 불러오지 못했습니다." : "학사일정 초안을 불러오지 못했습니다."} <button type="button" data-retry-month>다시 시도</button></p>` : ""}`;
+    ${failed || draftError ? `<p class="admin-card-footer">${failed ? "교육원 일정과 복무를 불러오지 못했습니다." : "학사일정을 불러오지 못했습니다."} <button type="button" data-retry-month>다시 시도</button></p>` : ""}`;
 }
 
 /**

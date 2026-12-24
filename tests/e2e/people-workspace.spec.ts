@@ -33,7 +33,7 @@ async function setup(page: Page, mode: "ready" | "disconnected" = "ready", confi
     const snapshot: PeopleSnapshot = {
       contractVersion: "people-directory-1", projectId,
       people: [
-        { id: instructorId, kind: "instructor", revision: 1, baseRevision: null, institutionNumber: null, data: { ...emptyPeopleData(), name: "SYNTHETIC_INSTRUCTOR_A", extraValues: { [retiredFieldId]: "SYNTHETIC_ARCHIVED_VALUE" } }, source: { system: "hamkke-baeum-platform", id: "synthetic-teacher-a", revision: 5, maskedPhone: "000-****-0000", importedAt: "2026-11-11T00:00:00Z" }, updatedAt: "2026-11-11T00:00:00Z", updatedBy: actorId },
+        { id: instructorId, kind: "instructor", revision: 1, baseRevision: null, institutionNumber: null, data: { ...emptyPeopleData(), name: "SYNTHETIC_INSTRUCTOR_A", gender: "male", extraValues: { [retiredFieldId]: "SYNTHETIC_ARCHIVED_VALUE" } }, source: { system: "hamkke-baeum-platform", id: "synthetic-teacher-a", revision: 5, maskedPhone: "000-****-0000", importedAt: "2026-11-11T00:00:00Z" }, updatedAt: "2026-11-11T00:00:00Z", updatedBy: actorId },
         { id: learnerId, kind: "learner", revision: 1, baseRevision: 4, institutionNumber: "SYNTHETIC-HSL-001", data: { ...emptyPeopleData(), name: "SYNTHETIC_LEARNER_A" }, source: { system: "hamkke-baeum-platform", id: "synthetic-student-a", revision: 5, maskedPhone: "", importedAt: "2026-11-11T00:00:00Z" }, updatedAt: "2026-11-11T00:00:00Z", updatedBy: actorId },
       ],
       fields: [
@@ -141,7 +141,7 @@ test("private directory requires verified access and uses source masks only as p
   await edit(page);
   await expect(page.locator("#pw-person-phone")).toHaveValue("");
   await expect(page.locator(`#pw-extra-${boolFieldId}`)).toHaveValue("");
-  await page.locator("#pw-person-specialty").fill("SYNTHETIC_SPECIALTY");
+  await page.locator("#pw-person-specialty").selectOption("문화예술");
   await page.locator(`#pw-extra-${boolFieldId}`).selectOption("false");
   await page.locator("#pw-person-phone").fill("000-0000-0000");
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).peopleFixture; f.state.busy = true; f.emit(); f.state.busy = false; f.emit(); });
@@ -149,7 +149,7 @@ test("private directory requires verified access and uses source masks only as p
   await expect(page.locator("#pw-person-phone")).toHaveValue("000-0000-0000");
   await page.getByRole("button", { name: "수정 저장", exact: true }).click();
   const saved = await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.snapshot.people.find(p => p.kind === "instructor")!);
-  expect(saved.data).toMatchObject({ specialty: "SYNTHETIC_SPECIALTY", phone: "000-0000-0000", extraValues: { [boolFieldId]: false, [retiredFieldId]: "SYNTHETIC_ARCHIVED_VALUE" } });
+  expect(saved.data).toMatchObject({ specialty: "문화예술", phone: "000-0000-0000", extraValues: { [boolFieldId]: false, [retiredFieldId]: "SYNTHETIC_ARCHIVED_VALUE" } });
   expect(saved.source?.maskedPhone).toBe("000-****-0000");
   await page.locator("#pw-search").fill("SYNTHETIC_INSTRUCTOR");
   await expect(page.locator("#pw-search")).toBeFocused();
@@ -317,7 +317,7 @@ test("deleted instructors leave normal search and programme assignment choices w
   await expect(personRow(page)).toHaveCount(0);
   await page.locator("#pw-search").fill("SYNTHETIC_INSTRUCTOR_A"); await expect(page.locator("[data-pw-person]")).toHaveCount(0);
   await page.locator("#pw-search").fill(""); await page.locator("#pw-new").click();
-  await page.locator("#pw-person-name").fill("SYNTHETIC_NEW_INSTRUCTOR"); await page.getByRole("button", { name: "수정 저장", exact: true }).click();
+  await page.locator("#pw-person-name").fill("SYNTHETIC_NEW_INSTRUCTOR"); await page.locator("#pw-person-gender").selectOption("남"); await page.getByRole("button", { name: "수정 저장", exact: true }).click();
   const secondId = await page.evaluate(() => (window as unknown as FixtureWindow).peopleFixture.snapshot.people.find(p => p.data.name === "SYNTHETIC_NEW_INSTRUCTOR")!.id);
   await edit(page, secondId);
   await expect(page.locator("#pw-assignment-instructor")).not.toContainText("SYNTHETIC_INSTRUCTOR_A");

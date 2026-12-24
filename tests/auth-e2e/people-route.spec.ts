@@ -84,6 +84,7 @@ for (const mobile of [false, true]) {
     const fieldId = await addField(page, "SYNTHETIC 활동기록");
     await page.locator("#pw-new").click();
     await page.locator("#pw-person-name").fill("SYNTHETIC_INSTRUCTOR");
+    await page.locator("#pw-person-gender").selectOption("남");
     await page.locator("#pw-person-phone").fill("01000000000");
     await page.locator("#pw-person-email").fill("instructor@example.invalid");
     await page.locator("#pw-person-specialty").fill("SYNTHETIC_SPECIALTY");

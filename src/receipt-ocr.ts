@@ -308,6 +308,10 @@ type Progress = (progress: ReceiptOCRProgress) => void;
 /** Files remain in this browser. Read the original text for searchable PDFs,
  * otherwise crop and normalize a working copy of the visible page. */
 export class BrowserReceiptOCR implements ReceiptOCRService {
+  async readDocumentText(file: File, signal: AbortSignal): Promise<string> {
+    const pages = await this.readPages(file, undefined, () => {}, signal);
+    return pages.map(page => page.text).join("\n");
+  }
   recognize(file: File, onProgress: Progress, signal?: AbortSignal): Promise<ReceiptDraft> {
     return this.readPages(file, undefined, onProgress, signal).then(pages => this.draft(pages));
   }

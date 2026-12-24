@@ -986,7 +986,7 @@ const isManagedDocumentPage = () => tab !== journalPage && !!cloud?.accountAcces
 const isTeacherProgramsPage = () => tab !== journalPage && isTeacherAccount() && !isSchedulePage(tab) && !["내 계정", "계정 생성", "프로젝트 권한 안내"].includes(tab) && !isManagedDocumentPage() && accessRouteAllowed(cloud!.accountAccess!, tab);
 const isOperationsPage = (page = tab) => !isTeacherAccount() && (!cloud?.accountAccess || withinBusinessScope(page)) && (isPeoplePage(page) || isOperationsEducation(page) || page === "구매·물품" || page === libraryPage);
 function operatingPageView() {
-  if (isPeoplePage()) return peopleWorkspace.view(peopleKind());
+  if (isPeoplePage()) return peopleWorkspace.view(peopleKind(), new URLSearchParams(location.search).get("directory") === "precontract");
   if (isOperationsEducation()) return educationOperations.view(tab as "교육과정" | "교육생" | "수강배정" | "예비수강신청" | "시간표");
   if (tab === "구매·물품") return inventoryOperations.view();
   if (tab === libraryPage) return '<section id="operations-library" aria-label="도서관리">도서대장을 불러오는 중입니다.</section>';
@@ -2335,7 +2335,7 @@ function bind() {
   if(tab === "회의 관리"){const host=app.querySelector<HTMLElement>("#meeting-workspace");if(host)meetingWorkspace.mount(host);}
   attendancePlan.bind(app);
   if(tab === "급간식 기록") {const host=app.querySelector<HTMLElement>("#meals-workspace");if(host)mealsWorkspace.mount(host);if(cloud&&connected&&currentPermissions()?.learners.read)people.connect({userId:cloud.userId,projectId:cloud.projectId});}
-  if(tab === "강사비") { const host=app.querySelector<HTMLElement>("#instructor-payment-workspace");if(host)instructorPaymentWorkspace.mount(host); }
+  if(tab === "강사비") { const host=app.querySelector<HTMLElement>("#instructor-payment-workspace");if(host)instructorPaymentWorkspace.mount(host, new URLSearchParams(location.search)); }
   if(tab === "기안하기") { const host=app.querySelector<HTMLElement>("#official-draft-workspace");if(host)officialDraftWorkspace.mount(host); }
   supportPlan.bind(app);
   bindAdministrationShell(app, adminContext, workspacePages, navigateShell, focus => {

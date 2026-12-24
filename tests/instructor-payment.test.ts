@@ -3,6 +3,10 @@ import {
   formatInstructorPhone,
 } from "../src/instructor-payment-model";
 import { it, expect } from "vitest";
+import { instructorLedgerView } from "../src/instructor-ledger-view";
+import { emptyPeopleData } from "../src/people-model";
+import type { OpsSnapshot } from "../src/operations-types";
+import type { PeopleSnapshot } from "../src/people-types";
 import {
   paymentLines,
   paymentTotals,
@@ -35,6 +39,32 @@ const s: Session = {
   localTax: 100,
   content: "Synthetic",
 };
+it("uses separate plan and attendance records and masks the payout account", () => {
+  const meta = { revision: 1, updatedAt: "", updatedBy: "" };
+  const people: PeopleSnapshot = {
+    contractVersion: "people-directory-1", projectId: "test", fields: [], imports: [],
+    people: [{ ...meta, id: "i", kind: "instructor", baseRevision: null, institutionNumber: null, source: null,
+      data: { ...emptyPeopleData(), name: "합성 강사", engagementType: "external" } }],
+    assignments: [{ programId: "p", instructorId: "i", revision: 1, notes: "" }],
+  };
+  const ops: OpsSnapshot = {
+    contractVersion: "operations-ledger-1", projectId: "test", role: "operator",
+    learners: [], enrollments: [], items: [], purchases: [], movements: [],
+    programs: [{ ...meta, id: "p", data: { sourceId: null, title: "합성 강의", category: "", academicYear: 2026,
+      semester: 2, weekday: 2, startTime: "10:00", endTime: "11:30", room: "", active: true,
+      scheduleMode: "specific_dates", sessionDates: ["2026-09-01", "2026-09-08"], capacity: null, instructorName: "", notes: "" } }],
+  };
+  const vault = { project_id: "test", instructor_id: "i", revision: 1, updated_by: "", updated_at: "" };
+  const html = instructorLedgerView("ledger", people, ops, [
+    { ...vault, id: "c", kind: "contract", data: { ...c, account: "012-345-6789" } },
+    { ...vault, id: "s", kind: "session", data: { ...s, minutes: 80 } },
+  ], 2026, 2);
+  expect(html).toContain("2회<small>3시간");
+  expect(html).toContain("1회<small>1시간 20분");
+  expect(html).toContain("•••• 6789");
+  expect(html).not.toContain("012-345-6789");
+});
+
 it("calculates per-session first and excess minutes with explicit tax and exact totals", () => {
   const lines = paymentLines(
     c,

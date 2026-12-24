@@ -45,6 +45,7 @@ export class InstructorPaymentWorkspace {
   private records: VaultRecord[] = [];
   private libraryDocuments: DocumentRecord[] = [];
   private person = "";
+  private requestedInstructor = "";
   private year = 2026;
   private semester = 2;
   private tab = "ledger";
@@ -86,6 +87,7 @@ export class InstructorPaymentWorkspace {
     this.records = [];
     this.libraryDocuments = [];
     this.person = "";
+    this.requestedInstructor = "";
     this.root = null;
     this.pending = null;
     this.upload = null;
@@ -115,13 +117,27 @@ export class InstructorPaymentWorkspace {
   view() {
     return '<div id="instructor-payment-workspace"></div>';
   }
-  mount(root: HTMLElement) {
+  mount(root: HTMLElement, query?: URLSearchParams) {
     this.root = root;
     const c = this.context();
     if (c.key !== this.key) {
       this.clear();
       this.root = root;
       this.key = c.key;
+    }
+    const requested = query?.get("paymentInstructor") ?? "";
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requested)) {
+      this.requestedInstructor = requested;
+      this.person = requested;
+      this.tab = "contract";
+      const year = Number(query?.get("paymentYear"));
+      const semester = Number(query?.get("paymentSemester"));
+      if (Number.isInteger(year) && year >= 2000 && year <= 2200 && (semester === 1 || semester === 2)) {
+        this.year = year;
+        this.semester = semester;
+      }
+    } else {
+      this.requestedInstructor = "";
     }
     this.paint();
   }
@@ -213,9 +229,11 @@ export class InstructorPaymentWorkspace {
       c.people?.people.filter(
         (p) => p.kind === "instructor" && p.data.engagementType === "external",
       ) || [];
-    if (this.person && !instructors.some((p) => p.id === this.person))
+    if (this.requestedInstructor) {
+      this.person = instructors.find(person => person.id === this.requestedInstructor)?.id ?? "";
+    } else if (this.person && !instructors.some((p) => p.id === this.person))
       this.person = "";
-    if (!this.person && instructors.length) this.person = instructors[0].id;
+    if (!this.requestedInstructor && !this.person && instructors.length) this.person = instructors[0].id;
     const current = this.contract(),
       contract = current?.data as Contract | undefined,
       assigned = new Set(
@@ -234,7 +252,7 @@ export class InstructorPaymentWorkspace {
       sessions = records.filter((r) => r.kind === "session"),
       files = this.files(),
       locked = this.busy || !!this.pending || !!this.upload;
-    this.root.innerHTML = `<section class="ip-workspace"><header><h1>강사 계약·지급 서류</h1><p>등록 강사·수업 연결 → 계약·증빙 검토 → 실제 출강·교육일지 → 지급자료 일괄 생성</p></header><p class="id-notice">계약 단가·실제 출강·공제액을 확인한 후 출력합니다. 미등록 값을 추정하지 않으며 문서 생성은 지급 승인·송금이 아닙니다.</p><p role="status">${esc(this.message || "보호 원장 새로고침으로 서버 적용 및 전용 접근권한을 확인하세요.")}</p><div class="ip-filters"><label>강사<select id="ip-person" ${locked ? "disabled" : ""}>${instructors.map((p) => `<option value="${p.id}" ${p.id === this.person ? "selected" : ""}>${esc(p.data.name)}</option>`).join("") || '<option value="">강사 원장 연결 전</option>'}</select></label><label>학년도<input id="ip-year" type="number" min="2000" max="2200" value="${this.year}" ${locked ? "disabled" : ""}></label><label>학기<select id="ip-semester" ${locked ? "disabled" : ""}><option value="1" ${this.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${this.semester === 2 ? "selected" : ""}>2학기</option></select></label><button id="ip-refresh" ${locked ? "disabled" : ""}>보호 원장 새로고침</button></div>${this.upload ? '<button id="ip-upload-retry">보관 중인 같은 파일로 업로드 결과 재확인</button>' : ""}${this.pending ? '<button id="ip-retry">같은 요청으로 결과 재확인</button><p>입력 변경·새 요청은 기존 결과 확인 후 가능합니다. 충돌이면 원장을 다시 읽고 대조하세요.</p><button id="ip-compare">원장 다시 읽고 대조</button>' : ""}<nav class="ip-tabs">${[
+    this.root.innerHTML = `<section class="ip-workspace"><header><h1>강사 계약·지급 서류</h1><p>등록 강사·수업 연결 → 계약·증빙 검토 → 실제 출강·교육일지 → 지급자료 일괄 생성</p></header><p class="id-notice">계약 단가·실제 출강·공제액을 확인한 후 출력합니다. 미등록 값을 추정하지 않으며 문서 생성은 지급 승인·송금이 아닙니다.</p><p role="status">${esc(this.message || "보호 원장 새로고침으로 서버 적용 및 전용 접근권한을 확인하세요.")}</p><div class="ip-filters"><label>강사<select id="ip-person" ${locked ? "disabled" : ""}>${this.requestedInstructor && !this.person && instructors.length ? '<option value="" selected>요청한 외부강사 확인 전</option>' : ""}${instructors.map((p) => `<option value="${p.id}" ${p.id === this.person ? "selected" : ""}>${esc(p.data.name)}</option>`).join("") || '<option value="">강사 원장 연결 전</option>'}</select></label><label>학년도<input id="ip-year" type="number" min="2000" max="2200" value="${this.year}" ${locked ? "disabled" : ""}></label><label>학기<select id="ip-semester" ${locked ? "disabled" : ""}><option value="1" ${this.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${this.semester === 2 ? "selected" : ""}>2학기</option></select></label><button id="ip-refresh" ${locked ? "disabled" : ""}>보호 원장 새로고침</button></div>${this.upload ? '<button id="ip-upload-retry">보관 중인 같은 파일로 업로드 결과 재확인</button>' : ""}${this.pending ? '<button id="ip-retry">같은 요청으로 결과 재확인</button><p>입력 변경·새 요청은 기존 결과 확인 후 가능합니다. 충돌이면 원장을 다시 읽고 대조하세요.</p><button id="ip-compare">원장 다시 읽고 대조</button>' : ""}<nav class="ip-tabs">${[
       ["contract", "학기 계약"],
       ["ledger", "외부강사현황 대장"],
       ["payledger", "전체 지급대장"],
@@ -251,7 +269,7 @@ export class InstructorPaymentWorkspace {
       .join(
         "",
       )}</nav>${this.tab === "files" ? this.journalPanel(programs) : ""}${["ledger", "payledger", "form"].includes(this.tab) ? instructorLedgerView(this.tab, c.people, c.operations, this.records, this.year, this.semester, this.previewProgram, this.previewIncomeType) : ""}<fieldset style="${["ledger", "payledger", "form"].includes(this.tab) ? "display:none" : ""}" ${!this.connected || locked || !this.person ? "disabled" : ""}><legend>${this.connected ? "서버 연결 확인" : "서버 연결 확인 전 · 입력/파일 저장 잠금"}</legend>
- ${this.tab === "contract" ? `<form id="ip-contract"><div class="ip-grid">${this.field("계약 시작일", "start", contract?.start || "", "date")}${this.field("계약 종료일", "end", contract?.end || "", "date")}${this.field("최초 60분 단가(원)", "firstRate", contract?.firstRate ?? "", "number")}${this.field("초과 60분 단가(원)", "extraRate", contract?.extraRate ?? "", "number")}${this.field("은행", "bank", contract?.bank || "")}${this.field("계좌번호", "account", contract?.account || "")}${this.field("예금주", "holder", contract?.holder || "")}<label>공제 유형<select name="incomeType"><option value="business" ${(contract?.incomeType || "business") === "business" ? "selected" : ""}>사업소득 3.3% (기본)</option><option value="other" ${contract?.incomeType === "other" ? "selected" : ""}>기타소득 8.8%</option></select></label>${this.field("기타소득 동일 과정 전체 지급액(사업소득은 0)", "otherCaseGross", contract?.otherCaseGross || 0, "number")}<label>공제 계산<select name="taxMode"><option value="automatic" ${contract?.taxMode !== "manual" ? "selected" : ""}>선택 유형으로 자동 계산</option><option value="manual" ${contract?.taxMode === "manual" ? "selected" : ""}>검토한 세액 직접 입력</option></select></label><label>계약 상태<select name="state"><option value="draft">초안</option><option value="active" ${contract?.state === "active" ? "selected" : ""}>서명·조건 확인 후 유효</option><option value="ended" ${contract?.state === "ended" ? "selected" : ""}>종료</option></select></label></div><fieldset><legend>불변 ID로 연결된 담당 과목</legend>${programs.map((p) => `<label class="ip-inline"><input type="checkbox" name="programId" value="${p.id}" ${contract?.programIds.includes(p.id) ? "checked" : ""}>${esc(educationProgramTitle(p.data.title))}</label>`).join("") || "<p>강사 명부에서 담당 프로그램을 먼저 연결하세요.</p>"}</fieldset><p>원본 계약과 은행·계좌·예금주를 확인하세요. 학기 계약은 현재 강사당 한 건을 편집하며 다른 조건의 추가 계약은 후속 분리 관리가 필요합니다.</p><button type="submit">계약 서버 저장</button><button type="button" data-ip-discard>미저장 입력 취소</button></form>` : ""}
+ ${this.tab === "contract" ? `<form id="ip-contract"><div class="ip-grid">${this.field("계약 시작일", "start", contract?.start || "", "date")}${this.field("계약 종료일", "end", contract?.end || "", "date")}${this.field("최초 60분 단가(원)", "firstRate", contract?.firstRate ?? "", "number")}${this.field("초과 60분 단가(원)", "extraRate", contract?.extraRate ?? "", "number")}${this.field("지급은행", "bank", contract?.bank || "")}${this.field("계좌번호", "account", contract?.account || "")}${this.field("예금주", "holder", contract?.holder || "")}<label>공제 유형<select name="incomeType"><option value="business" ${(contract?.incomeType || "business") === "business" ? "selected" : ""}>사업소득 3.3% (기본)</option><option value="other" ${contract?.incomeType === "other" ? "selected" : ""}>기타소득 8.8%</option></select></label>${this.field("기타소득 동일 과정 전체 지급액(사업소득은 0)", "otherCaseGross", contract?.otherCaseGross || 0, "number")}<label>공제 계산<select name="taxMode"><option value="automatic" ${contract?.taxMode !== "manual" ? "selected" : ""}>선택 유형으로 자동 계산</option><option value="manual" ${contract?.taxMode === "manual" ? "selected" : ""}>검토한 세액 직접 입력</option></select></label><label>계약 상태<select name="state"><option value="draft">초안</option><option value="active" ${contract?.state === "active" ? "selected" : ""}>서명·조건 확인 후 유효</option><option value="ended" ${contract?.state === "ended" ? "selected" : ""}>종료</option></select></label></div><fieldset><legend>불변 ID로 연결된 담당 과목</legend>${programs.map((p) => `<label class="ip-inline"><input type="checkbox" name="programId" value="${p.id}" ${contract?.programIds.includes(p.id) ? "checked" : ""}>${esc(educationProgramTitle(p.data.title))}</label>`).join("") || "<p>강사 명부에서 담당 프로그램을 먼저 연결하세요.</p>"}</fieldset><p>원본 계약과 은행·계좌·예금주를 확인하세요. 학기 계약은 현재 강사당 한 건을 편집하며 다른 조건의 추가 계약은 후속 분리 관리가 필요합니다.</p><button type="submit">계약 서버 저장</button><button type="button" data-ip-discard>미저장 입력 취소</button></form>` : ""}
  ${
    this.tab === "files"
      ? `<div class="id-documents">${Object.entries(documentKinds)
@@ -391,6 +409,7 @@ export class InstructorPaymentWorkspace {
     root.querySelectorAll<HTMLButtonElement>("[data-il-edit]").forEach(
       (b) =>
         (b.onclick = () => {
+          this.requestedInstructor = "";
           this.person = b.dataset.ilEdit!;
           this.tab = "contract";
           this.paint();
@@ -444,7 +463,7 @@ export class InstructorPaymentWorkspace {
             this.paint();
             return;
           }
-          if (id === "person") this.person = value;
+          if (id === "person") { this.requestedInstructor = ""; this.person = value; }
           else if (id === "year") this.year = Number(value);
           else this.semester = Number(value);
           this.paint();
