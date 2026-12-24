@@ -183,6 +183,8 @@ test('recognition draft and horizontal kiosk keep completion separate from accre
 
 test('education order and instructor payment documents are visible',async({page},info)=>{
  await page.goto('/?view=education-recognition',{waitUntil:'networkidle'});
+ const menu = page.getByRole('button', {name:'전체 메뉴 열기',exact:true});
+ if (await menu.isVisible()) await menu.click();
  const sections = page.getByRole('group', {name:'교육운영 하위 메뉴'});
  await expect(sections.getByRole('button')).toHaveText(['학기 준비','수업 운영','학사','행사','급간식']);
  await expect(page.getByRole('navigation', {name:'학기 준비 세부 탭'}).getByRole('button')).toHaveText(['교육과정','수강배정','예비수강신청','학력인정 검토']);
