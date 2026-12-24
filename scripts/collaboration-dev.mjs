@@ -1,22 +1,28 @@
+import { publishedPreview } from './published-preview.mjs';
 import { fileURLToPath } from 'node:url';
 import { isolatePreviewEnvironment, previewViteOptions } from './collaboration-config.mjs';
 import { previewPort, sourceChecker } from './collaboration-source.mjs';
 
 isolatePreviewEnvironment();
 const port = previewPort(process.argv.slice(2));
-const status = sourceChecker().inspect(process.env.COLLAB_OFFLINE !== '1');
+const checker = sourceChecker();
+const disabled = process.env.COLLAB_OFFLINE === '1';
+const status = checker.inspect(!disabled);
 console.log('운영 UI 기준 '+status.baseline+'판 · '+status.message+' · '+status.branch+' @ '+status.hash+
   (status.modified?' · 개인 변경 포함':''));
-if (status.state === 'behind') console.warn('변경을 확인하고 npm run team:update 후 다시 실행하세요.');
+console.log('운영 화면을 별도로 확인합니다. 개인 작업 파일은 변경하지 않습니다.');
 await import('./build-document-editor.mjs');
 // A cold editor build sets NODE_ENV=production. The preview must always stay in dev mode.
 process.env.NODE_ENV = 'development';
 const { createServer } = await import('vite');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const options = previewViteOptions(root);
-options.server = {...options.server, port, strictPort:true};
+options.server = {...options.server, port, strictPort:true,
+  open:process.env.HWASUN_PREVIEW_OPEN==='1' ? '/?view=common-staff-duties' : false};
 options.define.__TEAM_PREVIEW__ = JSON.stringify(status);
-const server = await createServer({...options,plugins:[{
+const server = await createServer({...options,plugins:[
+  publishedPreview({port, inspect:()=>checker.workspace(status),disabled}),
+  {
   name:'team-local-entry',
   transformIndexHtml:{order:'pre', handler(html) {
     return html.replace('src="/src/entry.ts"', 'src="/scripts/collaboration-entry.ts"');
