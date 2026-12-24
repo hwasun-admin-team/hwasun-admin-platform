@@ -135,7 +135,8 @@ test("pasted nine-column sheet keeps its storage and classification while the in
   const draft = page.locator(".si-receipt-line");
   await expect(draft.getByRole("textbox", { name: "물품명", exact: true })).toHaveValue("합성 색연필");
   await page.locator("#si-receipt-columns").click();
-  await expect(draft.getByRole("textbox", { name: "보관 위치(선택)" })).toHaveValue("교재실 1단");
+  await expect(draft.getByRole("combobox", { name: "보관 위치(선택)" })).toHaveValue("교재실 1단");
+  await expect(page.locator('#si-receipt-locations option[value="사무실"]')).toHaveCount(1);
   await expect(draft.getByRole("textbox", { name: "구분(분류)" })).toHaveValue("교육 > 수업 재료 > 미술용품");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
   await goToReceiptConfirmation(page);

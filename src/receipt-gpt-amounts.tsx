@@ -16,7 +16,7 @@ export function GptAmounts({ draft, summary, edit }: Props) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const { lines, evidence } = draft;
   if (!summary && !evidence) return null;
-  const { total, unpriced } = receiptReviewTotal(lines);
+  const { total, unpriced, count } = receiptReviewTotal(lines);
   const pasted = evidence?.itemAmount ?? null;
   // A sum of item rows supplies a comparison, never an inferred payment.
   const payment = summary ? summary.payment : evidence?.documentAmount;
@@ -28,7 +28,7 @@ export function GptAmounts({ draft, summary, edit }: Props) {
   const differences = summary ? lines.filter(gptDifference).length : 0;
   if (differences) notices.push("GPT 금액과 수량 × 단가가 다른 품목 " + differences + "행");
   if (unpriced) notices.push("단가 또는 수량 미확인 " + unpriced + "행 제외");
-  else if (lines.length && pasted != null && total !== pasted)
+  else if (count && pasted != null && total !== pasted)
     notices.push((summary ? "GPT 품목 합계" : "원문 상품합계") + "와 검수 합계 차이 " + won(Math.abs(pasted - total)));
 
   const candidates = summary && edit && !summary.priceHold ? lines.flatMap((line, index) => {
@@ -70,7 +70,7 @@ export function GptAmounts({ draft, summary, edit }: Props) {
   return <section id="si-gpt-totals" aria-label={summary ? "GPT 금액 대조" : "증빙 금액 요약"}>
     <dl className="si-amount-grid">
       <div><dt>실제 결제액</dt><dd>{won(payment)}</dd></div>
-      <div><dt>검수 합계</dt><dd>{unpriced === lines.length ? "계산 전" : won(total)}</dd></div>
+      <div><dt>검수 합계</dt><dd>{unpriced === count ? "계산 전" : won(total)} <small>배송비 제외</small></dd></div>
       <div><dt>상품합계</dt><dd>{won(items)}</dd></div>
       <div><dt>배송비</dt><dd>{won(shipping)}</dd></div>
       <div><dt>할인</dt><dd>{won(discount)}</dd></div>

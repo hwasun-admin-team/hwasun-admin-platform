@@ -1,0 +1,56 @@
+.calendar-copy-request, .calendar-copy-materials[open], .calendar-copy-materials li {
+  display: grid;
+  min-width: 0;
+  gap: .75rem;
+  color: #173c35;
+  overflow-wrap: anywhere;
+}
+.calendar-copy-request > header, .calendar-copy-source, .calendar-copy-materials, .calendar-copy-retry {
+  padding: .9rem;
+  border: 1px solid #cfe2da;
+  border-radius: 1rem;
+  background: white;
+}
+.calendar-copy-request > header { background: #edf9f4; }
+.calendar-copy-request > header span {
+  color: #08644f;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.calendar-copy-request h3 { margin: .25rem 0; font: 1.4rem/1.35 "Inventory Jua", "Entry Sans", sans-serif; }
+.calendar-copy-request p { margin: .3rem 0; white-space: pre-wrap; line-height: 1.55; }
+.calendar-copy-request small, .calendar-copy-materials small { display: block; color: #475f59; font-size: .875rem; line-height: 1.5; }
+.calendar-copy-source { border-left: 4px solid #cf791a; max-height: 14rem; overflow: auto; }
+.calendar-copy-request > label { display: grid; gap: .3rem; min-width: 0; font-weight: 700; }
+.calendar-copy-request select { min-width: 0; width: 100%; }
+.calendar-copy-request :is(select, button), .calendar-copy-materials button, .calendar-copy-retry button { min-height: 44px; }
+.calendar-copy-request .workflow-help-content { min-width: 0; }
+.calendar-copy-buttons, .calendar-copy-retry { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.calendar-copy-buttons button, .calendar-copy-materials button, .calendar-copy-retry button {
+  padding: .55rem .8rem;
+  color: #065e4d;
+  background: #fff;
+  border: 1px solid #abcfc4;
+  border-radius: .75rem;
+  font-weight: 700;
+  box-shadow: 0 2px 3px #103d2c12;
+}
+.calendar-copy-buttons button { flex: 1 1 auto; }
+.calendar-copy-saved { background:#f2fbf7; margin-block:.5rem; padding:.6rem .75rem; overflow-wrap:anywhere; }
+.calendar-copy-saved > div { display:grid; gap:.2rem; flex:1 1 12rem; min-width:0; }
+.calendar-copy-saved span { color:#17634e; font-size:.85rem; }
+.calendar-copy-saved button { flex:0 1 auto; }
+@media(max-width:520px) {
+  .calendar-copy-saved > div { flex-basis:100%; }
+  .calendar-copy-saved button { flex-grow:1; }
+}
+.calendar-copy-saved button.shared-duty-primary, .calendar-copy-buttons button.shared-duty-primary { color: #fff; background: #086f5b; border-color: #086f5b; }
+.calendar-copy-materials { margin: .55rem 0; padding-block: .25rem; }
+.calendar-copy-materials[open] { padding-bottom: .9rem; }
+.calendar-copy-materials > summary { cursor: pointer; min-height: 44px; align-content: center; color: #075d4e; font-size: .9rem; font-weight: 700; }
+.calendar-copy-materials ul { display: grid; list-style: none; padding: 0; gap: .35rem; margin: 0; }
+.calendar-copy-materials li { align-items: center; grid-template-columns: minmax(0, 1fr) auto; font-size: .875rem; }
+:is(.calendar-copy-request,.calendar-copy-materials,.calendar-copy-retry) :is(summary, button, select):focus-visible {
+  outline: 3px solid #135b8a;
+  outline-offset: 2px;
+}

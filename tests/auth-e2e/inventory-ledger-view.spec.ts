@@ -142,7 +142,7 @@ for (const [kind, title, query, target, action] of [
     await choices.getByRole("button", { name: target, exact: true }).click();
     expect(api.attempts).toEqual([]);
     await button(action).click();
-    await expect(ledger).toContainText("이동 완료 · 2종");
+    await expect(ledger.locator(".portal-status-toast")).toContainText("이동 완료 · 2종");
     expect(api.attempts).toHaveLength(1);
     if (kind === "purpose") {
       expect(api.attempts[0]).toMatchObject({ type: "assignItemPurpose", purposeId: purpose.id, itemIds: reviewItems.slice(1) });

@@ -21,6 +21,7 @@ import { openEvidenceFileManager } from "../document-support/open-inventory-evid
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { blockInventoryFixtureRealtime } from "../inventory-fixture-projection";
 import { mockDocuments } from "./document-fixture";
+import { mockInventoryDashboardReads } from "./inventory-dashboard-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
 const itemId = "a1000000-0000-4000-8000-000000000011";
@@ -206,6 +207,7 @@ async function fieldService(page: Page) {
     );
   });
   const documents = await mockDocuments(page);
+  await mockInventoryDashboardReads(page);
   await blockInventoryFixtureRealtime(page);
   const data = new Map<string, InventoryFieldSnapshot>(
     [projects.first, projects.second].map((project) => [
@@ -304,7 +306,7 @@ async function fieldService(page: Page) {
         path.endsWith("portal_inventory_read_v1")
       ) {
         expect(body).toEqual({
-          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true } : {}),
+          ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true, p_include_shortage_alerts: true, p_include_item_trash: true, p_include_alert_trash: true } : {}),
           p_project_id: projectId,
           p_expected_actor_id: actorId,
         });
@@ -1606,8 +1608,8 @@ for (const [viewport, mobile] of [
       await page.getByRole("button", { name: "라벨 추가/수정 닫기", exact: true }).click();
       page.once("dialog", (dialog) => dialog.accept());
       await revealAccount(page);
-      await expect(page.locator("#logout")).toBeEnabled();
-      await page.locator("#logout").click();
+      await expect(page.locator("#portal-logout")).toBeEnabled();
+      await page.locator("#portal-logout").click();
       await expect(page.getByLabel("이메일", { exact: true })).toBeVisible();
       await expect(page.locator("#operations-inventory")).toHaveCount(0);
       await expect.poll(async () => (await camera()).active).toBe(0);

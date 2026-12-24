@@ -220,6 +220,21 @@ describe("borderless receipt evidence", () => {
     expect(result.sourceTables?.[0].rows.flatMap(row => row.cells).join(" ")).toContain("=H");
   });
 
+  it("rechecks a possible lost pack multiplier while retaining the original title if the crop is inconclusive", async () => {
+    const text = "번호 코드 품명 및 규격 수량 단가 금액\n01 합성묶음 20장(5)\nAB-1 3 1,000 3,000\n결제금액 3,000";
+    const tokens = text.split("\n").flatMap((line, y) => line.split(" ").map((part, x) => ({
+      ...word(part, x * 60, 15 + y * 25, 42), confidence: 96,
+    })));
+    const page: ReceiptLayoutPage = { page: 1, width: 500, height: 150, text, tokens };
+    const regions = numberedReceiptTitleRegions(page);
+    expect(regions).toHaveLength(1);
+    const { row, left, top, width, height, checkMultiplier } = regions[0];
+    expect(checkMultiplier).toBe(true);
+    page.titleReads = [{ row, left, top, width, height, uncertain: false }];
+    const result = await read([page]);
+    expect(result.lines[0]).toMatchObject({ spec: "20장(5)", quantity: 3, unitPrice: 1000 });
+  });
+
   it("preserves high-confidence model codes, pack counts and units when judging a new reading", () => {
     const words = ["WP-5700", "280", "개", "500매"].map((part, index) => ({
       ...word(part, 5 + index * 30, 30), confidence: 95,

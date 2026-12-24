@@ -1,6 +1,6 @@
 import { expect, type Page, type Route } from "@playwright/test";
 import { accessFixtureIds as ids, accessFixturePermissions, mockAccountAccessRoutes } from "./account-access-route-fixture";
-import type { AccessAccount, AccessCommand, AccessEntry, AccessReceipt, AccessRequest } from "../src/account-access-types";
+import type { AccessAccount, AccessAlertStatus, AccessCommand, AccessEntry, AccessReceipt, AccessRequest } from "../src/account-access-types";
 import { buildAccessPresetPermissions } from "../src/account-access-presets";
 import type { SignupKind } from "../src/signup-profile";
 
@@ -15,13 +15,14 @@ type QueueRequest = AccessRequest & { userId: string; signupKind: SignupKind; so
 
 /** Reuses the actual account/roster fixture. Signup, mail links and Auth proofs are
  * generated responses only; no email or remote service is contacted. */
-export async function mockVerifiedAccessQueue(page: Page) {
+export async function mockVerifiedAccessQueue(page: Page, institutionLabel = "SYNTHETIC_EDUCATION_INSTITUTE") {
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (["127.0.0.1", "localhost"].includes(url.hostname) || url.origin === origin || !["http:", "https:"].includes(url.protocol)) return route.fallback();
     throw new Error(`Unexpected signup destination: ${url.origin}${url.pathname}`);
   });
   const base = await mockAccountAccessRoutes(page, { seedRequest: true });
+  let alertStatus: AccessAlertStatus = "unrequested";
   // Preserve an older manual request belonging to a different registered user.
   const requests = base.requests as QueueRequest[];
   Object.assign(requests[0], { userId: legacyUser, signupKind: "instructor", source: "manual" });
@@ -78,6 +79,7 @@ export async function mockVerifiedAccessQueue(page: Page) {
     expect(verified).toBe(true);
     return ok(route, applicant());
   });
+  await page.route(`${origin}/rest/v1/rpc/portal_access_request_registered`, route => route.fulfill({ json: false }));
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     const actorId = actor(route);
     expect(route.request().method()).toBe("POST");
@@ -86,8 +88,8 @@ export async function mockVerifiedAccessQueue(page: Page) {
     const account = base.accounts.get(actorId), active = account?.status === "active";
     const operator = actorId === ids.operator;
     const value: AccessEntry = { contractVersion: "account-access-1", actorId,
-      institutions: [{ projectId: ids.project, code: "hwasun", label: "SYNTHETIC_EDUCATION_INSTITUTE" }],
-      projects: operator || active ? [{ id: ids.project, code: "hwasun", label: "SYNTHETIC_EDUCATION_INSTITUTE", canManage: operator,
+      institutions: [{ projectId: ids.project, code: "hwasun", label: institutionLabel }],
+      projects: operator || active ? [{ id: ids.project, code: "hwasun", label: institutionLabel, canManage: operator,
         mode: operator ? "operator" : account!.kind, permissions: operator ? accessFixturePermissions(true, true, true) : structuredClone(account!.permissions),
         accountRevision: operator ? 0 : account!.revision, instructorId: operator ? null : account!.instructorId }] : [],
       requests: requests.filter(row => row.userId === actorId).map(({ userId: _user, ...row }) => structuredClone(row)) };
@@ -100,12 +102,13 @@ export async function mockVerifiedAccessQueue(page: Page) {
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
     const actorId = actor(route), body = route.request().postDataJSON();
     expect(route.request().method()).toBe("POST");
-    expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true });
+    expect(body).toEqual({ p_project_id: ids.project, p_expected_actor_id: actorId, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true, p_include_access_alerts: true });
     if (actorId !== ids.operator) return ok(route, { code: "42501" }, 403);
     base.calls.push({ kind: "admin", actor: actorId, projectId: ids.project });
     return ok(route, { contractVersion: "account-access-1", projectId: ids.project,
-      institution: { code: "hwasun", label: "SYNTHETIC_EDUCATION_INSTITUTE", enabled: true, revision: 1 },
+      institution: { code: "hwasun", label: institutionLabel, enabled: true, revision: 1 },
       requests: requests.filter(row => row.projectId === ids.project).map(row => ({ ...structuredClone(row),
+        ...(row.status === "pending" ? {alertStatus:row.id === verifiedRequestId ? alertStatus : "unrequested"} : {}),
         email: row.userId === legacyUser ? "legacy@example.invalid" : "applicant@example.invalid", candidateIds: candidates(row).map(person => person.id) })),
       accounts: [...base.accounts.values()].map(row => structuredClone(row)),
       instructors: base.people.people.filter(person => person.kind === "instructor").map(person => ({ id: person.id, name: person.data.name, phone: person.data.phone, revision: person.revision })),
@@ -150,6 +153,7 @@ export async function mockVerifiedAccessQueue(page: Page) {
     receipts.set(body.p_request_id, { signature, receipt }); return ok(route, receipt);
   });
   return { ...base, signups, authCalls, signupCommands,
+    setAlertStatus: (status: AccessAlertStatus) => { alertStatus = status; },
     failVerification: () => { rejectVerification = true; },
     seedVerified(kind: SignupKind = "staff", state: "pending" | "revoked" | "foreign" = "pending") {
       const profile = { ...verifiedSignupProfile, kind,

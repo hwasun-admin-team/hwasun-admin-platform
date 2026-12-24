@@ -104,7 +104,7 @@ export async function connect(page: Page, actor: "staff" | "applicant" | "operat
     await route.fulfill(allowed ? { contentType: "text/plain", body: "123" } : { status: 403, json: { message: "private original" } });
   });
   await page.reload();
-  await page.getByRole("button", { name: "공유 업무 지도", exact: true }).click();
+  await page.getByRole("tab", { name: "공유 업무 지도", exact: true }).click();
   return page.getByRole("region", { name: "공유 업무 지도", exact: true });
 }
 

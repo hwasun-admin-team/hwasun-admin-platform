@@ -32,7 +32,7 @@ function detail(id: string, actor=owner) {
 }
 beforeAll(async()=>{
   await openWorkflowMapDatabase();
-  for(const name of ["20261203060500_staff_duty_coassignees","20261204004601_staff_workflow_stage_memos"]) {
+  for(const name of ["20261203060500_staff_duty_coassignees","20261204004601_staff_workflow_stage_memos","20261215053924_staff_stage_memo_previews"]) {
     await db.exec(readFileSync("supabase/migrations/"+name+".sql","utf8"));
   }
   await db.query("insert into auth.users values ($1)",[outsider]);
@@ -91,6 +91,30 @@ it("requires a current project and case entitlement on reads, writes and replays
   } finally {
     await db.query("update public.portal_access_accounts set status='active' where project_id=$1 and user_id=$2",[project,colleague]);
   }
+});
+
+it("previews count only visible memos, omit inaccessible cases and limit text before returning it", async () => {
+  const {id} = await create(), hidden = await create(false), memo = randomUUID();
+  const sql = "select public.portal_staff_stage_memo_previews_v1($1,$2,$3::uuid[]) result";
+  const preview = (actor: string, expected = actor, ids = [id, hidden.id]) =>
+    asActor<{previews: {caseId:string; stepKey:string; count:number; shared:boolean; excerpt:string}[]}>(actor, sql, [project,expected,ids])
+      .then(result => result.previews);
+  await save(owner,id,randomUUID(),0,privateText,false);
+  await save(owner,id,memo,0,"가".repeat(150),true);
+  await save(owner,hidden.id,randomUUID(),0,sharedText,true);
+  await save(colleague,id,randomUUID(),0,"다른 단계\n  비공개",false,randomUUID(),otherStep);
+  expect(await preview(colleague)).toEqual(expect.arrayContaining([
+    expect.objectContaining({caseId:id,stepKey:step,count:1,shared:true,excerpt:"가".repeat(96)}),
+    expect.objectContaining({caseId:id,stepKey:otherStep,count:1,shared:false,excerpt:"다른 단계 비공개"}),
+  ]));
+  expect(await preview(colleague)).toHaveLength(2);
+  expect((await preview(owner)).find(row => row.caseId === id)?.count).toBe(2);
+  await save(owner,id,memo,1,"이제 비공개",false);
+  expect((await preview(colleague)).map(row => row.stepKey)).toEqual([otherStep]);
+  expect(await preview(manager,manager,[id])).toEqual([]);
+  await expect(preview(colleague,owner)).rejects.toMatchObject({code:"42501"});
+  await expect(preview(outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(preview(owner,owner,Array(201).fill(id))).rejects.toMatchObject({code:"22023"});
 });
 
 it("replays exact acknowledgements after subsequent edits; stale revisions, invalid content, and changed retries cannot overwrite",async()=>{

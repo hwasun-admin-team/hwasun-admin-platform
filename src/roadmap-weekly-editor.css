@@ -1,0 +1,45 @@
+.rw-plan {
+  display:grid; gap:12px; grid-template-columns:minmax(0,1fr);
+  container:rw-weekly / inline-size;
+  word-break:keep-all; overflow-wrap:anywhere; color:var(--rs-ink, #193f3d);
+  max-width:46rem; width:100%; margin-inline:auto;
+}
+.rw-plan :where(*) { min-width:0; box-sizing:border-box; }
+.rw-plan fieldset,.rw-plan label { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; font-weight:650; }
+.rw-plan fieldset { font-weight:400; gap:12px; border:none; margin:0; padding:0; }
+.rw-plan :is(button,input,textarea,summary) { scroll-margin-block:95px 36px; }
+.rw-plan summary { cursor:pointer; font-weight:650; color:var(--rs-green, #086653); }
+.rw-plan summary:focus-visible { outline:3px solid #216ba4; outline-offset:2px; }
+.rw-plan .rw-heading,.rw-plan .rw-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.rw-plan .rw-controls { justify-content:flex-start; }
+.rw-plan .rw-heading h2 { font-size:21px; scroll-margin-block-start:104px; }
+.rw-plan .rw-summary,.rw-plan .rw-preview {
+  display:grid; gap:4px; background:#edf8f3; color:#124f42;
+  border-radius:10px; padding:11px 13px;
+}
+.rw-plan .rw-summary strong { font-size:16px; }
+.rw-plan .rw-summary details p { white-space:pre-wrap; }
+.rw-plan :is(.rw-summary span, .rw-summary details,.rw-hint, .rw-preview small) { font-size:13px; color:#476459; }
+.rw-plan .rw-timeline,.rw-plan .rw-week { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.rw-plan .rw-week { padding:0 0 0 10px; border-left:3px solid #94cdb5; gap:6px; }
+.rw-plan .rw-week:focus-within { border-left-color:#086653; }
+.rw-plan .rw-dates {
+  display:grid; grid-template-columns:auto repeat(2,minmax(0,1fr)); gap:8px; align-items:center;
+}
+.rw-plan .rw-dates strong { color:#016553; }
+#roadmap-sheet-root .rs-editor .rw-plan .rw-dates label,
+.rw-plan .rw-dates label { grid-template-columns:auto minmax(0,1fr); align-items:center; font-size:13px; }
+#roadmap-sheet-root .rw-plan .rw-week input,.rw-plan .rw-week input { min-height:40px; padding:6px 8px; font-size:14px; }
+.rw-plan .rw-week input[type=date] { font-variant-numeric:tabular-nums; }
+.rw-plan .rs-error { color:#8e3909; background:#fff0de; border-radius:8px; padding:9px 12px; }
+.rw-plan [aria-invalid=true] { box-shadow:inset 0 0 0 2px #aa4823; }
+@container rw-weekly (max-width: 451px) {
+  #roadmap-sheet-root .rs-editor .rw-plan .rw-dates label,.rw-plan .rw-dates label { grid-template-columns:minmax(0,1fr); }
+  .rw-plan .rw-dates { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .rw-plan .rw-dates strong { grid-column:1 / -1; }
+}
+@container rw-weekly (max-width: 325px) {
+  .rw-plan .rw-dates { grid-template-columns:minmax(0,1fr); gap:4px; }
+  #roadmap-sheet-root .rs-editor .rw-plan .rw-dates label,.rw-plan .rw-dates label { grid-template-columns:auto minmax(0,1fr); }
+  .rw-plan .rw-heading button[type=submit] { width:100%; }
+}

@@ -2,10 +2,17 @@ import type { ComponentPropsWithRef } from "react";
 import "./workflow-action-button.css";
 
 const paths = {
+  chevronDown: "m5 9 7 7 7-7",
+  chevronUp: "m5 15 7-7 7 7",
+  back: "M20 12H4m7-7-7 7 7 7",
   newWindow: "M13 3h8v8m-1-7-10 10M10 5H4v15h15v-6",
   returnWindow: "M4 4h16v16H4ZM4 8h16M9 12l-2 2 2 2m-2-2h7",
   refresh: "M20 7v5h-5M19.4 10a7.5 7.5 0 1 0-1.6 7",
+  bellOff: "M3 3l18 18M9 4.8A6 6 0 0 1 18 10v2l1 2M6.4 7.6C6 8.4 6 9.2 6 10v2.5L3.8 16a.7.7 0 0 0 .6 1h12.5M10 20a2.6 2.6 0 0 0 4 0",
+  bellOn: "M6 10a6 6 0 0 1 12 0v2.5l2.2 3.5a.7.7 0 0 1-.6 1H4.4a.7.7 0 0 1-.6-1L6 12.5ZM10 20a2.6 2.6 0 0 0 4 0",
   checklist: "m3 6 1.5 1.5L7 4.5M10 6h10M3 12l1.5 1.5L7 10.5M10 12h10M3 18l1.5 1.5L7 16.5M10 18h10",
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
+  alert: "M12 3 2 20h20L12 3ZM12 9v4m0 3v.25",
   settings: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h9m4 0h3M13 3v6m-6 0v6m6 0v6",
   filter: "M3 5h18l-7 8v5l-4 2v-7Z",
   check: "m4 12 5 5L20 6",

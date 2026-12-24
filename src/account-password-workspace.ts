@@ -1,9 +1,9 @@
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from "./password-policy";
 import { AccountPasswordError, type AccountPasswordRepository, type PasswordChangeInput } from "./account-password-repository";
+import { AccountProfileEditor, type AccountOptions } from "./account-profile-editor";
 import "./account-password-workspace.css";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-type Options = { actorId: () => string; canStart: () => boolean; onBusyChange: (busy: boolean) => void };
 
 /** Passwords exist only in the input DOM and the explicit, short-lived Auth request. */
 export class AccountPasswordWorkspace {
@@ -19,22 +19,32 @@ export class AccountPasswordWorkspace {
   private controller: AbortController | null = null;
   private readonly hideSecrets = () => { if (document.hidden) this.clearFields(); };
 
-  constructor(private readonly repository: AccountPasswordRepository | null, private readonly options: Options) {}
-  get busy() { return this.pending; }
-  get hasPendingWork() { return this.pending; }
-  view() { return '<section id="account-password-workspace" class="account-password-workspace" aria-label="본인 계정 비밀번호 변경"></section>'; }
+  private readonly profile: AccountProfileEditor;
+  constructor(private readonly repository: AccountPasswordRepository | null, private readonly options: AccountOptions) {
+    this.profile = new AccountProfileEditor(repository, options);
+  }
+  get busy() { return this.pending || this.profile.busy; }
+  get hasPendingWork() { return this.busy || this.profile.dirty; }
+  view() { return '<section id="account-password-workspace" class="account-password-workspace" aria-label="계정 정보 및 보안"></section>'; }
   connect(actorId: string) {
     if (!actorId) { this.clear(); return; }
     if (actorId === this.actor) return;
     this.clear(); this.actor = actorId;
   }
   mount(host: HTMLElement) {
+    // Busy-state renders replace the account disclosure as well as the form.
+    // Carry over only the open state of the current actor's password editor.
+    if (this.expanded && this.host?.closest("details")?.open) {
+      const accountDetails = host.closest("details");
+      if (accountDetails) accountDetails.open = true;
+    }
     this.host = host;
     document.removeEventListener("visibilitychange", this.hideSecrets);
     document.addEventListener("visibilitychange", this.hideSecrets);
     this.draw();
   }
   clear() {
+    this.profile.clear();
     this.clearFields(); this.controller?.abort(); this.controller = null;
     this.generation++; this.pending = false; this.actor = ""; this.expanded = false;
     this.requireCurrent = false; this.requireNonce = false; this.message = ""; this.failed = false;
@@ -43,10 +53,11 @@ export class AccountPasswordWorkspace {
     this.draw();
   }
   leave() {
+    if (this.profile.busy || (this.profile.dirty && !window.confirm("수정 중인 계정 정보를 저장하지 않고 이동할까요?"))) return false;
     if (this.pending) { this.message = "비밀번호 변경 요청을 확인한 뒤 이동해 주세요."; this.draw(); return false; }
     this.clear(); this.host = null; return true;
   }
-  private clearFields() { this.host?.querySelectorAll<HTMLInputElement>("input").forEach(input => input.value = ""); }
+  private clearFields() { this.host?.querySelectorAll<HTMLInputElement>("#ap-password-form input").forEach(input => input.value = ""); }
   private current(generation: number, actor: string) { return generation === this.generation && this.actor === actor && this.options.actorId() === actor && !this.controller?.signal.aborted; }
   private async submit() {
     if (!this.repository || !this.actor || this.pending || !this.options.canStart()) return;
@@ -117,7 +128,12 @@ export class AccountPasswordWorkspace {
   private draw() {
     if (!this.host) return;
     if (!this.actor || !this.repository) { this.host.innerHTML = ""; return; }
-    this.host.innerHTML = `<h2>계정 보안</h2><details id="ap-password-details" ${this.expanded ? "open" : ""}><summary>비밀번호 변경</summary><p>현재 로그인한 본인 계정의 비밀번호를 변경합니다. 기관 참여 승인 여부와 별도로 이용할 수 있습니다.</p><form id="ap-password-form"><fieldset ${this.pending ? "disabled" : ""}><legend class="ap-sr-only">본인 비밀번호 변경</legend>${this.requireCurrent ? `<label for="ap-current-password">현재 비밀번호<input id="ap-current-password" name="current-password" type="password" autocomplete="current-password" required></label>` : ""}${this.requireNonce ? `<div class="ap-reauth"><p>인증 서버에서 추가 본인 확인을 요청했습니다.</p><button type="button" id="ap-send-code">인증 코드 받기</button><label for="ap-nonce">인증 코드<input id="ap-nonce" name="verification-code" type="text" autocomplete="one-time-code" maxlength="64" required></label></div>` : ""}<div class="ap-password-fields"><label for="ap-new-password">새 비밀번호<input id="ap-new-password" name="new-password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="ap-password-help" required></label><label for="ap-confirm-password">새 비밀번호 확인<input id="ap-confirm-password" name="confirm-new-password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" required></label></div><p id="ap-password-help">${MIN_PASSWORD_LENGTH}자 이상으로 입력하세요. 입력한 비밀번호는 저장하지 않으며 요청 후 입력칸을 비웁니다.</p><button id="ap-change-submit" type="submit" class="primary">${this.pending ? "변경 확인 중…" : "비밀번호 변경"}</button></fieldset></form><p id="ap-password-notice" class="ap-notice${this.failed ? " ap-error" : ""}" role="status" aria-live="polite">${esc(this.message)}</p></details>`;
+    this.host.innerHTML = `<details id="ap-password-details" ${this.expanded ? "open" : ""}><summary class="ap-row" aria-label="비밀번호 변경"><strong>비밀번호</strong><span class="ap-masked" aria-hidden="true">••••••••</span><span class="ap-password-action">비밀번호 변경</span></summary>
+      <form id="ap-password-form"><fieldset ${this.pending ? "disabled" : ""}><legend class="ap-sr-only">본인 비밀번호 변경</legend>${this.requireCurrent ? `<label for="ap-current-password">현재 비밀번호<input id="ap-current-password" name="current-password" type="password" autocomplete="current-password" required></label>` : ""}${this.requireNonce ? `<div class="ap-reauth"><p>인증 서버에서 추가 본인 확인을 요청했습니다.</p><button type="button" id="ap-send-code">인증 코드 받기</button><label for="ap-nonce">인증 코드<input id="ap-nonce" name="verification-code" type="text" autocomplete="one-time-code" maxlength="64" required></label></div>` : ""}<div class="ap-password-fields"><label for="ap-new-password">새 비밀번호<input id="ap-new-password" name="new-password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="ap-password-help" required></label><label for="ap-confirm-password">새 비밀번호 확인<input id="ap-confirm-password" name="confirm-new-password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" required></label></div><p id="ap-password-help">${MIN_PASSWORD_LENGTH}자 이상으로 입력하세요. 요청 후 비밀번호 입력칸은 자동으로 비웁니다.</p><button id="ap-change-submit" type="submit" class="primary">${this.pending ? "변경 확인 중…" : "비밀번호 변경"}</button></fieldset></form><p id="ap-password-notice" class="ap-notice${this.failed ? " ap-error" : ""}" role="status" aria-live="polite">${esc(this.message)}</p></details>`;
+    const profile = document.createElement("div");
+    profile.className = "ap-profile";
+    this.host.prepend(profile);
+    this.profile.mount(profile);
     const details = this.host.querySelector<HTMLDetailsElement>("#ap-password-details")!;
     details.ontoggle = () => { if (!this.host?.contains(details)) return; this.expanded = details.open; if (!details.open) this.clearFields(); };
     const form = this.host.querySelector<HTMLFormElement>("#ap-password-form")!;

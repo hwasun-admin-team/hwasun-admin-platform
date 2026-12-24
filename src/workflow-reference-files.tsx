@@ -188,6 +188,6 @@ function FileRows(props: Props) {
     })}</ul>}
     {more && !error && <button type="button" disabled={locked} onClick={() => setOffset(n => n + workflowMaterialPageSize)}>파일 더 보기</button>}
     {atLimit && <p role="status">참고 자료는 100개까지 선택할 수 있습니다.</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status" data-status-toast="">{notice}</p>}
   </div>;
 }

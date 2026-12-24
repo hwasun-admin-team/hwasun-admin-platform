@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { expandCalendarStage } from "./staff-workflow-fixture";
 import type { WorkflowDetails } from "../../src/staff-workflow-model";
@@ -38,9 +39,42 @@ test("calendar timeline follows a referenced DOT to its exact moved card and ret
     await expandCalendarStage(incoming, recipientStage);
     const attached = incoming.getByRole("region",{name:"연결된 다른 업무"});
     await expect(attached).toHaveCount(1);
-    await expect(attached).toContainText(title + " · 완료");
+    await expect(attached).toContainText(title);
+    await expect(attached).toContainText("원본 완료");
+    await expect(attached).toContainText("이 단계에서 참고");
     await expect(attached).toContainText(names.extra + " › 검수 정리");
-    await attached.getByRole("button",{name:"원본 DOT 열기",exact:true}).click();
+    await page.setViewportSize({width: 320, height: 800});
+    await attached.getByRole("button", {name: "연결 관리"}).click();
+    const dialog = page.getByRole("dialog", { name: "단계 연결", exact: true });
+    const sources = dialog.getByRole("region", { name: "점 업무 원본 연결" });
+    const option = sources.getByRole("button", { name: new RegExp(title) });
+    await expect(option).toContainText("연결됨");
+    await expect(sources.getByRole("button", { name: new RegExp(other) })).not.toContainText("연결됨");
+    await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.STAFF_WORKFLOW_SCREENSHOTS) await page.screenshot({path: join(process.env.STAFF_WORKFLOW_SCREENSHOTS, "relations-320.png")});
+    await option.click();
+    await expect(sources.getByRole("button", { name: "원본 연결 해제" })).toBeEnabled();
+    await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.STAFF_WORKFLOW_SCREENSHOTS) await page.screenshot({path: join(process.env.STAFF_WORKFLOW_SCREENSHOTS, "relations-confirm.png")});
+    await sources.getByRole("button", { name: "다른 원본 선택" }).click();
+    const otherOption = sources.getByRole("button", {name: new RegExp(other)});
+    await otherOption.click();
+    await sources.getByRole("button", {name: "이 단계에 원본 연결"}).click();
+    await expect(otherOption).toContainText("연결됨");
+    await expect(option).toContainText("연결됨");
+    expect((await details(recipient)).case.steps).toEqual(target.steps);
+    await otherOption.click();
+    await sources.getByRole("button", {name: "원본 연결 해제"}).click();
+    await expect(otherOption).toContainText("선택");
+    await expect(option).toContainText("연결됨");
+    expect((await details(source)).case.steps.find(s => s.key === movedStage)?.subtasks?.find(d => d.title === other)?.done).toBe(false);
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await page.setViewportSize({width: 1149, height: 909});
+    if (process.env.STAFF_WORKFLOW_SCREENSHOTS) {
+      await attached.scrollIntoViewIfNeeded();
+      await page.screenshot({path: join(process.env.STAFF_WORKFLOW_SCREENSHOTS, "relations-timeline.png")});
+    }
+    await attached.getByRole("button",{name:"원본 점 업무 열기",exact:true}).click();
 
     const movedNode = "duty:" + source + "/stage:" + movedStage + "/dot:" + moved!.key;
     await expect(incoming).toBeHidden();
@@ -50,6 +84,8 @@ test("calendar timeline follows a referenced DOT to its exact moved card and ret
     const outgoing = page.getByRole("dialog",{name:names.extra,exact:true}).getByRole("region",{name:"연결된 다른 업무"});
     await expect(outgoing).toHaveCount(1);
     await expect(outgoing).toContainText(title);
+    await expect(outgoing).toContainText("다른 단계에서 참고");
+    await expect(outgoing.getByRole("button", {name: "연결 관리"})).toHaveCount(0);
     await expect(outgoing).toContainText(names.ledger + " › " + target.steps.find(s=>s.key === recipientStage)!.title);
     await outgoing.getByRole("button",{name:"연결된 단계 열기",exact:true}).click();
     const targetNode = "duty:" + recipient + "/stage:" + recipientStage;

@@ -17,6 +17,10 @@ export function helpPopupsMuted(scope: HelpPopupScope) {
   catch { return false; }
 }
 
+export function helpPopupPreferenceIsTemporary(scope: HelpPopupScope) {
+  return memory.has(storageKey(scope));
+}
+
 export function setHelpPopupsMuted(scope: HelpPopupScope, muted: boolean) {
   const key = storageKey(scope);
   try {

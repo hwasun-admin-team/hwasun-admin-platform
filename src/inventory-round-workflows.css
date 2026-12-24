@@ -1,0 +1,436 @@
+/* Screen-only patterns shared by the inventory work areas. Printed labels and reports
+   keep their measured layouts. */
+@media screen {
+  .smart-inventory {
+    --si-track: #e6f0ec;
+    --si-tile-shadow: 0 1px 2px #1b50451a, 0 3px 7px #1b50450d;
+    --si-round-inner: calc(var(--si-fluent-radius) - 5px);
+  }
+
+  /* The current step sits above the track. Future steps remain quiet, even on hover. */
+  .smart-inventory .si-receive .si-intake-stages,
+  .smart-inventory .si-dispatch > .si-ledger-steps,
+  .smart-inventory .si-stock-viewbar .si-stock-views {
+    background: var(--si-track);
+    border: 0;
+    border-radius: var(--si-fluent-radius);
+    padding: 5px;
+    gap: 4px;
+  }
+  .smart-inventory .si-receive .si-intake-stages button,
+  .smart-inventory .si-dispatch .si-ledger-steps li,
+  .smart-inventory .si-stock-views button {
+    border: 1px solid transparent;
+    border-radius: var(--si-round-inner);
+    justify-content: center;
+    text-align: center;
+    box-shadow: none;
+    color: #445f58;
+    background: transparent;
+  }
+  .smart-inventory .si-dispatch .si-ledger-steps .si-step-number,
+  .smart-inventory .si-receive .si-intake-stages .si-intake-stage-number {
+    background: #f8fcfa;
+    color: var(--si-muted);
+    font-weight: 750;
+  }
+  .smart-inventory .si-dispatch .si-ledger-steps li[aria-current=step],
+  .smart-inventory .si-receive .si-intake-stages button[aria-current=step] {
+    background: white;
+    border-color: #9bcebc;
+    box-shadow: var(--si-tile-shadow);
+    font-weight: 800;
+    color: var(--si-green);
+  }
+  .smart-inventory .si-dispatch .si-ledger-steps [aria-current=step] .si-step-number,
+  .smart-inventory .si-receive .si-intake-stages [aria-current=step] .si-intake-stage-number {
+    background: var(--si-green);
+    color: white;
+  }
+  .smart-inventory .si-receive .si-intake-stages button[aria-disabled=true]:hover {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .smart-inventory .si-receive .si-intake-start .si-upload:not([data-drag-active=true]) {
+    background: linear-gradient(120deg, #e3f8ef, #f1fbf8 60%, #e6f5fe);
+    border-color: #6ebba0;
+  }
+  .smart-inventory .si-receive .si-upload .si-evidence-source-action {
+    border-radius: 999px;
+    box-shadow: var(--si-tile-shadow);
+    font-weight: 750;
+  }
+  .smart-inventory .si-receive .si-gpt-start {
+    background: #f6f5ff;
+    border-color: #e0def7;
+  }
+  .smart-inventory .si-receive .si-gpt-start > strong { color: #504288; }
+  .smart-inventory .si-receive .si-gpt-start > strong,
+  .smart-inventory .si-stock-item-qty.is-low small {
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep plus and minus on one recessed rail for both QR and ledger dispatch. */
+  .smart-inventory .si-dispatch :is(.si-ledger-quantity, .si-quantity-controls) {
+    background: var(--si-track);
+    border-radius: var(--si-round-inner);
+    box-shadow: 0 0 0 4px var(--si-track);
+    margin-block: .4rem;
+  }
+  .smart-inventory .si-dispatch :is(.si-ledger-quantity, .si-quantity-controls) button {
+    border-radius: var(--si-control-radius);
+    border-color: transparent;
+    font-weight: 800;
+    color: var(--si-green);
+    box-shadow: var(--si-tile-shadow);
+  }
+  .smart-inventory .si-dispatch :is(.si-ledger-quantity, .si-quantity-controls) input[type=number]:not([aria-invalid=true]):valid {
+    background: transparent;
+    border: 0;
+    color: var(--si-ink);
+    font-weight: 800;
+    box-shadow: none;
+  }
+  .smart-inventory .si-ledger-dispatch-assignment label {
+    background: var(--si-fluent-surface);
+    border-radius: var(--si-control-radius);
+    border: 1px solid var(--si-line);
+  }
+  .smart-inventory .si-ledger-dispatch-assignment label:has(:checked) {
+    background: var(--si-pale);
+    border-color: var(--si-green);
+  }
+  .smart-inventory .si-dispatch .si-ledger-entry {
+    padding: .875rem;
+    margin-block-end: .75rem;
+    border: 0;
+    border-radius: var(--si-round-inner);
+    background: var(--si-pale);
+  }
+  .smart-inventory :is(.si-ledger-dispatch-common, .si-live-stock, .si-scan-mini, .si-roster-options) {
+    border-radius: var(--si-round-inner);
+  }
+  .smart-inventory .si-ledger-dispatch-lines > li:last-child {
+    border-end-start-radius: var(--si-fluent-radius);
+    border-end-end-radius: var(--si-fluent-radius);
+  }
+
+  /* Short labels and large counts remain in the same positions across both summaries. */
+  .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(.5rem, 1.25vw, .875rem);
+  }
+  .smart-inventory .si-stock-metrics .si-stock-metric,
+  .smart-inventory .si-journal-dashboard button {
+    --tile-bg: #e7f8f0;
+    --tile-fg: #066f57;
+    display: grid;
+    justify-content: start;
+    justify-items: start;
+    align-content: space-between;
+    gap: .4rem;
+    padding: .875rem 1rem;
+    background: linear-gradient(115deg, #fff, var(--tile-bg));
+    border-color: var(--si-line);
+    border-radius: var(--si-fluent-radius);
+    color: var(--tile-fg);
+    box-shadow: var(--si-fluent-shadow);
+    text-align: start;
+    word-break: keep-all;
+  }
+  .smart-inventory :is(.si-stock-metrics .metric-out, .si-journal-dashboard [data-kind=issue]) {
+    --tile-bg: #ffebe4;
+    --tile-fg: #b63a28;
+  }
+  .smart-inventory :is(.si-stock-metrics .metric-low, .si-journal-dashboard [data-kind=missingEvidence]) {
+    --tile-bg: #fff2cf;
+    --tile-fg: #9c5004;
+  }
+  .smart-inventory :is(.si-stock-metrics .metric-unlocated, .si-journal-dashboard [data-kind=corrected]) {
+    --tile-bg: #f0ebff;
+    --tile-fg: #6646af;
+  }
+  .smart-inventory .si-journal-dashboard button[data-kind=purchase] {
+    --tile-bg: #e8f4ff;
+    --tile-fg: #155486;
+  }
+  .smart-inventory .si-stock-metrics [data-attention=false]:not([aria-pressed=true]) {
+    --tile-fg: var(--si-muted);
+  }
+  .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) button > span {
+    color: var(--si-muted);
+    font-size: .875rem;
+    font-weight: 700;
+  }
+  .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) button strong {
+    color: var(--tile-fg);
+    font-size: 1.5rem;
+    line-height: 1.2;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .smart-inventory .si-stock-metrics .si-stock-metric[aria-pressed=true],
+  .smart-inventory .si-journal-dashboard button[aria-pressed=true],
+  .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) button:hover:enabled {
+    color: var(--tile-fg);
+    background: var(--tile-bg);
+    border-color: var(--tile-fg);
+    box-shadow: var(--si-tile-shadow);
+  }
+  .smart-inventory .si-stock-metrics .si-stock-metric[aria-pressed=true],
+  .smart-inventory .si-journal-dashboard button[aria-pressed=true] {
+    box-shadow: inset 0 0 0 1px var(--tile-fg), var(--si-tile-shadow);
+  }
+  .smart-inventory .si-stock-viewbar .si-stock-views button[aria-pressed=true] {
+    background: var(--si-green);
+    color: white;
+    border-color: var(--si-green);
+    box-shadow: var(--si-tile-shadow);
+  }
+  .smart-inventory .si-stock-viewbar .si-stock-views button[aria-pressed=false]:hover {
+    background: white;
+    border-color: var(--si-line);
+  }
+  @container (min-width: 48rem) {
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] thead [data-sheet-column=quantity] {
+      width: min(12rem, 23cqi);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-item:has(+ .si-stock-order-shortcut) {
+      display: inline-block;
+      max-width: 100%;
+      vertical-align: middle;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-item > summary {
+      flex-wrap: nowrap;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-order-shortcut {
+      max-width: calc(100% - .5rem);
+      margin-inline-start: .5rem;
+      vertical-align: middle;
+    }
+  }
+  /* The compact ledger keeps all five fields on small screens. Its expanded, horizontal
+     comparison view and the underlying table headings remain available. */
+  @container (max-width: 32rem) {
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-ledger-sheet {
+      display: grid;
+      gap: .625rem;
+      padding: .5rem;
+      background: var(--si-fluent-surface);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-ledger-sheet > thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row {
+      display: block;
+      min-width: 0;
+      background: white;
+      border: 1px solid var(--si-line);
+      border-radius: var(--si-round-inner);
+      box-shadow: var(--si-tile-shadow);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row:has(.is-low) {
+      border-color: #e6a13a;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row.is-selected {
+      border-color: var(--si-green);
+      background: var(--si-pale);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row > tr {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: .5rem;
+      padding: .625rem;
+      border-radius: inherit;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row > tr > :is(td, th) {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      box-shadow: none;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] [data-sheet-column=name] {
+      grid-area: 1 / 1 / 2 / 3;
+      max-width: none;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] tr:has(.si-stock-pick) [data-sheet-column=name] {
+      grid-column-start: 2;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row [data-sheet-column=quantity] {
+      grid-area: 1 / 3;
+      font-size: 1.125rem;
+      line-height: 1.35;
+      text-align: end;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-item-qty.is-low small {
+      padding: .2rem .45rem;
+      margin-top: .25rem;
+      line-height: 1.45;
+      text-align: center;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row :is([data-sheet-column=serial], [data-sheet-column=spec], [data-sheet-column=location]) {
+      grid-row: 2;
+      align-self: start;
+      text-align: start;
+      font-size: .875rem;
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] [data-sheet-column=serial] { max-width: 4rem; }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] [data-sheet-column=serial]::before { content: "연번"; }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] [data-sheet-column=spec]::before { content: "규격"; }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] [data-sheet-column=location]::before { content: "위치"; }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] td[data-sheet-column]::before {
+      display: block;
+      font-size: .8125rem;
+      font-weight: 600;
+      color: var(--si-muted);
+    }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-row > tr + tr > td { grid-column: 1 / -1; }
+    .smart-inventory .si-ledger-sheet-scroll[data-expanded=false] .si-stock-item > summary {
+      font-size: 1rem;
+    }
+  }
+
+  /* Secondary groups and lists, including the sticky label selection row. */
+  .smart-inventory :is(.si-stock-filter-options, .si-loan-balances, .si-shortage-orders,
+    .si-quarterly-form, .si-quarterly-stale, .si-journal-scope, .si-order-suggestion,
+    .si-order-detail div, .si-order-quantities, .si-order-quantities dl div, .si-placement,
+    .si-place-field, .si-shortage, .si-shortage-editor, .si-ledger-sheet .si-stock-detail) {
+    border-radius: var(--si-round-inner);
+  }
+  .smart-inventory .si-record-editor .si-stock-name {
+    border-radius: var(--si-round-inner) var(--si-round-inner) 0 0;
+  }
+  .smart-inventory :is(.si-stock-applied > span, .si-issue-item span, .si-journal-direction,
+    .si-stock-item > summary .si-stock-quick-badge, .si-label-selection button) {
+    border-radius: 999px;
+  }
+  .smart-inventory .si-stock-applied > span {
+    padding: .4rem .75rem;
+    background: var(--si-pale);
+    color: var(--si-green);
+    overflow-wrap: anywhere;
+  }
+  .smart-inventory .si-label-selection {
+    background: var(--si-track);
+    margin-block: .75rem;
+    padding: .5rem .625rem;
+    border-radius: var(--si-round-inner);
+    box-shadow: var(--si-tile-shadow);
+  }
+  .smart-inventory .si-label-catalog tbody tr[data-selected=true] > * { background: var(--si-pale); }
+  .smart-inventory .si-ledger-filters .si-journal-exclude {
+    flex-flow: row nowrap;
+    padding-inline: .875rem;
+    border: 1px solid var(--si-line);
+    border-radius: 999px;
+    background: white;
+  }
+  .smart-inventory .si-ledger-filters .si-journal-exclude:has(:checked) {
+    background: var(--si-pale);
+    color: var(--si-green);
+    border-color: var(--si-green);
+  }
+  .smart-inventory .si-journal-exclude input[type=checkbox] { min-height: 0; }
+  .smart-inventory :is(.si-issue-card, .si-history-single, .si-shortage-orders, .si-loan-balances,
+    .si-quarterly > .si-table-wrap, .si-purchase-orders > .si-table-wrap) {
+    background: white;
+    border-radius: var(--si-round-inner);
+    box-shadow: var(--si-tile-shadow);
+  }
+  .smart-inventory .si-issue-heading[aria-expanded=true] {
+    background: var(--si-fluent-surface);
+    border-radius: var(--si-round-inner) var(--si-round-inner) 0 0;
+  }
+  .smart-inventory .si-quarterly-progress {
+    padding: .75rem;
+    gap: .75rem;
+    border-radius: var(--si-fluent-radius);
+    background: var(--si-track);
+  }
+  .smart-inventory .si-quarterly-progress .si-audit-metric {
+    border-radius: var(--si-round-inner);
+    padding: .75rem;
+    background: white;
+    box-shadow: var(--si-tile-shadow);
+    overflow-wrap: anywhere;
+  }
+  .smart-inventory .si-audit-metric strong { color: var(--si-green); font-size: 1.125rem; }
+  .smart-inventory .si-audit-metric progress { height: .75rem; margin-top: .25rem; }
+  .smart-inventory .si-audit-periods .si-field:only-child { grid-column: 1 / -1; }
+  .smart-inventory .si-order-flow li + li::before { display: none; }
+  .smart-inventory :is(.si-order-flow, .si-order-tools, .si-audit-followup) button {
+    border-radius: 999px;
+  }
+  .smart-inventory :is(.si-order-flow, .si-order-tools, .si-audit-followup) button[aria-pressed=true] {
+    background: var(--si-pale);
+    border-color: var(--si-green);
+    color: var(--si-green);
+    box-shadow: inset 0 0 0 1px var(--si-green);
+  }
+  .smart-inventory .si-order-flow button b {
+    background: var(--si-track);
+    border-radius: 999px;
+    padding: .125rem .5rem;
+    color: var(--si-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .smart-inventory .si-order-flow button[aria-pressed=true] b { background: var(--si-green); color: white; }
+  @container inventory-desk (max-width: 42rem) {
+    .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .smart-inventory .si-stock-metrics .si-stock-metric,
+    .smart-inventory .si-journal-dashboard button {
+      border-radius: var(--si-round-inner);
+      padding: .625rem .75rem;
+      gap: .25rem;
+    }
+    .smart-inventory :is(.si-stock-metrics, .si-journal-dashboard) button strong { font-size: 1.25rem; }
+    .smart-inventory .si-dispatch .si-ledger-steps li { flex-direction: column; }
+    .smart-inventory .si-dispatch .si-ledger-entry button { flex: 1 1 auto; }
+    .smart-inventory .si-order-flow {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .5rem;
+    }
+    .smart-inventory .si-order-flow li:first-child { grid-column: 1 / -1; }
+    .smart-inventory .si-order-flow button { width: 100%; padding-inline: .4rem; flex-wrap: wrap; }
+    .smart-inventory .si-quarterly-progress { padding: .5rem; gap: .5rem; }
+    .smart-inventory .si-quarterly-progress .si-audit-metric { padding: .625rem; }
+  }
+  @container inventory-print (max-width: 35rem) {
+    .smart-inventory .si-label-selection {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .smart-inventory .si-label-selection-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .smart-inventory .si-label-selection-tools button {
+      height: 100%;
+      padding-inline: .25rem;
+      font-size: .875rem;
+      word-break: keep-all;
+      text-wrap: balance;
+      border-radius: var(--si-control-radius);
+    }
+  }
+}
+@media screen and (forced-colors: active) {
+  .smart-inventory :is(.si-stock-metrics, .si-stock-views, .si-journal-dashboard,
+    .si-order-flow, .si-order-tools, .si-audit-followup) button[aria-pressed=true]:not(:focus-visible),
+  .smart-inventory .si-dispatch .si-ledger-steps li[aria-current=step],
+  .smart-inventory .si-receive .si-intake-stages button[aria-current=step]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -5px;
+  }
+}

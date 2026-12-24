@@ -44,7 +44,7 @@ export class IndividualPageRoles {
     if (!row || !snap) return '<small>페이지 역할 미확인</small>';
     const state = this.port.state(), locked = state.busy || state.mutationOutcome === "uncertain";
     const customize = row.canCustomize && account.status === "active" && row.accountRevision === account.revision
-      ? `<button type="button" data-aa-person-pages="${escape(row.userId)}" aria-label="${escape(account.name)} 개인별 페이지 접근 권한 추가" ${locked ? "disabled" : ""}>개인별 추가 권한${row.extraPages.length ? " · " + row.extraPages.length + "개" : ""}</button>` : "";
+      ? `<button type="button" data-aa-person-pages="${escape(row.userId)}" aria-label="${escape(account.name)} 개인별 페이지 접근 권한 추가" ${locked ? "disabled" : ""}>개인 메뉴 설정${row.extraPages.length ? " · " + row.extraPages.length + "개" : ""}</button>` : "";
     const title = `<strong>${rolePageRoleLabels[row.role]}</strong><small>${row.source === "assigned" ? "직접 배정" : "기본 역할"}</small>`;
     if (!row.canAssign || account.kind !== "staff" || account.status !== "active" || row.accountRevision !== account.revision) return title + customize;
     return title + this.form(row, snap, account.name, false, locked) + customize;
@@ -56,7 +56,8 @@ export class IndividualPageRoles {
     const draft = this.drafts.get(row.userId), value = draft ? draft.role : personal ? row.role : original;
     const stale = !!draft && (draft.revision !== snap.revision || draft.accountRevision !== row.accountRevision);
     const options = staffAssignablePageRoles.map(role => `<option value="${role}" ${role === value ? "selected" : ""}>${rolePageRoleLabels[role]}</option>`).join("");
-    const hint = stale ? "<small>최신 상태가 변경되었습니다. 다시 선택하세요.</small>" : draft ? "<small>저장 전 변경</small>" : "";
+    const hint = stale ? "<small>최신 상태가 변경되었습니다. 다시 선택하세요.</small>" : draft
+      ? '<small role="status">저장 전 변경 · 팀 공유 업무와 담당자 배정 범위가 달라질 수 있습니다. 자료 권한은 따로 설정하세요.</small>' : "";
     return `<form class="aa-role-choice" data-aa-role-form="${id}">
       <label for="${selectId}">${personal ? "기본 역할 선택" : "배정할 페이지 역할"}<select id="${selectId}" data-aa-page-role="${id}" aria-label="${name} ${personal ? "기본 역할" : "페이지 역할"}" ${locked || stale ? "disabled" : ""}>
         <option value="" ${value === null ? "selected" : ""}>${personal && original === null ? "자동 배정 · " + rolePageRoleLabels[row.role] : "기본 역할 사용"}</option>${options}</select></label>

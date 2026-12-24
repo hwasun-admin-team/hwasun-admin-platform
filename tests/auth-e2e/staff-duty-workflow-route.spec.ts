@@ -56,7 +56,7 @@ for (const mobile of [false, true]) {
     await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-document-fixture-password");
     await page.getByRole("button", { name: "로그인", exact: true }).click();
     // The login panel remains while sign-in and membership refresh are pending.
-    await expect(page.locator("#account-connection-number")).toHaveText(actors.a);
+    await expect(page.locator("#project-select")).toBeVisible();
     await expect(page.locator("#logout")).toBeEnabled();
     await chooseProject(page, projects.first);
     await goTo(page, "직원·업무분장");

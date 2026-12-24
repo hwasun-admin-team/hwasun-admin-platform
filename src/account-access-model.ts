@@ -58,8 +58,9 @@ function parseProject(input: unknown): AccessProject {
   }
   return project;
 }
-function parseRequest(input: unknown, admin = false, withSignups = false): AccessRequest | (AccessRequest & { userId: string; email: string; candidateIds: string[] }) {
-  const v = exact(input, ["id", "projectId", "name", "phone", "status", "revision", "createdAt", ...(admin ? ["userId", "email", "candidateIds"] : []), ...(withSignups ? ["signupKind", "source"] : [])]);
+function parseRequest(input: unknown, admin = false, withSignups = false): AccessRequest | AccessAdmin["requests"][number] {
+  const withAlert = admin && object(input) && Object.hasOwn(input, "alertStatus");
+  const v = exact(input, ["id", "projectId", "name", "phone", "status", "revision", "createdAt", ...(withAlert ? ["alertStatus"] : []), ...(admin ? ["userId", "email", "candidateIds"] : []), ...(withSignups ? ["signupKind", "source"] : [])]);
   if (!text(v.name, 120, true) || !phone(v.phone) || !["pending", "approved", "rejected", "cancelled"].includes(String(v.status)) || !stamp(v.createdAt)) fail();
   const result: AccessRequest = { id: uuid(v.id), projectId: uuid(v.projectId), name: v.name, phone: v.phone, status: v.status as AccessRequest["status"], revision: revision(v.revision), createdAt: v.createdAt };
   if (withSignups) {
@@ -71,7 +72,12 @@ function parseRequest(input: unknown, admin = false, withSignups = false): Acces
   if (!text(v.email, 254)) fail();
   const candidateIds = list(v.candidateIds, 10000).map(uuid); unique(candidateIds);
   if (withSignups && result.signupKind !== "instructor" && candidateIds.length) fail("외부강사 신청의 명부 후보를 확인해 주세요.");
-  return { ...result, userId: uuid(v.userId), email: v.email, candidateIds };
+  const row = { ...result, userId: uuid(v.userId), email: v.email, candidateIds };
+  if (!withAlert) return row;
+  const status = v.alertStatus;
+  if (result.status !== "pending" || status !== "unrequested" && status !== "pending" && status !== "sent" &&
+      status !== "failed" && status !== "unconfirmed") fail("권한 요청 알림 상태를 확인해 주세요.");
+  return { ...row, alertStatus: status };
 }
 export function parseAccessEntry(input: unknown, expectedActor: string, withSignups = false): AccessEntry {
   const v = exact(input, ["contractVersion", "actorId", "institutions", "projects", "requests"]);

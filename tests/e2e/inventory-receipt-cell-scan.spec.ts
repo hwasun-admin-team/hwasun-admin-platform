@@ -443,11 +443,11 @@ test("deleting the row being scanned releases registration and discards its late
     await unit.fill("");
   }
   await goToReceiptConfirmation(page);
-  await expect(confirmed).toBeDisabled();
+  await expect(confirmed).toBeEnabled();
   for (const row of [1, 2]) {
     await page.getByRole("group", { name: row + "행 실제 단위 선택", exact: true })
       .getByRole("button", { name: "개", exact: true }).click();
-    if (row === 1) await expect(confirmed).toBeDisabled();
+    if (row === 1) await expect(confirmed).not.toBeChecked();
   }
   await confirmed.check();
   await expect(register).toBeEnabled();

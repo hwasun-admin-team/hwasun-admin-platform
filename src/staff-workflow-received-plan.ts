@@ -1,6 +1,6 @@
 import { SharedDutyError } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
-import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
+import { staffWorkflowFileMaxBytes, workflowFileContentType, type createStaffWorkflowFilesApi, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowStart } from "./staff-workflow-model";
 import type { ReceivedCandidate } from "./staff-workflow-received";
 
@@ -20,11 +20,29 @@ type Choice = {
 export type StageAction = Choice &
   (
     | { kind: "link" }
-    | { kind: "revision"; revision: File }
+    | { kind: "revision"; revision: File; dotKey?: string | null }
     | { kind: "ask"; providerId: string; note: string; material: string }
   );
 export type WorkflowDesign = WorkflowStart & { stageActions?: StageAction[] };
-export const actionName = { link: "참고 연결", revision: "수정본", ask: "최신본 요청" };
+// New local files have no source receipt, provider or request recipient.
+export type FavoriteUpload = { stepKey: string; dotKey: string; file: File };
+export type QueuedStageAction = StageAction | (FavoriteUpload & { kind: "upload"; requestId: string });
+export const actionName = { link: "참고 연결", revision: "수정본", ask: "최신본 요청", upload: "점 업무 자료" };
+
+export async function verifyFavoriteFile(file: File) {
+  if (file.size < 1 || file.size > staffWorkflowFileMaxBytes)
+    throw new SharedDutyError("invalid", "1바이트 이상, 20 MB 이하의 파일을 선택해 주세요.");
+  workflowFileContentType(file.name, new Uint8Array(await file.arrayBuffer()));
+}
+
+export function favoriteDotTarget(plan: WorkflowStart | null | undefined, upload: FavoriteUpload) {
+  if (plan?.mode !== "new" || plan.sourceCaseId) return;
+  return plan.steps.find(step => step.key === upload.stepKey)?.subtasks?.find(dot => dot.key === upload.dotKey);
+}
+
+export function queueFavoriteUploads(uploads: FavoriteUpload[]): QueuedStageAction[] {
+  return uploads.map(({stepKey, dotKey, file}) => ({ kind: "upload", stepKey, dotKey, file, requestId: crypto.randomUUID() }));
+}
 
 export function stageChoice(item: ReceivedCandidate, stepKey: string): Choice {
   return {
@@ -66,10 +84,14 @@ export async function loadReceivedOriginal(services: ReceivedServices, item: Rec
 
 // Validate before creating a task and again for follow-up writes. The server is
 // authoritative for both the original's visibility and the destination stage.
-export async function verifyStageActions(services: ReceivedServices, actions: StageAction[]) {
+export async function verifyStageActions(services: ReceivedServices, actions: QueuedStageAction[]) {
   const checked = new Map<string, Promise<StaffWorkflowFile[]>>();
   const replies = new Set<string>();
   for (const action of actions) {
+    if (action.kind === "upload") {
+      await verifyFavoriteFile(action.file);
+      continue;
+    }
     if (action.kind === "ask" && (await services.files.stageProvider(action.file))?.id !== action.providerId)
       throw revoked();
     if (action.helpId) {
@@ -84,9 +106,12 @@ export async function verifyStageActions(services: ReceivedServices, actions: St
     }
   }
 }
-export async function runStageAction(services: ReceivedServices, caseId: string, action: StageAction) {
+export async function runStageAction(services: ReceivedServices, caseId: string, action: QueuedStageAction) {
   const { files, workflow } = services;
-  const { requestId, stepKey, file } = action;
+  const { requestId, stepKey } = action;
+  if (action.kind === "upload")
+    return files.upload(caseId, "material", action.file, requestId, stepKey, action.dotKey);
+  const { file } = action;
   if (action.kind === "link") {
     return files.stageReferences(
       caseId,
@@ -96,6 +121,7 @@ export async function runStageAction(services: ReceivedServices, caseId: string,
   }
   await verifyStageActions(services, [action]);
   if (action.kind === "revision") {
+    if (action.dotKey) return files.upload(caseId, "material", action.revision, requestId, stepKey, action.dotKey);
     return files.upload(caseId, "material", action.revision, requestId, stepKey);
   }
   if (!action.note.trim() || !action.material.trim() || action.providerId === services.actorId) throw revoked();

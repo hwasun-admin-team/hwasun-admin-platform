@@ -42,7 +42,12 @@ test("completed rows open in place, keep partial child records separate, and rea
   expect(reads).toEqual([closed.id,closed.id]);
   await expect(page).not.toHaveURL(/dutyPanel=archive/);
   await parent.getByRole("button",{name:"업무 보관함 · "+closed.title,exact:true}).click();
-  await expect(page).toHaveURL(new RegExp(closed.id));
+  await expect(page.getByRole("region", {name:"이번 회차 적용 절차"})).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("dutyCase") === closed.id);
+  await page.reload();
+  await expect(page.getByRole("region", {name:"이번 회차 적용 절차"})).toBeVisible();
+  await expect(page.getByText(closed.outcome, {exact:true})).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("dutyCase") === closed.id);
 });
 
 test("institution scope shows a staff completion and keeps a recurring DOT plan distinct from a dated completion", async ({page}) => {

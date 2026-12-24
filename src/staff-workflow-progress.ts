@@ -22,7 +22,8 @@ export function workflowUnitProgress(steps: readonly ProgressStep[], isDone: Dot
   return { done, total };
 }
 
-export function workflowOccurrenceDotCompletion(caseId: string, date: string, plans: readonly OccurrenceDot[]): DotCompletion {
+export function workflowOccurrenceDotCompletion(caseId: string, date: string, plans: readonly OccurrenceDot[]):
+  (step: Pick<ProgressStep, "key">, dot: Pick<WorkflowStageSubtask, "key">) => boolean {
   const complete = new Set(plans.filter(plan => plan.caseId === caseId && plan.occurrenceOn === date && plan.done)
     .map(plan => JSON.stringify([plan.stepKey, plan.dotKey])));
   return (step, dot) => complete.has(JSON.stringify([step.key, dot.key]));

@@ -71,37 +71,37 @@
 .oe-timetable-print-controls { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
 @page weekly-timetable-b4 { size: 364mm 257mm !important; margin: 7mm !important; }
 @media print {
-  body:has(.oe-weekly-table) { page: weekly-timetable-b4; margin: 0; background: white; }
-  body:has(.oe-weekly-table) #app > :not(.workspace-shell),
-  body:has(.oe-weekly-table) .workspace-shell > :not(.workspace-surface),
-  body:has(.oe-weekly-table) .workspace-surface > :not(#main),
-  body:has(.oe-weekly-table) #main > :not(#operations-education),
-  body:has(.oe-weekly-table) #operations-education > :not(.oe-card),
-  body:has(.oe-weekly-table) #operations-education > .oe-card > :not(.oe-weekly-scroll) { display: none !important; }
-  body:has(.oe-weekly-table) #app,
-  body:has(.oe-weekly-table) .workspace-shell,
-  body:has(.oe-weekly-table) .workspace-surface,
-  body:has(.oe-weekly-table) #main,
-  body:has(.oe-weekly-table) #operations-education,
-  body:has(.oe-weekly-table) .oe-card { display: block; width: auto; max-width: none; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0; border: 0; box-shadow: none; }
-  body:has(.oe-weekly-table) .oe-weekly-scroll { page: weekly-timetable-b4; width: 350mm; height: auto; overflow: visible; border: 0; border-radius: 0; break-inside: avoid; }
-  .operations-education .oe-weekly-table { width: 350mm; height: 216mm; color: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) { page: weekly-timetable-b4; margin: 0; background: white; }
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #app > :not(.workspace-shell),
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .workspace-shell > :not(.workspace-surface),
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .workspace-surface > :not(#main),
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #main > :not(#operations-education),
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #operations-education > :not(.oe-card),
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #operations-education > .oe-card > :not(.oe-weekly-scroll) { display: none !important; }
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #app,
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .workspace-shell,
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .workspace-surface,
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #main,
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) #operations-education,
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .oe-card { display: block; width: auto; max-width: none; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0; border: 0; box-shadow: none; }
+  body:has(.oe-weekly-table):not(:has(.preliminary-sheet)) .oe-weekly-scroll { page: weekly-timetable-b4; width: 350mm; height: auto; overflow: visible; border: 0; border-radius: 0; break-inside: avoid; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table { width: 350mm; height: 216mm; color: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   /* Chromium 141 paginates table captions separately; keep the semantic screen caption and print a sibling title. */
-  .operations-education .oe-weekly-table caption { display:none; }
-  .operations-education .oe-weekly-print-title { display:block; height:18mm; padding:2mm 0 3mm; text-align:center; font-size:25pt; font-weight:800; line-height:1.3; color:#000; }
-  .operations-education .oe-weekly-table thead tr { height: 11mm; }
-  .operations-education .oe-weekly-table tbody tr:not(.oe-weekly-lunch) { height: 36mm; }
-  .operations-education .oe-weekly-table th,
-  .operations-education .oe-weekly-table td { padding: .7mm .3mm; border-color: #333; border-width: .25mm; }
-  .operations-education .oe-weekly-table thead th { font-size: 13pt; }
-  .operations-education .oe-weekly-table thead tr:first-child > th:not(.oe-weekly-period) { font-size: 16pt; }
-  .operations-education .oe-weekly-table .oe-weekly-period { width: 20mm; font-size: 13pt; }
-  .oe-weekly-period span { font-size: 12pt; }
-  .operations-education .oe-weekly-program { min-height: 0; padding: 1mm 0; color: #000; font-size: 16pt; line-height: 1.2; }
-  .operations-education .oe-weekly-program button { display: block !important; min-height: 0; padding: 0; border: 0; color: #000; background: transparent; }
-  .operations-education .oe-weekly-lunch { height: 8mm; }
-  .operations-education .oe-weekly-lunch th,
-  .operations-education .oe-weekly-lunch td { font-size: 11pt; padding: 1mm 0; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table caption { display:none; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-print-title { display:block; height:18mm; padding:2mm 0 3mm; text-align:center; font-size:25pt; font-weight:800; line-height:1.3; color:#000; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table thead tr { height: 11mm; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table tbody tr:not(.oe-weekly-lunch) { height: 36mm; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table th,
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table td { padding: .7mm .3mm; border-color: #333; border-width: .25mm; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table thead th { font-size: 13pt; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table thead tr:first-child > th:not(.oe-weekly-period) { font-size: 16pt; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-table .oe-weekly-period { width: 20mm; font-size: 13pt; }
+  body:not(:has(.preliminary-sheet)) .oe-weekly-period span { font-size: 12pt; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-program { min-height: 0; padding: 1mm 0; color: #000; font-size: 16pt; line-height: 1.2; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-program button { display: block !important; min-height: 0; padding: 0; border: 0; color: #000; background: transparent; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-lunch { height: 8mm; }
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-lunch th,
+  body:not(:has(.preliminary-sheet)) .operations-education .oe-weekly-lunch td { font-size: 11pt; padding: 1mm 0; }
 }
 .oe-curriculum-dashboard { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; margin:1.1rem 0 1.5rem; padding:1rem 0; border-top:1px solid #d5e3dc; border-bottom:1px solid #d5e3dc; }
 .oe-area-layout { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }

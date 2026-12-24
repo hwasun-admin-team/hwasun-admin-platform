@@ -4,6 +4,16 @@ import { administrationMobileNavigation, administrationNavigation, administratio
 import { pageAccessException, personallyGrantedPage, policyShowsPage, rolePageView, sharedTablesForPage } from "../src/role-page-navigation";
 import type { RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { pageFromUrl, pageUrl } from "../src/workspace-route";
+import { emptyAccessPermissions } from "../src/account-access-model";
+import { administrationScreen } from "../src/administration-screen";
+import { pageDataRequirement } from "../src/personal-page-scope";
+
+it("예비수강신청은 한 화면의 개인 예외 권한만으로 열 수 없다", () => {
+  const onlyEnrollment={...scope,personalPages:["education-enrollments"],roleExceptionPages:["education-enrollments"]};
+  expect(rolePageView("예비수강신청")).toBeNull();
+  expect(personallyGrantedPage(onlyEnrollment,"예비수강신청")).toBe(false);
+  expect(pageAccessException(onlyEnrollment,"예비수강신청")).toBe(false);
+});
 
 const scope: RolePageAccessSnapshot = {
   contractVersion: "role-page-5", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
@@ -11,13 +21,54 @@ const scope: RolePageAccessSnapshot = {
 };
 const context: AdministrationContext = { role: "staff", staffFocus: "education", verified: true, developmentAccess: true, pagePolicy: scope };
 
+it("keeps mobile shortcuts in the same scope as the sidebar, including a safe overview after an explicit grant", () => {
+  const page = findScreen("시간표")!;
+  const staff: AdministrationContext = { ...context, developmentAccess: false, accountMode: "staff", accountPermissions: emptyAccessPermissions(),
+    pagePolicy: { ...scope, allowedPages: [page.view] } };
+  expect(administrationMobileNavigation("안내", staff, [])).not.toContain('data-go="시간표"');
+  expect(administrationNavigation("안내", staff)).not.toContain('data-go="시간표"');
+  staff.pagePolicy = { ...staff.pagePolicy!, personalPages: [page.view] };
+  expect(administrationMobileNavigation("안내", staff, [])).toContain('data-go="시간표"');
+  expect(administrationNavigation("안내", staff)).toContain('data-go="시간표"');
+  const html = administrationScreen(page.page, pageDataRequirement(page))!;
+  expect(html).toContain("<h1>시간표</h1>");
+  expect(html).toContain("자료 열람 범위");
+  expect(html).not.toMatch(/<table|<input|data-admin-search|disabled/);
+});
+
 it("resolves existing journal, course, calendar and permission URLs to their shared editable page", () => {
   for (const [alias, view] of [
     ["education-shared", "education-journal"], ["curriculum", "education-programs"], ["timetable", "education-calendar"],
-    ["monthly-plan", "monthly-planner"], ["permissions", "settings-access"], ["signup", "account"],
+    ["monthly-plan", "academic-schedule"], ["monthly-planner", "academic-schedule"], ["permissions", "settings-access"], ["signup", "account"],
   ]) expect(rolePageView(pageFromUrl("https://example.invalid/?view=" + alias))).toBe(view);
   expect(policyShowsPage(scope, "공동 교육일지 DEV")).toBe(false);
   expect(policyShowsPage(scope, "교육과정")).toBe(true);
+});
+
+it("keeps the instructor journal visible across navigation surfaces without exposing the legacy editor", () => {
+  const permissions = emptyAccessPermissions();
+  permissions.programs.read = permissions.documents.read = true;
+  const policy: RolePageAccessSnapshot = { ...scope, role: "instructor", allowedPages: ["education-calendar", "education-journal"] };
+  const teacher: AdministrationContext = {
+    ...context, accountMode: "instructor", role: "instructor", pagePolicy: policy, developmentAccess: false,
+    instructorId: "30000000-0000-4000-8000-000000000001", accountPermissions: permissions,
+  };
+  const journal = pageFromUrl("https://example.invalid/?view=education-journal");
+  const legacy = pageFromUrl("https://example.invalid/?view=education-shared");
+  expect(policyShowsPage(policy, journal)).toBe(true);
+  expect(policyShowsPage(policy, legacy)).toBe(false);
+  expect(sharedTablesForPage(policy, journal)).toEqual([]);
+  expect(administrationTabs("시간표", teacher)).toMatch(/data-go="교육일지 작업실"[^>]*>교육일지<\/button>/);
+  expect(administrationNavigation("안내", teacher)).toContain('<option value="교육일지 작업실">교육일지</option>');
+  expect(administrationMobileNavigation("안내", teacher, [])).toContain('data-go="교육일지 작업실"');
+  for (const denied of [
+    { ...teacher, instructorId: null },
+    { ...teacher, pagePolicy: { ...policy, blockedPages: ["education-journal"] } },
+  ]) {
+    expect(administrationTabs("시간표", denied)).not.toContain('data-go="교육일지 작업실"');
+    expect(administrationNavigation("안내", denied)).not.toContain('value="교육일지 작업실"');
+    expect(administrationMobileNavigation("안내", denied, [])).not.toContain('data-go="교육일지 작업실"');
+  }
 });
 
 it("keeps only recovery routes before a new policy has been verified", () => {
@@ -95,7 +146,7 @@ it("applies a role block to sidebar, mobile, direct aliases and data reads even 
   expect(sharedTablesForPage(blocked,"작업 보드")).toEqual([]);
   const testContext = {...context, pagePolicy:blocked};
   expect(administrationVisible(findScreen("education-journal")!,testContext)).toBe(false);
-  expect(administrationMobileNavigation("안내",testContext,[page])).not.toContain('value="공동 교육일지 DEV"');
+  expect(administrationNavigation("안내",testContext,[page])).not.toContain('value="공동 교육일지 DEV"');
   expect(administrationNavigation("안내",testContext)).not.toContain('data-go="교육일지 작업실"');
   expect(policyShowsPage({...blocked,role:"operator",canManage:false,blockedPages:["settings-access"]},"사용자·권한")).toBe(false);
 });
@@ -111,7 +162,16 @@ it("gives library staff their own address and inherits inventory visibility, blo
   const staff = { ...context, pagePolicy: granted };
   expect(administrationNavigation(library, staff)).toContain('data-go="도서관리"');
   expect(administrationTabs("구매·물품", staff)).toContain('data-go="도서관리"');
-  expect(administrationMobileNavigation(library, staff, [library])).toContain('value="도서관리"');
+  expect(administrationNavigation(library, staff, [library])).toContain('value="도서관리"');
   expect(policyShowsPage({ ...granted, blockedPages: ["operations-inventory"] }, library)).toBe(false);
   expect(new URL(pageUrl("https://example.invalid/?view=account&returnPage=operations-library", library)).search).toBe("?view=operations-library");
+});
+
+it("supports a legacy monthly-only grant without bypassing blocks on the academic calendar", () => {
+  const former = {...scope, allowedPages:["monthly-planner"]};
+  expect(policyShowsPage(former, "학사일정")).toBe(true);
+  for (const view of ["academic-schedule","monthly-planner"]) {
+    const blocked = {...former, blockedPages:[view]};
+    expect(policyShowsPage(blocked, pageFromUrl("https://example.invalid/?view=monthly-plan"))).toBe(false);
+  }
 });

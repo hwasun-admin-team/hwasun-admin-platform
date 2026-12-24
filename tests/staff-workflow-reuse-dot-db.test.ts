@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { seriesDotKey } from "../src/workflow-dot-series";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { asActor, colleague, db, owner, project } from "./staff-workflow-db-fixture";
@@ -41,6 +42,15 @@ beforeAll(async () => {
   }
 }, 90000);
 afterAll(() => db.close());
+
+it("accepts the series occurrence key with an independent new DOT and one selected original", async () => {
+  const source = await createDotCase(), target = await createDotCase(), file = await deposit(source);
+  const key = await seriesDotKey(source, sourceStep, oldDot.key);
+  const command = edit(target, [file]);
+  const copy = { ...newDot, key, title: "다음 달 " + newDot.title };
+  await reuse({...command, subtasks:[oldDot, copy], reuseMaterials:{dotKey:key, files:[file]}});
+  expect(await attachments(owner, target)).toMatchObject([{dotKey:key, originalCaseId:source, originalFileId:file.fileId}]);
+});
 
 it("links only the selected original, preserves file visibility and honors the original receipt after unlink", async () => {
   const source = await createDotCase(), target = await createDotCase(), selected = await deposit(source);

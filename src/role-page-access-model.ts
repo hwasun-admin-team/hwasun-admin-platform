@@ -18,7 +18,11 @@ export function inheritedRolePages(person: RolePageAssignment, policy: RolePageP
   return new Set([...mandatory, ...inherited.filter(view => !blocked.has(view))]);
 }
 export function rolePageAllowed(snapshot: RolePageAccessSnapshot, view: string): boolean {
-  return snapshot.mandatoryPages.includes(view) || (!snapshot.blockedPages.includes(view) && snapshot.allowedPages.includes(view));
+  if (snapshot.mandatoryPages.includes(view)) return true;
+  if (snapshot.blockedPages.includes(view)) return false;
+  if (snapshot.allowedPages.includes(view)) return true;
+  // Old monthly-only roles can use their existing calendar. A block on the canonical page always wins.
+  return view === "academic-schedule" && !snapshot.blockedPages.includes("monthly-planner") && snapshot.allowedPages.includes("monthly-planner");
 }
 
 function invalid(): never { throw new AccessValidationError("기관·계정과 역할별 페이지 설정의 형식을 확인해 주세요."); }

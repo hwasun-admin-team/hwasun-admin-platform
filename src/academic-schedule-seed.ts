@@ -1,9 +1,10 @@
-import type { ScheduleData } from "./academic-schedule";
-// PR #32에서 2026 학사일정(자료 표기 수정07.29.) 첫 연간표를 전사한 초기 기록.
-// 이번 통합에서 원본이나 사용자가 지정한 수정10.16. 자료와 재대조하지 않았습니다.
+import type { ScheduleData, ScheduleEvent } from "./academic-schedule";
+// 2026년 화순장평 학사일정(수정10.16.).hwp 연간표와 대조함.
+// 종강식은 원문의 날짜 12.18.을 사용하며 요일은 달력에서 계산합니다.
 // 휴일·수업일수는 원문 값이며 법정휴일 조회나 자동 산정 결과가 아닙니다.
 export const academicScheduleSeed: ScheduleData = {
   "schema": 1,
+  "seedVersion": "2026-10-16",
   "revision": 0,
   "events": [
     {
@@ -457,10 +458,46 @@ export const academicScheduleSeed: ScheduleData = {
       "academic": true
     },
     {
+      "id": "source-2026-56",
+      "start": "2026-10-30",
+      "end": "2026-10-30",
+      "text": "교육원어플평가회",
+      "color": "#213b36",
+      "category": "event",
+      "academic": true
+    },
+    {
+      "id": "source-2026-57",
+      "start": "2026-11-02",
+      "end": "2026-11-05",
+      "text": "2학기 모니터링",
+      "color": "#213b36",
+      "category": "plan",
+      "academic": true
+    },
+    {
       "id": "source-2026-51",
-      "start": "2026-10-16",
-      "end": "2026-10-16",
+      "start": "2026-11-06",
+      "end": "2026-11-06",
       "text": "현장체험학습",
+      "color": "#213b36",
+      "category": "event",
+      "academic": true
+    },
+    {
+      "id": "source-2026-58",
+      "start": "2026-11-09",
+      "end": "2026-11-12",
+      "text": "2학기 만족도 조사",
+      "color": "#213b36",
+      "category": "plan",
+      "academic": true
+    },
+    {
+      "id": "source-2026-59",
+      "start": "2026-11-20",
+      "end": "2026-11-20",
+      "text": "학습경험나눔(필락동행전)",
       "color": "#213b36",
       "category": "event",
       "academic": true
@@ -479,6 +516,24 @@ export const academicScheduleSeed: ScheduleData = {
       "start": "2026-12-14",
       "end": "2026-12-14",
       "text": "외부 수업 종료 예정일",
+      "color": "#213b36",
+      "category": "plan",
+      "academic": true
+    },
+    {
+      "id": "source-2026-60",
+      "start": "2026-12-18",
+      "end": "2026-12-18",
+      "text": "종강식(급간식 종료)",
+      "color": "#213b36",
+      "category": "event",
+      "academic": true
+    },
+    {
+      "id": "source-2026-61",
+      "start": "2026-12-21",
+      "end": "2026-12-24",
+      "text": "보강 기간",
       "color": "#213b36",
       "category": "plan",
       "academic": true
@@ -521,3 +576,25 @@ export const academicScheduleSeed: ScheduleData = {
     "2026-12": "18일(190일)"
   }
 };
+
+// Upgrade only saved copies of the July table. Never re-seed deleted entries or
+// overwrite edits. The next explicit save records the version, even after a deletion.
+export function updateAcademicSeed(data: ScheduleData): ScheduleData {
+  if (data.seedVersion || !data.events.some(e => /^source-2026-([1-9]|[1-4]\d|5[0-5])$/.test(e.id))) return data;
+  const events = data.events.slice();
+  const exists = (entry: ScheduleEvent) => events.some(e =>
+    e.start === entry.start && e.end === entry.end && e.text.trim() === entry.text);
+  const trip = academicScheduleSeed.events.find(e => e.id === 'source-2026-51')!;
+  const index = events.findIndex(e => e.id === trip.id && e.start === '2026-10-16' && e.end === e.start &&
+    e.text === trip.text && e.category === trip.category && e.color === trip.color && e.academic === trip.academic);
+  if (index >= 0) {
+    if (exists(trip)) events.splice(index, 1);
+    else events[index] = { ...trip };
+  }
+  for (const entry of academicScheduleSeed.events) {
+    if (!/^source-2026-(5[6-9]|6[01])$/.test(entry.id)) continue;
+    if (!events.some(e => e.id === entry.id) && !exists(entry)) events.push({ ...entry });
+  }
+  if (events.length > 10000) return data;
+  return { ...data, events, seedVersion: academicScheduleSeed.seedVersion };
+}

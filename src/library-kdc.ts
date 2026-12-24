@@ -1,4 +1,7 @@
 export const libraryKdcGroups = ["총류", "철학", "종교", "사회과학", "자연과학", "기술과학", "예술", "언어", "문학", "역사"] as const;
+export const libraryKdcOtherPrefix = "other:";
+export const libraryKdcOtherLimit = 40;
+const invalidOtherCharacters = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
 
 // ISBN 내용분류와 KDC 강목의 공통 주제를 짧게 표시합니다.
 // https://www.nl.go.kr/seoji/contents/S20101050000.do
@@ -22,15 +25,28 @@ export function isLibraryKdcGroup(value: string): boolean {
   return value.length === 7 && /^group:[0-9]$/u.test(value);
 }
 
+export function normalizeLibraryKdc(value: string): string {
+  // Keep controls invalid, even when trim() would remove them at the edges.
+  if (!value.startsWith(libraryKdcOtherPrefix) || invalidOtherCharacters.test(value)) return value;
+  return libraryKdcOtherPrefix + value.slice(libraryKdcOtherPrefix.length).trim();
+}
+
 export function isLibraryKdcClassification(value: unknown): value is string {
-  return typeof value === "string" && ((value.length === 3 && /^[0-9]{3}$/u.test(value)) || isLibraryKdcGroup(value));
+  if (typeof value !== "string") return false;
+  if (!value.startsWith(libraryKdcOtherPrefix)) return /^[0-9]{3}$/u.test(value) || isLibraryKdcGroup(value);
+  const name = value.slice(libraryKdcOtherPrefix.length);
+  return !!name && name === name.trim() && !invalidOtherCharacters.test(name) && [...name].length <= libraryKdcOtherLimit;
 }
 
 export function libraryKdcLabel(value: string | null | undefined): string | null {
   if (!isLibraryKdcClassification(value)) return null;
   if (isLibraryKdcGroup(value)) return `임시 · ${libraryKdcGroups[Number(value.at(-1))]}`;
+  if (value.startsWith(libraryKdcOtherPrefix)) return `임시 · 기타 · ${value.slice(libraryKdcOtherPrefix.length)}`;
+  return `${value} · ${libraryKdcTopic(value)}`;
+}
+
+export function libraryKdcTopic(value: string) {
   const major = Number(value[0]);
   const division = divisions[major][Number(value[1])];
-  const topic = exactTopics.get(value) ?? (division && value.endsWith("0") ? division : `${division ?? libraryKdcGroups[major]} 계열`);
-  return `${value} · ${topic}`;
+  return exactTopics.get(value) ?? (division && value.endsWith("0") ? division : `${division ?? libraryKdcGroups[major]} 계열`);
 }

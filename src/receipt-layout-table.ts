@@ -228,10 +228,13 @@ export function numberedReceiptTitleRegions(page: ReceiptLayoutPage) {
       words.some((word, i) => i > 0 && word.x - end(words[i - 1]) > height(word) * 1.8 && numberCell.test(word.text))) return [];
     const low = words.some(w => w.confidence !== undefined && (w.confidence <= 80 ||
       w.confidence < 85 && (/^[A-Z]{1,2}$/u.test(w.text) || /[=％%\uFFFDㄱ-ㅎㅏ-ㅣ]/u.test(w.text))));
-    if (!low && !row.unreadableName) return [];
+    // A digit in parentheses immediately following a pack size may have lost
+    // its multiplication sign. Re-read the crop, never infer an extra pack.
+    const checkMultiplier = !low && !row.unreadableName;
+    if (checkMultiplier && !/\d+\s*(?:장|매|개|팩|봉)\s*\(\s*\d+\s*\)$/u.test(title)) return [];
     const left = words[0].x, top = Math.min(...words.map(w => w.y - height(w) / 2));
     const right = Math.max(...words.map(end)), bottom = Math.max(...words.map(w => w.y + height(w) / 2));
-    return [{ row: row.row, words, unreadable: !!row.unreadableName, original: title.replace(ordinal?.[0] ?? "", ""),
+    return [{ row: row.row, words, checkMultiplier, unreadable: !!row.unreadableName, original: title.replace(ordinal?.[0] ?? "", ""),
       left, top, width: right - left, height: bottom - top }];
   });
 }

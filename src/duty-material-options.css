@@ -1,0 +1,43 @@
+.duty-material-options {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,175px),1fr));
+  gap: 10px 12px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid #cee4db;
+  background: #f1f8f5;
+  border-radius: 10px;
+  color: #163d36;
+}
+:is(.favorite-review .fr-materials,.workflow-timeline-editor,.sw-stage-plan .sw-stage-plan-child) .duty-material-options label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+  font-size: .87rem;
+  font-weight: 700;
+}
+:is(.favorite-review .fr-materials,.workflow-timeline-editor,.sw-stage-plan .sw-stage-plan-child) .duty-material-options select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  color: #075745;
+  background-color: white;
+  border: 1px solid #98bdaf;
+  border-radius: 8px;
+  font: inherit;
+}
+:is(.favorite-review .fr-materials,.workflow-timeline-editor,.sw-stage-plan .sw-stage-plan-child) .duty-material-options small {
+  margin: 0;
+  line-height: 1.45;
+  color: #425f57;
+  font-size: .82rem;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.duty-material-options select:focus-visible {outline: 3px solid #1571bd;outline-offset: 2px;}

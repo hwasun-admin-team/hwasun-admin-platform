@@ -6,7 +6,7 @@ import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workfl
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { db } from "../staff-workflow-db-fixture";
 import { applySetting } from "./staff-duty-editor-helper";
-import { scenario } from "./staff-workflow-fixture";
+import { openAdditionalTools, openCalendarTools, scenario } from "./staff-workflow-fixture";
 import { seedMap } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
@@ -58,6 +58,8 @@ test("a legacy calendar band edits its original color and expense without losing
     const editor = page.getByRole("dialog", { name: "업무 수정", exact: true });
     const color = detail.getByRole("button", { name: "색상 변경", exact: true });
     const budget = detail.getByRole("button", { name: "지출·예산 변경", exact: true });
+    await openCalendarTools(detail);
+    await openAdditionalTools(detail);
     await color.click();
     await editor.getByLabel("색상 코드").fill("#526f86");
     await applySetting(editor);
@@ -78,6 +80,8 @@ test("a legacy calendar band edits its original color and expense without losing
     await page.reload();
     await expect(band.locator("..")).toHaveAttribute("data-color", /^#526f86$/i);
     await band.click();
+    await openCalendarTools(detail);
+    await openAdditionalTools(detail);
     await color.click();
     await expect(editor.getByLabel("색상 코드")).toHaveValue("#526f86");
     await editor.getByRole("button", { name: "닫기", exact: true }).click();
@@ -87,11 +91,29 @@ test("a legacy calendar band edits its original color and expense without losing
     await expect(editor.getByLabel("결제 방식")).toHaveValue("계좌이체");
     await expect(editor.getByLabel("금액(원, 선택)", { exact: true })).toHaveValue("120,400");
     await expect(editor.getByText("금십이만사백원", { exact: true })).toBeVisible();
+    const amount = editor.getByLabel("금액(원, 선택)", { exact: true });
+    await amount.fill("금액 오류");
+    await applySetting(editor);
+    await expect(amount).toBeVisible();
+    await editor.getByRole("button", {name: "닫기", exact: true}).click();
+    const prompt = editor.getByRole("alertdialog", { name:"작성 중인 변경" });
+    await expect(prompt.getByRole("button", {name:"저장하고 닫기"})).toBeDisabled();
+    await expect(prompt.getByRole("button", {name:"저장 없이 닫기"})).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(amount).toHaveValue("금액 오류");
+    await editor.getByLabel("결제 방식").selectOption("카드");
+    await editor.getByRole("button", {name: "뒤로가기"}).click();
+    const budgetRow = editor.getByRole("button", {name: "지출·예산", exact: true});
+    await expect(budgetRow).toBeFocused();
+    await budgetRow.click();
+    await expect(editor.getByLabel("결제 방식")).toHaveValue("계좌이체");
+    await expect(amount).toHaveValue("120,400");
 
     await editor.getByRole("button", { name: "닫기", exact: true }).click();
     await db.query("insert into portal_private.staff_purchase_executions(project_id,case_id,state) values($1,$2,'requested')", [ids.project, id]);
     await page.reload();
     await band.click();
+    await openCalendarTools(detail);
     await budget.click();
     await expect(editor.getByLabel("지출 여부")).toBeDisabled();
     await expect(editor.getByLabel("지출 여부")).toHaveValue("true");

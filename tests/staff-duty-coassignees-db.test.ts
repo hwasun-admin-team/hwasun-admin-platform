@@ -35,8 +35,21 @@ beforeAll(async () => {
       when $2 in ('${finance}','${otherTeam}') then 'admin' else 'education' end$$`);
   await db.exec(readFileSync(migration,"utf8"));
   await db.exec(readFileSync("supabase/migrations/20261211001100_staff_duty_stage_help_calendar.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261215065125_staff_duty_creator_flag.sql", "utf8"));
 },30000);
 afterAll(()=>db.close());
+
+it("distinguishes the creator from assigned staff and keeps a personal copy independent", async () => {
+  const title = "교육 이수";
+  const source = await create(manager, task(title, owner, { dueOn: "2026-12-11" }));
+  const copy = await create(owner, task(title, owner, { dueOn: "2026-12-15",
+    structure: { section: "교육운영", workType: null, checklist: [] },
+    calendar: { startOn: null, importance: "high", color: null, recurring: false } }));
+  const tasks = (await list(owner)).tasks;
+  expect(tasks.find(t => t.id === source.id)).toMatchObject({ assignedByMe: false, dueOn: "2026-12-11" });
+  expect(tasks.find(t => t.id === copy.id)).toMatchObject({ assignedByMe: true, dueOn: "2026-12-15", visibility: "private" });
+  expect((await list(colleague)).tasks.some(t => t.id === copy.id)).toBe(false);
+});
 
 it("preserves prior single-assignee requests and restricts the picker to active institution/team members", async()=>{
   expect(await create(owner,task("이전 단독 업무",owner,{coAssigneeIds:[]}),legacyRequest)).toEqual({id:legacyId});

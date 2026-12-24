@@ -9,8 +9,13 @@ const compact = (value: string) => value.replace(/\s+/gu, "");
 // SKU under the name. It does not, by itself, establish that there is a SKU.
 function headingOrder(line: string) {
   const normalized = compact(line).replace(/[|_=]/gu, "");
-  const match = /^(?:번호|순번)?(?:(?:상품|품목)?(?:코드|번호)|바코드|품번|SKU)?(?:품명|품목명|상품명|물품명|제품명)(?:(?:및|[/·])?규격)?(수량단가|단가수량)금액$/iu.exec(normalized);
-  return match ? { priceFirst: match[1] === "단가수량", hasCode: /코드|품번|바코드|SKU|^(?:상품|품목)번호/iu.test(normalized) } : null;
+  const match = /^(?:번호|순번)?(?:(?:상품|품목)?(?:코드|번호)|바코드|품번|SKU)?(?:품명|품목명|상품명|물품명|제품명)(?:(?:및|[/·])?규격)?(수량단가|단가수량)(금액|\d{1,2})$/iu.exec(normalized);
+  if (!match) return null;
+  const hasCode = /코드|품번|바코드|SKU|^(?:상품|품목)번호/iu.test(normalized);
+  // OCR can render the last two glyphs as digits while both quantity and price
+  // headings are legible. Only accept this for a printed code column.
+  const blurredAmount = match[2] !== "금액";
+  return blurredAmount && !hasCode ? null : { priceFirst: match[1] === "단가수량", hasCode, blurredAmount };
 }
 const separator = /^[-=―─—*·_\s]+$/u;
 const number = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/u;
@@ -208,5 +213,15 @@ export function numberedPosTable(text: string) {
   if (metadata.date) prefix.push({ row: 1, cells: ["거래일자", metadata.date] });
   if (metadata.vendor) prefix.push({ row: 1, cells: ["거래처", metadata.vendor] });
   const itemRows = rows.filter(row => row.cells.length === headerRow.cells.length);
+  if (order?.blurredAmount) {
+    unclear = true;
+    for (const row of itemRows) {
+      const figures = row.cells.slice(2, 5);
+      const [quantity, price, amount] = figures.map(value => Number(value.replaceAll(",", "")));
+      if (!figures.every(value => number.test(value)) || !Number.isSafeInteger(amount) || quantity * price !== amount) {
+        row.uncertainCells = [...row.uncertainCells ?? [], 4];
+      }
+    }
+  }
   return { rows: [...prefix, headerRow, ...rows], itemRows, unclear, fiscal, unheaded: !order, priceFirst: !!order?.priceFirst };
 }

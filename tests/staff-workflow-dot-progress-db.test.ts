@@ -54,7 +54,11 @@ beforeAll(async () => {
   for (const migration of [
     "20261208061000_staff_duty_trash", "20261210060000_staff_duty_trash_legacy_links",
     "20261210103000_staff_duty_personal_trash", "20261210103100_staff_workflow_dot_progress",
-  ]) await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+  ]) {
+    const sql = await readFile("supabase/migrations/" + migration + ".sql", "utf8");
+    // The progress migration normalizes function bodies to LF before matching its multiline SQL anchors.
+    await db.exec(migration.endsWith("_dot_progress") ? sql.replaceAll("\r\n", "\n") : sql);
+  }
 }, 45_000);
 afterAll(() => db?.close());
 

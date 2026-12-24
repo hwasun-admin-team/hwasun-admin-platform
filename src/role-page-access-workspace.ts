@@ -5,8 +5,44 @@ import { PersonalPageAccess } from "./personal-page-access";
 import { escapePageText as esc, pageMenuLabels, pageMenuSearchTerms, pageMenuSections } from "./role-page-groups";
 import "./account-access-workspace.css";
 import "./role-page-catalog.css";
+import "./access-navigation.css";
 
-type Tab = "people" | "pages" | "personal";
+type Tab = "review" | "people" | "pages" | "personal" | "operators" | "institution" | "history";
+type Group = "menus" | "operations";
+type Section = Exclude<Tab, "pages" | "personal" | "operators" | "institution"> | Group;
+type Control = Tab | Group;
+const sections: Section[] = ["review", "people", "menus", "operations", "history"];
+const children: Record<Group, Tab[]> = { menus: ["pages", "personal"], operations: ["operators", "institution"] };
+const tabs: Tab[] = ["review", "people", ...children.menus, ...children.operations, "history"];
+const names: Record<Control, string> = {
+  review: "관리자 검토", people: "업무 계정", menus: "메뉴 권한", operations: "운영 설정", history: "변경 이력",
+  pages: "역할별 기본 메뉴", personal: "개인별 추가 메뉴", operators: "전체관리자", institution: "기관 연결",
+};
+const compactNames: Record<Section, string> = {review:"검토", people:"계정", menus:"메뉴", operations:"운영", history:"이력"};
+const symbols: Record<Section, string> = {
+  review: "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M9 3h6v4H9z M8 14l3 3 5-6",
+  people: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M16 4a3.5 3.5 0 0 1 0 6.6 M18 14a5 5 0 0 1 4 5v2",
+  menus: "M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z",
+  operations: "M4 7h7m5 0h4M4 17h4m5 0h7 M16 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M13 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0",
+  history: "M3 11a9 9 0 1 1 2 7 M3 4v7h6 M12 7v5l4 2",
+};
+const isGroup = (id: Control): id is Group => id === "menus" || id === "operations";
+function sectionOf(tab: Tab): Section {
+  if (tab === "personal" || tab === "pages") return "menus";
+  if (tab === "institution" || tab === "operators") return "operations";
+  return tab;
+}
+function sectionOfControl(id: Control) { return isGroup(id) ? id : sectionOf(id); }
+function tabList(items: Control[], active: Control, group?: Group) {
+  const controls = items.map(id => {
+    const section = sectionOfControl(id);
+    const content = group ? names[id] : `<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${symbols[section]}"/></svg>
+      <span class="rp-long">${names[id]}</span><span class="rp-short">${compactNames[section]}</span>`;
+    return `<button type="button" role="tab" id="aa-tab-${id}" aria-controls="aa-panel-${id}" aria-selected="${id === active}" tabindex="${id === active ? 0 : -1}" aria-label="${names[id]}">${content}</button>`;
+  }).join("");
+  return `<div class="${group ? "rp-subtabs" : "rp-tabs"}" role="tablist" aria-label="${group ? names[group] : "권한 관리 방식"}">${controls}</div>`;
+}
+
 type Policy = string[] | null;
 type Draft = { value: Policy; exceptions: string[]; blocked: string[]; revision: number };
 const modes = [
@@ -19,20 +55,13 @@ type PageMode = typeof modes[number]["value"];
 
 const samePolicy = (a: Policy, b: Policy) => a === null || b === null ? a === b : a.length === b.length && a.every(x => b.includes(x));
 const copyPolicy = (value: Policy): Policy => value === null ? null : [...value];
-const tabNames: Record<Tab, string> = { people: "사람별 권한 배분", pages: "권한별 페이지 설정", personal: "개인별 페이지 접근 권한 추가" };
-const tabDescriptions: Record<Tab, string> = {
-  people: "계정의 기본 역할과 업무 자료의 조회·등록·수정·삭제 범위를 설정합니다.",
-  pages: "같은 역할을 가진 사람의 메뉴 접근 기준을 설정합니다.",
-  personal: "한 사람에게 필요한 메뉴를 추가합니다. 자료 조회·수정·승인은 업무 권한을 따릅니다.",
-};
-const tabs: Tab[] = ["people", "pages", "personal"];
-
-/** Keep account edits mounted while switching between the three permission workflows. */
+/** Keep account edits mounted while switching between permission workflows. */
 export class RolePageAccessWorkspace {
   private host: HTMLElement | null = null;
   private projectId = "";
   private scopeKey = "";
   private tab: Tab = "people";
+  private selected: Record<Group, Tab> = {menus: "pages", operations: "operators"};
   private search = "";
   private role: RolePageAccessRole = "education";
   private drafts = new Map<RolePageAccessRole, Draft>();
@@ -40,9 +69,10 @@ export class RolePageAccessWorkspace {
   private message = "";
 
   private readonly personal: PersonalPageAccess;
-  constructor(private readonly port: RolePageAccessPort) {
+  constructor(private readonly port: RolePageAccessPort, private readonly focusAccount?: (userId: string) => boolean) {
     this.personal = new PersonalPageAccess(port, () => this.snapshot(), () => this.paint(), userId => {
       this.activate("people");
+      if (this.focusAccount?.(userId)) return;
       const target = this.host?.querySelector<HTMLElement>(`[data-aa-edit="${CSS.escape(userId)}"]`) ?? this.host?.querySelector<HTMLElement>("#aa-tab-people");
       target?.focus();
     }, role => {
@@ -74,6 +104,7 @@ export class RolePageAccessWorkspace {
   }
   private reset() {
     this.personal.reset();
+    this.selected = {menus: "pages", operations: "operators"};
     this.role = "education"; this.tab = "people"; this.pending = null; this.drafts.clear(); this.search = ""; this.message = "";
   }
   private useProject(projectId: string) {
@@ -84,31 +115,49 @@ export class RolePageAccessWorkspace {
     return state.phase === "ready" && snap?.canManage && snap.roles && scope?.projectId === this.projectId &&
       snap.actorId === scope.userId && snap.projectId === this.projectId ? snap : null;
   }
-  view(projectId: string, peopleMarkup: string) {
+  view(projectId: string, peopleMarkup: string, historyMarkup = "", reviewMarkup = "", operatorsMarkup = "", requestsMarkup = "") {
     this.useProject(projectId);
     const url = new URL(window.location.href);
     if (url.searchParams.get("view") === "settings-access") {
       this.tab = tabs.find(tab => tab === url.searchParams.get("permissionTab")) ?? "people";
     }
-    const controls = tabs.map(tab => `<button type="button" role="tab" id="aa-tab-${tab}" aria-controls="aa-panel-${tab}" aria-selected="${this.tab === tab}" tabindex="${this.tab === tab ? 0 : -1}">${tabNames[tab]}</button>`).join("");
-    return `<section id="role-page-access-workspace" aria-labelledby="access-settings-title"><h1 id="access-settings-title">사용자·권한</h1><div class="rp-tabs" role="tablist" aria-label="권한 관리 방식">${controls}</div>
-      <p id="rp-tab-purpose" class="rp-tab-purpose">${tabDescriptions[this.tab]}</p>
-      <section id="aa-panel-people" role="tabpanel" aria-labelledby="aa-tab-people" aria-describedby="rp-tab-purpose" ${this.tab !== "people" ? "hidden" : ""}>${peopleMarkup}</section>
-      ${tabs.filter(tab => tab !== "people").map(tab => `<section class="account-access-workspace rp-editor" id="aa-panel-${tab}" role="tabpanel" aria-labelledby="aa-tab-${tab}" aria-describedby="rp-tab-purpose" ${this.tab !== tab ? "hidden" : ""}></section>`).join("")}</section>`;
+    this.remember();
+    const section = sectionOf(this.tab);
+    const contents: Record<Tab, string> = {
+      review: reviewMarkup + '<div hidden>' + requestsMarkup + '</div>',
+      people: peopleMarkup, operators: operatorsMarkup, history: historyMarkup,
+      pages: "", personal: "", institution: "",
+    };
+    const panel = (id: Control, active: boolean, body: string) =>
+      `<section id="aa-panel-${id}" role="tabpanel" aria-labelledby="aa-tab-${id}" ${id === "personal" ? 'aria-description="한 사람에게 필요한 메뉴를 추가합니다. 자료 조회·수정·승인은 업무 권한을 따릅니다."' : ""} ${id === "pages" || id === "personal" ? 'class="account-access-workspace rp-editor"' : ""} ${active ? "" : "hidden"}>${body}</section>`;
+    return `<section id="role-page-access-workspace" aria-labelledby="access-settings-title">
+      <h1 id="access-settings-title">사용자·권한</h1>
+      ${tabList(sections, section)}
+      ${sections.map(id => panel(id, id === section, isGroup(id)
+        ? tabList(children[id], this.selected[id], id) + children[id].map(tab => panel(tab, this.selected[id] === tab, contents[tab])).join("")
+        : contents[id])).join("")}</section>`;
+  }
+  private remember() {
+    const section = sectionOf(this.tab);
+    if (isGroup(section)) this.selected[section] = this.tab;
   }
   mount(host: HTMLElement, projectId: string) {
     this.useProject(projectId); this.host = host;
-    for (const tab of tabs) {
-      const button = host.querySelector<HTMLButtonElement>("#aa-tab-" + tab);
-      if (!button) continue;
-      button.onclick = () => this.activate(tab);
-      button.onkeydown = e => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-        e.preventDefault();
-        const step = e.key === "ArrowLeft" ? -1 : 1;
-        const next = e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
-        this.activate(next); host.querySelector<HTMLElement>("#aa-tab-" + next)?.focus();
-      };
+    for (const items of [sections, children.menus, children.operations] as Control[][]) {
+      const go = (id: Control) => this.activate(isGroup(id) ? this.selected[id] : id);
+      for (const id of items) {
+        const button = host.querySelector<HTMLButtonElement>("#aa-tab-" + id);
+        if (!button) continue;
+        button.onclick = () => go(id);
+        button.onkeydown = e => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+          e.preventDefault();
+          const step = e.key === "ArrowLeft" ? -1 : 1;
+          const next = e.key === "Home" ? items[0] : e.key === "End" ? items[items.length - 1] : items[(items.indexOf(id) + step + items.length) % items.length];
+          go(next);
+          host.querySelector<HTMLElement>("#aa-tab-" + next)?.focus();
+        };
+      }
     }
     const people = host.querySelector<HTMLElement>("#aa-panel-people");
     if (people) people.onclick = event => {
@@ -127,6 +176,7 @@ export class RolePageAccessWorkspace {
     this.tab = tab;
     const url = new URL(window.location.href);
     if (url.searchParams.get("view") === "settings-access") {
+      if (tab !== "review") url.searchParams.delete("reviewQueue");
       if (tab !== "people") url.searchParams.set("permissionTab", tab); else url.searchParams.delete("permissionTab");
       history.replaceState(history.state, "", url);
     }
@@ -134,14 +184,22 @@ export class RolePageAccessWorkspace {
   }
   private paint() {
     if (!this.mounted) return;
-    const purpose = this.host!.querySelector("#rp-tab-purpose");
-    if (purpose) purpose.textContent = tabDescriptions[this.tab];
-    for (const tab of tabs) {
-      const button = this.host!.querySelector<HTMLElement>("#aa-tab-" + tab);
-      const panel = this.host!.querySelector<HTMLElement>("#aa-panel-" + tab);
-      button?.setAttribute("aria-selected", String(tab === this.tab));
-      if (button) button.tabIndex = tab === this.tab ? 0 : -1;
-      if (panel) panel.hidden = tab !== this.tab;
+    this.remember();
+    const section = sectionOf(this.tab);
+    const mark = (id: Control, selected: boolean) => {
+      const button = this.host!.querySelector<HTMLElement>("#aa-tab-" + id);
+      const panel = this.host!.querySelector<HTMLElement>("#aa-panel-" + id);
+      button?.setAttribute("aria-selected", String(selected));
+      if (button) button.tabIndex = selected ? 0 : -1;
+      if (panel) panel.hidden = !selected;
+    };
+    for (const id of sections) {
+      mark(id, id === section);
+      if (isGroup(id)) for (const tab of children[id]) mark(tab, tab === this.selected[id]);
+    }
+    if (this.host!.dataset.activeTab !== this.tab) {
+      this.host!.dataset.activeTab = this.tab;
+      this.host!.dispatchEvent(new Event("access-panel-changed"));
     }
     for (const tab of ["pages", "personal"] as const) {
       const panel = this.host!.querySelector<HTMLElement>("#aa-panel-" + tab);
@@ -165,7 +223,7 @@ export class RolePageAccessWorkspace {
       ? '<button type="button" id="rp-retry">같은 요청으로 결과 확인</button>' : "";
     const notice = `<p id="rp-notice" role="status" aria-live="polite">${esc(!snap || locked ? state.message : this.message || state.message)}</p>`;
     if (!snap || !snap.roles) {
-      return `<div class="rp-heading"><h2>권한별 페이지 설정</h2>${reload}</div>${notice}${retry}<p>이 기관의 페이지 권한 설정을 조회하면 편집할 수 있습니다.</p>`;
+      return `<div class="rp-heading"><h2>역할별 기본 메뉴</h2>${reload}</div>${notice}${retry}<p>이 기관의 페이지 권한 설정을 조회하면 편집할 수 있습니다.</p>`;
     }
     const stored = snap.roles.find(row => row.role === this.role);
     if (!stored) return notice + reload;

@@ -67,6 +67,14 @@ it("checks exact case and date before marking a recurring DOT completed or count
   expect(unknown.recommendedStageKeys).toEqual(new Set(["run"]));
 });
 
+it("does not count skipped dots in the progress label or lose them from the plan", () => {
+  const snapshot = dutyStageSnapshot({ ...entry, steps: [
+    { ...prepare, status: "skipped" }, { ...run, subtasks: [] },
+  ] });
+  expect(snapshot).toMatchObject({ dotCount: 1, includesDots: false, unitProgress: { done: 0, total: 1 } });
+  expect(dutyStageSnapshot(entry)).toMatchObject({ includesDots: true });
+});
+
 it("omits items in a closed workflow", () => {
   const snapshot = dutyStageSnapshot({ ...entry, status: "closed" }, undefined, { files: [file], links: [link] });
   if (snapshot.state !== "ready") throw new Error("Expected a resolved workflow");

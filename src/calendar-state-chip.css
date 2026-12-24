@@ -1,0 +1,33 @@
+[data-cal-tone="done"] { --cal-ink:#075f4e; --cal-fill:#dcf6ed; --cal-edge:#b9e7d7; }
+[data-cal-tone="action"] { --cal-ink:#814206; --cal-fill:#fff2d8; --cal-edge:#f6d899; }
+[data-cal-tone="info"] { --cal-ink:#20588d; --cal-fill:#eaf4ff; --cal-edge:#cbdff8; }
+[data-cal-tone="late"] { --cal-ink:var(--duty-late-ink, #942044); --cal-fill:var(--duty-late-soft, #ffe1ea); --cal-edge:var(--duty-late-edge, #edc1cf); }
+[data-cal-tone="muted"] { --cal-ink:#475b64; --cal-fill:#eff3f5; --cal-edge:#dce6eb; }
+.calendar-state-chip[data-cal-tone] {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  border-radius:7px;
+  background:var(--cal-fill);
+  color:var(--cal-ink);
+  padding:3px 7px;
+  font-size:.8125rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+  vertical-align:middle;
+}
+.calendar-state-chip[data-cal-tone] > svg {
+  flex:none;
+  width:14px;
+  height:14px;
+  stroke-width:2.2;
+}
+@media (forced-colors: active) {
+  .calendar-state-chip[data-cal-tone] { border:1px solid CanvasText; }
+}

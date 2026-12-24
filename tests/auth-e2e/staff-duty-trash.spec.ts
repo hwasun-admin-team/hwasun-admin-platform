@@ -89,6 +89,7 @@ test("a deleted band, stage and DOT stay in the owner's trash for three days and
     await page.getByRole("menuitem", { name: "점 업무 삭제 · " + dotTitle, exact: true }).click();
     const dotConfirm = page.getByRole("dialog", { name: "점 업무 삭제 확인", exact: true });
     await expect(dotConfirm).toContainText("3일");
+    await expect(dotConfirm).toContainText("단계와 나머지 점 업무는 유지됩니다.");
     await dotConfirm.getByRole("button", { name: "취소", exact: true }).click();
     await expect(dot).toBeVisible();
     await dot.getByRole("button", { name: "점 업무 더보기 · " + dotTitle, exact: true }).click();
@@ -97,8 +98,9 @@ test("a deleted band, stage and DOT stay in the owner's trash for three days and
     await expect(dot).toHaveCount(0);
 
     const stage = workflow.locator('[data-workflow-step="venue-synthetic"]');
-    await stage.getByRole("button", { name: stageTitle + " 단계 상태 · 진행 전", exact: true }).click();
-    await stage.getByRole("button", { name: /^(단계 제거|단계 삭제)$/ }).click();
+    await expect(stage.getByRole("button", { name: stageTitle + " 단계 상태 · 진행 전", exact: true })).toBeVisible();
+    await stage.getByRole("button", { name: stageTitle + " 단계 더보기", exact: true }).click();
+    await stage.getByRole("button", { name: stageTitle + " 단계 삭제", exact: true }).click();
     const stageConfirm = page.getByRole("dialog", { name: "단계 삭제 확인", exact: true });
     await expect(stageConfirm).toContainText("3일");
     await stageConfirm.getByRole("button", { name: confirmation, exact: true }).click();
@@ -106,7 +108,8 @@ test("a deleted band, stage and DOT stay in the owner's trash for three days and
     await workflow.getByRole("button", { name: "닫기", exact: true }).click();
 
     const bandDrawer = await openCalendarRecord(page, bandTitle);
-    await bandDrawer.getByRole("button", { name: "삭제", exact: true }).click();
+    await bandDrawer.getByRole("button", { name: "업무 전체 삭제", exact: true }).click();
+    await expect(bandDrawer.locator(".duty-delete-scope")).toContainText(bandTitle);
     await expect(bandDrawer).toContainText("3일");
     await bandDrawer.getByRole("button", { name: confirmation, exact: true }).click();
     await expect(bandDrawer).toHaveCount(0);

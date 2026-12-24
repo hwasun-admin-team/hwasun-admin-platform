@@ -10,7 +10,7 @@ const actorIds = {
 type Actor = keyof typeof actorIds;
 type Outcome = { code?: string; status?: number; network?: boolean; message?: string };
 type Change = { actorId: string; body: Record<string, unknown> };
-const firstPassword = "eight!8?";
+const firstPassword = "six!6?";
 const secondPassword = "other!8?";
 
 function syntheticUser(actor: Actor) {
@@ -103,15 +103,16 @@ async function mockPasswordAuth(context: BrowserContext) {
 async function loginPending(page: Page, actor: Actor = "a") {
   await page.goto("/?view=account", { waitUntil: "networkidle" });
   await page.locator("#login-form [name=email]").fill(`password-${actor}@example.invalid`);
-  await page.locator("#auth-password").fill("synthetic-existing-input");
+  expect(await page.locator("#auth-password").getAttribute("minlength")).toBeNull();
+  await page.locator("#auth-password").fill("old!");
   await page.locator("#login-form button[type=submit]").click();
   await expect(page.locator("#pending-observer-page")).toBeVisible();
-  await page.locator("#pending-observer-page [data-go=\"내 계정\"]").click();
-  await expect(page.locator("#account-connection-number")).toHaveText(actorIds[actor]);
-  await expect(page.locator("#logout")).toBeEnabled();
-  await expect(page.locator("#project-select option")).toHaveCount(1);
+  await expect(page.locator("[data-ac-email]")).toHaveText(syntheticUser(actor).email);
+  await expect(page.locator("#portal-logout")).toBeEnabled();
+  await expect(page.locator("#project-select, .admin-shell")).toHaveCount(0);
 }
 async function openChange(page: Page) {
+  await page.locator("#ac-tab-profile").click();
   const host = page.locator("#account-password-workspace");
   await expect(host).toBeVisible();
   const summary = host.locator("summary");
@@ -128,25 +129,26 @@ async function allSecretsEmpty(page: Page) {
   }
 }
 
-test("signup accepts exactly eight characters while shorter or mismatching inputs never call Auth", async ({ page, context }) => {
+test("signup accepts exactly six characters while shorter or mismatching inputs never call Auth", async ({ page, context }) => {
   const api = await mockPasswordAuth(context);
   await page.goto("/?view=signup", { waitUntil: "networkidle" });
   await expect(page.locator("#signup-form")).toBeVisible();
-  await expect(page.locator("#auth-password")).toHaveAttribute("minlength", "8");
+  await expect(page.locator("#auth-password")).toHaveAttribute("minlength", "6");
+  await expect(page.locator("#signup-password-help")).toContainText("6자");
   await page.locator("#signup-form [name=signupName]").fill("합성 가입자");
   await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");
   await page.locator("#signup-form [name=signupKind][value=instructor]").check();
   await page.locator("#signup-form [name=email]").fill("password-new@example.invalid");
-  for (const [password, confirm] of [["short!7", "short!7"], [firstPassword, secondPassword]]) {
+  for (const [password, confirm] of [["short", "short"], [firstPassword, secondPassword]]) {
     await page.locator("#auth-password").fill(password);
     await page.locator("#signup-form [name=confirm]").fill(confirm);
     await page.locator("#signup-form").dispatchEvent("submit");
     await expect(page.locator("#signup-validation-dialog")).toBeVisible();
-    await expect(page.locator("#signup-validation-message")).toContainText(password.length < 8 ? "8자" : "확인");
+    await expect(page.locator("#signup-validation-message")).toContainText(password.length < 6 ? "6자" : "일치하지 않습니다");
     expect(api.signups).toHaveLength(0);
     await page.locator("#signup-validation-close").click();
     await expect(page.locator("#signup-validation-dialog")).toHaveCount(0);
-    await expect(page.locator("#auth-password")).toBeFocused();
+    await expect(page.locator(password.length < 6 ? "#auth-password" : "#signup-form [name=confirm]")).toBeFocused();
   }
   await page.locator("#auth-password").fill(firstPassword);
   await page.locator("#signup-form [name=confirm]").fill(firstPassword);
@@ -172,8 +174,11 @@ test("an authenticated pending account changes its own password and clears every
   await expect(page.locator("#ap-new-password")).toHaveAttribute("type", "password");
   await expect(page.locator("#ap-new-password")).toHaveAttribute("autocomplete", "new-password");
   await expect(page.locator("#ap-confirm-password")).toHaveAttribute("autocomplete", "new-password");
-  await fillNew(page, "short!7"); await page.locator("#ap-password-form").dispatchEvent("submit");
-  await expect(page.locator("#ap-password-notice")).toContainText("8자"); expect(api.changes).toHaveLength(0);
+  await expect(page.locator("#ap-new-password")).toHaveAttribute("minlength", "6");
+  await expect(page.locator("#ap-confirm-password")).toHaveAttribute("minlength", "6");
+  await expect(page.locator("#ap-password-help")).toContainText("6자");
+  await fillNew(page, "short"); await page.locator("#ap-password-form").dispatchEvent("submit");
+  await expect(page.locator("#ap-password-notice")).toContainText("6자"); expect(api.changes).toHaveLength(0);
   await fillNew(page, firstPassword, secondPassword); await page.locator("#ap-password-form").dispatchEvent("submit");
   await expect(page.locator("#ap-password-notice")).toContainText("확인"); expect(api.changes).toHaveLength(0);
   await fillNew(page); await page.locator("#ap-change-submit").click();
@@ -185,17 +190,18 @@ test("an authenticated pending account changes its own password and clears every
   expect(api.codeRequests).toBe(0); expect(api.unexpected).toEqual([]);
 });
 
-test("current-password policy is disclosed only when requested and an older six-character password can be supplied", async ({ page, context }) => {
+test("current-password policy is disclosed only when requested and permits a shorter existing password", async ({ page, context }) => {
   const api = await mockPasswordAuth(context); api.queue({ code: "current_password_required" }, { code: "current_password_invalid" }, {});
   await loginPending(page); await openChange(page); await fillNew(page); await page.locator("#ap-change-submit").click();
   await expect(page.locator("#ap-current-password")).toBeVisible(); await allSecretsEmpty(page);
+  await expect(page.locator("#ap-current-password")).toBeFocused();
   await expect(page.locator("#ap-current-password")).toHaveAttribute("autocomplete", "current-password");
-  expect(await page.locator("#ap-current-password").getAttribute("minlength")).not.toBe("8");
+  expect(await page.locator("#ap-current-password").getAttribute("minlength")).toBeNull();
   await fillNew(page); await page.locator("#ap-current-password").fill("wrong!"); await page.locator("#ap-change-submit").click();
   await expect(page.locator("#ap-password-notice")).toContainText("현재 비밀번호"); await allSecretsEmpty(page);
-  await fillNew(page); await page.locator("#ap-current-password").fill("old-6!"); await page.locator("#ap-change-submit").click();
+  await fillNew(page); await page.locator("#ap-current-password").fill("old!"); await page.locator("#ap-change-submit").click();
   await expect(page.locator("#ap-password-notice")).toContainText("변경했습니다");
-  expect(api.changes.at(-1)?.body).toEqual({ password: firstPassword, current_password: "old-6!" });
+  expect(api.changes.at(-1)?.body).toEqual({ password: firstPassword, current_password: "old!" });
   expect(api.codeRequests).toBe(0); expect(api.unexpected).toEqual([]);
 });
 
@@ -203,7 +209,9 @@ test("reauthentication sends a code only after the explicit button and submits t
   const api = await mockPasswordAuth(context); api.queue({ code: "reauthentication_needed" }, { code: "reauthentication_not_valid" }, {});
   await loginPending(page); await openChange(page); await fillNew(page); await page.locator("#ap-change-submit").click();
   await expect(page.locator("#ap-nonce")).toBeVisible(); expect(api.codeRequests).toBe(0); await allSecretsEmpty(page);
+  await expect(page.locator("#ap-nonce")).toBeFocused();
   await page.locator("#ap-send-code").click(); await expect.poll(() => api.codeRequests).toBe(1);
+  await expect(page.locator("#ap-nonce")).toBeFocused();
   await fillNew(page); await page.locator("#ap-nonce").fill("111111"); await page.locator("#ap-change-submit").click();
   await expect(page.locator("#ap-password-notice")).toContainText("인증 코드"); expect(api.codeRequests).toBe(1); await allSecretsEmpty(page);
   await page.locator("#ap-send-code").click(); await expect.poll(() => api.codeRequests).toBe(2);
@@ -238,10 +246,11 @@ test("changing accounts before verification finishes prevents the password write
   await loginPending(page); await openChange(page); await fillNew(page);
   const proof = api.holdNextProof(); await page.locator("#ap-change-submit").click(); await proof;
   const other = await context.newPage(); await other.goto("/?view=account", { waitUntil: "networkidle" });
-  await other.locator("#logout").click(); await expect(other.locator("#login-form")).toBeVisible();
+  await other.locator("#portal-logout").click(); await expect(other.locator("#login-form")).toBeVisible();
+  await expect(page.locator("#login-form")).toBeVisible();
   await other.locator("#login-form [name=email]").fill("password-b@example.invalid"); await other.locator("#auth-password").fill("synthetic-existing-input"); await other.locator("#login-form button[type=submit]").click();
-  await expect(page.locator("#account-connection-number")).toHaveText(actorIds.b);
-  api.releaseProof(); await expect(page.locator("#logout")).toBeEnabled();
+  await expect(page.locator("[data-ac-email]")).toHaveText(syntheticUser("b").email);
+  api.releaseProof(); await expect(page.locator("#portal-logout")).toBeEnabled();
   await allSecretsEmpty(page); expect(api.changes).toHaveLength(0);
   await expect(page.locator("#ap-password-notice")).not.toContainText("변경했습니다");
   await other.close();
@@ -253,9 +262,10 @@ test("an in-flight request stays bound to account A and never reports its result
   const started = api.holdNextWrite(); await page.locator("#ap-change-submit").click(); await started;
   expect(api.changes[0].actorId).toBe(actorIds.a);
   const other = await context.newPage(); await other.goto("/?view=account", { waitUntil: "networkidle" });
-  await other.locator("#logout").click(); await expect(other.locator("#login-form")).toBeVisible();
+  await other.locator("#portal-logout").click(); await expect(other.locator("#login-form")).toBeVisible();
+  await expect(page.locator("#login-form")).toBeVisible();
   await other.locator("#login-form [name=email]").fill("password-b@example.invalid"); await other.locator("#auth-password").fill("synthetic-existing-input"); await other.locator("#login-form button[type=submit]").click();
-  await expect(page.locator("#account-connection-number")).toHaveText(actorIds.b); api.releaseWrite();
+  await expect(page.locator("[data-ac-email]")).toHaveText(syntheticUser("b").email); api.releaseWrite();
   await allSecretsEmpty(page); expect(api.changes).toHaveLength(1); expect(api.changes[0].actorId).toBe(actorIds.a);
   await expect(page.locator("#ap-password-notice")).not.toContainText("변경했습니다");
   await other.close();

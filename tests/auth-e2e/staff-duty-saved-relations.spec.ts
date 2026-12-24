@@ -4,19 +4,23 @@ import { expect, test, type Page } from "@playwright/test";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { dutyDateAdd } from "../../src/staff-duty-progress";
 import { db } from "../staff-workflow-db-fixture";
+import { openAdditionalTools, openCalendarTools } from "./staff-workflow-fixture";
 import { call, connect, createCase, day, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
 async function openRelations(page: Page, title: string) {
   await page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + title, exact: true }).click();
   const drawer = page.getByRole("dialog", { name: title, exact: true });
+  await openCalendarTools(drawer);
+  await openAdditionalTools(drawer);
   const trigger = drawer.getByRole("button", { name: "상세정보 연동", exact: true });
   await trigger.scrollIntoViewIfNeeded();
   const scrollBefore = await drawer.evaluate(node => node.scrollTop);
   const anchor = () => trigger.evaluate(button => {
     const body = button.closest(".shared-duty-calendar-drawer-body")!;
     const rect = button.getBoundingClientRect(), container = body.getBoundingClientRect();
-    return { scroll: body.scrollTop, offset: rect.top - container.top, visible: rect.top >= container.top && rect.bottom <= container.bottom };
+    return { scroll: body.scrollTop, maxScroll: body.scrollHeight - body.clientHeight,
+      offset: rect.top - container.top, visible: rect.top >= container.top && rect.bottom <= container.bottom };
   });
   const position = await anchor();
   await trigger.click();
@@ -30,6 +34,7 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
   const { extra, ledger } = await seedMap();
   try {
     await db.exec(await readFile("supabase/migrations/20261207092000_staff_duty_relation_history.sql", "utf8"));
+    await page.setViewportSize({width:1149,height:540});
     const title = "일일 물품 확인";
     const { id } = await call<{id: string}>("portal_staff_duty_command_v1", randomUUID(), {
       op: "create", title, assigneeId: ids.staff, dueOn: day, visibility: "private",
@@ -76,12 +81,13 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await panel.getByRole("button", {name:"닫기", exact:true}).click();
     await expect(drawer.getByRole("button", {name:"상세정보 연동"})).toBeFocused();
     expect(await drawer.evaluate(node => node.scrollTop)).toBe(scrollBefore);
-    // Creating the archive adds progress content in front of the same opener.
+    // The new workflow moves the same opener into a potentially shorter toolbox.
     expect(position.scroll).toBeGreaterThan(0);
     const restored = await anchor();
     expect(restored.visible).toBe(true);
-    expect(restored.scroll).toBeGreaterThan(0);
-    expect(Math.abs(restored.offset - position.offset)).toBeLessThanOrEqual(2);
+    const targetScroll = restored.scroll + restored.offset - position.offset;
+    const reachableScroll = Math.max(0, Math.min(restored.maxScroll, targetScroll));
+    expect(Math.abs(restored.scroll - reachableScroll)).toBeLessThanOrEqual(2);
   } finally {
     await page.goto("about:blank");
     await db.close();
@@ -129,7 +135,7 @@ test("a calendar band keeps child links in their stage, and team readers see onl
     const team = other.getByRole("button", {name:"팀원 공유 업무",exact:true});
     if (await team.isVisible()) await team.click();
     const restricted = (await openRelations(other, title)).panel;
-    await expect(restricted.getByRole("button", {name:/연결 변경|연결 해제|업무에 하위업무 연결|제출 자료 추가/})).toHaveCount(0);
+    await expect(restricted.getByRole("button", {name:/연결 변경|연결 해제|단계에 기존 업무 연결|이 단계에 업무 연결|제출 자료 추가/})).toHaveCount(0);
     await expect(restricted.getByText(names.extra,{exact:true})).toHaveCount(0);
   } finally {
     await reader.close();

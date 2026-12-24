@@ -124,7 +124,7 @@ test("requires physical confirmation of the selected book before recording it wi
   expect(service.books[1]).toMatchObject({ verified: true, barcode: null });
 });
 
-test("dismisses quick registration explicitly or when saving a classification", async ({ page }) => {
+test("changing the recommendation alone never dismisses quick registration", async ({ page }) => {
   const service = await libraryFixture(page);
   copyIds.forEach(id => service.addedIds.add(id));
   await loginAccessActor(page, "operator");
@@ -138,14 +138,13 @@ test("dismisses quick registration explicitly or when saving a classification", 
     const dismiss = dialog.getByRole("checkbox", { name: /간단 등록 표시 해제/ });
     if (number === 1) await dismiss.check();
     else {
-      await dialog.getByText("기존 라벨 분류", { exact: true }).click();
-      await dialog.getByLabel("도서 분류번호", { exact: true }).selectOption("100");
-      await expect(dismiss).toBeChecked();
+      await dialog.getByRole("button", { name: /^기본도서/ }).click();
+      await expect(dismiss).not.toBeChecked();
     }
     await dialog.getByRole("button", { name: "변경 저장" }).click();
     await expect(dialog).toBeHidden();
-    await expect(row.getByText("간단", { exact: true })).toHaveCount(0);
+    await expect(row.getByText("간단", { exact: true })).toHaveCount(number === 1 ? 0 : 1);
   }
   expect(service.commands[0]).toMatchObject({ op: "edit", id: copyIds[0], dismissQuick: true });
-  expect(service.commands[1]).toMatchObject({ op: "edit", id: copyIds[1], classificationCode: 100 });
+  expect(service.commands[1]).toMatchObject({ op: "edit", id: copyIds[1], recommendationLevel: 1 });
 });

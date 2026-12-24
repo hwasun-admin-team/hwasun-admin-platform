@@ -112,12 +112,8 @@ for (const role of ["education", "admin", "operator"] as const) {
     if (role === "admin") await page.setViewportSize({ width: 390, height: 844 });
     const fixture = await receiveFixture(page, role);
     await loginAccessActor(page, fixture.actor);
-    if (role === "admin") {
-      await page.locator("#workspace-route").selectOption("구매·물품");
-      await page.locator("#workspace-go").click();
-    } else if (role === "education") {
-      await goTo(page, "구매·물품");
-    } else await page.goto(inventoryPath);
+    if (role === "operator") await page.goto(inventoryPath);
+    else await goTo(page, "구매·물품");
     const receive = page.locator("#si-tab-receive");
     if (role === "education") await page.goto(inventoryPath + "&inventory=scan");
     if (role === "operator") await receive.click();
@@ -175,7 +171,8 @@ for (const role of ["education", "admin", "operator"] as const) {
       await expect(page.locator("#main")).not.toContainText(privateDraft);
       const beforeDirectEntry = fixture.inventoryAttempts.length;
       await page.goto(inventoryPath + "&inventory=receive");
-      await expect(page.getByRole("heading", { name: "업무 권한을 기다리는 동안 둘러보세요" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "내 계정 권한 연결" })).toBeVisible();
+      await expect(page.locator(".ac-role")).toHaveText("권한 미연결");
       await expect(page.locator("#oi-receipt-file, #oi-purchase-confirm, #si-tab-receive")).toHaveCount(0);
       expect(fixture.inventoryAttempts).toHaveLength(beforeDirectEntry);
       expect(fixture.requests).toHaveLength(role === "education" ? 2 : 1);
@@ -214,7 +211,8 @@ for (const actor of ["teacher", "applicant"] as const) {
     await loginAccessActor(page, actor);
     await page.goto(inventoryPath + "&inventory=receive");
     if (actor === "applicant") {
-      await expect(page.getByRole("heading", { name: "업무 권한을 기다리는 동안 둘러보세요" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "내 계정 권한 연결" })).toBeVisible();
+      await expect(page.locator(".ac-role")).toHaveText("권한 미연결");
     } else {
       await expect(page.locator("#role-page-access-gate, #inventory-ledger-access-gate")).toBeVisible();
     }

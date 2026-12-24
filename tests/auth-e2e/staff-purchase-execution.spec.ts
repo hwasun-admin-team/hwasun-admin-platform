@@ -10,7 +10,7 @@ import { purchasePlanForDraft } from "../../src/staff-workflow-purchase-preset";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 import { mockInventoryReview, openInventoryWorkbench, reviewItems, reviewNames, reviewStock } from "./inventory-review-fixture";
-import { activeId, expandCalendarStage, openCalendarRecord, openDotMaterials, scenario, seedCase } from "./staff-workflow-fixture";
+import { openAdditionalTools, activeId, expandCalendarStage, openCalendarRecord, openCalendarTools, openDotMaterials, scenario, seedCase } from "./staff-workflow-fixture";
 import { purchaseScenario } from "./staff-purchase-execution-fixture";
 
 async function purchaseArchive(page: Page, title: string) {
@@ -23,7 +23,9 @@ async function openPurchaseArchive(page: Page, title: string) {
   const drawer = await openCalendarRecord(page, title);
   await expect(drawer.getByRole("button", { name: "구매 절차 추가" })).toHaveCount(0);
   await expect(drawer.locator("details.staff-purchase-execution")).toHaveCount(0);
-  await drawer.getByRole("button", { name: "업무 보관함", exact: true }).click();
+  await openCalendarTools(drawer);
+  await openAdditionalTools(drawer);
+  await drawer.getByRole("button", { name: "보관함·인계", exact: true }).click();
   return purchaseArchive(page, title);
 }
 
@@ -96,6 +98,7 @@ test("purchase execution: inventory staff link an existing grouped request back 
   const state = ledger.data.get(projects.first)!;
   const before = reviewItems.map(id => reviewStock(state, id));
   await openInventoryWorkbench(page);
+  expect(ledger.reads).toContain(projects.first);
   await page.getByRole("tab", { name: "발주 관리", exact: true }).click();
   await page.getByRole("button", { name: "발주 등록", exact: true }).click();
   const form = page.getByRole("dialog", { name: "발주 등록" });
@@ -227,7 +230,7 @@ test("purchase execution: actual payment, physical delivery, and finance sign-of
       await finance.goto("/?view=common-staff-duties");
       await expect(finance.getByRole("region", { name: "업무 캘린더", exact: true })).toBeVisible();
       await expect(finance.getByText("행정팀 구매 확인", { exact: true })).toHaveCount(0);
-      await finance.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+      await finance.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
       await expect(finance.getByText("카드결제일 기록 · 지출 증빙 검토", { exact: true })).toBeVisible();
       await finance.getByText("행정팀 구매 확인", { exact: true }).click();
       const task = stateLabel === "결제 대기" ? "카드결제일 기록" : "지출 증빙 검토";

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { opsUUID } from "./operations-model";
+import { opsDate, opsUUID } from "./operations-model";
 import { parseInventoryResolve } from "./smart-inventory-model";
 import { validLibraryClassification } from "./library-label-layout";
 import { isLibraryKdcClassification } from "./library-kdc";
@@ -8,7 +8,9 @@ import { libraryBookNumber, parseLibraryBookNumber } from "./library-book-number
 export { compareLibraryBookNumbers, libraryBookNumber, parseLibraryBookNumber } from "./library-book-number";
 
 export type LibraryStatus = "all" | "unverified" | "available" | "loaned" | "verified" | "location-needed" | "recheck";
-export type LibrarySort = "serial" | "status";
+export type LibrarySort = "serial" | "status" | "recommendations" | "loans";
+type ReadingStats = { loanCount: number; reviewCount: number; recommendCount: number };
+export type LibraryReading = ReadingStats & { id: string; reviews: { review: string; recommend: boolean }[] };
 export type LibraryCopyCondition = "ok" | "missing" | "damaged";
 export const libraryRecheckReasons = {
   barcode: "바코드·ISBN", title: "도서명", author: "저자", publisher: "출판사",
@@ -16,10 +18,12 @@ export const libraryRecheckReasons = {
 } as const;
 export type LibraryRecheckReason = keyof typeof libraryRecheckReasons;
 export type LibraryBook = {
+  reading?: ReadingStats;
   id: string; serial: number; title: string; author: string; publisher: string; note: string;
   barcode: string | null; verified: boolean; loaned: boolean; revision: number; quick: boolean; needsInfo: boolean; manuallyAdded: boolean;
   bookNumber?: string;
   classificationCode?: number | null;
+  recommendationLevel?: 0 | 1 | 2;
   kdcClassification?: string | null;
   storageLocation?: string; isbn?: string | null; condition?: LibraryCopyCondition;
   recheckReason?: LibraryRecheckReason | null; recheckNote?: string | null;
@@ -38,7 +42,7 @@ export type LibraryHistory = { id: string; borrowerName: string | null; loanedAt
 export type LibraryCopyEvent = { id: string; actorId: string; when: string; action: "condition" | "correct_loan" | "correct_return";
   reason: string; loanId: string | null; priorReturnedAt: string | null };
 export type LibraryBorrower = { id: string; name: string; institutionNumber: string };
-export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number; recheck?: number };
+export type LibraryCounts = Record<"all" | "unverified" | "available" | "loaned" | "needsInfo", number> & { locationNeeded?: number; recheck?: number; recommended?: number };
 export type LibraryList = { books: LibraryBook[]; total: number; counts: LibraryCounts };
 type Target = { id: string; revision: number };
 export type LibraryNumberSlot = { bookNumber: string; occupant: (Target & { title: string }) | null };
@@ -51,7 +55,7 @@ export type LibraryCommand =
   | { op: "verify_manually" } & Target
   | { op: "create"; title: string; barcode: string; allowShared: boolean; author?: string; publisher?: string;
       storageLocation?: string; isbn?: string | null; kdcClassification?: string | null }
-  | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null;
+  | { op: "edit"; title: string; author: string; publisher: string; note: string; classificationCode?: number | null; recommendationLevel?: 0 | 1 | 2;
       storageLocation?: string; isbn?: string | null; kdcClassification?: string | null; barcode?: string; allowShared?: boolean;
       numberChange?: LibraryNumberChange; dismissQuick?: true } & Target
   | { op: "recheck"; reason: LibraryRecheckReason | null; note?: string } & Target
@@ -60,13 +64,14 @@ export type LibraryCommand =
   | { op: "correct_loan" | "correct_return"; loanId: string; reason: string } & Target
   | { op: "renew"; loanId: string } & Target
   | { op: "loan"; bookSelection: BookSelection; approverName?: string } & Target & ({ borrowerId: string; recipientToken?: never } | { recipientToken: string; borrowerId?: never })
-  | { op: "return"; bookSelection?: "qr" | "serial" } & Target
+  | { op: "return"; bookSelection?: "qr" | "serial"; review?: string; recommend?: boolean } & Target
   | { op: "unverify" | "delete" } & Target;
 export type LibraryCirculationOperation = "loan" | "return" | "correct_loan" | "correct_return" | "renew";
 export type LibraryCirculationReceipt = { id: string; operation: LibraryCirculationOperation };
 type LibraryDetail = { book: LibraryBook; history: LibraryHistory[]; events?: LibraryCopyEvent[] };
 export interface LibraryApi {
   list(search: string, status: LibraryStatus, offset: number, limit?: number, options?: {sort?: LibrarySort; needsInfo?: boolean}): Promise<LibraryList>;
+  reviews(bookId: string, offset: number, limit: number): Promise<LibraryReading>;
   labelBooks(ids: string[]): Promise<LibraryBook[]>;
   book(id: string): Promise<LibraryDetail>;
   bySerial(serial: number | string): Promise<LibraryDetail>;
@@ -91,6 +96,8 @@ export class LibraryError extends Error {
 }
 const libraryErrors = new Map<string, [LibraryError["code"], string]>([
   ["library_new_number_limit", ["invalid", "새로 지정하는 기본번호와 복본 순번은 각각 999,999,999 이하로 입력해 주세요. 이미 발급된 번호는 계속 사용할 수 있습니다."]],
+  ["library_invalid_review", ["invalid", "후기는 200자 이내로 적고 연락처·이메일·주민등록번호는 제외해 주세요."]],
+  ["library_request_conflict", ["conflict", "이전 요청과 내용이 다릅니다. 최신 도서 상태를 확인해 주세요."]],
   ["library_invalid_barcode", ["invalid", "책에 인쇄된 바코드인지 확인한 뒤 다시 스캔해 주세요."]],
   ["library_invalid_recheck_reason", ["invalid", "재확인 항목과 기타 내용을 확인해 주세요."]],
   ["library_invalid_isbn", ["invalid", "ISBN 10자리 또는 13자리를 확인해 주세요."]],
@@ -138,18 +145,24 @@ function optionalDisplayNumber(value: unknown): string | undefined {
 function parseCondition(value: unknown): LibraryCopyCondition {
   return value === "ok" || value === "missing" || value === "damaged" ? value : malformed();
 }
+function readingStats(data: Record<string, unknown>): ReadingStats {
+  return { loanCount: integer(data.loanCount), reviewCount: integer(data.reviewCount), recommendCount: integer(data.recommendCount) };
+}
 function parseBook(input: unknown): LibraryBook {
   const b = row(input);
   const serial = integer(b.serial);
   const bookNumber = optionalDisplayNumber(b.bookNumber);
   const code = b.classificationCode;
   if (code != null && !validLibraryClassification(code)) return malformed();
+  const level = b.recommendationLevel;
+  if (level !== undefined && level !== 0 && level !== 1 && level !== 2) return malformed();
   const kdcClassification = b.kdcClassification ?? null;
   if (kdcClassification !== null && !isLibraryKdcClassification(kdcClassification)) return malformed();
   const condition = parseCondition(b.condition ?? "ok");
   const reason = b.recheckReason ?? null;
   if (reason !== null && (typeof reason !== "string" || !Object.hasOwn(libraryRecheckReasons, reason))) return malformed();
-  return { id: id(b.id), serial, bookNumber, title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
+  return { ...(b.loanCount == null ? {} : { reading: readingStats(b) }), id: id(b.id), serial, bookNumber, title: text(b.title), author: text(b.author), publisher: text(b.publisher), note: text(b.note), barcode: optional(b.barcode), verified: bool(b.verified), loaned: bool(b.loaned), revision: integer(b.revision), quick: bool(b.quick), needsInfo: bool(b.needsInfo), manuallyAdded: bool(b.manuallyAdded), classificationCode: code ?? null,
+    ...(level === undefined ? {} : { recommendationLevel: level }),
     condition, storageLocation: text(b.storageLocation ?? ""), isbn: optional(b.isbn ?? null), kdcClassification,
     recheckReason: reason as LibraryRecheckReason | null, recheckNote: reason === "other" ? optional(b.recheckNote ?? null) : null };
 }
@@ -191,6 +204,104 @@ function parseBooks(result: Record<string, unknown>) {
   return { books: rows(result.books, parseBook), total: integer(result.total) };
 }
 
+export type ReportPeriod = { asOf: string; from?: string };
+export type ReportReader = {
+  borrowerId: string; name: string; loanCount: number; activeCount: number; returnedCount: number; reviewCount: number;
+  firstLoanDate: string; lastLoanDate: string; annualLoans: number; latestTitle: string;
+};
+export const reportPageSize = 25;
+export type ReportReaderPage = {
+  readers: ReportReader[]; total: number; totalLoans: number; totalActive: number; totalReviews: number;
+};
+export type ReportLoan = {
+  loanId: string; bookId: string; bookNumber: string | null; title: string; author: string; kdcClassification: string | null;
+  loanedAt: string; returnedAt: string | null; dueDate: string; hasReview: boolean;
+};
+
+function parseReportReader(input: unknown): ReportReader {
+  const r = row(input);
+  const reader = {
+    borrowerId: id(r.borrowerId), name: text(r.name), loanCount: integer(r.loanCount), activeCount: integer(r.activeCount),
+    returnedCount: integer(r.returnedCount), reviewCount: integer(r.reviewCount), firstLoanDate: text(r.firstLoanDate),
+    lastLoanDate: text(r.lastLoanDate), annualLoans: integer(r.annualLoans), latestTitle: text(r.latestTitle),
+  };
+  if (!reader.loanCount || reader.activeCount + reader.returnedCount !== reader.loanCount ||
+      reader.reviewCount > reader.returnedCount || !opsDate(reader.firstLoanDate) ||
+      !opsDate(reader.lastLoanDate) || reader.firstLoanDate > reader.lastLoanDate) return malformed();
+  return reader;
+}
+
+function parseReportLoan(input: unknown): ReportLoan {
+  const r = row(input);
+  const loan = {
+    loanId: id(r.loanId), bookId: id(r.bookId), bookNumber: optional(r.bookNumber), title: text(r.title), author: text(r.author ?? ""),
+    kdcClassification: optional(r.kdcClassification), loanedAt: text(r.loanedAt), returnedAt: optional(r.returnedAt),
+    dueDate: text(r.dueDate), hasReview: bool(r.hasReview),
+  };
+  if (!Number.isFinite(Date.parse(loan.loanedAt)) || (loan.returnedAt !== null && !Number.isFinite(Date.parse(loan.returnedAt))) ||
+      !Number.isFinite(Date.parse(loan.dueDate)) || (!loan.returnedAt && loan.hasReview)) return malformed();
+  return loan;
+}
+
+export function createReaderReportApi(client: SupabaseClient, scope: LibraryScope, active: () => boolean) {
+  const call = scopedLibraryCall(client, scope, active);
+  async function readerPage({ asOf, from }: ReportPeriod, search: string, offset: number): Promise<ReportReaderPage> {
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2147483647 || !opsDate(asOf) ||
+        (from !== undefined && (!opsDate(from) || from > asOf)) || [...search].length > 100) {
+      throw new LibraryError("invalid", "조회 기간과 검색어, 페이지를 확인해 주세요.");
+    }
+    const result = await call("portal_library_reader_report_v1", { p_query: {
+      kind: "readers", asOf, ...(from ? { from } : {}), search, offset, limit: reportPageSize,
+    } });
+    const readers = rows(result.readers, parseReportReader);
+    const total = integer(result.total), totalLoans = integer(result.totalLoans);
+    const totalActive = integer(result.totalActive), totalReviews = integer(result.totalReviews);
+    if ((offset > 0 && offset >= total) || readers.length !== Math.min(reportPageSize, total - offset) ||
+        new Set(readers.map(r => r.borrowerId)).size !== readers.length) {
+      throw new LibraryError("conflict", "조회 중 대여 기록이 바뀌었습니다. 다시 조회해 주세요.");
+    }
+    // Totals cover all matching readers. Every unseen reader needs at least
+    // one loan, and only a returned loan can have a review.
+    const others = total - readers.length;
+    let loans = totalLoans, activeLoans = totalActive, reviews = totalReviews;
+    for (const reader of readers) {
+      if ((from && reader.firstLoanDate < from) || reader.lastLoanDate > asOf) return malformed();
+      loans -= reader.loanCount;
+      activeLoans -= reader.activeCount;
+      reviews -= reader.reviewCount;
+    }
+    if (loans < others || (!others && loans !== 0) || activeLoans < 0 || reviews < 0 ||
+        reviews > loans - activeLoans) return malformed();
+    return { readers, total, totalLoans, totalActive, totalReviews };
+  }
+  // Fetch every page before computing averages or printing. Never display partial totals.
+  async function load<T>(query: Record<string, unknown>, kind: "readers" | "loans", parse: (input: unknown) => T, key: (entry: T) => string) {
+    const entries: T[] = [], seen = new Set<string>();
+    let total: number | undefined;
+    do {
+      const result = await call("portal_library_reader_report_v1", { p_query: { ...query, kind, limit: 100, offset: entries.length } });
+      const count = integer(result.total);
+      const batch = rows(result[kind], parse);
+      if (total === undefined) total = count;
+      const changed = batch.some(entry => {
+        const k = key(entry);
+        if (seen.has(k)) return true;
+        seen.add(k);
+        return false;
+      });
+      if (changed || total !== count || batch.length !== Math.min(100, total - entries.length))
+        throw new LibraryError("conflict", "조회 중 대여 기록이 바뀌었습니다. 다시 조회해 주세요.");
+      entries.push(...batch);
+    } while (entries.length < total);
+    return entries;
+  }
+  return {
+    readerPage,
+    readers: (period: ReportPeriod, search: string) => load({ ...period, search }, "readers", parseReportReader, entry => entry.borrowerId),
+    loans: (period: ReportPeriod, borrowerId: string) => load({ ...period, borrowerId }, "loans", parseReportLoan, entry => entry.loanId),
+  };
+}
+
 function scopedLibraryCall(client: SupabaseClient, scope: LibraryScope, active: () => boolean, onReadDenied?: () => void) {
   const checkScope = () => {
     if (!active()) throw new LibraryError("access", "계정 또는 프로젝트가 변경됐습니다. 현재 원장을 다시 열어 주세요.");
@@ -221,6 +332,7 @@ function catalogList(query: (args: Record<string, unknown>) => Promise<Record<st
     return {
       books: rows(result.books, book), total: integer(result.total),
       counts: { all: integer(counts.all), unverified: integer(counts.unverified), available: integer(counts.available), loaned: integer(counts.loaned), needsInfo: integer(counts.needsInfo),
+        ...(counts.recommended == null ? {} : { recommended: integer(counts.recommended) }),
         locationNeeded: counts.locationNeeded == null ? undefined : integer(counts.locationNeeded),
         recheck: counts.recheck == null ? undefined : integer(counts.recheck) },
     };
@@ -260,7 +372,18 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
   const call = scopedLibraryCall(client, scope, active, onReadDenied);
   const read = (query: Record<string, unknown>) => call("portal_library_read_v1", { p_query: query }, query.kind !== "borrowers");
   return {
-    list: catalogList(query => call("portal_library_catalog_v1", { p_query: query }, true)),
+    list: catalogList(query => query.sort === "recommendations" || query.sort === "loans"
+      ? call("portal_library_reading_v1", { p_query: { kind: "ranking", ...query } }, true)
+      : call("portal_library_catalog_v1", { p_query: query }, true)),
+    async reviews(bookId, offset, limit) {
+      const result = await call("portal_library_reading_v1", { p_query: { kind: "reviews", id: bookId, offset, limit } }, true);
+      if (id(result.id) !== bookId) return malformed();
+      const reviews = rows(result.reviews, value => {
+        const entry = row(value);
+        return { review: text(entry.review), recommend: bool(entry.recommend) };
+      });
+      return { id: bookId, ...readingStats(result), reviews };
+    },
     async labelBooks(ids) {
       const wanted = new Set(ids);
       if (!ids.length || ids.length > 100 || wanted.size !== ids.length || ids.some(value => !opsUUID(value))) {
@@ -346,7 +469,9 @@ export function createLibraryApi(client: SupabaseClient, scope: LibraryScope, ac
       return resolved.kind === "recipient" ? parseBorrower(resolved.recipient) : malformed();
     },
     async command(command, requestId = crypto.randomUUID()) {
-      const r = await call("portal_library_command_v1", { p_request_id: requestId, p_command: command });
+      const withReview = command.op === "return" && (command.review?.trim() || command.recommend);
+      const r = await call(withReview ? "portal_library_return_review_v1" : "portal_library_command_v1",
+        { p_request_id: requestId, p_command: command });
       return { id: id(r.id) };
     },
     async circulationReceipt(requestId) {

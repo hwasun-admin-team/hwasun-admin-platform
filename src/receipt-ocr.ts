@@ -27,7 +27,7 @@ class ReceiptOCRStartupError extends Error {
 
 /** Version-pinned Tesseract 7 worker protocol. Owning the Worker from its first
  * instruction allows cancellation even while WASM/language initialization fails. */
-class LocalReceiptWorker {
+export class LocalReceiptWorker {
   private worker: Worker;
   private closed = false;
   private jobs = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -125,8 +125,8 @@ class LocalReceiptWorker {
       }
       const regions = numberedReceiptTitleRegions(page);
       if (!regions.length) return;
-      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height }) =>
-        ({ row, left, top, width, height, uncertain: true }));
+      const readings: ReceiptTitleRead[] = regions.map(({ row, left, top, width, height, checkMultiplier }) =>
+        ({ row, left, top, width, height, uncertain: !checkMultiplier }));
       page.titleReads = readings;
       for (const [index, region] of regions.slice(0, 8).entries()) {
         const { left, top, width, height } = region;
@@ -135,7 +135,10 @@ class LocalReceiptWorker {
         if (region.unreadable) continue;
         // Native strokes are often more legible than a magnified thermal
         // print. Retry a weak or conflicting line with a different block mode.
-        const attempts = [["7", 1, .2, .24], ["6", 1.6, .2, .24]] as ["7" | "6", number, number, number][];
+        // Check a possible missing multiplier once in a tight crop. A failed
+        // re-read must leave the otherwise legible title and digits intact.
+        const attempts: ["7" | "6", number, number, number][] = region.checkMultiplier
+          ? [["7", 1.1, .08, .08]] : [["7", 1, .2, .24], ["6", 1.6, .2, .24]];
         // Overlapping boxes around a printed multiplier can cut its closing
         // bracket. Widen the crop only for those unresolved pack titles.
         if (/[x×]\s*\d+/iu.test(region.original)) attempts.push(["6", 1.6, .25, .25]);
@@ -152,10 +155,11 @@ class LocalReceiptWorker {
             confidence.reduce((sum, score) => sum + score, 0) / confidence.length < 84) continue;
           const key = (value: string) => value.normalize("NFKC").replace(/\s/gu, "").toUpperCase().replace(/×/gu, "X");
           if (key(text) === key(region.original)) {
-            reading.uncertain = Math.min(...confidence) <= 80;
+            reading.uncertain = !region.checkMultiplier && Math.min(...confidence) <= 80;
             if (reading.uncertain) continue;
             break;
           }
+          if (region.checkMultiplier && key(text).replace(/\(X(\d+)\)$/u, "($1)") !== key(region.original)) continue;
           if (!preservesTitleAnchors(region.words, text)) continue;
           const multipliers = [...region.original.matchAll(/[x×]\s*(\d+)/giu)];
           const observed = [...text.matchAll(/[x×]\s*(\d+)/giu)];

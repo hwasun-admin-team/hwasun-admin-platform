@@ -1,0 +1,90 @@
+dialog.dot-offer {
+  width: min(29rem, calc(100vw - 20px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  border: 1px solid #bcd9cd;
+  padding: 0;
+  border-radius: 18px;
+  background: white;
+  color: #163c37;
+  line-height: 1.55;
+  font-size: 1rem;
+  box-shadow: 0 16px 60px #162e2f30;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+dialog.dot-offer::backdrop { background: #102f3d60; }
+.dot-offer [hidden] {display:none}
+.dot-offer :is(h2, h3, p, dd, dl) {margin:0}
+.dot-offer > :is(header, footer) {
+  padding: 12px 16px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  background:#f3faf7;
+}
+.dot-offer > header { border-bottom:1px solid #c6e1d9 }
+.dot-offer > footer { border-top:1px solid #c6e1d9 }
+.dot-offer h2 { font-size:1.2rem }
+.dot-offer h3 { font-size:1.12rem; line-height:1.48 }
+.dot-offer small { color:#46685e; font-size:.83rem; font-weight:500 }
+.dot-offer section { padding:16px; display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+.dot-offer dl > div:not([hidden]) {
+  display:grid;
+  gap:10px;
+  grid-template-columns:5rem minmax(0,1fr);
+  padding:3px 0;
+  font-size:.925rem;
+}
+.dot-offer dt { color:#4c675f }
+.dot-offer time { display:inline-block; white-space:nowrap }
+.dot-offer dd, .dot-offer label { font-weight:650 }
+.dot-offer :is(.dot-offer-effect, [role="status"]) {
+  padding:10px 12px;
+  font-size:.925rem;
+  color:#164e41;
+  border-radius:9px;
+  background:#edf8f3;
+}
+.dot-offer [role="alert"] { color:#983026 }
+.dot-offer textarea {
+  display:block;
+  width:100%;
+  padding:10px;
+  margin-top:6px;
+  resize:vertical;
+  min-height:5rem;
+  font: inherit;
+  font-weight:400;
+  box-sizing:border-box;
+  border:1px solid #7fa497;
+  border-radius:8px;
+}
+.dot-offer button {
+  min-height:44px;
+  min-width:44px;
+  padding:6px 12px;
+  border:1px solid #abcfc0;
+  border-radius:10px;
+  background:#fff;
+  color:#1f4d43;
+  box-shadow:0 2px 3px #1b594015;
+  font:inherit;
+  font-size:.92rem;
+  font-weight:650;
+  cursor:pointer;
+}
+.dot-offer header button {border-radius:50%;font-size:1.25rem}
+.dot-offer [data-yes]{color:#fff;background:#056a54;border-color:#056a54}
+.dot-offer [data-back]{margin-right:auto}
+.dot-offer [data-no]{color:#99350a;border-color:#edc3b2}
+.dot-offer :is(button, textarea):focus-visible {outline:3px solid #24589a;outline-offset:2px}
+.dot-offer button:hover:not(:disabled){box-shadow:0 2px 6px #1b59403b}
+.dot-offer button:disabled{opacity:.6;cursor:default}
+.dot-offer .dot-offer-ack:not([hidden]){display:grid;gap:8px;padding:12px 14px;font-size:.925rem;color:#30574f;background:#f6faf8;border:1px solid #c4ded6;border-radius:12px}
+.dot-offer-ack > div{display:flex;flex-wrap:wrap;gap:8px}
+.dot-offer-ack > div:not(:has(button:not([hidden]))){display:none}
+.dot-offer-ack button{flex:1 1 auto}
+.dot-offer-ack [data-ack]{background:#dff6ec;border-color:#8ac7b3;color:#055744}

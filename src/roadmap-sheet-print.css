@@ -1,0 +1,140 @@
+#roadmap-sheet-root .rs-print {
+  display: none;
+}
+
+@media print {
+  @page roadmap-sheet {
+    size: A4 portrait !important;
+    margin: 12mm !important;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font: 9pt sans-serif;
+      color: #40504b;
+    }
+  }
+
+  /* Only the path to this sheet stays visible, including inside the app shell. */
+  body:has(#roadmap-sheet-root .rs-print) > :not(:has(.rs-print)),
+  body:has(#roadmap-sheet-root .rs-print) :has(.rs-print) > :not(.rs-print, :has(.rs-print)) {
+    display: none !important;
+  }
+
+  html:has(#roadmap-sheet-root .rs-print),
+  body:has(#roadmap-sheet-root .rs-print),
+  body:has(#roadmap-sheet-root .rs-print) :has(.rs-print),
+  #roadmap-sheet-root .rs-print {
+    page: roadmap-sheet !important;
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    overflow: visible !important;
+    container-type: normal !important;
+    contain: none !important;
+    break-inside: auto !important;
+  }
+
+  #roadmap-sheet-root .rs-print table {
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    border-collapse: collapse;
+    border-spacing: 0;
+    font: 10pt/1.45 "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+    color: #162523;
+    letter-spacing: normal;
+    text-align: left;
+  }
+
+  #roadmap-sheet-root .rs-print thead {
+    display: table-header-group;
+    break-inside: avoid;
+  }
+
+  #roadmap-sheet-root .rs-print tbody { display: table-row-group; }
+  #roadmap-sheet-root .rs-print tr { display: table-row; break-inside: avoid; }
+  #roadmap-sheet-root .rs-print :is(th, td) {
+    display: table-cell;
+    position: static;
+    padding: 2.2mm;
+    border: .23mm solid #85958f;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    vertical-align: top;
+    white-space: pre-wrap;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    tab-size: 2;
+  }
+
+  #roadmap-sheet-root .rs-print thead th {
+    border-block: .4mm solid #33564e;
+    background: #eff6f3;
+    text-align: center;
+    font-weight: 700;
+    white-space: normal;
+  }
+
+  #roadmap-sheet-root .rs-print :is(.rs-print-head, .rs-print-notes) {
+    border: 0;
+    padding: 0 0 3mm;
+    color: #193e35;
+    white-space: normal;
+  }
+
+  #roadmap-sheet-root .rs-print .rs-print-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 3mm;
+  }
+
+  #roadmap-sheet-root .rs-print h1 {
+    margin: 0 0 3mm;
+    color: #162523;
+    font: inherit;
+    font-weight: 700;
+    font-size: 17pt;
+    letter-spacing: -.03em;
+    line-height: 1.35;
+  }
+
+  #roadmap-sheet-root .rs-print .rs-print-fields i {
+    display: inline-block;
+    width: 34mm;
+    height: 6mm;
+    margin-inline-start: 2mm;
+    border-bottom: .2mm solid #84938e;
+    vertical-align: bottom;
+  }
+
+  #roadmap-sheet-root .rs-print .rs-print-notes { padding: 6mm 0 0; }
+  #roadmap-sheet-root .rs-print .rs-print-notes i { width: 90mm; }
+  #roadmap-sheet-root .rs-print .rs-print-blank { height: 25mm; }
+  #roadmap-sheet-root .rs-print .rs-print-blank th { color: #4f655e; }
+  #roadmap-sheet-root .rs-print .rs-print-entry :is(span, strong) { display: block; }
+  #roadmap-sheet-root .rs-print .rs-print-entry strong { font-weight: 700; }
+  #roadmap-sheet-root .rs-print .rs-print-number {
+    color: #155f4f;
+    font-weight: 700;
+    font-size: 9pt;
+  }
+  #roadmap-sheet-root .rs-print .rs-print-area {
+    margin-block: .5mm;
+    font-size: 9pt;
+    color: #3c514a;
+  }
+}

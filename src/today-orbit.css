@@ -1,0 +1,92 @@
+.today-timeline .today-footer.today-orbit[hidden] { display:none; }
+.today-timeline .today-footer.today-orbit {
+  position: relative; z-index: 3; justify-content: center; gap: clamp(4px, 5cqi, 54px);
+  padding: 6px 6px max(7px, env(safe-area-inset-bottom));
+  background: linear-gradient(#fff, #f1fbf7);
+}
+.today-timeline .today-footer.today-orbit > :is(button, a),
+.today-timeline .today-orbit .orbit-panel button {
+  display: flex; flex-direction: column; min-width: 0; width: 78px; gap: 6px;
+  font: 700 13px/1.2 "Pretendard", "Malgun Gothic", sans-serif;
+  border: none; box-shadow: none; background: transparent; color: #0b5144;
+  padding: 0 0 1px; white-space: nowrap;
+}
+.today-timeline .today-orbit > :is(button, a) > :is(svg, span[aria-hidden]),
+.today-timeline .today-orbit .orbit-panel button > span {
+  display: grid; place-items: center; border-radius: 50%; width: 44px; height: 44px;
+  font: 25px/1 "Segoe UI Emoji", sans-serif;
+  background: radial-gradient(ellipse at 32% 15%,white,#e3f5ef 69%,#b8dfd0);
+  box-shadow: 0 3px 0 #95beaf, inset 0 1px 2px #b2d5cb, 0 5px 8px #12594a16;
+}
+.today-timeline .today-orbit > :is(button,a) > svg { padding: 10px; }
+.today-timeline .today-orbit > button.orbit-home > svg,
+.today-timeline .today-orbit .orbit-panel button[aria-expanded=true] > span {
+  background: radial-gradient(ellipse at 34% 10%,#36ceb0,#038671 58%,#08614c);
+  box-shadow: 0 3px 0 #004d42, 0 5px 9px #12594a23; padding: 4px;
+}
+.today-timeline .today-orbit > button.orbit-home > svg {
+  background: radial-gradient(ellipse at 34% 10%,#169782,#087962 58%,#08614c);
+}
+.today-timeline .today-orbit .orbit-panel {
+  position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  width: min(360px, 100% - 16px); display: flex; flex-direction: column-reverse;
+  gap: 14px; padding: 14px 10px; border-radius: 48% 48% 26px 26px / 22px 22px 26px 26px;
+  background: radial-gradient(ellipse at 50% 100%, #e0faf1, #f9fffc);
+  box-shadow: 0 8px 26px #093d3530, 0 2px 0 #9cc9bc; border: 1px solid #a2cdbc;
+}
+.today-orbit .orbit-panel > div { display: flex; justify-content: space-evenly; }
+.today-orbit .orbit-panel button:nth-child(2):not(:last-child) { margin-top: 0; align-self: flex-start; }
+.today-orbit .orbit-panel button:is(:first-child,:last-child):not(:only-child) { margin-top: 17px; }
+.today-orbit .orbit-panel button:first-child:nth-last-child(2),
+.today-orbit .orbit-panel button:nth-child(2):last-child { margin-top: 0; }
+.today-timeline .today-orbit .orbit-groups button > span {
+  background: radial-gradient(ellipse at 32% 15%,#fff,#e5f3ff 68%,#bed9ef);
+  box-shadow: 0 3px 0 #89b2c8, 0 6px 10px #12594a1c;
+}
+.today-timeline .today-orbit .orbit-choices button > span {
+  background: radial-gradient(ellipse at 28% 12%,#fff7cb,#ffd972 66%,#ffb85e);
+  box-shadow: 0 3px 0 #d48336, 0 6px 10px #a45d2024;
+}
+.today-timeline .today-orbit .orbit-panel button[aria-expanded=true] { color: #075b4c; }
+.today-timeline .today-orbit .orbit-panel button:active > span { box-shadow: none; }
+.today-timeline :is(.today-personal,.today-cooperation,.today-late-preview,.today-shared)[tabindex="-1"]:focus {
+  outline: 3px solid #2368a1; outline-offset: -2px;
+}
+@container (max-width: 430px) {
+  .today-timeline .today-footer.today-orbit { gap: 2px; }
+  .today-timeline .today-footer.today-orbit > :is(button,a) { width: 25%; font-size: 12px; }
+  .today-timeline .today-footer.today-orbit > button > span + span { display: inline; }
+}
+@media (max-height: 330px) {
+  .today-timeline .today-orbit .orbit-panel { gap: 6px; padding-block: 6px; }
+  .today-timeline .today-orbit .orbit-panel button { margin-top: 0; }
+}
+
+/* Keep the work list in view. On desktop the fan grows toward the list from
+   the right rail. The compact window uses the same groups above the footer. */
+@media (min-width:860px) and (min-height:620px) {
+  .today-timeline:has(> .today-orbit:not([hidden])) {
+    display:grid; grid-template-columns:minmax(0,1fr) 90px; grid-template-rows:auto minmax(0,1fr);
+  }
+  .today-timeline > .today-top { grid-column:1/-1; }
+  .today-timeline .today-footer.today-orbit:not([hidden]) {
+    grid-column:2; grid-row:2; flex-direction:column; justify-content:center;
+    padding:12px 4px; gap:clamp(14px,4vh,36px);
+    background:linear-gradient(90deg,#eef8f4,white); border:0; border-left:1px solid #d5e5df;
+  }
+  .today-timeline .today-orbit .orbit-panel {
+    right:calc(100% + 6px); left:auto; top:57%; bottom:auto; transform:translateY(-50%);
+    flex-direction:row-reverse; align-items:center; width:auto; padding:14px 10px;
+    gap:4px; border-radius:50% 28px 28px 50% / 38% 28px 28px 38%;
+  }
+  .today-orbit .orbit-panel > div { flex-direction:column; align-items:flex-end; gap:16px; width:112px; }
+  .today-orbit .orbit-panel > .orbit-choices { gap:27px; }
+  .today-timeline .today-orbit .orbit-panel button:is(:first-child,:last-child):not(:only-child) { margin-top:0; }
+  .today-orbit .orbit-panel button:nth-child(2):not(:last-child) { align-self:flex-start; }
+}
+@media (max-width:859px) or (max-height:619px) {
+  .today-orbit .orbit-panel > .orbit-choices button:is(:first-child,:last-child):not(:only-child) { margin-top:31px; }
+  .today-orbit .orbit-panel > .orbit-choices button:first-child:nth-last-child(2),
+  .today-orbit .orbit-panel > .orbit-choices button:nth-child(2):last-child { margin-top:0; }
+  .today-timeline .today-orbit .orbit-panel { max-height:calc(100dvh - 92px); overflow-y:auto; }
+}

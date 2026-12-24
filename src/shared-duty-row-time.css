@@ -1,0 +1,30 @@
+.duty-row-time {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--shared-duty-pale);
+  color: var(--shared-duty-accent);
+  font-size: .875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+.duty-row-time time { white-space: nowrap; }
+.duty-row-time strong { margin-inline-start: 5px; white-space: nowrap; }
+.shared-duty-calendar-task[data-current-time] { background: #f0faf5; }
+.shared-duty-calendar-task[data-current-time] .duty-row-time { color: #fff; background: #08614f; }
+.duty-ledger .duty-row-time { margin-inline-end: 8px; }
+@container shared-duties (max-width: 38rem) {
+  .duty-ledger .shared-duty-task-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 4px;
+  }
+  .duty-ledger .shared-duty-task-title { grid-column: 1 / -1; }
+}
+@media (forced-colors: active) {
+  .shared-duty-calendar-task[data-current-time] .duty-row-time { outline: 1px solid; }
+}

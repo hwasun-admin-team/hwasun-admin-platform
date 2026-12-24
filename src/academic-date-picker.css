@@ -1,0 +1,107 @@
+/* The native drawer is portalled outside #academic-schedule. Keep these tokens local. */
+.shared-duty-centered-dialog:has([data-academic-picker]) {
+  inset: 0;
+  margin: auto;
+  width: min(25rem, calc(100% - 16px));
+  height: fit-content;
+  max-height: calc(100dvh - 16px);
+  background: #fff;
+  color: #183d37;
+  border: 1px solid #cce0d7;
+  border-radius: 18px;
+  box-shadow: 0 16px 52px #163c3333;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.shared-duty-centered-dialog:has([data-academic-picker]) h2 {
+  font: 400 22px/1.3 "Inventory Jua", "Entry Sans", sans-serif;
+}
+.shared-duty-workspace [data-academic-picker] {
+  --shared-duty-ink: #183d37;
+  --shared-duty-muted: #49665f;
+  --shared-duty-accent: #086655;
+  --shared-duty-green: #086655;
+  --shared-duty-pale: #e8f5ef;
+  color: var(--shared-duty-ink);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.academic-picker-choices,
+.academic-picker-choices > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.academic-picker-choices > div {
+  background: #e6efeb;
+  border-radius: 13px;
+  padding: 3px;
+  flex: 1;
+}
+.shared-duty-workspace [data-academic-picker] button {
+  font: inherit;
+  font-weight: 600;
+  min-height: 44px;
+  cursor: pointer;
+}
+.shared-duty-workspace [data-academic-picker] button:disabled { cursor: default; opacity: .48; }
+.shared-duty-workspace [data-academic-picker] :is(.academic-picker-choices,.duty-date-actions,.duty-date-month-nav) button {
+  border: 1px solid #cadfd5;
+  border-radius: 10px;
+  padding: 4px 8px;
+  color: var(--shared-duty-ink);
+  background: #fff;
+  box-shadow: 0 2px 0 #28594718, 0 3px 6px #2859470b;
+}
+.shared-duty-workspace [data-academic-picker] .academic-picker-choices button { font-size: .9rem; }
+.shared-duty-workspace [data-academic-picker] .academic-picker-choices > button { min-width: 44px; }
+.shared-duty-workspace [data-academic-picker] .academic-picker-choices button[aria-pressed] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  flex: 1;
+  min-width: 44px;
+}
+.shared-duty-workspace [data-academic-picker] .duty-date-month-nav button { font-size: 1.35rem; }
+.shared-duty-workspace [data-academic-picker] .duty-date-days button {
+  min-width: 0;
+  padding: 0;
+  border-radius: 9px;
+  font-size: .94rem;
+  scroll-margin-block: 64px;
+}
+.shared-duty-workspace [data-academic-picker] .duty-date-days button[aria-pressed=true] { background: #dff2eb; color: #115145; }
+.shared-duty-workspace [data-academic-picker] .duty-date-days button[aria-current=date] { border: 2px solid #157a60; }
+.shared-duty-workspace [data-academic-picker] .duty-date-days button[data-endpoint],
+.shared-duty-workspace [data-academic-picker] .academic-picker-choices button[aria-pressed=true],
+.shared-duty-workspace [data-academic-picker] .duty-date-actions button.shared-duty-primary {
+  background: var(--shared-duty-accent);
+  border-color: var(--shared-duty-accent);
+  color: white;
+}
+.shared-duty-workspace [data-academic-picker] button:focus-visible { outline: 3px solid #176fbd; outline-offset: 1px; }
+.shared-duty-workspace [data-academic-picker] .duty-date-summary {
+  color: #15554a;
+  background: #eef8f4;
+  border-radius: 9px;
+  font-weight: 650;
+  padding: 8px;
+  text-align: center;
+}
+.shared-duty-workspace [data-academic-picker] .duty-date-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 5px 0;
+  background: #fff;
+}
+.shared-duty-workspace [data-academic-picker] .duty-date-actions button { flex: 1; }
+@media (max-width: 355px) {
+  .shared-duty-centered-dialog:has([data-academic-picker]) .shared-duty-calendar-drawer-body { padding-inline: 8px; }
+  .shared-duty-workspace [data-academic-picker] .academic-picker-choices button { padding-inline: 4px; }
+}
+@media (max-height: 600px) {
+  .shared-duty-workspace [data-academic-picker] .duty-date-days button { scroll-margin-block: 5px; }
+  .shared-duty-workspace [data-academic-picker] .duty-date-actions { position: static; }
+  .shared-duty-centered-dialog:has([data-academic-picker]) > header { position: static; }
+}

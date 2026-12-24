@@ -1,0 +1,180 @@
+/* The timeline and this panel share the same DOM in the standalone and pinned windows. */
+.today-timeline :is(.today-stream, .today-footer, .today-assistant)[hidden] { display: none; }
+.today-timeline .today-footer .ta-launch {
+  color: #075946;
+  background: linear-gradient(#e5f9ee, #d2f2e5);
+  border-color: #92cbb7;
+  box-shadow: 0 2px 0 #b1ddce;
+}
+.today-footer button > span + span { font: inherit; }
+.today-footer svg, .ta-header svg { flex: none; }
+
+.today-assistant {
+  --ta-gap: 12px;
+  --ta-line: #d1e4dc;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.today-assistant small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #4e6b62;
+}
+.today-assistant button { white-space: normal; overflow-wrap: anywhere; }
+.ta-header small, .ta-option b, .ta-agenda > small:last-child {
+  justify-self: end;
+  font-size: 12px;
+  color: #10614d;
+  background: #dcf4e9;
+  border-radius: 7px;
+  padding: 3px 7px;
+}
+.ta-thread {
+  flex: 1;
+  min-height: 90px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #abcac0 transparent;
+  scrollbar-width: thin;
+  scroll-padding-block: 10px;
+  padding: var(--ta-gap);
+}
+.today-assistant .ta-thread:focus-visible { outline-offset: -3px; }
+.ta-start, .ta-reply, .ta-reply fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.ta-start, .ta-reply {
+  padding: var(--ta-gap);
+  background: white;
+  border-radius: 5px 16px 16px 16px;
+  border: 1px solid var(--ta-line);
+  box-shadow: 0 3px 8px #0c412e0b;
+}
+.ta-start { background: linear-gradient(150deg, #e2f7ed, #fff 55%); }
+.ta-start + .ta-reply { margin-top: 10px; }
+.ta-reply:empty, .ta-choices:empty { display: none; }
+.ta-start > strong { font: 400 21px/1.3 "Today Jua", sans-serif; color: #144e41; }
+.ta-reply > strong { font-size: 16px; color: #114c40; }
+.ta-choices { display: flex; flex-wrap: wrap; gap: 7px; }
+.today-assistant .ta-choices button { flex: 1 1 auto; padding-inline: 8px; }
+.ta-start .ta-choices button {
+  flex-basis: 100%;
+  text-align: left;
+  justify-content: space-between;
+  padding-inline: 12px;
+}
+.ta-start .ta-choices button::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid #388571;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.ta-choices button[aria-pressed="true"] {
+  color: white;
+  background: var(--today-green);
+  border-color: #075947;
+  box-shadow: 0 2px 0 #044337;
+}
+.ta-thread .ta-turn p {
+  width: fit-content;
+  max-width: 90%;
+  margin: 0 0 10px auto;
+  padding: 9px 13px;
+  border-radius: 15px 5px 15px 15px;
+  color: white;
+  background: var(--today-green);
+}
+.ta-turn > small { margin: 0 0 14px 4px; }
+.ta-reply .ta-source { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; }
+.ta-reply :is(.ta-agenda,.ta-source a) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; width:100%; text-align:left;
+  font-size:1rem; line-height:1.45; padding:8px 10px; color:#163731; border-color:#cce0d8;
+}
+.ta-reply :is(.ta-agenda,.ta-source) b { color:#086853; font-size:14px; }
+.ta-reply :is(.ta-agenda,.ta-source) small { margin-top:3px; font-size:13px; font-weight:400; }
+.ta-agenda em { display:inline-block; margin-right:6px; padding:2px 6px; border-radius:6px; font-size:13px; font-style:normal; color:#12574a; background:#e1f4eb; }
+.ta-reply .ta-source button { font-size:14px; }
+@container (max-width:430px) {
+  .ta-start .ta-choices button:nth-child(-n+4) { flex-basis: calc(50% - 4px); justify-content: center; }
+  .ta-start .ta-choices button:nth-child(-n+4)::after { display: none; }
+  .ta-reply .ta-source { grid-template-columns:minmax(0,1fr); }
+  .ta-reply :is(.ta-agenda,.ta-source a) { padding:8px; }
+}
+.ta-reply .ta-option {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  line-height: 1.45;
+  padding: 10px;
+  text-align: left;
+}
+.ta-option strong { color: #163f35; }
+.ta-option small { font-weight: 400; grid-column: 1; }
+.ta-option b { grid-area: 1 / 2 / 3 / 3; }
+.ta-reply fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
+.ta-preview { display: grid; gap: 10px; }
+.ta-preview > div:first-child { display: grid; gap: 3px; padding: 10px; background: #eff8f4; border-radius: 11px; }
+.ta-preview .ta-choices button { flex-basis: 0; }
+.ta-preview strong { font-size: 15px; }
+.ta-preview span { font-size: 13px; color: #365e53; }
+.ta-file { display: flex; gap: 8px; justify-content: space-between; align-items: center; font-size: 13px; }
+.today-assistant .ta-file button { flex: none; padding-inline: 9px; }
+.ta-reply .ta-find { background: #f3fbf7; }
+.ta-reply .ta-primary { width: 100%; }
+.ta-reply [role="alert"] { background: #fff1e1; color: #833f00; padding: 9px; border-radius: 9px; }
+.ta-reply [role="alert"] button { display: flex; margin-top: 7px; }
+.today-assistant .ta-return { flex: none; margin: 0 var(--ta-gap) 8px; }
+.ta-compose {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px var(--ta-gap) max(12px, env(safe-area-inset-bottom));
+  background: #fff;
+  border-top: 1px solid var(--ta-line);
+}
+.ta-compose input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #9cbbb0;
+  border-radius: 11px;
+  padding: 8px 10px;
+  color: #183e38;
+  background: #f7fbf9;
+  font: inherit;
+  font-size: 16px;
+}
+.ta-compose input::placeholder { color: #527067; font-size: 14px; }
+@container (max-width: 390px) {
+  .today-footer button > span + span { display: none; }
+  .today-footer button:last-child { min-width: 44px; padding-inline: 5px; }
+}
+@container (max-width: 319px) {
+  .ta-header small { display: none; }
+}
+@container (max-width: 350px) {
+  .today-assistant { --ta-gap: 9px; }
+  .ta-header small, .ta-option b, .ta-agenda > small:last-child { padding-inline: 5px; }
+  .today-assistant .ta-choices button, .ta-compose .ta-primary { font-size: 13px; padding-inline: 7px; }
+  .ta-reply .ta-option { gap: 3px 6px; padding-inline: 8px; }
+  .ta-option strong { grid-column: 1 / -1; }
+  .ta-option b { grid-area: 2 / 2; }
+}
+@media (max-height: 480px) {
+  .ta-compose { padding-block: 5px; }
+  .today-assistant .ta-return { margin-bottom: 5px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ta-start, .ta-reply { animation: ta-appear .16s ease-out; }
+  @keyframes ta-appear { from { opacity: .55; transform: translateY(4px); } }
+}

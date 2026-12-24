@@ -55,6 +55,11 @@
 .common-duty-board-status { margin: 8px 0; color: #344f50; }
 
 .workflow-permission-check { visibility: hidden !important; }
+body:has(#common-staff-duty-workspace.workflow-permission-check) >
+  :is(.shared-calendar-task-context, .shared-calendar-action-menu, .shared-calendar-memo-preview, .shared-calendar-overflow) {
+  visibility: hidden !important;
+  pointer-events: none;
+}
 
 /* This route placeholder is only mounted after the staff access gate has succeeded. */
 .shared-calendar-window-loading {

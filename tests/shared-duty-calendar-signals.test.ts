@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarCooperation, calendarDotPriority, calendarDotSignals, calendarStageDirections, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
+import { calendarCooperation, calendarDotPriority, calendarDotSignals, dutyLateDays, calendarStageDirections, dotDeadlineLabel, matchesCalendarSignals, noSignalFilters } from "../src/shared-duty-calendar-signals";
 import { calendarOccurrenceDates, dutyCalendarOccurrences, dutyDatePlan, layoutCalendarWeek, type CalendarInterval } from "../src/shared-duty-calendar-layout";
 
 describe("date and permission-scoped DOT calendar presentation", () => {
@@ -18,9 +18,52 @@ describe("date and permission-scoped DOT calendar presentation", () => {
     expect(calendarStageDirections([row], "a")(row)).toEqual({ sent: true, received: false });
     expect(calendarStageDirections([row], "c")(row)).toBeUndefined();
   });
+  it("uses only the assigned end date for overdue cooperation on either side of the inbox", () => {
+    const request = { startOn: "2026-12-01", dueOn: "2026-12-05" };
+    const result = (assignment: Pick<import("../src/staff-workflow-dot-plans-api").WorkflowDotPlan, "startOn" | "dueOn" | "daily">,
+      done = false, actor = "b") => calendarDotSignals("2026-11-01", "2026-12-07", done, actor, "a", "b", undefined, assignment);
+    const filter = { ...noSignalFilters, deadline: "overdue" as const };
+    expect(result(request)).toMatchObject({ received: true, deadline: "overdue", daysLeft: -2 });
+    expect(matchesCalendarSignals({ ...filter, help:"received" }, null, result(request))).toBe(true);
+    expect(matchesCalendarSignals({ ...filter, help:"sent" }, null, result(request, false, "a"))).toBe(true);
+    for (const row of [{...request, dueOn:null}, {...request, dueOn:request.startOn}, {...request, daily:true}]) {
+      expect(result(row).deadline).toBeNull();
+    }
+    expect(result(request, true).deadline).toBeNull();
+    expect(calendarDotSignals(request.dueOn, "2026-12-07", false, "b", undefined, null,
+      {sent:false, received:true}).deadline).toBeNull();
+  });
+  it("uses the same D-3 through today labels for shared work and both sides of a real assignment", () => {
+    const today = "2026-12-30";
+    const dates = ["2027-01-03","2027-01-02","2027-01-01","2026-12-31",today];
+    for (const actor of ["a","b"]) {
+      const direct = (dueOn: string, done = false) => calendarDotSignals(null, today, done, actor, "a", "b", undefined,
+        {startOn:"2026-12-28", dueOn});
+      const filter = { ...noSignalFilters, deadline:"soon" as const };
+      expect(dates.map(day => dotDeadlineLabel(direct(day)))).toEqual(["","D-3","D-2","D-1","오늘 마감"]);
+      for (const day of dates) {
+        const state = direct(day);
+        expect(dotDeadlineLabel(state)).toBe(dotDeadlineLabel(calendarDotSignals(day,today,false,actor)));
+        expect(matchesCalendarSignals(filter,null,state)).toBe(day !== dates[0]);
+        expect(direct(day,true).deadline).toBeNull();
+      }
+    }
+    for (const plan of [{startOn:today,dueOn:today}, {startOn:today,dueOn:"2027-01-01",daily:true},
+      {startOn:today,dueOn:null}, {startOn:today,dueOn:"2026-12-32"}]) {
+      expect(calendarDotSignals(today,today,false,"b","a","b",undefined,plan).deadline).toBeNull();
+    }
+    expect(calendarDotSignals(today,today,false,"b",undefined,null,{received:true,sent:false}).deadline).toBeNull();
+  });
+  it("measures elapsed Seoul days beyond the preview and keeps completed work clear", () => {
+    expect(dutyLateDays("2026-12-22","2027-01-05")).toBe(14);
+    expect(dutyLateDays("2028-02-28","2028-03-01")).toBe(2);
+    for (const due of [null, undefined, "2026-02-29", "2026-03-01", "2026-03-02"])
+      expect(dutyLateDays(due,"2026-03-01")).toBeNull();
+    expect(dutyLateDays("2026-12-22","2027-01-05",true)).toBeNull();
+  });
   it("starts deadline warnings at D-3, distinguishes overdue and suppresses completed warnings", () => {
     expect(["2026-12-11", "2026-12-10", "2026-12-07", "2026-12-06", null].map(day => dotDeadlineLabel(at(day))))
-      .toEqual(["", "마감 D-3", "오늘 마감", "기한초과", ""]);
+      .toEqual(["", "D-3", "오늘 마감", "기한초과", ""]);
     expect(at("2026-12-06", true).deadline).toBeNull();
     expect(at("2026-12-06", false).deadline).toBe("overdue");
   });
@@ -42,7 +85,7 @@ describe("date and permission-scoped DOT calendar presentation", () => {
       ["2026-12-01","2026-12-03"],["2026-12-01","2026-12-03"],[null,"2026-12-10"],["2026-12-07",null],
     ]);
     const imminent = { ...noSignalFilters, deadline:"soon" as const };
-    expect(dates.map(plan => dotDeadlineLabel(at(plan.dueOn)))).toEqual(["기한초과","기한초과","마감 D-3",""]);
+    expect(dates.map(plan => dotDeadlineLabel(at(plan.dueOn)))).toEqual(["기한초과","기한초과","D-3",""]);
     expect(dates.filter(plan => matchesCalendarSignals(imminent, null, at(plan.dueOn))).map(plan => plan.dueOn))
       .toEqual(["2026-12-10"]);
   });

@@ -1,0 +1,196 @@
+/* The same request can be opened from notifications, a calendar or a stage. */
+.shared-duty-task-drawer:has(.workflow-stage-help-detail) {
+  --drawer-accent: #087662;
+  --drawer-ink: #183d37;
+  --drawer-muted: #506e66;
+  --drawer-line: #d5e6df;
+  --drawer-pale: #e4f6ef;
+  background: #f3f7f5;
+  font-family: "Entry Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+.shared-duty-task-drawer:has(.workflow-stage-help-detail) > .shared-duty-calendar-drawer-heading h2 {
+  color: var(--drawer-ink);
+  font: 400 1.5rem/1.25 "Inventory Jua", "Entry Sans", sans-serif;
+}
+.shared-duty-task-drawer .workflow-stage-help-detail {
+  --shared-duty-accent: var(--drawer-accent);
+  --desk-shadow: 0 2px 0 #2859470c, 0 6px 18px -12px #1f554729;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  padding-top: .75rem;
+  font-size: .9375rem;
+  line-height: 1.5;
+  letter-spacing: -.015em;
+  word-break: keep-all;
+}
+.workflow-stage-help-detail > :is(.workflow-help-request-target, .stage-help-conversation, .stage-help-files, .stage-help-reply) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .625rem;
+  background: #fff;
+  padding: .875rem;
+  border: 1px solid var(--drawer-line);
+  border-radius: 1.125rem;
+  box-shadow: var(--desk-shadow);
+}
+.workflow-stage-help-detail > .workflow-help-request-target[data-attention] { background: white; border-color: #e5bb8b; }
+.workflow-stage-help-detail > .workflow-help-request-target[data-state="answered"] { border-color: #accfeb; }
+.workflow-stage-help-detail .workflow-help-request-state { justify-content: flex-start; gap: .375rem; }
+.workflow-stage-help-detail .workflow-help-request-state > :is(strong, .workflow-help-state),
+.workflow-stage-help-detail .stage-help-message-meta span,
+.workflow-stage-help-detail .stage-help-files h4 small {
+  padding: .2rem .5rem;
+  border-radius: .5rem;
+  background: var(--drawer-pale);
+  color: #066450;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+.workflow-stage-help-detail [data-state="requested"] .workflow-help-state { background: #fff0dc; color: #914609; }
+.workflow-stage-help-detail [data-state="answered"] .workflow-help-state { background: #e6f1ff; color: #175e9c; }
+.workflow-help-request-state time { margin-inline-start: auto; font-size: .8125rem; color: var(--drawer-muted); }
+.workflow-stage-help-detail .workflow-help-subject { color: var(--drawer-ink); overflow-wrap: anywhere; font-weight: 750; }
+.workflow-stage-help-detail .workflow-help-full-note summary { min-height: 44px; align-content: center; }
+.workflow-stage-help-detail .workflow-help-participants {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  padding-top: .625rem;
+  margin: 0;
+  border-top-color: var(--drawer-line);
+  font-size: .8125rem;
+}
+.workflow-stage-help-detail .workflow-help-participants b { display: block; color: var(--drawer-ink); font-size: .9375rem; }
+.workflow-stage-help-detail .workflow-help-location {
+  align-items: center;
+  padding: .5rem .625rem;
+  border-radius: .625rem;
+  color: #38564d;
+  font-size: .875rem;
+  background: #f2f7f5;
+}
+.workflow-stage-help-detail .workflow-help-target-name { font-size: .8125rem; color: var(--drawer-muted); }
+.stage-help-shortcuts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.stage-help-shortcuts > :is(button, a) { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 auto; }
+.workflow-stage-help-detail .stage-help-shortcuts > :is(button, a),
+.workflow-stage-help-detail :is(.stage-help-reply-actions, .workflow-help-reference-controls) button,
+.workflow-stage-help-detail > button.workflow-primary,
+.workflow-stage-help-detail .workflow-upload-picker button {
+  min-height: 44px;
+  gap: .375rem;
+  margin: 0;
+  padding: .5rem .625rem;
+  border: 1px solid #b9d4c9;
+  border-radius: .8125rem;
+  color: #115e50;
+  background: #fff;
+  font-size: .875rem;
+  font-weight: 650;
+  box-shadow: var(--desk-shadow);
+}
+.workflow-stage-help-detail .workflow-help-stage-link:hover,
+.workflow-stage-help-detail .workflow-help-reference-controls button[aria-expanded="true"] {
+  color: #075b49; background: var(--drawer-pale); border-color: var(--drawer-accent);
+}
+.shared-duty-task-drawer .workflow-stage-help-detail button.workflow-primary {
+  color: white;
+  background: var(--drawer-accent);
+  border-color: var(--drawer-accent);
+  box-shadow: 0 2px 0 #045849, 0 4px 10px #044d421a;
+}
+.shared-duty-task-drawer .workflow-stage-help-detail button.workflow-primary:enabled:hover { background: #075b49; }
+.workflow-stage-help-detail :is(button:enabled, a):active { translate: 0 1px; }
+.shared-duty-task-drawer .workflow-stage-help-detail :is(button, a, summary, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #0d6098;
+  outline-offset: 2px;
+}
+.workflow-stage-help-detail :is(button, a, summary, textarea, [tabindex]) { scroll-margin-block: 5rem 1rem; }
+.workflow-stage-help-detail h4 { display: flex; gap: .4rem; align-items: center; font-size: 1rem; color: var(--drawer-ink); }
+.workflow-stage-help-detail h4 svg { flex: none; color: var(--drawer-accent); }
+.workflow-stage-help-detail .stage-help-conversation { padding-top: .5rem; }
+.workflow-stage-help-detail .stage-help-conversation ol {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: clamp(11rem, 32dvh, 22rem);
+  scrollbar-width: thin;
+}
+.workflow-stage-help-detail .stage-help-conversation li { grid-template-columns: minmax(0, 1fr); }
+.workflow-stage-help-detail .stage-help-message-meta { font-size: .8125rem; align-items: center; }
+.workflow-stage-help-detail .stage-help-message-meta span { padding: .0625rem .35rem; font-size: .75rem; }
+.workflow-stage-help-detail .stage-help-conversation li:not([data-event]) .stage-help-bubble {
+  padding: .625rem .75rem;
+  border-radius: .25rem .875rem .875rem;
+  background: #f0f4f6;
+}
+.workflow-stage-help-detail .stage-help-conversation li[data-mine] .stage-help-bubble {
+  background: #ddf4eb;
+  border-radius: .875rem .25rem .875rem .875rem;
+}
+.workflow-stage-help-detail .stage-help-files li { border-radius: .75rem; background: #f7faf9; }
+.workflow-stage-help-detail .stage-help-file-actions { padding-block: .25rem; }
+.workflow-stage-help-detail .stage-help-reply legend { padding-inline: .4rem; font-size: 1rem; font-weight: 750; }
+.workflow-stage-help-detail .stage-help-reply-input { grid-template-columns: minmax(0, 1fr); gap: .375rem; }
+.workflow-stage-help-detail .stage-help-reply { gap: .5rem; border-radius: 1rem; padding: .5rem .875rem .875rem; }
+.workflow-stage-help-detail .stage-help-reply:focus-within { border-color: #78b7a6; }
+.workflow-stage-help-detail .stage-help-reply-input label.stage-help-question {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-self: start;
+  min-height: 44px;
+  gap: .45rem;
+  padding: .25rem .6rem;
+  color: #22574a;
+  font-size: .875rem;
+  cursor: pointer;
+  border-radius: .6rem;
+}
+.workflow-stage-help-detail .stage-help-question:has(:checked) { background: #ddf4eb; }
+.workflow-stage-help-detail .stage-help-question input[type=checkbox] {
+  appearance: auto; width: 1.125rem; height: 1.125rem; min-height: 0; margin: 0;
+  flex: none; cursor: pointer; accent-color: var(--drawer-accent);
+}
+.workflow-stage-help-detail .stage-help-room-heading h4 { flex: 1; margin: 0; }
+.workflow-stage-help-detail button.stage-help-latest {
+  min-height: 44px; padding-inline: .5rem; color: #09604d; background: var(--drawer-pale);
+  border: 1px solid var(--drawer-line); border-radius: .65rem; font-size: .8125rem;
+}
+.workflow-stage-help-detail .stage-help-reply-reference > span,
+.workflow-stage-help-detail .stage-help-message-meta strong { overflow-wrap: anywhere; }
+.workflow-stage-help-detail .stage-help-reply button.workflow-primary { flex: 1.3 1 auto; }
+.workflow-stage-help-detail .stage-help-reply button.workflow-primary:disabled { color: #365f56; background: #e6f1ee; border-color: #c1d9d1; opacity: 1; box-shadow: none; }
+.workflow-stage-help-detail .stage-help-conversation ol { overscroll-behavior: contain; }
+.workflow-stage-help-detail .stage-help-reply-input textarea {
+  border: 1px solid #94b4a7;
+  border-radius: .75rem;
+  padding: .625rem;
+  min-height: 4.5rem;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 1rem;
+}
+.workflow-stage-help-detail .stage-help-dropzone {
+  padding: .625rem;
+  background: #f5faf8;
+  border: 1px dashed #77a698;
+  border-radius: .875rem;
+}
+.workflow-stage-help-detail .stage-help-dropzone[data-dragging] { background: var(--drawer-pale); border-color: var(--drawer-accent); }
+.workflow-stage-help-detail .workflow-upload-picker { flex-wrap: wrap; }
+.workflow-stage-help-detail .workflow-upload-picker span { min-width: 0; flex: 1 1 6rem; }
+.workflow-stage-help-detail .stage-help-dropzone small,
+.workflow-stage-help-detail .stage-help-memo-visibility { font-size: .8125rem; color: var(--drawer-muted); }
+.stage-help-reply-actions button { flex: 1 1 auto; }
+.workflow-stage-help-detail > :is([role="alert"], [role="status"]) {
+  padding: .625rem .875rem; border-radius: .75rem; color: #09604d; background: #ddf4eb;
+}
+.workflow-stage-help-detail > [role="alert"] { background: #fff0e8; color: #923616; }
+@container shared-duties (max-width: 23rem) {
+  .workflow-stage-help-detail > :is(.workflow-help-request-target, .stage-help-conversation, .stage-help-files, .stage-help-reply) {
+    padding: .75rem;
+  }
+  .workflow-help-request-state time { flex-basis: 100%; }
+  .stage-help-shortcuts > a { flex-basis: 100%; }
+  .workflow-stage-help-detail .stage-help-conversation li { max-width: 94%; }
+}

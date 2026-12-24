@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { StatusToast } from "./status-toast-view";
 import { presetSelectionLimit, registrationSelection, type WorkMapRegistrationItem } from "./staff-workflow-presets-api";
 import { seoulToday } from "./directory-presentation";
 import { opsDate } from "./operations-model";
@@ -129,7 +130,7 @@ export function WorkMapNodeActions(props: NodeProps) {
       const parent = "duty:" + child.parent.id;
       const index = child.parent.structure?.checklist.length ?? 0;
       setChild(undefined);
-      action.setMessage("하위 업무를 추가했습니다.");
+      action.setMessage("체크 항목을 추가했습니다.");
       onChanged();
       onCreated(parent + "/child:" + index, expectedRevision + 1);
     });
@@ -172,7 +173,7 @@ export function WorkMapNodeActions(props: NodeProps) {
       const stageId = parent + "/stage:" + editor.stepKey;
       const newDot = editor.kind === "dot" ? change.subtasks.find(dot => !stage?.subtasks?.some(old => old.key === dot.key)) : undefined;
       setEditor(null);
-      action.setMessage(newDot ? "단계에 DOT을 추가했습니다." : "진행 단계를 추가했습니다.");
+      action.setMessage(newDot ? "단계에 점 업무를 추가했습니다." : "진행 단계를 추가했습니다.");
       onChanged();
       onCreated(newDot ? stageId + "/dot:" + newDot.key : stageId);
     });
@@ -214,11 +215,11 @@ export function WorkMapNodeActions(props: NodeProps) {
             dutyId: id, childIndex: null, occurrenceOn: null, wholeCase: true });
         } catch (cause) {
           onChanged();
-          throw new Error("띠업무는 저장되었습니다. 단계 연결을 다시 시도해 주세요. " + (cause instanceof Error ? cause.message : ""));
+          throw new Error("하위 띠 업무는 저장되었습니다. 단계 연결을 다시 시도해 주세요. " + (cause instanceof Error ? cause.message : ""));
         }
       }
       setBand(null);
-      action.setMessage(band.parent ? "단계에 띠업무를 연결했습니다." : "띠업무를 추가했습니다.");
+      action.setMessage(band.parent ? "단계에 하위 띠 업무를 연결했습니다." : "띠 업무를 추가했습니다.");
       onChanged();
       onCreated("duty:" + id);
     });
@@ -226,40 +227,42 @@ export function WorkMapNodeActions(props: NodeProps) {
 
   return <section className="work-map-node-actions" aria-label="업무지도 편집">
     {!editing && <div className="work-map-action-buttons">
-      <button type="button" disabled={action.disabled} onClick={() => startBand()}>띠업무 추가</button>
+      <button type="button" disabled={action.disabled} onClick={() => startBand()}>띠 업무 추가</button>
       {canAttach && <button type="button" disabled={action.disabled} onClick={() => void action.run(async () => {
         const id = await command({ op: "attach", dutyId: task!.id, category: "general", year: Number(seoulToday().slice(0, 4)) });
         onChanged(); onCreated("duty:" + id);
         action.setMessage("진행 타임라인을 시작했습니다.");
       })}>진행 타임라인 시작</button>}
       {isDuty && isBand && canEdit && <button type="button" disabled={action.disabled || !linkableStages(currentCase).length}
-        title="연결할 진행 단계를 골라 새 띠업무를 등록합니다" onClick={() => startBand(true)}>하위 띠업무 추가</button>}
+        title="새 띠 업무를 만들고 이 업무의 진행 단계에 연결합니다" onClick={() => startBand(true)}>하위 띠 업무 추가</button>}
       {checklistParent && <>
         {(!isDuty || !canEdit) && <button type="button" disabled={action.disabled || atChecklistLimit} onClick={() => startChild("band")}>
-          {isDuty ? "캘린더 하위 띠업무 추가" : "같은 띠업무에 캘린더 하위 띠업무 추가"}</button>}
+          체크 항목 추가(띠)</button>}
         <button type="button" disabled={action.disabled || atChecklistLimit} onClick={() => startChild("dot")}>
-          {isDuty ? "하위 DOT 추가" : "같은 띠업무에 DOT 추가"}</button>
+          체크 항목 추가(점)</button>
       </>}
       {canEdit && (isDuty || isStage) && <button type="button" disabled={action.disabled || currentCase.stages.length >= workflowStepLimit} onClick={() => openEditor("stage")}>진행 단계 추가</button>}
       {canEdit && usableStage && (isStage || isStageDot) && <>
-        <button type="button" disabled={action.disabled || currentStage.dots.length >= workflowStageSubtaskLimit} onClick={() => openEditor("dot")}>{isStageDot ? "같은 단계에 DOT 추가" : "DOT 추가"}</button>
-        {isStage && <button type="button" disabled={action.disabled} onClick={() => startBand(true)}>이 단계에 띠업무 추가</button>}
+        <button type="button" disabled={action.disabled || currentStage.dots.length >= workflowStageSubtaskLimit} onClick={() => openEditor("dot")}>{isStageDot ? "같은 단계에 점 업무 추가" : "단계에 점 업무 추가"}</button>
+        {isStage && <button type="button" disabled={action.disabled} onClick={() => startBand(true)}>이 단계에 하위 띠 업무 추가</button>}
       </>}
     </div>}
-    {child && <form className="work-map-band-form" onSubmit={saveChild} aria-label={child.kind === "band" ? "하위 띠업무 추가" : "하위 DOT 추가"}>
-      <p>상위 띠업무 · {child.parent.title}</p>
-      <label>{child.kind === "band" ? "하위 띠업무 이름" : "하위 DOT 이름"}
+    {child && <form className="work-map-band-form" onSubmit={saveChild} aria-label={child.kind === "band" ? "체크 항목 추가(띠)" : "체크 항목 추가(점)"}>
+      <p>업무 · {child.parent.title}</p>
+      <p className="work-map-plan-help">이 업무 안에서 완료 여부를 체크합니다. 캘린더에는 {child.kind === "band" ? "띠로" : "점으로"} 표시합니다.</p>
+      <label>체크 항목 이름
         <input autoFocus required maxLength={structureLimits.title} disabled={action.disabled} value={child.title}
           onChange={event => setChild({...child, title:event.currentTarget.value})} />
       </label>
       <div className="work-map-action-buttons">
         <button type="button" disabled={action.disabled} onClick={() => { setChild(undefined); action.setError(""); }}>취소</button>
-        <button type="submit" disabled={action.disabled || !child.title.trim()}>하위 업무 저장</button>
+        <button type="submit" disabled={action.disabled || !child.title.trim()}>체크 항목 저장</button>
       </div>
     </form>}
-    {band && <form className="work-map-band-form" onSubmit={saveBand} aria-label="띠업무 추가">
+    {band && <form className="work-map-band-form" onSubmit={saveBand} aria-label={band.parent ? "하위 띠 업무 추가" : "띠 업무 추가"}>
       {band.parent && <>
-        <p>상위 띠업무 · {parentCase?.title ?? "선택한 업무"}</p>
+        <p>상위 띠 업무 · {parentCase?.title ?? "선택한 업무"}</p>
+        <p className="work-map-plan-help">별도 타임라인을 가진 새 띠 업무를 만들어 선택한 단계에 연결합니다.</p>
         <label>연결할 진행 단계<select disabled={action.disabled || !!band.createdId} value={band.parent.stepKey}
           onChange={event => setBand({...band, parent:{caseId:band.parent!.caseId, stepKey:event.currentTarget.value}})}>
           {!validParent && <option value={band.parent.stepKey}>연결할 단계를 다시 선택하세요</option>}
@@ -267,24 +270,25 @@ export function WorkMapNodeActions(props: NodeProps) {
         </select></label>
       </>}
       <p>{band.section}{band.middle && " › " + band.middle}{band.procedure && " · 기본 절차 " + band.procedure.revision + "판"}</p>
-      <label>띠업무 이름<input autoFocus required maxLength={200} disabled={action.disabled || !!band.createdId} value={band.title}
+      <label>{band.parent ? "하위 띠 업무 이름" : "띠 업무 이름"}<input autoFocus required maxLength={200} disabled={action.disabled || !!band.createdId} value={band.title}
         onChange={event => setBand({ ...band, title: event.currentTarget.value })} /></label>
       <div className="work-map-action-buttons">
         <button type="button" disabled={action.disabled} onClick={() => { setBand(null); action.setError(""); if (band.createdId) onCreated("duty:" + band.createdId); }}>{band.createdId ? "나중에 연결" : "취소"}</button>
-        <button type="submit" disabled={action.disabled || !band.title.trim() || !validParent}>{band.createdId ? "단계 연결 다시 시도" : "띠업무 저장"}</button>
+        <button type="submit" disabled={action.disabled || !band.title.trim() || !validParent}>{band.createdId ? "단계 연결 다시 시도" : band.parent ? "하위 띠 업무 저장" : "띠 업무 저장"}</button>
       </div>
     </form>}
     {editor && (editor.kind === "stage" || stage) && <div className="work-map-stage-form"><p>{editor.details.case.title}{stage && " · " + stage.title}</p>
       <StaffWorkflowTimelineEditor intent={editor.kind === "stage" ? { kind: "addStep" } : { kind: "addDot", step: stage! }}
         stale={stale} locked={action.disabled} onCancel={() => { setEditor(null); action.setError(""); }} onSave={saveStep} /></div>}
     {action.error && <p role="alert" className="work-map-error">{action.error}</p>}
-    {action.message && <p role="status">{action.message}</p>}
+    {action.message && <StatusToast message={action.message} />}
   </section>;
 }
 
 export const workMapDragType = "application/x-work-map-nodes";
 
 type RegisterProps = ActionProps & {
+  onRegistered?: (result: import("./staff-workflow-whiteboard").WorkflowMapRegistration) => void;
   selectedNodes: readonly WorkMapRegistrationItem[];
   nodes: readonly WorkMapRegistrationItem[];
   onRemove?: (id: string) => void;
@@ -352,6 +356,7 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
     void action.run(async () => {
       try {
         const result = await props.api.map.register(ids, period, anchor, expectedDuties);
+        props.onRegistered?.(result);
         setRegistered(previous => {
           const next = new Map(previous);
           next.set(periodKey,new Set([...(previous.get(periodKey) ?? []), ...ids]));
@@ -389,10 +394,10 @@ export function WorkMapCalendarRegister({ selectedNodes, nodes, tasks, today, on
       </fieldset>
       <p className="work-map-plan-help">선택한 계획을 내 캘린더의 새 업무로 등록합니다. 상위 항목과 함께 선택한 하위 항목은 그 계획에 포함됩니다.</p>
       {tooMany && <p role="alert">한 번에 100개까지 선택할 수 있습니다.</p>}
-      {missingRevision && <p role="alert">선택한 하위업무가 변경되었습니다. 최신 캘린더에서 다시 선택해 주세요.</p>}
+      {missingRevision && <p role="alert">선택한 체크 항목이 변경되었습니다. 최신 캘린더에서 다시 선택해 주세요.</p>}
       <button type="submit" disabled={!valid || missingRevision}>{sameSave ? "등록 완료" : submitted?.size ? "추가 업무 등록" : "캘린더에 등록"}</button>
       {action.error && <p role="alert" className="work-map-error">{action.error}</p>}
-      {action.message && <p role="status">{action.message}</p>}
+      {action.message && <StatusToast message={action.message} />}
     </form>
   </details>;
 }

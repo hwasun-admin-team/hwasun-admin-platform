@@ -6,6 +6,7 @@ import { categoryForSave, parseInventoryCategory } from "../../src/inventory-sto
 import { chooseProject, goTo, revealAccount } from "../ui-navigation";
 import { replyRolePageRead } from "../role-page-fixture";
 import { mockDocuments } from "./document-fixture";
+import { mockInventoryDashboardReads } from "./inventory-dashboard-fixture";
 import { actors, educationOrigin, projects } from "./education-shared-fixture";
 
 export const reviewItems = [1, 2, 3].map(n => `81000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
@@ -14,7 +15,7 @@ const clone = <T>(value: T): T => structuredClone(value);
 const stamp = "2026-11-18T02:00:00.000Z";
 type ReviewSnapshot = InventorySnapshot & Required<Pick<InventorySnapshot, "groups" | "quarterlyAudits" | "itemRegistrations" | "labels" | "inspections" | "itemNumbers" | "reorderIntents" | "purposeGroups" | "itemPurposes">>;
 type ReviewCommand = InventoryCatalogCommand | Extract<InventoryCommand,
-  { type: "saveReorderIntent" | "saveItem" } | { type: "correctTransactionLine"; entity: "purchase" }>;
+  { type: "saveReorderIntent" | "saveItem" | "setShortageAlert" } | { type: "correctTransactionLine"; entity: "purchase" }>;
 export function reviewStock(state: InventorySnapshot, itemId: string): number {
   return state.operations.purchases.flatMap(row => row.data.lines).filter(row => row.itemId === itemId).reduce((n, row) => n + row.quantity, 0)
     + state.operations.movements.filter(row => row.data.itemId === itemId).reduce((n, row) => n + (row.data.kind === "issue" ? -row.data.quantity : row.data.quantity), 0);
@@ -31,7 +32,7 @@ function initial(projectId: string): ReviewSnapshot {
     operations: { contractVersion: "operations-ledger-1", projectId, role: "operator", programs: [], learners: [], enrollments: [], items, purchases: [purchase], movements: [] },
     itemMetadata: items.map((item, i) => ({ itemId: item.id, category: i < 2 ? "교육 > 수업 > 소모품" : "행정 > 공통 > 비품" })), recipients: [],
     transactions: [{ entity: "purchase", record: clone(purchase), voided: false, priceKnown: [true, true] }], events: [], labels: [], inspections: [],
-    purposeGroups: [], itemPurposes: [],
+    purposeGroups: [], itemPurposes: [], shortageAlertExclusions: [], shortageAlertTrash: [], itemTrash: [],
     groups: [{ id: "87000000-0000-4000-8000-000000000001", kind: "location", value: "합성 새 선반", revision: 1 }], quarterlyAudits: [],
     itemRegistrations: items.map((item, i) => ({ itemId: item.id, registeredAt: i === 2 ? null : "2026-11-17T16:20:00.000Z" })),
     itemNumbers: items.map((item, i) => ({ itemId: item.id, serial: 41 + i, productCode: `2611${String(41 + i).padStart(4, "0")}` })), reorderIntents: [] };
@@ -62,9 +63,9 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
   }));
   const canReadProject = (actorId: string, projectId: string) => actorId === expectedActor && data.has(projectId) &&
     (expectedActor === actors.a || projectId === projects.first);
+  await mockInventoryDashboardReads(page, { actorId: expectedActor, canReadProject, operations: false });
   if (expectedActor !== actors.a) {
-    // This inventory-only reader belongs to the writer's first project here.
-    // The shared education scenario assigns the same synthetic identity elsewhere.
+    // Additional inventory accounts belong to the first project only in this fixture.
     await page.route(`${educationOrigin}/rest/v1/rpc/portal_role_page_read_v5`, route => {
       const body = route.request().postDataJSON(), actorId = actor(route);
       if (body.p_expected_actor_id !== actorId || !canReadProject(actorId, body.p_project_id)) return error(route);
@@ -80,14 +81,19 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
     const state = data.get(projectId)!, path = new URL(route.request().url()).pathname;
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(body.p_include_catalog).toBe(true); reads.push(projectId);
-      return ok(route, { ...clone(state), actorId, permissions: { ...state.permissions, write: writable } });
+      expect(body.p_include_item_trash).toBe(true);
+      expect(body.p_include_shortage_alerts).toBe(true);
+      expect(body.p_include_alert_trash).toBe(true);
+      return ok(route, { ...clone(state), actorId, canTrashItems: writable && actorId === actors.a, permissions: { ...state.permissions, write: writable } });
     }
     const command = body.p_command as ReviewCommand;
     const purposeCommands = ["createPurposeGroup", "assignItemPurpose", "formalizeQuickItem"];
     if (purposeCommands.includes(command.type)) expect(path).toBe("/rest/v1/rpc/portal_inventory_purpose_command_v1");
+    else if (command.type === "trashItems" || command.type === "restoreItems") expect(path).toBe("/rest/v1/rpc/portal_inventory_trash_command_v1");
+    else if (command.type === "setShortageAlert") expect(path).toBe("/rest/v1/rpc/portal_inventory_shortage_alert_command_v1");
     else if (command.type === "saveItem" || command.type === "correctTransactionLine") expect(path).toBe("/rest/v1/rpc/portal_inventory_command_v1");
     else expect(path).toMatch(/\/portal_inventory_(field_)?command_v1$/);
-    expect(["saveItem", "correctTransactionLine", "createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent", ...purposeCommands]).toContain(command.type);
+    expect(["saveItem", "correctTransactionLine", "createGroup", "renameGroup", "moveCategoryGroup", "moveItems", "quarterAudit", "saveReorderIntent", "setShortageAlert", "trashItems", "restoreItems", ...purposeCommands]).toContain(command.type);
     attempts.push(clone(command));
     if (!writable) return error(route);
     const key = `${actorId}:${projectId}:${body.p_request_id}`, payload = JSON.stringify(command), old = receipts.get(key);
@@ -119,6 +125,32 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
       state.operations.purchases = state.operations.purchases.map(row => row.id === command.id ? clone(tx.record) : row);
       receipt.entity = "purchase";
       receipt.revision = tx.record.revision;
+    } else if (command.type === "trashItems" || command.type === "restoreItems") {
+      if (actorId !== actors.a || !state.itemTrash) return error(route);
+      expect(command.itemIds[0]).toBe(command.id);
+      for (const id of command.itemIds) {
+        const item = state.operations.items.find(row => row.id === id)!;
+        if (command.type === "trashItems") {
+          state.itemTrash.push({ itemId: id, expiresAt: new Date(Date.now() + 72 * 3600000).toISOString() });
+          item.data.active = false;
+        } else {
+          state.itemTrash = state.itemTrash.filter(row => row.itemId !== id);
+          item.data.active = true;
+        }
+        item.revision++;
+      }
+      receipt.entity = "itemTrash";
+      state.revision += command.itemIds.length - 1;
+    } else if (command.type === "setShortageAlert") {
+      if (!state.shortageAlertExclusions || !state.operations.items.some(item => item.id === command.id)) return error(route);
+      const excluded = new Set(state.shortageAlertExclusions);
+      if (state.revision !== command.expectedInventoryRevision || !state.shortageAlertTrash) return error(route, "40001", 409);
+      if (command.excluded) state.shortageAlertTrash.push({ itemId: command.id, expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString() });
+      else state.shortageAlertTrash = state.shortageAlertTrash.filter(entry => entry.itemId !== command.id);
+      if (command.excluded) excluded.add(command.id); else excluded.delete(command.id);
+      state.shortageAlertExclusions = [...excluded];
+      receipt.entity = "shortageAlert";
+      receipt.revision = state.revision + 1;
     } else if (command.type === "saveReorderIntent") {
       const old = state.reorderIntents.find(intent => intent.itemId === command.id);
       if (command.expectedRevision !== (old?.revision ?? 0)) return error(route, "40001", 409);
@@ -204,12 +236,15 @@ export async function mockInventoryReview(page: Page, writable = true, shared?: 
   return { data, reads, attempts, deny: () => { denied = true; }, unexpected: () => [...documents.unexpected, ...documents.portal.unexpected], educationReads: documents.portal.operationsReads };
 }
 
-export async function openInventoryWorkbench(page: Page, account: "a" | "b" = "a") {
+export async function openInventoryWorkbench(page: Page, account: keyof typeof actors = "a") {
   await page.goto("/?view=account"); await revealAccount(page);
   await page.getByLabel("이메일", { exact: true }).fill(`${account}@example.invalid`);
   await page.getByLabel("비밀번호", { exact: true }).fill("synthetic-review-password");
-  await page.getByRole("button", { name: "로그인", exact: true }).click(); await chooseProject(page, projects.first);
-  await expect(page.locator("#ae-refresh")).toBeEnabled(); await goTo(page, "구매·물품");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  // A single membership goes directly to the dashboard without a project picker.
+  await expect(page.locator("#project-select:visible, #admin-menu-toggle:visible, #admin-menu-search:visible").first()).toBeVisible();
+  if (await page.locator("#project-select").isVisible()) await chooseProject(page, projects.first);
+  await goTo(page, "구매·물품");
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
 }
 

@@ -1,0 +1,84 @@
+.workflow-timeline-editor[data-dot-editor] button.dot-guide-trigger {
+  grid-column: 2;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--drawer-accent, #086853);
+  font-size: .83rem;
+  font-weight: 650;
+}
+.dot-guide-trigger span {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  font-weight: 750;
+  line-height: 1;
+}
+.workflow-timeline-editor[data-dot-editor] .dot-guide-trigger:is([aria-expanded=true],:enabled:hover) {
+  background: #e4f5ef;
+  color: #075c48;
+}
+.workflow-timeline-editor .dot-guide {
+  min-width: 0;
+  padding: 4px 10px 10px;
+  color: var(--drawer-ink, #183f35);
+  background: #f7fbfa;
+  border: 1px solid #c3ddd4;
+  border-radius: 12px;
+  font-size: .86rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.dot-guide header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.workflow-timeline-editor .dot-guide header button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.workflow-timeline-editor :is(button.dot-guide-trigger,.dot-guide button):focus-visible {
+  outline: 3px solid #185986;
+  outline-offset: 1px;
+}
+.dot-guide dl { margin: 0; }
+.dot-guide dt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 720;
+  color: #08624e;
+  margin-block: 6px 2px;
+}
+.dot-guide dd { margin: 0; }
+.workflow-timeline-editor .dot-guide p {
+  margin-block-start: 8px;
+  padding-block-start: 7px;
+  border-top: 1px solid #c9ddd5;
+  color: #395950;
+  font-size: .8rem;
+}
+@media (pointer: coarse) {
+  .workflow-timeline-editor[data-dot-editor] button.dot-guide-trigger { min-height: 44px; }
+  .workflow-timeline-editor .dot-guide header button { min-width: 44px; min-height: 44px; }
+}

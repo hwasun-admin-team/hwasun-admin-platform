@@ -27,7 +27,22 @@ function matchesInitials(text: string, word: string) {
   return false;
 }
 
-export function createDutySearch(query: string) {
+// Scope this index to one authorized set of calendar rows. Build lazily on
+// first search, reuse the Korean normalization while the user keeps typing.
+export function createDutySearchIndex() {
+  const fields = new Map<string, { value: string; compact: string }>();
+  return (input: string) => {
+    let parsed = fields.get(input);
+    if (!parsed) {
+      const value = normalize(input);
+      parsed = { value, compact: compact(value) };
+      fields.set(input, parsed);
+    }
+    return parsed;
+  };
+}
+
+export function createDutySearch(query: string, index?: ReturnType<typeof createDutySearchIndex>) {
   const normalized = normalize(query);
   if (!normalized) return undefined;
   const terms = normalized.split(/\s+/u).map(text => {
@@ -36,8 +51,10 @@ export function createDutySearch(query: string) {
   });
 
   return (...fields: (string | null | undefined)[]) => {
-    const values = fields.filter((field): field is string => !!field).map(normalize);
-    const segments = values.map(compact);
+    const data = fields.filter((field): field is string => !!field);
+    const parsed = index && data.map(index);
+    const values = parsed ? parsed.map(x => x.value) : data.map(normalize);
+    const segments = parsed ? parsed.map(x => x.compact) : values.map(compact);
     return terms.every(({ text, segment, hasInitial }) =>
       values.some(value => value.includes(text)) ||
       !!segment && segments.some(value => hasInitial ? matchesInitials(value, segment) : value.includes(segment)),

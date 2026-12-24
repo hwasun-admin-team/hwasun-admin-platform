@@ -1,0 +1,46 @@
+/* Orange marks the recipient's next action. Deadline badges retain their own colors. */
+.workflow-dot-detail .dot-finish.workflow-dot-assignment-hint[data-receipt-working],
+.workflow-stage-help-detail fieldset.stage-help-reply[data-receipt-working],
+.shared-duty-drawer-summary .duty-day-check[data-receipt-working],
+.shared-duty-drawer-summary .receipt-work-step {
+  border:1px solid #e9b37d;
+  border-inline-start:4px solid #bd580e;
+  background:#fff8ee;
+  color:#713408;
+}
+.shared-duty-drawer-summary .receipt-work-step {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  justify-content:space-between;
+  align-items:center;
+  border-radius:12px;
+  padding:10px 12px;
+  font-size:.94rem;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+  word-break:keep-all;
+}
+.shared-duty-drawer-summary .receipt-work-step span { flex:1 1 10rem; }
+.workflow-stage-help-detail .stage-help-reply[data-receipt-working] .stage-help-memo-visibility,
+.workflow-dot-detail .dot-finish[data-receipt-working] p { color:#703408; }
+.shared-duty-drawer-summary .receipt-work-step button,
+.workflow-stage-help-detail .stage-help-reply[data-receipt-working] .stage-help-reply-actions button.workflow-primary:enabled,
+.workflow-dot-detail .dot-finish[data-receipt-working] button.workflow-primary:enabled:not([aria-disabled=true]),
+.shared-duty-drawer-summary .duty-day-check[data-receipt-working] > button:enabled {
+  min-height:44px;
+  border-radius:10px;
+  background:#a34709;
+  color:#fff;
+  border-color:#8d3b07;
+  font-weight:700;
+  box-shadow:0 2px 2px #6f300925;
+}
+.shared-duty-drawer-summary .receipt-work-step button { display:inline-flex; gap:5px; align-items:center; padding:8px 14px; }
+.shared-duty-calendar .calendar-shared-summary li > button[data-receipt-working],
+.shared-duty-calendar .calendar-cooperation-row[data-receipt-working]:not([aria-pressed=true]) { box-shadow:inset 3px 0 #be560b; }
+.shared-duty-calendar button[data-receipt-working] .work-receipt-mark:is([data-state=start],[data-state=working]) {
+  color:#813903;
+  background:#ffebd3;
+  font-weight:700;
+}

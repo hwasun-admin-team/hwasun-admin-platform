@@ -1,17 +1,23 @@
 import { useId, useState } from "react";
+import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { dutyAmountInWords } from "./shared-duty-metadata";
 
 const pasteAmount = /^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/;
 const formatError = "금액은 원 단위 숫자로 입력하거나 1,234처럼 붙여 넣으세요.";
 
-export function DutyBudgetAmount({ amount, onChange }: { amount: number | null; onChange: (amount: number | null) => void }) {
+export function DutyBudgetAmount({ amount, onChange, onReject, label = "금액(원, 선택)" }: {
+  amount: number | null; onChange: (amount: number | null) => void; onReject?: () => void; label?: string;
+}) {
   const id = useId();
   const [invalid, setInvalid] = useState<{ text: string; error: string } | null>(null);
+  // Rejected text stays in this field and is absent from the parent draft signature.
+  useCalendarDrawerDraft({ dirty: !!invalid, label: "금액", saveHint: invalid?.error });
   const hint = invalid?.error ?? (amount === null ? "" : dutyAmountInWords(amount));
 
   function reject(input: HTMLInputElement, text: string, error: string) {
     input.setCustomValidity(error);
     setInvalid({ text, error });
+    onReject?.();
   }
 
   function edit(input: HTMLInputElement, inputType: string) {
@@ -43,8 +49,8 @@ export function DutyBudgetAmount({ amount, onChange }: { amount: number | null; 
     onChange(next);
   }
 
-  return <label htmlFor={id}>
-    <span id={id + "-label"}>금액(원, 선택)</span>
+  return <label htmlFor={id} className="duty-budget-amount">
+    <span id={id + "-label"}>{label}</span>
     {hint && <small id={id + "-hint"} aria-live="polite">{hint}</small>}
     <input id={id} type="text" inputMode="numeric" aria-labelledby={id + "-label"}
       aria-describedby={hint ? id + "-hint" : undefined} aria-invalid={!!invalid}

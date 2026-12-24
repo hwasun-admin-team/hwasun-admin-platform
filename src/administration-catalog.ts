@@ -48,6 +48,7 @@ const definitions: readonly ScreenDefinition[] = [
     states: ["진행 중", "완료"], roles: { director: "현재 기관의 직원 업무 계획", staff: "현재 기관의 직원 업무 계획", instructor: "이용 불가" },
     scope: "승인된 내부직원이 기관 업무분장표와 담당·공유 범위의 업무를 확인한다.", phase: "P1" },
 
+  {id:"EDU-12",menu:"education",title:"예비수강신청",policyView:"education-enrollments",route:"?view=education-preliminary-enrollment",purpose:"지난 학기 수강 이력에서 계속 수강과 새 과목 희망순위를 검토한다.",tabs:[],columns:[],filters:[],actions:[],states:["예비 입력"],roles:{director:"조회·검토",staff:"조회·검토",instructor:"접근 없음"},scope:"현재 기관의 교육과정·교육생·수강배정 조회 권한 범위.",phase:"P2"},
   {id:"EDU-11",menu:"education",title:"급간식 기록",route:"?view=education-meals",purpose:"급간식 신청 현황과 월별 급식 사진·식단표를 출력하고 비공개 보관한다.",tabs:["급간식 신청 현황","월별 급식 사진","급식 식단표"],columns:[],filters:[],actions:[],states:["초안","보관"],roles:{director:"조회·보관",staff:"입력·보관",instructor:"권한에 따른 조회"},scope:"기관 권한과 비공개 자료 보관 범위를 따른다.",phase:"P2"},
   {id:"EDU-10",menu:"education",title:"학력인정",route:"?view=education-recognition",purpose:"초등·중학 학력인정과 고등 학력 취득 경로를 검토한다.",tabs:["과정·시수 초기안"],columns:["과정","교과","시수"],filters:[],actions:[],states:["초기 검토"],roles:{director:"검토안 조회",staff:"검토안 조회",instructor:"공유 검토안 조회"},scope:"공개 기준에 따른 비개인 설계안. 인정 판정·저장 없음.",phase:"P2"},
   {
@@ -216,7 +217,7 @@ const definitions: readonly ScreenDefinition[] = [
     ],
     "actions": [
       "출결 확인",
-      "교육일지 파일 열기·올리기",
+      "교육일지 작성·이어쓰기",
       "내 수업 자료",
       "일정 변경 요청",
       "내 계약 보기",
@@ -480,10 +481,10 @@ const definitions: readonly ScreenDefinition[] = [
     "menu": "education",
     "title": "학사일정",
     "route": "?view=academic-schedule",
-    "purpose": "연간 학사일정과 월별 수업일수·주요 일정을 현재 브라우저에서 확인하고 편집한다.",
+    "purpose": "월별 행사와 연간 학사일정, 수업일수, 직원 복무 일정을 한 화면에서 확인한다.",
     "tabs": [
-      "학사일정",
-      "월중행사표"
+      "월간",
+      "연간"
     ],
     "columns": [
       "날짜·기간",
@@ -511,7 +512,7 @@ const definitions: readonly ScreenDefinition[] = [
       "staff": "현재 브라우저의 계획 확인·편집",
       "instructor": "현재 브라우저의 계획 확인·편집"
     },
-    "scope": "현재 브라우저 주소의 localStorage. 계정·프로젝트별 자료나 공동 DB가 아니며 실제 교육생 개인정보를 입력하지 않는다.",
+    "scope": "개인 초안과 기관 확정 일정은 구분한다. 직원 복무 일정은 권한에 따라 조회한다.",
     "phase": "P0"
   },
   {
@@ -521,8 +522,8 @@ const definitions: readonly ScreenDefinition[] = [
     "route": "?view=monthly-planner",
     "purpose": "선택한 달의 행사·계획·비고를 현재 브라우저에서 편집하고 연간 일정과 연결한다.",
     "tabs": [
-      "학사일정",
-      "월중행사표"
+      "월간",
+      "연간"
     ],
     "columns": [
       "날짜·기간",
@@ -550,7 +551,7 @@ const definitions: readonly ScreenDefinition[] = [
       "staff": "현재 브라우저의 계획 확인·편집",
       "instructor": "현재 브라우저의 계획 확인·편집"
     },
-    "scope": "현재 브라우저 주소의 localStorage. 계정·프로젝트별 자료나 공동 DB가 아니며 실제 교육생 개인정보를 입력하지 않는다.",
+    "scope": "개인 초안과 기관 확정 일정은 구분한다. 직원 복무 일정은 권한에 따라 조회한다.",
     "phase": "P0"
   },
   {
@@ -823,58 +824,47 @@ const definitions: readonly ScreenDefinition[] = [
     "menu": "education",
     "title": "교육일지",
     "route": "?view=education-journal",
-    "purpose": "실제 업로드 문서를 보관·편집하며 수업 메타데이터와 결재를 연결한다.",
+    "purpose": "담당 수업의 내용과 사진을 회차별로 저장하고 제출한 일지를 검토한다.",
     "tabs": [
-      "내 보관함",
-      "작성·편집",
-      "제출·보완",
-      "승인·완료"
+      "작성·검토",
+      "제출 현황",
+      "강사 명부"
     ],
     "columns": [
-      "문서명",
       "프로그램·회차",
       "수업일",
-      "작성자",
-      "파일 형식",
-      "원본·수정본 버전",
+      "담당 강사",
       "제출 상태",
-      "최근 저장시각"
+      "최근 저장 시각"
     ],
     "filters": [
-      "학기",
       "프로그램",
-      "수업일",
-      "작성자(권한 시)",
-      "상태",
-      "파일형식"
+      "담당 강사",
+      "제출 상태"
     ],
     "actions": [
-      "문서 업로드",
-      "원본 열기",
-      "지원 범위 내 편집",
-      "수정본 저장",
-      "원본·수정본 비교",
+      "회차별 저장",
+      "사진 등록",
+      "이어쓰기",
       "제출",
       "보완 후 재제출",
-      "승인본 출력"
+      "검토·승인",
+      "A4 인쇄"
     ],
     "states": [
-      "빈 보관함",
-      "로컬에서만 열림",
-      "공동 보관함 저장",
-      "편집 중",
-      "저장 충돌",
-      "제출",
+      "미작성",
+      "작성 중",
+      "제출 완료",
       "보완 요청",
-      "승인 완료",
-      "호환성 확인 필요"
+      "검토 완료",
+      "승인 완료"
     ],
     "roles": {
-      "director": "업무 관리 범위 조회·결재",
-      "staff": "교육 담당 검토·지원; 작성자는 본인 문서 편집",
-      "instructor": "본인 담당 수업의 실제 문서 업로드·편집·제출"
+      "director": "제출 현황 확인과 일지 승인",
+      "staff": "권한에 따라 강사 배정과 제출 현황 확인·검토",
+      "instructor": "본인 담당 수업의 일지와 사진 저장·제출"
     },
-    "scope": "실제 문서의 소유자·업무 담당·지정 결재자와 유효 수업 배정. 로컬 문서와 공유 저장 문서를 명확히 구분.",
+    "scope": "현재 기관에서 연결된 강사 계정과 담당 수업을 확인하고, 관리자는 허용된 범위에서 제출 건을 검토한다.",
     "phase": "P1"
   },
   {
@@ -2463,6 +2453,14 @@ const definitions: readonly ScreenDefinition[] = [
     "phase": "P0"
   },
   {
+    id: "DEV-05", menu: "development", title: "업데이트 이력", route: "?view=update-history", policyView: "handoff",
+    purpose: "사용자가 확인할 수 있는 변경 사항을 날짜별로 요약하고 인쇄합니다.",
+    tabs: ["업데이트 이력"], columns: ["업데이트 날짜", "제목", "변경 사항"], filters: ["기간"],
+    actions: ["이력 작성", "업로드", "A4 인쇄"], states: ["초안", "등록"],
+    roles: { director: "개발 총괄 등록·조회", staff: "개발자 등록·조회, 검토자 조회", instructor: "개발 프로젝트 권한 필요" },
+    scope: "인수인계·변경이력 접근 권한이 있는 개발 프로젝트 구성원", phase: "P0"
+  },
+  {
     "id": "SET-01",
     "menu": "settings",
     "title": "기관·조직",
@@ -2863,18 +2861,28 @@ const existingPages: Readonly<Record<string, string>> = {
   "DEV-03": "제안·검수",
 };
 
-export const navigationCatalog: readonly AdministrationScreen[] = definitions.map((screen) => ({
+const allScreens: readonly AdministrationScreen[] = definitions.map((screen) => ({
   ...screen,
   page: existingPages[screen.id] ?? screen.title,
   view: screen.route.replace(/^\?view=/, ""),
 }));
 
+// Keep the legacy planner permission for existing policies, never as a second calendar.
+export const navigationCatalog = allScreens.filter(screen => screen.view !== "monthly-planner");
+
 /** Server-configurable screens stay in exact parity with the SQL catalog. */
-export const catalog: readonly AdministrationScreen[] = navigationCatalog.filter(screen => screen.accessPolicy !== "application" && !screen.policyView);
+export const catalog: readonly AdministrationScreen[] = allScreens.filter(screen => screen.accessPolicy !== "application" && !screen.policyView);
 
 export const administrationRoutes: Record<string, string> = Object.fromEntries(
-  navigationCatalog.map((screen) => [screen.view, screen.page]),
+  allScreens.map((screen) => [screen.view, screen.view === "monthly-planner" ? "학사일정" : screen.page]),
 );
+
+export const educationTabGroups = [
+  { title: "수업 운영", screenIds: ["EDU-01", "EDU-05", "EDU-06"] },
+  { title: "학기 준비", screenIds: ["EDU-03", "EDU-04", "EDU-12", "EDU-10"] },
+  { title: "학사·행사", screenIds: ["EDU-08", "EDU-09"] },
+  { title: "급간식", screenIds: ["EDU-11"] },
+];
 
 const groupDefinitions: readonly {
   key: string;
@@ -2907,7 +2915,7 @@ const groupDefinitions: readonly {
   {
     "key": "education",
     "label": "교육운영",
-    "screenIds": ["EDU-08", "EDU-09", "EDU-01", "EDU-05", "EDU-03", "EDU-04", "EDU-06", "EDU-10", "EDU-11"],
+    "screenIds": educationTabGroups.flatMap(group => group.screenIds),
     "section": "work"
   },
   {
@@ -2996,7 +3004,8 @@ const groupDefinitions: readonly {
       "DEV-01",
       "DEV-02",
       "DEV-03",
-      "DEV-04"
+      "DEV-04",
+      "DEV-05"
     ],
     "section": "collab"
   },
@@ -3032,10 +3041,10 @@ const groupDefinitions: readonly {
 ];
 
 function buildGroup(group: (typeof groupDefinitions)[number], screenIds: readonly string[]): AdministrationGroup {
-  const pages = screenIds.map(id => navigationCatalog.find(screen => screen.id === id)!.page);
+  const pages = screenIds.map(id => allScreens.find(screen => screen.id === id)!.page);
   return { ...group, screenIds, id: group.key, home: pages[0], children: pages.slice(1), pages };
 }
-export const navigationGroups = groupDefinitions.map(group => buildGroup(group, group.screenIds));
+export const navigationGroups = groupDefinitions.map(group => buildGroup(group, group.screenIds.filter(id => id !== "EDU-09")));
 /** The duty-plan domains and role editor use only canonical, configurable screens. */
 const policyScreenIds = new Set(catalog.map(screen => screen.id));
 export const groups = groupDefinitions.flatMap(group => {
@@ -3092,7 +3101,7 @@ export const administrationLegacyGroups: Readonly<Record<string, string>> = {
 };
 
 const screenIndex = new Map<string, AdministrationScreen>();
-for (const screen of navigationCatalog) {
+for (const screen of allScreens) {
   for (const key of [screen.id, screen.page, screen.title, screen.view, screen.route]) {
     screenIndex.set(key, screen);
   }

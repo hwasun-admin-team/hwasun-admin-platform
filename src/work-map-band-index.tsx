@@ -79,8 +79,8 @@ export function WorkMapBandIndex({ groups, classification, selectedId, disabled,
   }, [active, anchor]);
 
   if (!entries.length) return null;
-  return <nav className="work-map-band-index" aria-label="띠업무 바로가기">
-    <strong>띠업무 바로가기</strong>
+  return <nav className="work-map-band-index" aria-label="띠 업무 바로가기">
+    <strong>띠 업무 바로가기</strong>
     <ul>{entries.map(({ node, label }) => <li key={node.id}>
       <button type="button" disabled={disabled} data-band-id={node.id}
         aria-label={label + " 위치로 이동"} aria-current={node.id === selectedId ? "location" : undefined}

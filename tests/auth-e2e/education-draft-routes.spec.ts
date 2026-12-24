@@ -36,7 +36,7 @@ async function openDirect(page: Page, view: string) {
 
 async function logout(page: Page) {
   await revealAccount(page);
-  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("button", { name: "로그아웃 (상단 메뉴)", exact: true }).click();
   await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
 }
 

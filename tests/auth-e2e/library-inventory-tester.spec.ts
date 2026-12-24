@@ -133,7 +133,9 @@ for (const [actor, width, scenario] of [
       return route.fulfill({ json: inventoryFieldFixtureProjection(source, ids[actor], { write: true, recipients: true }) });
     });
     await loginAccessActor(page, actor);
-    await goTo(page, "안내");
+    // The desktop account center links to the scoped home through the institution logo.
+    if (width === 1440) await page.getByRole("link", { name: "화순장애인평생교육원 행정망 시작 화면" }).click();
+    else await goTo(page, "안내");
     await expect(page.getByRole("heading", { name: "내 업무 공간" })).toBeVisible();
     await expect(page.locator("main [data-go]")).toHaveText(["물품관리", "도서관리", "내 계정"]);
     await goTo(page, "구매·물품");

@@ -76,6 +76,15 @@ describe("번호가 있는 두 줄 매장 전표", () => {
 
 describe("서로 다른 매장의 상품코드와 품명", () => {
   const readers = [parse, parseInventoryPaste];
+  it.each(readers)("마지막 금액 열 제목만 흐린 코드 전표는 명시된 수량과 단가 순서를 유지한다", read => {
+    for (const [heading, figures] of [["수량 _ 단가", "3 4,200"], ["단가 수량", "4,200 3"]]) {
+      const result = read(["번호 코드 품명 및 규격 " + heading + " 39",
+        "01 합성 용품", "A001 " + figures + " 12,600", "02 합성 연필", "A002 " + figures + " 12,400"].join("\n"));
+      expect(result.lines.map(line => [line.quantity, line.unitPrice, line.evidence?.lineAmount])).toEqual([
+        [3, 4200, 12600], [3, 4200, null],
+      ]);
+    }
+  });
   it.each(readers)("순번이 있는 상품과 없는 상품을 각각 바로 아래 코드·금액과 연결한다", read => {
     const preview = read(["거래일자: 2031-04-09", header, "1 3M 합성 테이프", "ALPHA 3 500 1,500",
       "A4 합성용지", "상품코드: *00aB-1/X.2 2 3000 6000", "3 합성 커피 280개", "SKU: ab/c_d",

@@ -49,7 +49,7 @@ test("keeps a scanned count in its scope, previews the ledger effect and opens r
   await save.click();
   await expect(reader).toBeFocused();
   await expect(place).toBeEnabled();
-  await expect(panel.locator(".si-quarterly-message")).toContainText("장부 5개 → 3개");
+  await expect(panel.locator(".si-quarterly-message.portal-status-toast")).toContainText("장부 5개 → 3개");
   expect(fixture.attempts).toMatchObject([{ bookQuantity: 5, countedQuantity: 3, method: "scan", presenceOnly: false,
     code: code(0), location: "합성 선반 A" }]);
   expect(reviewStock(state, reviewItems[0])).toBe(3);

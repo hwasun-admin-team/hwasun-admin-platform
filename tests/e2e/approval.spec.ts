@@ -1,4 +1,4 @@
-import { goTo } from "../ui-navigation";
+import { goTo, openWorkspacePicker } from "../ui-navigation";
 import { expect, test } from "@playwright/test";
 test("fictional expense rejection/resubmission/approval is page-only and has no uploads or payment", async ({
   page,
@@ -96,8 +96,10 @@ test("new lesson supports keyboard, escaped text, photo placeholder and A4-only 
   page,
 }) => {
   await page.goto("/");
-  if (await page.locator("#workspace-route").isVisible()) {
-    await page.locator("#workspace-route").selectOption("전자결재 체험");
+  await expect(page.locator("#admin-menu-toggle")).toBeAttached();
+  if (await page.locator("#admin-menu-toggle").isVisible()) {
+    const picker = await openWorkspacePicker(page);
+    await picker.selectOption("전자결재 체험");
     await page.locator("#workspace-go").focus();
   } else {
     const legacy = page.locator(".admin-legacy-menu");

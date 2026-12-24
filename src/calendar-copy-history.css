@@ -1,0 +1,79 @@
+.calendar-copy-history {
+  margin-block: .65rem;
+  color: var(--shared-duty-ink, #193d36);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.calendar-copy-history > summary { color: var(--shared-duty-green, #08614e); }
+.calendar-copy-history > summary::after { content: "⌄"; }
+.calendar-copy-history[open] > summary::after { content: "⌃"; }
+.calendar-copy-history > summary > svg { flex-shrink: 0; }
+.copy-archive-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 .75rem .75rem;
+  gap: .35rem;
+}
+.copy-archive-content > header {
+  padding: .65rem;
+  border-radius: .6rem;
+  background: var(--shared-duty-pale, #eff8f4);
+}
+.copy-archive-content small {
+  font-size: .82rem;
+  display: block;
+  color: var(--shared-duty-muted, #445d55);
+  font-variant-numeric: tabular-nums;
+}
+.copy-archive-content p { margin: .3rem 0; white-space: pre-wrap; }
+.copy-archive-content :is(summary, button) {
+  cursor: pointer;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.copy-archive-content :is(summary,button):focus-visible {
+  outline: 3px solid #135b8a;
+  outline-offset: 2px;
+}
+.copy-archive-content summary {
+  align-content: center;
+  font-weight: 650;
+  padding: .4rem .15rem;
+  color: var(--shared-duty-green, #08614e);
+}
+.copy-archive-group, .copy-archive-group > details {
+  border-top: 1px solid var(--shared-duty-line, #cfdfd8);
+  min-width: 0;
+}
+.copy-archive-group > details { margin-inline-start: .4rem; }
+.copy-archive-list, .copy-archive-files {
+  list-style: none;
+  padding: 0;
+  margin: .25rem 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+}
+.copy-archive-list > li {
+  border-inline-start: 3px solid #adcfc1;
+  padding-inline-start: .55rem;
+}
+.copy-archive-files > li > button {
+  margin-top: .2rem;
+  text-align: left;
+  display: block;
+  border: 1px solid var(--shared-duty-line, #c4d8d2);
+  border-radius: .55rem;
+  background: var(--shared-duty-surface, #fff);
+  box-shadow: 0 2px 3px #103d2c12;
+  color: var(--shared-duty-green, #08614e);
+}
+.copy-archive-content [role=alert] { color: #923d06; }
+@media (max-width: 380px) {
+  .copy-archive-content { padding-inline: .4rem; }
+  .calendar-copy-history > summary { gap: .3rem; padding-inline: .4rem; }
+  .copy-archive-group > details { margin-inline-start: 0; }
+}

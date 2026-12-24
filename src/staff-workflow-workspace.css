@@ -414,6 +414,18 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 }
 .workflow-timeline > li[data-drop-target] > section { outline: 2px dashed #21795e; outline-offset: 1px; }
 .workflow-controls button.workflow-stage-complete { border-color: #368166; color: #175f43; }
+.workflow-stage-actions .workflow-stage-complete[aria-disabled="true"] { opacity: .6; cursor: wait; }
+.workflow-stage-actions .workflow-stage-pending {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  order: 1;
+  background: var(--workflow-tint);
+  font-size: .875rem;
+}
+.workflow-stage-pending button { min-height: 44px; }
 .workflow-step-badges button.workflow-requirement {
   min-height: 28px;
   padding: 2px 8px;
@@ -662,15 +674,123 @@ button.workflow-stage-marker:not(:disabled):active { cursor: grabbing; }
 .workflow-dot-material-summary:hover { background: #e3f0e9; color: #214f40; }
 .workflow-dot-material-count {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
   color: #285846;
 }
+.workflow-dot-material-names {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .workflow-dot-material-summary svg { width: 13px; height: 13px; flex: none; }
-.workflow-dot-material-summary > svg { margin-inline-start: auto; }
-.workflow-dot-materials[open] > summary > svg { transform: rotate(90deg); }
+.workflow-dot-materials[data-material-required] > summary.workflow-dot-material-summary {
+  min-height: 40px;
+  flex-wrap: wrap;
+  white-space: normal;
+  padding-block: 4px;
+  border-radius: 8px;
+}
+.workflow-dot-materials[data-material-required] .workflow-dot-material-names {
+  flex: 1 1 9rem;
+  white-space: nowrap;
+}
+.workflow-dot-reminder,
+.staff-workflow-workspace button.workflow-stage-material-reminder {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: .8rem;
+  line-height: 1.45;
+  font-weight: 700;
+  background: #e3f6ee;
+  color: #075f4c;
+}
+.workflow-dot-materials .workflow-dot-reminder { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.workflow-dot-materials[data-material-pending] .workflow-dot-reminder,
+.staff-workflow-workspace button.workflow-stage-material-reminder {
+  background: #fff1d9;
+  color: #8a3e06;
+}
+.staff-workflow-workspace button.workflow-stage-material-reminder {
+  justify-self: start;
+  min-height: 40px;
+  border: 1px solid #edc68e;
+}
+.workflow-stage-material-reminder svg { width: 15px; height: 15px; }
+.workflow-dot-materials[data-material-required] > summary:focus-visible,
+.staff-workflow-workspace button.workflow-stage-material-reminder:focus-visible {
+  outline: 2px solid var(--drawer-accent, #10695b);
+  outline-offset: 2px;
+}
 .workflow-dot-submissions { display: grid; min-width: 0; gap: .6rem; padding-block: .4rem; border-top: 1px solid #d6e3dd; }
 .workflow-dot-submissions > p { margin: 0; overflow-wrap: anywhere; }
+.workflow-dot-upload { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.workflow-dot-upload > .workflow-file-drop { padding: 6px 8px; gap: 3px; }
+.workflow-dot-upload > .workflow-primary { justify-self: end; }
+.workflow-dot-upload .workflow-upload-picker > span { font-size: .8rem; color: var(--workflow-muted); }
+.workflow-dot-submissions :is(.workflow-dot-upload, .workflow-file-actions) button:not(.workflow-action-icon) {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: .82rem;
+}
+.workflow-dot-rename, .workflow-dot-pending, .workflow-dot-retry {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.workflow-dot-rename, .workflow-dot-retry { flex: 1 0 100%; }
+.workflow-dot-submissions label.workflow-dot-file-name {
+  flex: 1 1 6rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  align-items: stretch;
+  gap: 0;
+  border: 1px solid #98b1a8;
+  border-radius: 6px;
+  background: #fff;
+  font-size: .85rem;
+  color: var(--workflow-muted);
+}
+.workflow-dot-file-name:focus-within { outline: 2px solid var(--workflow-accent, #176987); outline-offset: 1px; }
+.workflow-dot-submissions label.workflow-dot-file-name:has(input[aria-invalid="true"]) { border-color: #932d25; }
+.workflow-dot-submissions .workflow-dot-file-name input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  outline: none;
+  border-radius: 6px;
+  padding: 5px 7px;
+  min-height: 34px;
+  font-size: .9rem;
+  font-weight: 500;
+}
+.workflow-dot-file-name span {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-inline: 6px;
+  background: #eef3f8;
+  border-inline-start: 1px solid #d2dee7;
+  border-radius: 0 6px 6px 0;
+  overflow-wrap: anywhere;
+  max-width: 7ch;
+}
+.workflow-dot-submissions .workflow-upload-error { order: 1; font-size: .8rem; }
+.workflow-dot-retry .workflow-upload-error { order: 0; flex: 1 1 8rem; }
+.workflow-files li:has(.workflow-dot-rename) { grid-template-columns: minmax(0, 1fr); }
+@media (pointer: coarse) {
+  .workflow-dot-submissions :is(.workflow-dot-upload, .workflow-file-actions) button:not(.workflow-action-icon),
+  .workflow-dot-submissions .workflow-dot-file-name input { min-height: 44px; }
+  .workflow-dot-submissions .workflow-dot-file-name input { font-size: 1rem; }
+}
 .workflow-dot-recall > summary { cursor: pointer; color: var(--fg, #275c52); padding: .35rem 0; font-weight: 600; }
 .workflow-dot-recall { min-width: 0; border-top: 1px solid var(--workflow-line); }
 .workflow-file-origin { display: block; color: #355a72; font-size: .8rem; overflow-wrap: anywhere; }

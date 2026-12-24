@@ -7,6 +7,7 @@ import type { WorkflowMapCase, WorkflowMapNode, WorkflowMapSnapshot, WorkflowMap
 import { mapDescendants } from "./staff-workflow-map-relations";
 import { workflowStageSubtaskLimit } from "./staff-workflow-model";
 import { workflowSourceRecords } from "./staff-workflow-source-records";
+import "./workflow-dot-connection.css";
 
 type Props = {
   checked: ReadonlySet<string>; nodes: ReadonlyMap<string,WorkflowMapNode>; snapshot: WorkflowMapSnapshot;
@@ -42,22 +43,24 @@ function SelectionPair({first,second,...props}: Props & {first:WorkflowMapNode; 
   if (!target && band(first) && band(second) && firstCase && secondCase) {
     const swap = (!secondCase.canEdit || secondCase.status !== "open") && firstCase.canEdit && firstCase.status === "open";
     return <div className="work-map-pair-prompt"><span>{first.title} · {second.title}</span>
-      <button type="button" disabled={actions.busy} onClick={() => props.onBands(swap ? second : first,swap ? first : second)}>띠업무 관계 설정</button></div>;
+      <button type="button" disabled={actions.busy} onClick={() => props.onBands(swap ? second : first,swap ? first : second)}>띠 업무 관계 설정</button></div>;
   }
   // A band (including a calendar-only band) can feed a stage of a recorded case.
   if (!target && (band(first) && firstCase || band(second) && secondCase)) {
     target = band(first) && firstCase ? first : second;
     source = target === first ? second : first;
   }
-  if (!target || source.kind === "stage") return <p>진행 단계와 연결할 업무를 함께 선택하거나, 띠업무 두 개를 선택하세요.</p>;
+  if (!target || source.kind === "stage") return <p>진행 단계와 연결할 업무를 함께 선택하거나, 띠 업무 두 개를 선택하세요.</p>;
   const goal = findCase(target.dutyId);
-  if (!goal) return <p>대상 띠업무에서 진행 타임라인을 먼저 설정하세요.</p>;
+  if (!goal) return <p>대상 띠 업무에서 진행 타임라인을 먼저 설정하세요.</p>;
   const stage = goal.stages.find(row => row.key === (target.stepKey ?? stageKey));
   const sourceCase = findCase(source.dutyId);
   const standaloneStage = !target.stepKey;
   return <>
-    <p className="work-map-relation-origin"><strong>{source.title}</strong><span aria-hidden="true"> → </span>
-      <span>{goal.title}{stage ? " › " + stage.title : ""}</span></p>
+    <div className="dot-link-path">
+      <p><b>원본</b><span>{source.title}</span></p>
+      <p><b>대상</b><span>{goal.title}{stage ? " › " + stage.title : ""}</span></p>
+    </div>
     {standaloneStage && <StageSelect stages={goal.stages} value={stageKey} onChange={setStageKey} label="대상 진행 단계" />}
     {stage && (!goal.canEdit || goal.status !== "open" ? <p>이 단계의 연결은 진행 중인 업무의 편집 권한으로 변경할 수 있습니다.</p> :
       source.dotKey && source.stepKey && sourceCase ?
@@ -78,15 +81,20 @@ function TimelineDotRelation({source,owner,goal,stage,actions,api,scope,snapshot
     const ref = snapshot.dotReferences?.find(row => row.sourceCaseId === owner.id && row.sourceStepKey === from.key &&
       row.sourceDotKey === dot.key && row.targetCaseId === goal.id && row.targetStepKey === stage.key);
     if (!ref && (stage.status === "skipped" || stage.status === "not_applicable")) return <p>이 단계는 점 업무 연결을 받지 않습니다.</p>;
-    return <div className="work-map-pair-prompt"><span>{ref ? "연결된 DOT" : "원래 소속과 제출 자료를 유지하는 연결"}</span>
-      <button type="button" disabled={actions.busy || !!ref && !ref.canEdit} onClick={async () => {
+    return <div className="dot-link-confirm">
+      <small>원본 위치 · {owner.title} › {from.title} · {dot.done ? "완료" : "미완료"}</small>
+      <p>{ref ? "연결을 해제해도 원본 점 업무와 제출 자료는 유지됩니다."
+        : "이 단계에서 원본의 완료 상태를 확인합니다. 새 할 일은 생기지 않고 제출 자료와 열람 권한도 그대로입니다."}</p>
+      {ref && !ref.canEdit ? <p>이 연결을 변경할 권한이 없습니다.</p> :
+      <button type="button" className={ref ? "dot-link-remove" : "dot-link-submit"} disabled={actions.busy} onClick={async () => {
         const ok = await actions.perform(async () => { await api.map.saveDotReference(owner,from.key,dot.key,goal,stage.key,ref); });
-        if (ok) onSaved(ref ? "DOT 연결을 해제했습니다." : "다른 띠업무의 DOT을 단계에 연결했습니다.");
-      }}>{ref ? "DOT 연결 해제" : "이 단계에 DOT 연결"}</button></div>;
+        if (ok) onSaved(ref ? "‘" + dot.title + "’의 연결만 해제했습니다." : "‘" + dot.title + "’ 원본을 ‘" + stage.title + "’ 단계에 연결했습니다.");
+      }}>{ref ? "원본 연결 해제" : "이 단계에 원본 연결"}</button>}
+    </div>;
   }
-  if (from.key === stage.key) return <p>이미 이 단계에 속한 DOT입니다.</p>;
+  if (from.key === stage.key) return <p>이미 이 단계에 속한 점 업무입니다.</p>;
   if (stage.dots.length >= workflowStageSubtaskLimit) return <p>대상 단계의 점 업무가 가득 찼습니다.</p>;
-  return <div className="work-map-pair-prompt"><span>현재 소속 · {from.title}</span>
+  return <div className="work-map-pair-prompt"><span>같은 업무 안에서는 점 업무와 제출 자료가 ‘{from.title}’에서 ‘{stage.title}’으로 이동합니다. 기존 단계에서는 사라집니다.</span>
     <button type="button" disabled={actions.busy} onClick={async () => {
       const ok = await actions.perform(async () => {
         const cmd = {op:"editTimeline" as const, action:"moveDot" as const,id:owner.id,expectedRevision:owner.revision,
@@ -95,8 +103,8 @@ function TimelineDotRelation({source,owner,goal,stage,actions,api,scope,snapshot
         await api.command(cmd,pending.id);
         pending.release();
       });
-      if (ok) onSaved("제출 자료와 함께 DOT을 선택한 단계로 이동했습니다.");
-    }}>이 단계로 DOT 이동</button></div>;
+      if (ok) onSaved("점 업무와 제출 자료를 선택한 단계로 이동했습니다.");
+    }}>이 단계로 점 업무 이동</button></div>;
 }
 
 type SourceChoice = {key:string;day:string|null;whole:boolean};
@@ -135,15 +143,15 @@ function CalendarRelation({source,owner,goal,stage,actions,api,fileApi,tasks,sna
     });
     if (ok) onSaved(prior ? "기존 증빙을 유지하고 단계 연결을 이동했습니다." : "캘린더 업무를 단계에 연결했습니다.");
   }
-  if (!options.length) return <p>{sameDuty && index === null && !source.date ? "이 띠업무의 하위업무나 날짜별 회차를 선택하세요." : "연결할 캘린더의 업무·회차를 다시 선택하세요."}</p>;
-  const label = (row:SourceChoice) => row.whole ? "업무 전체" : row.day ? row.day + " 회차" : index !== null ? "하위업무" : "날짜 미정 업무";
+  if (!options.length) return <p>{sameDuty && index === null && !source.date ? "이 띠 업무의 체크 항목이나 날짜별 회차를 선택하세요." : "연결할 캘린더의 업무·회차를 다시 선택하세요."}</p>;
+  const label = (row:SourceChoice) => row.whole ? "업무 전체" : row.day ? row.day + " 회차" : index !== null ? "체크 항목" : "날짜 미정 업무";
   return <>
     {options.length > 1 ? <label>연결 범위<select value={option?.key ?? ""} onChange={e => {
       setChoice(e.target.value); setShowFiles(false); setFiles([]);
     }}><option value="">회차 선택</option>{options.map(row => <option key={row.key} value={row.key}>{label(row)}</option>)}</select></label> :
       <span className="workflow-subtle">{label(options[0])}</span>}
     {restricted || cycle || !changed || prior && !prior.canMove || !revision ? <p>{restricted ? "이 단계는 업무 연결을 받지 않습니다." :
-      cycle ? "상위·하위 업무가 순환하는 연결입니다." : !changed ? "이미 이 단계에 연결된 업무입니다." :
+      cycle ? "이미 반대 방향으로 연결된 업무입니다." : !changed ? "이미 이 단계에 연결된 업무입니다." :
       !revision ? "원래 업무의 최신 정보를 다시 확인하세요." : "이 연결을 이동할 권한이 없습니다."}</p> : <>
       {prior && <p>기존 연결 · {goal.stages.find(row => row.key === prior.stepKey)?.title}</p>}
       {option && !option.whole && !prior && canFiles && <details open={showFiles} onToggle={event => setShowFiles(event.currentTarget.open)}>

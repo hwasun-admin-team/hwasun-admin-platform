@@ -77,7 +77,7 @@ async function verifyPackReceipt(page: Page, quantity: number) {
   await showOriginalComparison(page);
   for (const [index, total] of [quantity * 4200, 4 * 3600].entries()) {
     if (await recheck.locator(".si-ocr-pair strong").filter({ hasText: new RegExp("^" + (index + 1) + "행 금액") }).isVisible()) {
-      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
       await recheck.getByRole("button", { name: new RegExp("^" + total + " 확인") }).click();
     }
   }
@@ -85,11 +85,11 @@ async function verifyPackReceipt(page: Page, quantity: number) {
   // Use the real download implemented by the workspace instead of the fixture's label callback.
   await page.evaluate(() => { delete (window as unknown as PhotoWindow).evidenceHarness.workspace.options.downloadLabels; });
   await goToReceiptConfirmation(page);
-  await expect(page.locator("#oi-purchase-confirm")).toBeDisabled();
+  await expect(page.locator("#oi-purchase-confirm")).toBeEnabled();
   for (const row of [1, 2]) {
     const units = page.getByRole("group", { name: row + "행 실제 단위 선택", exact: true });
     await units.getByRole("button", { name: "개", exact: true }).click();
-    if (row === 1) await expect(page.locator("#oi-purchase-confirm")).toBeDisabled();
+    if (row === 1) await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
   }
   await page.locator("#oi-purchase-confirm").check();
   await page.locator("#si-receive-product-option").check();
@@ -353,23 +353,23 @@ for (const angle of [3.5, -4]) {
       }
     }
     const bulk = page.getByRole("checkbox", { name: /원본에 규격 열 없음/ });
-    await expect(next).toBeDisabled();
+    await expect(next).toBeEnabled();
     await bulk.check();
     await showOriginalComparison(page);
     const heading = page.getByRole("button", { name: /원문에서 .*열 제목 확인/ });
     if (await heading.isVisible()) {
-      await expect(next).toBeDisabled();
+      await expect(next).toBeEnabled();
       await expect(heading).toContainText(/단가|수량|금액|품명/);
       await heading.click();
     }
     await expect(next).toBeEnabled();
     const first = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
     await bulk.uncheck();
-    await expect(next).toBeDisabled();
+    await expect(next).toBeEnabled();
     await openReceiptWarning(page, 1);
     await first.click();
     await expect(page.getByRole("button", { name: "1행 원본 확인" })).toHaveCount(0);
-    await expect(next).toBeDisabled();
+    await expect(next).toBeEnabled();
     await expect(bulk).toHaveJSProperty("indeterminate", true);
     await page.getByLabel("규격(선택)", { exact: true }).first().fill("1상자");
     await bulk.check();

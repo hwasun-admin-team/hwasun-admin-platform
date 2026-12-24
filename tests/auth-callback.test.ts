@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { authCallbackContext } from "../src/auth-callback";
+import { authCallbackContext, confirmationProblem } from "../src/auth-callback";
 it("retains ordinary URL state and retains no auth values", () => {
   const context = authCallbackContext(
     "https://example.invalid/?view=review&code=fixture#help",
@@ -28,6 +28,29 @@ it("leaves ordinary routes and query untouched without a callback", () => {
     hadError: false,
     cleanHref: url,
   });
+});
+
+it.each([
+  ["?code=example", false, undefined, null],
+  ["?code=example", true, "bad_code_verifier", "exchange"],
+  ["?code=example", true, undefined, "exchange"],
+  ["?code=example", true, "flow_state_expired", "expired"],
+  ["?error_code=otp_expired", true, undefined, "expired"],
+  ["#error_code=flow_state_expired", true, undefined, "expired"],
+  ["?type=signup&token_hash=example", false, undefined, "invalid"],
+  ["?token_hash=example", false, undefined, "invalid"],
+  ["#code=example", false, undefined, "invalid"],
+  ["#error=access_denied", true, undefined, "invalid"],
+  ["?type=recovery&error_code=otp_expired", true, undefined, null],
+  ["?view=account", true, undefined, null],
+] as const)("chooses a safe next action after %s (failed: %s, code: %s)", (query, failed, code, expected) => {
+  expect(confirmationProblem(authCallbackContext("https://example.invalid/" + query), failed, code)).toBe(expected);
+});
+
+it("removes PKCE flow identifiers along with the link credentials", () => {
+  const context = authCallbackContext("https://example.invalid/?code=private-value&sb_flow_id=private-flow#sb_flow_id=private-second&section=help");
+  expect(context.cleanHref).toBe("https://example.invalid/#section=help");
+  expect(JSON.stringify(context)).not.toContain("private-");
 });
 
 it("removes token hashes and duplicate credential entries without retaining values", () => {

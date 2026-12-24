@@ -9,6 +9,19 @@ it("accepts an unlinked authenticated entry without granting a project or exposi
   input.requests.push({ ...admin().requests[0], candidateIds: [person] } as never);
   expect(() => parseAccessEntry(input, actor)).toThrow(AccessValidationError);
 });
+it("accepts only bounded delivery states on pending admin rows, never an applicant's own entry", () => {
+  const data = admin(), row = data.requests[0];
+  for (const alertStatus of ["unrequested","pending","sent","failed","unconfirmed"]) {
+    const input = {...data,requests:[{...row,alertStatus}]};
+    expect(parseAccessAdmin(input,project)).toEqual(input);
+  }
+  for (const invalid of [{alertStatus:"<invalid>"},{alertStatus:{to:"private"}},{alertStatus:"sent",status:"approved"},
+    {alertStatus:"sent",failedAt:"2026-12-15T12:00:00Z"}]) {
+    expect(() => parseAccessAdmin({...data,requests:[{...row,...invalid}]},project)).toThrow(AccessValidationError);
+  }
+  const {userId,email,candidateIds,...own} = row;
+  expect(() => parseAccessEntry({...entry(),requests:[{...own,alertStatus:"sent"}]},actor)).toThrow(AccessValidationError);
+});
 it("only accepts an inventory read/write project for a stock tester", () => {
   const data = entry(actor, project, "staff");
   const permissions = emptyAccessPermissions();

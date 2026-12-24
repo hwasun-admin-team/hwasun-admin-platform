@@ -53,19 +53,22 @@ export function SharedDutyDateFields({ startOn, dueOn, singleDay, required, dueL
   </div>;
 }
 
-function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dates & {
-  singleDay: boolean; onCancel: () => void; onApply: (dates: Dates) => void;
+export function DateCalendar({ startOn, dueOn, singleDay: dot, academic = false, startPeriod = false, onCancel, onApply }: Dates & {
+  singleDay: boolean; academic?: boolean; startPeriod?: boolean; onCancel: () => void; onApply: (dates: Dates) => void;
 }) {
-  const [dotMode, setDotMode] = useState<"day" | "period" | "undated">(startOn && dueOn && startOn !== dueOn ? "period" : "day");
+  const lastDay = academic ? "2100-12-31" : maximum;
+  const today = academic ? seoulToday() : "";
+  const firstAnchor = academic && startPeriod && startOn === dueOn ? startOn : null;
+  const [dotMode, setDotMode] = useState<"day" | "period" | "undated">(firstAnchor || (startOn && dueOn && startOn !== dueOn) ? "period" : "day");
   const singleDay = dot && dotMode === "day";
   const [cursor, setCursor] = useState(() => {
     const initial = (!singleDay && startOn) || dueOn || startOn || seoulToday();
-    return initial < minimum ? minimum : initial > maximum ? maximum : initial;
+    return initial < minimum ? minimum : initial > lastDay ? lastDay : initial;
   });
   const month = cursor.slice(0, 7);
   const first = calendarWeekStart(month + "-01");
   const [draft, setDraft] = useState<Dates>({ startOn, dueOn });
-  const [anchor, setAnchor] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<string | null>(firstAnchor);
   const [preview, setPreview] = useState<Dates | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; start: string; end: string } | null>(null);
@@ -76,18 +79,31 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
   const selected = preview ?? draft;
   useLayoutEffect(() => {
     if (!focusDay.current) return;
-    const frame = requestAnimationFrame(() => {
+    const focus = () => {
       focusDay.current = false;
-      grid.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus({ preventScroll: true });
-    });
+      grid.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus({ preventScroll: !academic });
+    };
+    // A keyboard month change can remove the focused day before the next keypress.
+    if (academic) { focus(); return; }
+    const frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
-  }, [cursor]);
+  }, [cursor, academic]);
 
   function move(day: string, focus: boolean) {
-    if (!opsDate(day)) return;
+    if (!opsDate(day) || day > lastDay) return;
     focusDay.current = focus;
     setCursor(day);
-    if (anchor) setPreview(interval(anchor, day));
+    // Browsing another month moves focus only. Never imply a new end date.
+    setPreview(null);
+  }
+
+  function chooseAcademicDay(day: string) {
+    setDotMode("day");
+    setDraft({ startOn: null, dueOn: day });
+    setAnchor(null);
+    focusDay.current = false;
+    setCursor(day);
+    setPreview(null);
   }
 
   function choose(day: string) {
@@ -116,7 +132,7 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
       default: return;
     }
     event.preventDefault();
-    move(next < minimum ? minimum : next > maximum ? maximum : next, true);
+    move(next < minimum ? minimum : next > lastDay ? lastDay : next, true);
   }
 
   function hitDay(element: Element | null) {
@@ -136,7 +152,7 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
     if (current?.id === event.pointerId) {
       if (current.end === day) return;
       current.end = day;
-      if (!singleDay) setPreview(interval(current.start, day));
+      if (!singleDay || academic) setPreview(interval(current.start, day));
     } else if (anchor && !current) {
       setPreview(interval(anchor, day));
     }
@@ -148,7 +164,8 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
     drag.current = null;
     setPreview(null);
     if (!day) return;
-    if (singleDay || current.start === day) { choose(day); return; }
+    if ((singleDay && !academic) || current.start === day) { choose(day); return; }
+    if (academic) setDotMode("period");
     setDraft(interval(current.start, day));
     setAnchor(null);
     focusDay.current = true;
@@ -174,24 +191,36 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
     event.preventDefault();
     tap.button.click();
   }
-  const canApply = !!(draft.startOn || draft.dueOn) && (!draft.startOn || opsDate(draft.startOn))
+  const needsEnd = academic && !singleDay && (!draft.startOn || draft.startOn === draft.dueOn);
+  const canApply = !needsEnd
+    && !!(draft.startOn || draft.dueOn) && (!draft.startOn || opsDate(draft.startOn))
     && (!draft.dueOn || opsDate(draft.dueOn)) && (!draft.startOn || !draft.dueOn || draft.startOn <= draft.dueOn);
   const summary = draft.startOn && draft.dueOn && draft.startOn !== draft.dueOn
-    ? formatDay(draft.startOn) + " – " + formatDay(draft.dueOn)
+    ? formatDay(draft.startOn) + " – " + formatDay(draft.dueOn) + (academic ? "" : " (마감일 포함)")
     : draft.dueOn || draft.startOn ? formatDay((draft.dueOn ?? draft.startOn)!) : "선택한 날짜 없음";
   return <CalendarDrawerShell centered title={title} onClose={onCancel}>
-    <div className="duty-date-calendar">
-      {dot && <label className="duty-date-mode">점 업무 일정<select value={dotMode}
+    <div className="duty-date-calendar" data-academic-picker={academic || undefined}>
+      {academic && <div className="academic-picker-choices">
+        <div role="group" aria-label="일정 길이">
+          <button type="button" aria-pressed={singleDay} onClick={() => chooseAcademicDay(draft.startOn || draft.dueOn || cursor)}>하루</button>
+          <button type="button" aria-pressed={!singleDay} onClick={() => setDotMode("period")}>기간</button>
+        </div>
+        <button type="button" onClick={() => chooseAcademicDay(today)}>오늘</button>
+        <button type="button" onClick={() => chooseAcademicDay(dutyDateAdd(today, 1))}>내일</button>
+      </div>}
+      {dot && !academic && <label className="duty-date-mode">점 업무 일정<select value={dotMode}
         onChange={event => {
           const next = event.currentTarget.value as typeof dotMode;
           setDotMode(next); setAnchor(null); setPreview(null);
           if (next === "day" && (draft.dueOn || draft.startOn)) setDraft({ startOn: null, dueOn: draft.dueOn ?? draft.startOn });
         }}><option value="day">하루</option><option value="period">기간</option><option value="undated">날짜 미정</option></select></label>}
-      {dotMode !== "undated" && <><p id={instructions}>{singleDay ? "날짜를 선택하세요." : anchor ? "마감일을 선택하세요. 하루 일정은 바로 적용할 수 있습니다." : "시작일과 마감일을 차례로 누르거나 두 날짜 사이를 끌어 선택하세요."}</p>
+      {dotMode !== "undated" && <><p id={instructions}>{academic
+        ? singleDay ? "하루를 누르거나 기간을 끌어 선택하세요." : anchor ? "마지막 날을 선택하세요." : "첫날과 끝날을 누르거나 끌어 선택하세요."
+        : singleDay ? "날짜를 선택하세요." : anchor ? "마감일을 선택하세요. 하루 일정은 바로 적용할 수 있습니다." : "시작일과 마감일을 차례로 누르거나 두 날짜 사이를 끌어 선택하세요."}</p>
       <div className="duty-date-month-nav">
         <button type="button" aria-label="이전 달" disabled={month <= minimum.slice(0, 7)} onClick={() => move(shiftMonth(cursor, -1), false)}>‹</button>
         <strong aria-live="polite">{Number(month.slice(0, 4))}년 {Number(month.slice(5))}월</strong>
-        <button type="button" aria-label="다음 달" disabled={month >= maximum.slice(0, 7)} onClick={() => move(shiftMonth(cursor, 1), false)}>›</button>
+        <button type="button" aria-label="다음 달" disabled={month >= lastDay.slice(0, 7)} onClick={() => move(shiftMonth(cursor, 1), false)}>›</button>
       </div>
       <div className="duty-date-weekdays" aria-hidden="true">{weekdays.map(label => <span key={label}>{label}</span>)}</div>
       <div ref={grid} role="group" aria-label="날짜" aria-describedby={instructions} className="duty-date-days"
@@ -202,13 +231,14 @@ function DateCalendar({ startOn, dueOn, singleDay: dot, onCancel, onApply }: Dat
           const endpoint = day === selected.startOn || day === selected.dueOn;
           const inside = endpoint || !!(selected.startOn && selected.dueOn && day >= selected.startOn && day <= selected.dueOn);
           return <button key={day} type="button" data-picker-day={day} aria-label={formatDay(day) + " " + weekdays[index % 7] + "요일"} aria-pressed={inside}
-            tabIndex={cursor === day ? 0 : -1} disabled={!opsDate(day)} data-outside={day.slice(0, 7) !== month || undefined}
+            tabIndex={cursor === day ? 0 : -1} disabled={!opsDate(day) || day > lastDay} data-outside={day.slice(0, 7) !== month || undefined}
+            aria-current={day === today ? "date" : undefined}
             data-endpoint={endpoint || undefined} onKeyDown={event => keyDay(event, day)}
             onClick={event => { if (!event.detail) choose(day); }}>{Number(day.slice(8))}</button>;
         })}
       </div>
-      <p className="duty-date-summary" aria-live="polite">{summary}</p></>}
-      <small className="duty-date-limits">선택 가능 범위 1900년 – 2200년</small>
+      <p className="duty-date-summary" aria-live="polite">{needsEnd && !anchor ? "기간의 첫날을 선택하세요." : summary}</p></>}
+      {!academic && <small className="duty-date-limits">선택 가능 범위 1900년 – 2200년</small>}
       <div className="duty-date-actions" onTouchStart={startFooterTap} onTouchMove={trackFooterTap} onTouchEnd={finishFooterTap}
         onTouchCancel={() => { footerTap.current = null; }}><button type="button" onClick={onCancel}>취소</button>
         <button type="button" className="shared-duty-primary" disabled={dotMode !== "undated" && !canApply}

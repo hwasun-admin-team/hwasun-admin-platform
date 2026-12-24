@@ -110,7 +110,7 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
       expect(patch[0].nodeId).toBe("duty:" + data.expense + "/stage:" + step);
       expect(await save.json()).not.toHaveProperty("positions");
       await expect.poll(() => coordinates(source)).not.toEqual(original);
-      await expect(map.getByText("카드 위치를 저장했습니다.", {exact:true})).toBeVisible();
+      await expect(map.locator(".portal-status-toast").filter({ hasText: "카드 위치를 저장했습니다." })).toBeVisible();
       await expect(arrange).toBeDisabled();
       screen.off("request", watchRead);
       expect(layoutReads).toEqual([]);
@@ -133,11 +133,11 @@ test("a worker can rearrange crowded stages by mouse or touch, reload the layout
       await goal.click();
       await expect(arrange).toBeEnabled();
       await arrange.click();
-      await expect(map.getByText(/선택한 띠업무를 중심으로 정렬했습니다/)).toBeVisible();
+      await expect(map.locator(".portal-status-toast").filter({ hasText: "선택한 띠 업무를 중심으로 정렬했습니다" })).toBeVisible();
       const compact = await coordinates(source);
       await expect.poll(() => collidingPairs(source)).toBe(0);
       await arrange.click();
-      await expect(map.getByText("이미 정렬된 상태입니다.", { exact:true })).toBeVisible();
+      await expect(map.locator(".portal-status-toast").filter({ hasText: "이미 정렬된 상태입니다." })).toBeVisible();
       expect(await coordinates(source)).toEqual(compact);
       expect((await coordinates(goal)).y).toBeLessThan((await coordinates(source)).y);
       await map.getByRole("button", { name: "여러 개 선택", exact: true }).click();
@@ -169,9 +169,9 @@ test("a worker authors a band, a stage and a DOT, then schedules selected map wo
     const service = workflowSqlService();
     const map = await connectBoard(page, "staff", service);
     const bandTitle = "자료 제출 일정", stageTitle = "자료 정리", dotTitle = "신청서 확인";
-    await map.getByRole("button", { name: "띠업무 추가", exact: true }).click();
-    await map.getByLabel("띠업무 이름", { exact: true }).fill(bandTitle);
-    await map.getByRole("button", { name: "띠업무 저장", exact: true }).click();
+    await map.getByRole("button", { name: "띠 업무 추가", exact: true }).click();
+    await map.getByLabel("띠 업무 이름", { exact: true }).fill(bandTitle);
+    await map.getByRole("button", { name: "띠 업무 저장", exact: true }).click();
     const band = map.locator('button[data-title="' + bandTitle + '"]');
     await band.click();
     await map.getByRole("button", { name: "진행 단계 추가", exact: true }).click();
@@ -179,7 +179,7 @@ test("a worker authors a band, a stage and a DOT, then schedules selected map wo
     await map.getByRole("button", { name: "단계 저장", exact: true }).click();
     const newStage = map.locator('button[data-node-kind="stage"][data-title="' + stageTitle + '"]');
     await newStage.click();
-    await map.getByRole("button", { name: "DOT 추가", exact: true }).click();
+    await map.getByRole("button", { name: "단계에 점 업무 추가", exact: true }).click();
     await map.getByLabel("점 업무명", { exact: true }).fill(dotTitle);
     await map.getByRole("button", { name: "점 업무 저장", exact: true }).click();
     const dot = map.locator('button[data-node-kind="dot"][data-title="' + dotTitle + '"]');
@@ -253,9 +253,9 @@ test("a completed band's chosen original appears on its related band only for ac
     await node(map, source).click();
     await focusPanel(map).getByRole("button", { name: "이 카드에서 연결", exact: true }).click();
     await node(map, target).click();
-    const pair = map.getByRole("form", { name: "띠업무 연결", exact: true });
-    await expect(pair.getByLabel("출발 띠업무")).toHaveValue(source);
-    await expect(pair.getByLabel("대상 띠업무")).toHaveValue(target);
+    const pair = map.getByRole("form", { name: "띠 업무 연결", exact: true });
+    await expect(pair.getByLabel("출발 띠 업무")).toHaveValue(source);
+    await expect(pair.getByLabel("대상 띠 업무")).toHaveValue(target);
     await expect(pair.getByRole("radio", { name: "관련 업무", exact: true })).toBeChecked();
     await pair.getByRole("checkbox", { name: names.file, exact: true }).check();
     await expect(pair.getByRole("checkbox", { name: "첨부하지 않은 확인서.txt" })).not.toBeChecked();
@@ -293,15 +293,15 @@ test("retrying a contextual band connection keeps a single saved band", async ({
     const map = await connectBoard(page, "staff", service);
     const title = "분기별 증빙 대조";
     await stageNode(map, data.expense, step).click();
-    await map.getByRole("button", { name: "이 단계에 띠업무 추가", exact: true }).click();
-    await map.getByLabel("띠업무 이름", { exact: true }).fill(title);
+    await map.getByRole("button", { name: "이 단계에 하위 띠 업무 추가", exact: true }).click();
+    await map.getByLabel("하위 띠 업무 이름", { exact: true }).fill(title);
     await page.route("**/rest/v1/rpc/portal_staff_workflow_flow_command_v1", route =>
       route.fulfill({ status: 409, json: { code: "40001", message: "staff_workflow_revision_conflict" } }), { times: 1 });
-    await map.getByRole("button", { name: "띠업무 저장", exact: true }).click();
-    await expect(map.getByRole("alert").filter({ hasText: "띠업무는 저장되었습니다" })).toBeVisible();
-    await expect(map.getByLabel("띠업무 이름", { exact: true })).toBeDisabled();
+    await map.getByRole("button", { name: "하위 띠 업무 저장", exact: true }).click();
+    await expect(map.getByRole("alert").filter({ hasText: "띠 업무는 저장되었습니다" })).toBeVisible();
+    await expect(map.getByLabel("하위 띠 업무 이름", { exact: true })).toBeDisabled();
     await map.getByRole("button", { name: "단계 연결 다시 시도", exact: true }).click();
-    await expect(map.getByRole("status").filter({ hasText: "단계에 띠업무를 연결했습니다" })).toBeVisible();
+    await expect(map.locator(".portal-status-toast").filter({ hasText: "단계에 하위 띠 업무를 연결했습니다" })).toBeVisible();
     const persisted = await service.run<{cases: {id: string; title: string}[]; links: {caseId: string; stepKey: string; dutyId: string; wholeCase: boolean}[]}>(
       ids.staff, "select public.portal_staff_workflow_map_v1($1,$2) result", [ids.project, ids.staff]);
     const bands = persisted.cases.filter(row => row.title === title);
@@ -320,9 +320,9 @@ test("selecting the parent band and stage from the whiteboard saves the work hie
     const map = await connectBoard(page, "staff", workflowSqlService());
     await node(map, source).click();
     await focusPanel(map).getByRole("button", { name: "이 카드에서 연결" }).click();
-    const pair = map.getByRole("form", { name: "띠업무 연결" });
-    await pair.getByRole("combobox", { name: "대상 띠업무" }).selectOption(target);
-    await pair.getByRole("radio", { name: "상위·하위 업무" }).check();
+    const pair = map.getByRole("form", { name: "띠 업무 연결" });
+    await pair.getByRole("combobox", { name: "대상 띠 업무" }).selectOption(target);
+    await pair.getByRole("radio", { name: "상위·하위 띠 업무" }).check();
     await pair.getByRole("combobox", { name: "연결할 단계" }).selectOption(step);
     const receipt = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_flow_command_v1"));
     await pair.getByRole("button", { name: "연결 저장" }).click();

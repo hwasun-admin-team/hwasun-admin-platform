@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
+import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { activeId, activeTitle, expandCalendarStage, openCalendarRecord, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 const source: StaffWorkflowFile = {
@@ -15,7 +16,7 @@ function workWithDots() {
   const dot = {done:false, important:false};
   work.steps[0].subtasks = [
     {...dot,key:"empty",title:"간단 점검",recurrence:"once"},
-    {...dot,key:"repeat",title:"정기 점검",recurrence:"repeat"},
+    {...dot,key:"repeat",title:"정기 점검",recurrence:"repeat",evidenceHint:"정기 영수증"},
     {...dot,key:"hint",title:"수량 확인",evidenceHint:"확인서 원본"},
     {...dot,key:"file",title:"구입 증빙"},
   ];
@@ -45,19 +46,21 @@ test("an empty one-off DOT stays on one line and its keyboard materials action r
     await expect(hint.locator(".workflow-dot-materials > summary")).toBeHidden();
     await expect(filed.locator(".workflow-dot-materials > summary")).toBeVisible();
     await expect(filed.locator(".workflow-dot-materials > summary")).toContainText("첨부파일 1개");
+    await expect(filed.locator(".workflow-dot-materials > summary")).toContainText(source.name);
   }
   await more.press("Enter");
   const option = dot.getByRole("menuitem",{name:"점 업무 자료 열기 · 간단 점검"});
   await option.press("Enter");
   await expect(summary).toBeFocused();
-  await expect(dot.getByText("제출된 자료가 없습니다.",{exact:true})).toBeVisible();
+  await expect(dot.getByText("제출된 자료가 없습니다.",{exact:true})).toHaveCount(0);
+  await expect(dot.getByText(/저장 위치 ·/)).toHaveCount(0);
   await expect(dot.getByLabel("간단 점검 제출 자료 파일",{exact:true})).toBeAttached();
   await summary.press("Space");
   await expect(summary).toBeHidden();
   await expect(more).toBeFocused();
 });
 
-test("DOT expense opens after move and saves each combination independently with an optional subject", async ({ page }) => {
+test("DOT expense saves each amount and subject independently and restores the stage total after reload", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { commands, cases } = await scenario(page, "staff", [workWithDots()]);
   const drawer = await openCalendarRecord(page, activeTitle);
@@ -67,16 +70,12 @@ test("DOT expense opens after move and saves each combination independently with
   const more = first.getByRole("button", { name: "점 업무 더보기 · 간단 점검" });
   await more.press("Enter");
   const menu = first.getByRole("menu", { name: "점 업무 도구 · 간단 점검", exact: true });
-  const moveName = "점 업무 이동 · 간단 점검";
-  const expenseName = "지출 방법 · 간단 점검";
-  const expense = menu.getByRole("menuitem", { name: expenseName, exact: true });
-  await expect(menu.getByRole("menuitem", { name: moveName, exact: true })).toBeVisible();
-  await expect(expense).toBeVisible();
-  const orderedNames = await menu.getByRole("menuitem").evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
-  const moveIndex = orderedNames.indexOf(moveName);
+  await expect(menu).toBeVisible();
+  const orderedNames = await menu.getByRole("menuitem").allTextContents();
+  const moveIndex = orderedNames.indexOf("이동");
   expect(moveIndex).toBeGreaterThanOrEqual(0);
-  expect(orderedNames[moveIndex + 1]).toBe(expenseName);
-  await expense.press("Enter");
+  expect(orderedNames[moveIndex + 1]).toBe("지출 방법");
+  await menu.getByRole("menuitem", { name: "지출 방법 · 간단 점검" }).press("Enter");
   const form = first.getByRole("form", { name: "지출 방법", exact: true });
   await expect(form.getByLabel("예산 출처")).toBeFocused();
   const save = form.getByRole("button", { name: "지출 방법 저장", exact: true });
@@ -84,7 +83,7 @@ test("DOT expense opens after move and saves each combination independently with
   await expect(save).toBeDisabled();
   await form.getByLabel("결제 방식").selectOption("카드");
   await save.click();
-  await expect(first.getByText("교육청 카드", { exact: true })).toBeVisible();
+  await expect(first.getByText("교) 카드", { exact: true })).toBeVisible();
 
   await second.getByRole("button", { name: "점 업무 더보기 · 정기 점검" }).click();
   await second.getByRole("menuitem", { name: "지출 방법 · 정기 점검" }).click();
@@ -92,14 +91,35 @@ test("DOT expense opens after move and saves each combination independently with
   await secondForm.getByLabel("예산 출처").selectOption("지자체");
   await secondForm.getByLabel("결제 방식").selectOption("계좌이체");
   await secondForm.getByLabel("지출과목 (선택)").fill("  차량 임차  ");
+  const amount = secondForm.getByRole("textbox", { name: "지출 예정 금액(원, 선택)" });
+  await expect(amount).toHaveValue("");
+  await amount.fill("-500");
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(secondForm.getByRole("button", { name: "지출 방법 저장" })).toBeDisabled();
+  await amount.fill("350000");
+  await expect(amount).toHaveValue("350,000");
+  await expect(amount).toHaveAccessibleDescription("금삼십오만원");
+  expect(await secondForm.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await secondForm.getByRole("button", { name: "지출 방법 저장", exact: true }).click();
-  await expect(second.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toBeVisible();
-  await expect(first.getByText("교육청 카드", { exact: true })).toBeVisible();
+  await expect(second.getByTitle("지자체 계좌이체 · 차량 임차 · 350,000원", { exact: true })).toBeVisible();
+  await expect(second.locator(".workflow-dot-expense-badge + strong")).toHaveText("[자료]");
+  await expect(second.getByText("지) 이체", { exact: true })).toBeVisible();
+  await expect(second.getByText("350,000원", {exact: true})).toBeVisible();
+  for (const width of [320, 1149]) {
+    await page.setViewportSize({ width, height: 909 });
+    await expect.poll(() => second.locator(".workflow-dot-preparation").evaluate(el => {
+      const badge = el.querySelector(".workflow-dot-expense-badge")!.getBoundingClientRect();
+      const label = el.querySelector("strong")!.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 1 && badge.right <= label.left && badge.top < label.bottom && badge.bottom > label.top;
+    })).toBe(true);
+  }
+  await expect(stage.locator(".workflow-dot-expense-total")).toHaveText("점 업무 기본 지출 합계 350,000원 · 금액 미입력 1건");
+  await expect(first.getByText("교) 카드", { exact: true })).toBeVisible();
   expect(commands.at(-1)).toMatchObject({
     op: "editTimeline", action: "update", stepKey: seedStep.key,
     subtasks: [
       expect.objectContaining({ key: "empty", expense: { budgetSource: "교육청", paymentMethod: "카드" } }),
-      expect.objectContaining({ key: "repeat", expense: { budgetSource: "지자체", paymentMethod: "계좌이체", subject: "차량 임차" } }),
+      expect.objectContaining({ key: "repeat", expense: { budgetSource: "지자체", paymentMethod: "계좌이체", subject: "차량 임차", amount: 350000 } }),
       expect.objectContaining({ key: "hint", evidenceHint: "확인서 원본" }),
       expect.objectContaining({ key: "file" }),
     ],
@@ -108,19 +128,28 @@ test("DOT expense opens after move and saves each combination independently with
   const agendaEntry = page.locator(`.shared-duty-calendar-agenda [data-agenda-task="${activeId}"]`);
   await expect(agendaEntry).toContainText("교육청·카드, 지자체·계좌이체");
   await expect(agendaEntry).not.toContainText("차량 임차");
+  await expect(agendaEntry).not.toContainText("350,000원");
   await page.reload();
   const reopenedDrawer = await openCalendarRecord(page, activeTitle);
   const reopened = await expandCalendarStage(reopenedDrawer, seedStep.key);
-  await expect(reopened.getByText("교육청 카드", { exact: true })).toBeVisible();
-  await expect(reopened.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toBeVisible();
+  await expect(reopened.getByText("교) 카드", { exact: true })).toBeVisible();
+  await expect(reopened.getByTitle("지자체 계좌이체 · 차량 임차 · 350,000원", { exact: true })).toBeVisible();
+  await expect(reopened.locator(".workflow-dot-expense-total")).toContainText("350,000원");
   const changed = reopened.locator('[data-workflow-subtask="repeat"]');
   await changed.getByRole("button", { name: "점 업무 더보기 · 정기 점검" }).click();
   await changed.getByRole("menuitem", { name: "지출 방법 · 정기 점검" }).click();
   const changedMode = changed.getByLabel("지출 여부");
+  const restored = changed.getByRole("textbox", { name: "지출 예정 금액(원, 선택)" });
+  await expect(restored).toHaveValue("350,000");
   await expect(changedMode.locator('option[value="inherit"]')).toHaveCount(0);
   await changedMode.selectOption("none");
+  await expect(restored).toHaveCount(0);
+  await changedMode.selectOption("expense");
+  await expect(restored).toHaveValue("");
+  await changedMode.selectOption("none");
   await changed.getByRole("button", { name: "지출 방법 저장", exact: true }).click();
-  await expect(changed.getByText("지자체 계좌이체 · 차량 임차", { exact: true })).toHaveCount(0);
+  await expect(changed.locator(".workflow-dot-expense-badge")).toHaveCount(0);
+  await expect(reopened.locator(".workflow-dot-expense-total")).toHaveCount(0);
   expect(commands.at(-1)).toMatchObject({
     subtasks: expect.arrayContaining([expect.objectContaining({ key: "repeat", expense: null })]),
   });
@@ -136,6 +165,63 @@ test("DOT expense opens after move and saves each combination independently with
   await expect(deleted).toHaveCount(0);
   await reopenedDrawer.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(reopenedDrawer).toBeHidden();
+});
+
+test("only an authorized DOT original can be renamed in place and its summary follows the saved name", async ({page}) => {
+  const original = { ...source, name:"증빙.계산서.PDF", mime:"application/pdf", canRename:true };
+  const linked = { ...original, id:"98000000-0000-4000-8000-000000000042", name:"이전 자료.PDF",
+    originalCaseId: activeId, originalFileId: source.id };
+  const other = { ...source, id:"98000000-0000-4000-8000-000000000043", canRename:false };
+  const files = [original, linked, other];
+  await scenario(page, "staff", [workWithDots()], {files});
+  const renames: unknown[] = [];
+  await page.route("**/rpc/portal_staff_workflow_dot_file_rename_v1", async route => {
+    const request = route.request().postDataJSON();
+    renames.push(request);
+    original.name = request.p_name;
+    return route.fulfill({ json: true });
+  });
+  await page.setViewportSize({ width: 360, height: 850 });
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const stage = await expandCalendarStage(drawer, seedStep.key);
+  const dot = stage.locator('[data-workflow-subtask="file"] .workflow-dot-materials');
+  const summary = dot.locator(":scope > summary");
+  await summary.click();
+  await expect(dot.getByRole("button", {name:/이름 변경$/})).toHaveCount(1);
+  const edit = dot.getByRole("button", {name:original.name + " 이름 변경"});
+  await edit.click();
+  const name = dot.getByRole("textbox", {name:original.name + " 파일 이름"});
+  const save = dot.getByRole("button", {name:"파일 이름 저장", exact:true});
+  await expect(name).toHaveValue("증빙.계산서");
+  await expect(name).toHaveAttribute("maxlength","196");
+  await expect(save).toBeDisabled();
+  await name.fill("취소할 입력");
+  await dot.getByRole("button", {name:"취소", exact:true}).click();
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await name.fill("   ");
+  await expect(save).toBeDisabled();
+  await name.fill("  표지판 납품  ");
+  await summary.press("Enter");
+  await expect(dot).toHaveJSProperty("open",true);
+  await expect(name).toHaveValue("  표지판 납품  ");
+  await drawer.getByRole("button", {name:"닫기",exact:true}).click();
+  const leave = drawer.getByRole("alertdialog", {name:"작성 중인 변경"});
+  await expect(leave.getByRole("button", {name:"파일 이름 저장"})).toBeEnabled();
+  await leave.getByRole("button", {name:"계속 작성"}).click();
+  expect(renames).toHaveLength(0);
+  expect(await dot.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await save.click();
+  await expect(dot.getByRole("button", {name:"표지판 납품.PDF 다운로드"})).toBeVisible();
+  expect(renames).toEqual([{
+    p_project_id: ids.project, p_expected_actor_id: ids.staff, p_case_id: activeId,
+    p_file_id:source.id, p_step_key:seedStep.key, p_dot_key:"file",
+    p_expected_name:"증빙.계산서.PDF", p_name:"표지판 납품.PDF",
+  }]);
+  await summary.click();
+  await expect(summary).toContainText("첨부파일 3개");
+  for (const file of files) await expect(summary).toContainText(file.name);
+  await expect(summary).not.toContainText("증빙.계산서.PDF");
 });
 
 test("a teammate can open an authorized original directly while an empty DOT has no materials action", async ({page}) => {
@@ -248,7 +334,8 @@ test("a DOT preserves pending uploads and original visibility edits when its sum
   await dot.getByLabel("구입 증빙 제출 자료 파일", {exact:true}).setInputFiles(upload);
   await summary.press("Enter");
   await expect(dot).toHaveJSProperty("open",true);
-  await expect(dot.getByText(upload.name, {exact:true})).toBeVisible();
+  await expect(dot.getByRole("textbox", {name: upload.name + " 파일 이름"})).toHaveValue("검토 자료");
+  await expect(dot.getByText("자료 변경을 저장하거나 취소하면 접을 수 있습니다.")).toHaveCount(0);
   await drawer.getByRole("button", {name:"닫기",exact:true}).click();
   await leave.getByRole("button", {name:"점 업무 자료 저장"}).click();
   await expect(drawer).toHaveCount(0);

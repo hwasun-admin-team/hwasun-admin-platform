@@ -1,12 +1,163 @@
-.workflow-stage-memos { display: grid; gap: .65rem; padding: .7rem; border: 1px solid #b9cfc5; border-radius: .5rem; min-width: 0; }
-.workflow-stage-memos h4, .workflow-stage-memos p { margin: 0; }
-.workflow-stage-memos ul { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
-.workflow-stage-memos li { border-bottom: 1px solid #d2e1da; padding-bottom: .55rem; }
-.workflow-stage-memos li p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .35rem; }
-.workflow-stage-memos li header { display: flex; flex-wrap: wrap; gap: .2rem .5rem; align-items: baseline; }
-.workflow-stage-memos li header span, .workflow-stage-memos li time { color: #3d6256; font-size: .85em; }
-.workflow-stage-memos fieldset { display: grid; gap: .5rem; padding: 0; margin: 0; border: 0; min-width: 0; }
-.workflow-stage-memos fieldset > label { display: grid; gap: .25rem; }
-.workflow-stage-memos textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.workflow-stage-memos label.workflow-memo-share { display: flex; align-items: center; gap: .4rem; }
-.workflow-stage-memos .workflow-memo-share input { width: auto; min-height: 0; margin: 0; }
+.workflow-stage-notes {
+  --notes-accent: var(--drawer-accent, #206653);
+  --notes-line: var(--drawer-line, #c6d9d5);
+  --notes-muted: var(--drawer-muted, #47645c);
+  --notes-pale: var(--drawer-pale, #edf6f2);
+  container: stage-notes / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border: 1px solid var(--notes-line);
+  border-radius: 10px;
+  padding: 8px 12px 12px;
+  gap: 8px;
+  color: var(--drawer-ink, #203c37);
+  background: color-mix(in srgb, var(--notes-pale) 55%, white);
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 12px;
+}
+.workflow-stage-notes:focus-visible { outline: 2px solid var(--notes-accent); outline-offset: 2px; }
+.workflow-stage-notes > :is(.workflow-stage-memos, .swr-saved) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.workflow-stage-notes .swr-saved > .swr-panel { background: transparent; }
+.workflow-stage-notes .workflow-notes-heading,
+.workflow-stage-notes .workflow-notes-heading h4,
+.workflow-stage-notes .workflow-notes-actions,
+.workflow-stage-memos :is(li header, .workflow-memo-meta, .workflow-memo-label) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+}
+.workflow-stage-notes .workflow-notes-heading { justify-content: space-between; gap: 4px; }
+.workflow-stage-notes .workflow-notes-actions { margin-inline-start: auto; gap: 4px; }
+.workflow-stage-notes .workflow-notes-heading h4 {
+  margin: 0;
+  font-size: .9375rem;
+  line-height: 1.45;
+  font-weight: 700;
+}
+.workflow-stage-notes .workflow-notes-heading svg { color: var(--notes-accent); }
+.workflow-stage-notes .workflow-notes-heading h4 span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .875rem;
+  white-space: nowrap;
+}
+.workflow-stage-notes .workflow-notes-heading h4 span + span {
+  border-inline-start: 1px solid var(--notes-line);
+  padding-inline-start: 7px;
+}
+.workflow-stage-memos li header span {
+  color: var(--notes-accent);
+  font-weight: 600;
+  font-size: .8125rem;
+}
+.workflow-stage-memos li header span {
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: var(--notes-pale);
+}
+.workflow-stage-notes .workflow-notes-heading button,
+.workflow-stage-notes .workflow-memo-meta > button {
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: .85rem;
+  line-height: 1.45;
+  color: var(--notes-accent);
+  font-weight: 600;
+  background: white;
+}
+.workflow-stage-notes .workflow-notes-heading button.workflow-notes-refresh {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  min-width: 36px;
+  background: transparent;
+  border-color: transparent;
+}
+.workflow-stage-notes .workflow-notes-heading button:is(:hover,:focus-visible):enabled {
+  border-color: var(--notes-accent);
+  background: var(--notes-pale);
+}
+.workflow-stage-memos p { margin: 0; }
+.workflow-stage-memos ul {
+  margin: 0;
+  padding-inline: 10px;
+  list-style: none;
+  background: white;
+  border: 1px solid var(--notes-line);
+  border-radius: 7px;
+}
+.workflow-stage-memos li { padding-block: 10px; }
+.workflow-stage-memos li + li { border-top: 1px solid var(--notes-line); }
+.workflow-stage-memos li p { white-space: pre-wrap; margin-block: 5px; word-break: keep-all; }
+.workflow-stage-memos li header span[data-shared=false] { color: var(--notes-muted); background: #f0f3f5; }
+.workflow-stage-memos .workflow-memo-meta,
+.workflow-stage-memos .workflow-memo-label,
+.workflow-stage-memos .workflow-memo-visibility p {
+  color: var(--notes-muted);
+  font-size: .8125rem;
+}
+.workflow-stage-memos .workflow-memo-meta { justify-content: space-between; }
+.workflow-stage-memos fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.workflow-stage-memos .workflow-memo-label label { color: var(--drawer-ink, #203c37); }
+.workflow-stage-memos .workflow-memo-label span:last-child { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.workflow-stage-memos textarea { width: 100%; box-sizing: border-box; resize: vertical; line-height: 1.5; }
+.workflow-stage-memos textarea::placeholder { color: var(--notes-muted); opacity: 1; word-break: keep-all; }
+.workflow-stage-notes .workflow-stage-memos label.workflow-memo-share {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  word-break: keep-all;
+}
+.workflow-stage-notes .workflow-memo-share input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--notes-accent);
+}
+.workflow-stage-memos .workflow-memo-visibility p { padding-inline-start: 26px; word-break: keep-all; }
+.workflow-stage-memos .workflow-memo-visibility:has(:checked) { color: var(--notes-accent); }
+.workflow-stage-memos .workflow-controls { justify-content: flex-end; }
+@container stage-notes (max-width: 21rem) {
+  .workflow-stage-notes .workflow-notes-heading h4 svg { display: none; }
+  .workflow-stage-notes .workflow-notes-heading button { padding-inline: 6px; }
+}
+@container stage-notes (max-width: 17.5rem) {
+  .workflow-stage-notes .workflow-notes-actions { width: 100%; }
+  .workflow-notes-actions button:not(.workflow-notes-refresh) { flex: 1; }
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .workflow-stage-notes .workflow-notes-heading button.workflow-notes-refresh { min-width: 44px; }
+  .workflow-stage-notes .workflow-notes-heading button,
+  .workflow-stage-notes .workflow-memo-meta > button,
+  .workflow-stage-notes .swr-saved > .swr-tools > button,
+  .workflow-stage-notes .workflow-stage-memos label.workflow-memo-share { min-height: 44px; }
+}
+.workflow-step-heading button.workflow-stage-ref-count { min-height: 34px; font-size: .8rem; padding: 3px 7px; color: var(--drawer-accent, #206653); }
+.workflow-stage-actions .workflow-action-labelled[data-icon="memo"] { width: auto; min-width: max-content; }

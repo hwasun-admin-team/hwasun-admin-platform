@@ -1,4 +1,4 @@
-import { openDotMaterials } from "./staff-workflow-fixture";
+import { openAdditionalTools, openCalendarTools, openDotMaterials } from "./staff-workflow-fixture";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { db } from "../staff-workflow-db-fixture";
@@ -44,6 +44,8 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await expect(drawer.locator(`[data-workflow-step="${step}"] .workflow-stage-toggle`)).toHaveAttribute("aria-expanded", "true");
     await openDotMaterials(drawer.locator('[data-workflow-subtask="served"]'));
     await expect(drawer).toContainText(names.file);
+    await openCalendarTools(drawer);
+    await openAdditionalTools(drawer);
     await drawer.getByRole("button", { name: "지도에서 보기" }).click();
     await expect(daily).toHaveAttribute("aria-pressed", "true");
     await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
@@ -52,7 +54,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await ledger.click();
     await selected.getByRole("button", { name: "연결 편집" }).click();
     const editor = editPanel(map);
-    await editor.getByRole("button", { name: "이 업무에 하위업무 연결" }).click();
+    await editor.getByRole("button", { name: "이 업무의 단계에 기존 업무 연결" }).click();
     const sourceSelect = editor.getByLabel("연결할 업무");
     const sourceOption = sourceSelect.locator("option").filter({ hasText: names.extra }).first();
     await sourceSelect.selectOption((await sourceOption.getAttribute("value"))!);
@@ -97,7 +99,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     for (const scope of [day, "whole"]) {
       await ledger.click();
       await selected.getByRole("button", { name: "연결 편집" }).click();
-      await editor.getByRole("button", { name: "이 업무에 하위업무 연결" }).click();
+      await editor.getByRole("button", { name: "이 업무의 단계에 기존 업무 연결" }).click();
       await editor.getByLabel("연결할 업무").selectOption(data.daily + "//" + scope);
       await editor.getByLabel("연결할 단계").selectOption(step);
       const snapshot = page.waitForResponse(response => response.url().endsWith("/portal_staff_workflow_map_v2"));
@@ -148,7 +150,7 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
     await expect(node(map, data.daily)).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
-    await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+    await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
     await archive.getByRole("button", { name: "완료 이력", exact: true }).click();
     await archive.getByRole("button", { name: "상세 필터", exact: true }).click();
     await archive.getByRole("combobox", { name: "보관 구분", exact: true }).selectOption({ label: "일반 완료" });

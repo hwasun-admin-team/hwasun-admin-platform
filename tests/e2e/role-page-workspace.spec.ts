@@ -55,7 +55,10 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   await page.locator("#person-input").fill("SYNTHETIC_DRAFT");
   await page.locator("#aa-tab-people").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#aa-tab-pages")).toBeFocused();
+  await expect(page.locator("#aa-tab-menus")).toBeFocused();
+  await expect(page.locator("#aa-tab-menus")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-panel-pages")).toBeVisible();
   await expect(page).toHaveURL(/permissionTab=pages/);
   await expect(page.locator("#person-input")).not.toBeVisible();
   await expect(page.locator("#rp-role option")).toHaveText(["원장", "부원장", "교육팀장", "교육팀", "행정팀", "자원봉사자", "보조인력", "외부강사"]);
@@ -97,9 +100,31 @@ test("permission tabs preserve the person's form and distinguish inherited, cond
   expect(new URL(page.url()).searchParams.has("permissionTab")).toBe(false);
 });
 
+test("operating settings keep operator and institution controls separate from menu policies", async ({ page }) => {
+  await setup(page, false);
+  await expect(page.locator("#aa-tab-operators")).toBeHidden();
+  await page.locator("#aa-tab-operations").click();
+  await expect(page.locator("#aa-tab-operators")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-institution")).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator("#aa-tab-operators")).toHaveAccessibleName("전체관리자");
+  await expect(page.locator("#aa-tab-institution")).toHaveAccessibleName("기관 연결");
+  await page.locator("#aa-tab-operators").press("ArrowRight");
+  await expect(page.locator("#aa-tab-institution")).toBeFocused();
+  await expect(page).toHaveURL(/permissionTab=institution/);
+  await expect(page.locator("#aa-tab-institution")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-operators")).toHaveAttribute("aria-selected", "false");
+  await page.locator("#aa-tab-menus").click();
+  await expect(page.locator("#aa-tab-institution")).toBeHidden();
+  await expect(page.locator("#aa-panel-pages")).toBeVisible();
+  await page.locator("#aa-tab-operations").click();
+  await expect(page.locator("#aa-tab-institution")).toHaveAttribute("aria-selected", "true");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toEqual([]);
+});
+
 test("a direct policy link handles zero choices, concurrent updates and manager revocation", async ({ page }) => {
   await setup(page, true);
-  await expect(page.getByRole("tab", { name: "권한별 페이지 설정" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-menus")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-pages")).toHaveAttribute("aria-selected", "true");
   await page.locator("#rp-clear").click();
   await expect(page.locator('[data-rp-fixed="account"]')).toHaveText("항상 허용");
   await expect(page.locator('[data-rp-page="account"]')).toHaveCount(0);
@@ -164,6 +189,8 @@ test("fixed roles stay locked and restoring an employee's automatic role can ret
   await expect(page.locator("[data-aa-page-role]")).toHaveCount(1);
   const volunteer = "a3000000-0000-4000-8000-000000000002";
   await page.locator(`[data-aa-person-pages="${volunteer}"]`).click();
+  await expect(page.locator("#aa-tab-menus")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-personal")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#rp-person")).toHaveValue(volunteer);
   await expect(page).toHaveURL(/permissionTab=personal/);
   await page.locator("#rp-person-access").click();
@@ -197,6 +224,7 @@ test("a late policy save cannot restore a previous manager's choices after accou
     formerSave.click();
     f.releaseSave!();
   });
+  await page.locator("#aa-tab-menus").click();
   await page.locator("#aa-tab-pages").click();
   await expect(page.locator("#rp-notice")).toHaveText("새 관리자 설정");
   await expect(page.locator("[data-rp-page=education-programs][value=limited]")).toBeChecked();
@@ -216,6 +244,7 @@ test("a director can revoke migrated additional pages while keeping the manager 
       extraPages: ["operations-meetings"] }];
     f.emit();
   }, {userId, version});
+  await page.locator("#aa-tab-menus").click();
   await page.locator("#aa-tab-personal").click();
   await page.locator("#rp-person").selectOption(userId);
   const settings = page.locator("[data-rp-person-page=settings-access]");
@@ -279,14 +308,31 @@ test("role-wide page grants are explicit and a person's base role can be saved i
   await page.locator("[data-rp-page=settings-access][value=all]").check();
   expect(await page.locator("#aa-panel-pages").evaluate(panel => panel.getBoundingClientRect().right <= innerWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
   await page.locator("#rp-save").click();
-  await page.getByRole("tab", { name: "개인별 페이지 접근 권한 추가" }).click();
-  const tabs = page.locator("#role-page-access-workspace .rp-tabs [role=tab]");
-  await expect(tabs).toHaveText(["사람별 권한 배분", "권한별 페이지 설정", "개인별 페이지 접근 권한 추가"]);
-  const tabPositions = await tabs.evaluateAll(controls => controls.map(control => {
-    const box = control.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right };
-  }));
-  expect(new Set(tabPositions.map(box => box.top)).size).toBe(1);
-  expect(tabPositions[1].right).toBeLessThanOrEqual(tabPositions[2].left);
+  await page.locator("#aa-tab-personal").click();
+  await expect(page.locator("#aa-tab-menus")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#aa-tab-personal")).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/permissionTab=personal/);
+  await expect(page.locator("#aa-tab-pages")).toHaveAccessibleName("역할별 기본 메뉴");
+  await expect(page.locator("#aa-tab-personal")).toHaveAccessibleName("개인별 추가 메뉴");
+  const primary = [
+    ["review", "관리자 검토"], ["people", "업무 계정"], ["menus", "메뉴 권한"],
+    ["operations", "운영 설정"], ["history", "변경 이력"],
+  ];
+  for (const [key, label] of primary) {
+    const tab = page.locator("#aa-tab-" + key);
+    await expect(tab).toBeVisible();
+    await expect(tab).toHaveAccessibleName(label);
+  }
+  for (const group of [primary.map(([key]) => key), ["pages", "personal"]]) {
+    const controls = page.locator(group.map(key => "#aa-tab-" + key).join(","));
+    await expect(controls).toHaveCount(group.length);
+    const positions = await controls.evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return { top: Math.round(box.top), left: box.left, right: box.right };
+    }));
+    expect(new Set(positions.map(box => box.top)).size).toBe(1);
+    for (let i = 1; i < positions.length; i++) expect(positions[i - 1].right).toBeLessThanOrEqual(positions[i].left + 1);
+  }
   await page.locator("#aa-panel-personal").getByLabel("이름", { exact: true }).selectOption(person);
   expect(await page.locator("#aa-panel-personal").evaluate(panel => Array.from(panel.querySelectorAll("select, input, button")).filter(el => !el.closest("[hidden]")).every(el => {
     const rect = el.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth + 1;
@@ -382,6 +428,7 @@ test("personal editor lists role blocks once, filters Korean page names and save
       source: "default", accountRevision: 4, eligiblePages: ["dashboard-staff", "operations-inventory"], extraPages: ["operations-meetings"] }];
     fixture.emit();
   }, person);
+  await page.locator("#aa-tab-menus").click();
   await page.locator("#aa-tab-personal").click();
   const panel = page.locator("#aa-panel-personal");
   await panel.getByLabel("이름", { exact: true }).selectOption(person);
@@ -443,6 +490,68 @@ test("personal editor lists role blocks once, filters Korean page names and save
   await expect(page.locator("#rp-role")).toHaveValue("admin");
 });
 
+test("sidebar filters keep personal drafts separate and review only the requested menu changes", async ({ page }) => {
+  if (test.info().project.name === "mobile") await page.setViewportSize({ width: 320, height: 760 });
+  await setup(page, false);
+  const member = "a3000000-0000-4000-8000-000000000001";
+  const other = "a3000000-0000-4000-8000-000000000002";
+  await page.evaluate(({ member, other }) => {
+    const f = (window as unknown as FixtureWindow).rolePageFixture;
+    const snap = f.state.snapshot!;
+    snap.roles!.find(r => r.role === "education")!.blockedPages = ["operations-meals"];
+    snap.assignments = [member, other].map((userId, index) => ({
+      userId, displayName: "검증용 교육 담당자 " + index, role: "education", canAssign: true, canCustomize: true,
+      accountRevision: 3, source: "default", eligiblePages: ["dashboard-staff"], extraPages: ["operations-meetings"],
+    }));
+    f.emit();
+  }, { member, other });
+  await page.locator("#aa-tab-menus").click();
+  await page.locator("#aa-tab-personal").click();
+  const panel = page.locator("#aa-panel-personal");
+  const person = panel.locator("#rp-person");
+  await person.selectOption(member);
+  const menu = panel.getByLabel("상위 메뉴");
+  const filter = panel.getByLabel("접근 상태");
+  const search = panel.getByLabel("페이지 찾기");
+  await expect(menu.locator('optgroup[label="공통 업무"] option')).toHaveText(["통합 업무분장", "기관운영", "문서·자료", "평가·성과"]);
+  await menu.selectOption({ label: "기관운영" });
+  await expect(panel.locator("[data-rp-section]:visible")).toHaveAttribute("data-rp-section", "operations");
+  await expect(filter.locator("option[value=personal]")).toHaveText("개인 추가 (1)");
+  await expect(filter.locator("option[value=blocked]")).toHaveText("역할 차단 (1)");
+  await expect(panel.locator("[data-rp-person-page=operations-meals]")).toBeDisabled();
+  const meeting = panel.locator("[data-rp-person-page=operations-meetings]");
+  const budget = panel.locator("[data-rp-person-page=finance-budgets]");
+  await meeting.uncheck();
+  await expect(meeting.locator("..")).toContainText("회수 예정");
+  await menu.selectOption({ label: "예산·회계" });
+  await expect(meeting).toBeHidden();
+  await expect(budget).toHaveAccessibleDescription(/개인정보.*업무 권한 확인/);
+  await budget.check();
+  await expect(budget.locator("..")).toContainText("추가 예정");
+  await search.fill("없는 메뉴");
+  await panel.getByRole("button", { name: "변경만 보기" }).click();
+  await expect(menu).toHaveValue("");
+  await expect(search).toHaveValue("");
+  await expect(filter).toHaveValue("changed");
+  await expect(panel.locator("[data-rp-person-page]:visible")).toHaveCount(2);
+  await expect(meeting).toBeVisible();
+  await expect(budget).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await person.selectOption(other);
+  await expect(filter).toHaveValue("all");
+  await expect(meeting).toBeChecked();
+  await expect(budget).not.toBeChecked();
+  await expect(panel.locator("#rp-person-save")).toBeDisabled();
+  await person.selectOption(member);
+  await expect(meeting).not.toBeChecked();
+  await expect(budget).toBeChecked();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toHaveLength(0);
+  await panel.locator("#rp-person-save").click();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).rolePageFixture.calls)).toEqual([{
+    type: "savePersonPages", userId: member, expectedRevision: 2, expectedAccountRevision: 3, extraPages: ["finance-budgets"],
+  }]);
+});
+
 test("personal page choices follow the current sidebar and save one permission for inventory and library", async ({ page }) => {
   await setup(page, false);
   const member = "a3000000-0000-4000-8000-000000000001";
@@ -453,6 +562,7 @@ test("personal page choices follow the current sidebar and save one permission f
       eligiblePages: ["dashboard-staff", "education-calendar"], extraPages: [] }];
     fixture.emit();
   }, member);
+  await page.locator("#aa-tab-menus").click();
   await page.locator("#aa-tab-personal").click();
   const panel = page.locator("#aa-panel-personal");
   await panel.getByLabel("이름", { exact: true }).selectOption(member);

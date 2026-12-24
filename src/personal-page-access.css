@@ -1,17 +1,3 @@
-#role-page-access-workspace > h1 { font-size: 2rem; line-height: 1.2; }
-#role-page-access-workspace .rp-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .25rem;
-  margin-bottom: .75rem;
-  padding: .25rem .25rem 0;
-  border-radius: .5rem .5rem 0 0;
-  background: #eff5f2;
-}
-#role-page-access-workspace .rp-tabs button { min-width: 0; padding: .55rem .65rem; }
-#role-page-access-workspace .rp-tabs button[aria-selected=true] { background: #fff; }
-#role-page-access-workspace .rp-tabs button:hover:not([aria-selected=true]) { background: #e5eeea; }
-#role-page-access-workspace .rp-tab-purpose { margin: 0 0 1rem; color: #385852; line-height: 1.55; }
 #role-page-access-workspace :is(.aa-notice, .aa-scope, .aa-retry, .aa-comparison) {
   border: 1px solid #c6dad2;
   border-radius: .5rem;
@@ -52,18 +38,31 @@
   gap: .65rem;
   margin: 1.15rem 0 .35rem;
 }
-.rp-person-filters label:first-child { flex: 1 1 13rem; }
-.rp-person-filters label { min-width: 0; }
+.rp-person-filters label { min-width: 0; flex: 1 1 10rem; }
+.rp-person-filters label[for=rp-person-page-search] { flex: 2 1 13rem; }
 .rp-person-filters label :is(input, select) { width: 100%; }
 .rp-person-results { margin: .5rem 0; color: #415c57; font-size: .86rem; }
 .rp-person-catalog [hidden] { display: none !important; }
+.rp-person-catalog .rp-catalog-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: .3rem .65rem;
+  padding-top: .4rem;
+}
 .rp-person-row {
   display: flex;
   align-items: center;
   gap: .55rem;
   min-width: 0;
+  border: 1px solid #dce6df;
+  border-radius: .4rem;
 }
-.rp-person-row + .rp-person-row { border-top: 1px solid #dce6df; }
+.rp-person-row:has(:enabled):hover { border-color: #719c85; }
+.rp-person-row:has(input:enabled) label { cursor: pointer; }
+.rp-person-row[data-rp-person-state=personal] { background: #f7f3fb; border-color: #c8b1dc; }
+.rp-person-row[data-rp-changed][data-rp-person-state=available] { background: #fff7ed; border-color: #cfa068; }
+.rp-person-row[data-rp-changed][data-rp-person-state=available] .rp-person-state { color: #85440d; font-weight: 700; }
+.rp-person-row:has([data-rp-target-page]) { grid-column: 1 / -1; }
 .rp-person-catalog .rp-person-choice {
   display: flex;
   flex: 1;
@@ -104,15 +103,15 @@
 .rp-person-state, .rp-person-choice .rp-overlap-tag { margin: 0; }
 .rp-person-catalog .rp-person-row:has([data-rp-target-page]) { background: #f5eff9; }
 @media (max-width: 540px) {
-  #role-page-access-workspace > h1 { font-size: 1.7rem; }
-  #role-page-access-workspace .rp-tabs button { padding-inline: .28rem; }
   #aa-panel-personal .rp-person-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   #aa-panel-personal .rp-person-name { min-width: 0; }
   .rp-person-links { width: 100%; }
   .rp-person-links button { flex: 1 1 7rem; }
   .rp-person-savebar .rp-actions { width: 100%; }
   .rp-person-savebar .rp-actions button { flex: 1 1 8rem; }
-  .rp-person-filters label:first-child { flex-basis: 100%; }
+  .rp-person-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .rp-person-filters label:not([for=rp-person-state]) { grid-column: 1 / -1; }
+  .rp-person-filters button { padding-inline: .55rem; }
   .rp-person-row { flex-wrap: wrap; }
   .rp-person-row > button { margin: 0 0 .4rem auto; }
 }

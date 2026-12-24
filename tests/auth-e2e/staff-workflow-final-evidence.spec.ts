@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { seoulToday } from "../../src/directory-presentation";
-import { activeId, activeTitle, recordedAt, openCalendarRecord, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, activeTitle, recordedAt, openCalendarRecord, openCalendarTool, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 test("an existing final task gains an expense classification and opens a prefilled stage request for a missing DOT original", async ({page}) => {
   const work = seedCase(false);
@@ -12,17 +12,18 @@ test("an existing final task gains an expense classification and opens a prefill
     name:"수령대장.txt",size:3,mime:"text/plain",sha256:createHash("sha256").update("abc").digest("hex"),
     uploaderName:staffName,uploadedAt:recordedAt};
   const {cases} = await scenario(page, "staff", [work], {files:[file]});
-  await openCalendarRecord(page, activeTitle);
-  const drawer = page.getByRole("dialog",{name:activeTitle,exact:true});
+  const drawer = await openCalendarRecord(page, activeTitle);
+  await openCalendarTool(drawer, "지출·증빙");
   const expense = drawer.getByLabel("최종업무 지출 여부");
   await expect(expense).toHaveValue("");
   await expense.selectOption("true");
   await expect.poll(()=>cases.get(activeId)?.expenditure).toBe(true);
   await page.reload();
   await openCalendarRecord(page,activeTitle);
+  await openCalendarTool(drawer, "지출·증빙");
   await expect(expense).toHaveValue("true");
   const ledger = drawer.locator(".workflow-final-evidence");
-  await ledger.locator("summary").click();
+  await expect(ledger).toBeVisible();
   await expect(ledger).toContainText("원본 1건 · DOT 미첨부 1건");
   await expect(ledger).toContainText(file.name);
   await expect(ledger).toContainText(file.uploaderName);

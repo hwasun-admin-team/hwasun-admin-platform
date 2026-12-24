@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { approvedProjectRef } from "./supabase-repository";
-import { validateNewPassword } from "./password-policy";
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from "./password-policy";
+import { accountProfile, updateOwnProfile, validDisplayName, validEmail, type AccountProfile, type ProfileField } from "./account-profile";
 
 export type PasswordChangeInput = { password: string; currentPassword?: string; nonce?: string };
 export type PasswordRequestContext = { isCurrent: () => boolean; signal: AbortSignal };
@@ -16,6 +17,8 @@ export class AccountPasswordError extends Error {
 export interface AccountPasswordRepository {
   change(expectedActorId: string, input: PasswordChangeInput, context: PasswordRequestContext): Promise<void>;
   reauthenticate(expectedActorId: string, context: PasswordRequestContext): Promise<void>;
+  profile(expectedActorId: string, context: PasswordRequestContext): Promise<AccountProfile>;
+  updateProfile(expected: AccountProfile, field: ProfileField, value: string, context: PasswordRequestContext): Promise<AccountProfile>;
 }
 
 const approvedOrigin = `https://${approvedProjectRef}.supabase.co`;
@@ -48,7 +51,7 @@ function responseError(status: number, body: unknown, action: "change" | "reauth
     return new AccountPasswordError(code, "reauthentication", code === "reauthentication_needed" ? "계정 확인을 위한 인증 코드가 필요합니다." : "인증 코드가 올바른지 확인해 주세요. 만료됐다면 새 코드를 요청해 주세요.");
   }
   if (code === "same_password") return new AccountPasswordError(code, "same_password", "기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.");
-  if (code === "weak_password") return new AccountPasswordError(code, "weak_password", "인증 서버가 새 비밀번호를 허용하지 않았습니다. 8자 이상인지와 서버의 추가 조건을 확인해 주세요.");
+  if (code === "weak_password") return new AccountPasswordError(code, "weak_password", `인증 서버가 새 비밀번호를 허용하지 않았습니다. ${MIN_PASSWORD_LENGTH}자 이상의 다른 비밀번호를 입력해 주세요.`);
   if (status === 429 || ["over_request_rate_limit", "over_email_send_rate_limit", "over_sms_send_rate_limit"].includes(code)) {
     const safe = ["over_request_rate_limit", "over_email_send_rate_limit", "over_sms_send_rate_limit"].includes(code) ? code : "rate_limited";
     return new AccountPasswordError(safe, "rate_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.");
@@ -77,7 +80,7 @@ export class SupabaseAccountPasswordRepository implements AccountPasswordReposit
     }
   }
 
-  private async verifiedToken(expectedActorId: string, context: PasswordRequestContext): Promise<string> {
+  private async verifiedSession(expectedActorId: string, context: PasswordRequestContext) {
     current(context);
     if (!expectedActorId) throw authError();
     let first;
@@ -97,12 +100,57 @@ export class SupabaseAccountPasswordRepository implements AccountPasswordReposit
     try { latest = await this.client.auth.getSession(); } catch { current(context); throw proofUnavailable(); }
     current(context);
     if (latest.error || latest.data.session?.user.id !== expectedActorId) throw authError();
-    return token;
+    return { ...first.data.session, access_token: token, user: proof.data.user };
+  }
+
+  async profile(expectedActorId: string, context: PasswordRequestContext) {
+    const session = await this.verifiedSession(expectedActorId, context);
+    current(context);
+    return accountProfile(session.user);
+  }
+
+  async updateProfile(expected: AccountProfile, field: ProfileField, value: string, context: PasswordRequestContext) {
+    if (field === "email" ? !validEmail(value) : field !== "displayName" || !validDisplayName(value) || value !== value.trim()) {
+      throw new AccountPasswordError("invalid_profile", "validation", "계정명 또는 이메일을 확인해 주세요.");
+    }
+    const { actorId, displayName, email, pendingEmail } = expected;
+    const session = await this.verifiedSession(actorId, context);
+    current(context);
+    const profile = accountProfile(session.user);
+    if (profile.displayName !== displayName || profile.email !== email || profile.pendingEmail !== pendingEmail) {
+      throw new AccountPasswordError("profile_changed", "validation", "계정 정보가 바뀌었습니다. 새로고침한 뒤 다시 확인해 주세요.");
+    }
+    if (field === "email" ? value.toLowerCase() === email.toLowerCase() : value === displayName) {
+      throw new AccountPasswordError("same_profile", "validation", "현재 값과 다르게 입력해 주세요.");
+    }
+    const unconfirmed = () => new AccountPasswordError("result_unconfirmed", "unavailable",
+      "변경 결과를 확인하지 못했습니다. 다시 요청하기 전에 계정 정보와 메일함을 확인해 주세요.", true);
+    let result;
+    try {
+      result = await updateOwnProfile(session, field, value, this.publishableKey, this.fetcher, context.signal, () => current(context));
+    } catch { current(context, true); throw unconfirmed(); }
+    current(context, true);
+    if (result.error) {
+      const status = result.error.status;
+      if (status === 401 || status === 403) throw authError();
+      if (status === 429) throw new AccountPasswordError("rate_limited", "rate_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.");
+      if (!status || status >= 500 || status === 408) throw unconfirmed();
+      throw new AccountPasswordError("profile_rejected", "validation", "변경할 수 없습니다. 입력한 정보와 로그인 상태를 확인해 주세요.");
+    }
+    if (result.data.user?.id !== actorId) throw unconfirmed();
+    const updated = accountProfile(result.data.user);
+    let after;
+    try { after = await this.client.auth.getSession(); } catch { current(context, true); throw unconfirmed(); }
+    current(context, true);
+    if (after.error || after.data.session?.user.id !== actorId) throw authError();
+    if (field === "displayName" ? updated.displayName !== value :
+      updated.pendingEmail.toLowerCase() !== value.toLowerCase() && updated.email.toLowerCase() !== value.toLowerCase()) throw unconfirmed();
+    return updated;
   }
 
   private async request(expectedActorId: string, body: Record<string, string> | null, context: PasswordRequestContext): Promise<void> {
     const action = body ? "change" : "reauthenticate";
-    const token = await this.verifiedToken(expectedActorId, context);
+    const { access_token: token } = await this.verifiedSession(expectedActorId, context);
     current(context);
     let response: Response;
     try {

@@ -4,6 +4,7 @@ import {
   emptyMealDay,
   mealWeeks,
   mealTotals,
+  mealTabLabels as labels,
   parseMealState,
   type MealState,
   type MealTab,
@@ -45,11 +46,6 @@ const esc = (v: unknown) =>
         c
       ]!,
   );
-const labels: Record<MealTab, string> = {
-  applications: "급간식 신청 현황",
-  photos: "월별 급식 사진",
-  menu: "급식 식단표",
-};
 export class MealsWorkspace {
   private root: HTMLElement | null = null;
   private key = "";
@@ -177,16 +173,7 @@ export class MealsWorkspace {
             p.kind === "learner" && !s.applicants.some((r) => r.id === p.id),
         )
         .sort((a, b) => a.data.name.localeCompare(b.data.name, "ko")) || [];
-    this.root.innerHTML = `<section class="ml-workspace">${this.saveIntent ? `<button type="button" id="ml-save-retry" ${this.busy ? "disabled" : ""}>같은 보관 요청 재확인</button>` : ""}<fieldset class="ml-transaction" ${this.busy || this.saveIntent ? "disabled" : ""}><header><h1>급간식 기록</h1><p>신청 현황 · 날짜별 급식 사진 · 사진/수기 식단표를 입력하고 출력·보관합니다.</p></header><nav class="ml-tabs">${Object.entries(
-      labels,
-    )
-      .map(
-        ([id, label]) =>
-          `<button type="button" data-ml-tab="${id}" aria-pressed="${this.tab === id}">${label}</button>`,
-      )
-      .join(
-        "",
-      )}</nav><div class="ml-toolbar"><label>대상 월<input id="ml-month" type="month" value="${s.month}" ${this.busy ? "disabled" : ""}></label><label>출력 이미지 맞춤<select id="ml-fit"><option value="contain" ${s.fit === "contain" ? "selected" : ""}>전체 보이게</option><option value="cover" ${s.fit === "cover" ? "selected" : ""}>칸 채우기</option></select></label><button id="ml-print">현재 서식 A4 인쇄</button><button id="ml-pdf">A4 PDF 받기</button><button id="ml-save" ${!c.scope || !c.canSave || this.busy ? "disabled" : ""}>${this.saveIntent ? "같은 보관 요청 재확인" : "서버 보관"}</button><button id="ml-list" ${!c.scope || this.busy ? "disabled" : ""}>서버 보관함</button></div><p class="ml-status" role="status">${esc(this.message || "입력은 이 창의 초안입니다. 서버 보관 성공을 확인한 자료만 보관 완료로 표시합니다.")}</p><details class="ml-settings"><summary>운영 요일·학기·편집 묶음</summary><div class="ml-toolbar"><label>학년도<input id="ml-year" type="number" min="2000" max="2200" value="${s.academicYear}"></label><label>학기<select id="ml-semester"><option value="1" ${s.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${s.semester === 2 ? "selected" : ""}>2학기</option></select></label><label>현황 기준일<input id="ml-asof" type="date" value="${s.asOf}"></label></div><div class="ml-weekdays">사진·식단표 운영 요일 ${[1, 2, 3, 4, 5].map((day) => `<label><input type="checkbox" data-ml-weekday="${day}" ${s.serviceDays.includes(day) ? "checked" : ""}>${["", "월", "화", "수", "목", "금"][day]}</label>`).join("")}</div><button id="ml-backup">편집 묶음 ZIP 받기</button><label>편집 묶음 불러오기<input id="ml-restore" type="file" accept=".zip"></label><p>기본 사진·식단표는 참고 서식처럼 월~목이며 금요일은 필요할 때 추가합니다. 신청 현황은 월~금을 표시합니다. 휴일은 날짜를 선택해 직접 표시합니다.</p></details>${this.archives.length ? `<section class="ml-archives"><h2>현재 월 서버 보관본</h2>${this.archives.map((a) => `<div><span>${esc(a.metadata.title)} · ${esc(a.updatedAt.slice(0, 10))}</span><button data-ml-load="${a.id}">불러오기</button></div>`).join("")}</section>` : ""}<div class="ml-layout"><aside class="ml-editor">${this.tab === "applications" ? `<h2>신청 교육생</h2><label>행정망 교육생 명부<select id="ml-learner"><option value="">교육생 선택</option>${learners.map((p) => `<option value="${p.id}">${esc(p.data.name)}</option>`).join("")}</select></label><button id="ml-add-person">선택 교육생 추가</button><p>기존/신규 구분과 동의 여부는 직접 확인합니다. 출석 기록을 식사 신청이나 실제 제공으로 자동 처리하지 않습니다.</p><label>명부 미연결 교육생 이름<input id="ml-manual-name" maxlength="80"></label><button id="ml-add-manual">이름 직접 추가</button><p>요일·동의·비고는 오른쪽 현황표에서 수정합니다. 비고는 40자 이내입니다.</p>` : `<h2>${this.tab === "photos" ? "급식 사진" : "식단표"} 입력</h2><label>날짜<select id="ml-date">${days.map((date) => `<option value="${date}" ${date === this.selected ? "selected" : ""}>${date}</option>`).join("")}</select></label><label class="ml-inline"><input id="ml-closed" type="checkbox" ${d.closed ? "checked" : ""}>휴일·미제공</label><label>안내/비고<input id="ml-day-note" maxlength="80" value="${esc(d.note)}" placeholder="예: 대체공휴일"></label>${this.tab === "photos" ? `<label>급식 사진 1<input type="file" id="ml-photo-0" accept="image/jpeg,image/png,image/webp"></label><label>급식 사진 2 (선택)<input type="file" id="ml-photo-1" accept="image/jpeg,image/png,image/webp"></label><button id="ml-remove-photos">이 날짜 사진 비우기</button><p>식사·배식 사진 등 최대 2장을 날짜 칸 안에 자동 배치합니다. 원본은 별도로 보존합니다.</p>` : `<label>입력 방식<select id="ml-menu-mode"><option value="photo" ${d.menuMode === "photo" ? "selected" : ""}>사진 (기본)</option><option value="text" ${d.menuMode === "text" ? "selected" : ""}>수기 입력</option><option value="both" ${d.menuMode === "both" ? "selected" : ""}>사진 + 수기 함께</option></select></label><label>식단표 사진<input type="file" id="ml-menu-photo" accept="image/jpeg,image/png,image/webp"></label><label>수기 식단<textarea id="ml-menu-text" rows="7" maxlength="220" placeholder="한 줄에 메뉴 하나씩">${esc(d.menuText)}</textarea></label><button id="ml-remove-menu">식단표 사진 비우기</button><p>사진이 없는 날은 수기로 입력하며 같은 달에 사진·수기 날짜를 섞어 사용할 수 있습니다.</p>`}`}</aside><div class="ml-preview">${this.preview()}</div></div></fieldset></section>`;
+    this.root.innerHTML = `<section class="ml-workspace">${this.saveIntent ? `<button type="button" id="ml-save-retry" ${this.busy ? "disabled" : ""}>같은 보관 요청 재확인</button>` : ""}<fieldset class="ml-transaction" ${this.busy || this.saveIntent ? "disabled" : ""}><header><h1>급간식 기록</h1><p>신청 현황 · 날짜별 급식 사진 · 사진/수기 식단표를 입력하고 출력·보관합니다.</p></header><div class="ml-toolbar"><label>대상 월<input id="ml-month" type="month" value="${s.month}" ${this.busy ? "disabled" : ""}></label><label>출력 이미지 맞춤<select id="ml-fit"><option value="contain" ${s.fit === "contain" ? "selected" : ""}>전체 보이게</option><option value="cover" ${s.fit === "cover" ? "selected" : ""}>칸 채우기</option></select></label><button id="ml-print">현재 서식 A4 인쇄</button><button id="ml-pdf">A4 PDF 받기</button><button id="ml-save" ${!c.scope || !c.canSave || this.busy ? "disabled" : ""}>${this.saveIntent ? "같은 보관 요청 재확인" : "서버 보관"}</button><button id="ml-list" ${!c.scope || this.busy ? "disabled" : ""}>서버 보관함</button></div><p class="ml-status" role="status">${esc(this.message || "입력은 이 창의 초안입니다. 서버 보관 성공을 확인한 자료만 보관 완료로 표시합니다.")}</p><details class="ml-settings"><summary>운영 요일·학기·편집 묶음</summary><div class="ml-toolbar"><label>학년도<input id="ml-year" type="number" min="2000" max="2200" value="${s.academicYear}"></label><label>학기<select id="ml-semester"><option value="1" ${s.semester === 1 ? "selected" : ""}>1학기</option><option value="2" ${s.semester === 2 ? "selected" : ""}>2학기</option></select></label><label>현황 기준일<input id="ml-asof" type="date" value="${s.asOf}"></label></div><div class="ml-weekdays">사진·식단표 운영 요일 ${[1, 2, 3, 4, 5].map((day) => `<label><input type="checkbox" data-ml-weekday="${day}" ${s.serviceDays.includes(day) ? "checked" : ""}>${["", "월", "화", "수", "목", "금"][day]}</label>`).join("")}</div><button id="ml-backup">편집 묶음 ZIP 받기</button><label>편집 묶음 불러오기<input id="ml-restore" type="file" accept=".zip"></label><p>기본 사진·식단표는 참고 서식처럼 월~목이며 금요일은 필요할 때 추가합니다. 신청 현황은 월~금을 표시합니다. 휴일은 날짜를 선택해 직접 표시합니다.</p></details>${this.archives.length ? `<section class="ml-archives"><h2>현재 월 서버 보관본</h2>${this.archives.map((a) => `<div><span>${esc(a.metadata.title)} · ${esc(a.updatedAt.slice(0, 10))}</span><button data-ml-load="${a.id}">불러오기</button></div>`).join("")}</section>` : ""}<div class="ml-layout"><aside class="ml-editor">${this.tab === "applications" ? `<h2>신청 교육생</h2><label>행정망 교육생 명부<select id="ml-learner"><option value="">교육생 선택</option>${learners.map((p) => `<option value="${p.id}">${esc(p.data.name)}</option>`).join("")}</select></label><button id="ml-add-person">선택 교육생 추가</button><p>기존/신규 구분과 동의 여부는 직접 확인합니다. 출석 기록을 식사 신청이나 실제 제공으로 자동 처리하지 않습니다.</p><label>명부 미연결 교육생 이름<input id="ml-manual-name" maxlength="80"></label><button id="ml-add-manual">이름 직접 추가</button><p>요일·동의·비고는 오른쪽 현황표에서 수정합니다. 비고는 40자 이내입니다.</p>` : `<h2>${this.tab === "photos" ? "급식 사진" : "식단표"} 입력</h2><label>날짜<select id="ml-date">${days.map((date) => `<option value="${date}" ${date === this.selected ? "selected" : ""}>${date}</option>`).join("")}</select></label><label class="ml-inline"><input id="ml-closed" type="checkbox" ${d.closed ? "checked" : ""}>휴일·미제공</label><label>안내/비고<input id="ml-day-note" maxlength="80" value="${esc(d.note)}" placeholder="예: 대체공휴일"></label>${this.tab === "photos" ? `<label>급식 사진 1<input type="file" id="ml-photo-0" accept="image/jpeg,image/png,image/webp"></label><label>급식 사진 2 (선택)<input type="file" id="ml-photo-1" accept="image/jpeg,image/png,image/webp"></label><button id="ml-remove-photos">이 날짜 사진 비우기</button><p>식사·배식 사진 등 최대 2장을 날짜 칸 안에 자동 배치합니다. 원본은 별도로 보존합니다.</p>` : `<label>입력 방식<select id="ml-menu-mode"><option value="photo" ${d.menuMode === "photo" ? "selected" : ""}>사진 (기본)</option><option value="text" ${d.menuMode === "text" ? "selected" : ""}>수기 입력</option><option value="both" ${d.menuMode === "both" ? "selected" : ""}>사진 + 수기 함께</option></select></label><label>식단표 사진<input type="file" id="ml-menu-photo" accept="image/jpeg,image/png,image/webp"></label><label>수기 식단<textarea id="ml-menu-text" rows="7" maxlength="220" placeholder="한 줄에 메뉴 하나씩">${esc(d.menuText)}</textarea></label><button id="ml-remove-menu">식단표 사진 비우기</button><p>사진이 없는 날은 수기로 입력하며 같은 달에 사진·수기 날짜를 섞어 사용할 수 있습니다.</p>`}`}</aside><div class="ml-preview">${this.preview()}</div></div></fieldset></section>`;
     this.bind();
   }
   private preview() {
@@ -328,14 +315,17 @@ export class MealsWorkspace {
       .querySelector<HTMLButtonElement>("#ml-save-retry")
       ?.addEventListener("click", () => void this.save());
     this.bindPreview();
-    root.querySelectorAll<HTMLButtonElement>("[data-ml-tab]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          if (this.busy || this.saveIntent) return;
-          this.tab = b.dataset.mlTab as MealTab;
-          this.paint();
-        }),
-    );
+    root.closest("main")?.querySelectorAll<HTMLButtonElement>("[data-ml-tab]").forEach(button => {
+      const id = button.dataset.mlTab as MealTab;
+      button.disabled = this.busy || !!this.saveIntent;
+      if (id === this.tab) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+      button.onclick = () => {
+        if (this.busy || this.saveIntent || id === this.tab) return;
+        this.tab = id;
+        this.paint();
+      };
+    });
     const month = root.querySelector<HTMLInputElement>("#ml-month")!;
     month.onchange = () => {
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value)) {

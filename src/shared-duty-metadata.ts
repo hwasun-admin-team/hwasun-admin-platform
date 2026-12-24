@@ -14,6 +14,17 @@ export const emptyDutyMetadata: DutyMetadata = {
   leadTeam: null, expenditure: null, budgetSource: null, paymentMethod: null, amount: null, memo: "",
 };
 
+export function withDutyExpenditure(value: DutyMetadata, expenditure: boolean | null): DutyMetadata {
+  return expenditure === true ? { ...value, expenditure }
+    : { ...value, expenditure, budgetSource: null, paymentMethod: null, amount: null };
+}
+
+export function registrationBudgetSummary({ expenditure, amount }: DutyMetadata) {
+  if (expenditure === null) return "미입력";
+  if (!expenditure) return "지출 없음";
+  return amount === null ? "지출 있음" : "지출 있음 · " + amount.toLocaleString("ko-KR") + "원";
+}
+
 /** Read a validated, non-negative whole-won amount using Korean ten-thousand groups. */
 export function dutyAmountInWords(amount: number): string {
   if (amount === 0) return "금영원";
@@ -37,6 +48,10 @@ export function dutyAmountInWords(amount: number): string {
 
 type Budget = Partial<Pick<DutyMetadata, "expenditure" | "budgetSource" | "paymentMethod" | "amount">>;
 
+export function validDutyAmount(value: unknown): value is number | null {
+  return value === null || typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 export function validDutyMetadata(value: unknown): value is DutyMetadata {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const m = value as Partial<DutyMetadata>;
@@ -44,7 +59,7 @@ export function validDutyMetadata(value: unknown): value is DutyMetadata {
     (m.expenditure === null || typeof m.expenditure === "boolean") &&
     (m.budgetSource === null || m.budgetSource === "교육청" || m.budgetSource === "지자체") &&
     (m.paymentMethod === null || m.paymentMethod === "카드" || m.paymentMethod === "계좌이체") &&
-    (m.amount === null || typeof m.amount === "number" && Number.isSafeInteger(m.amount) && m.amount >= 0) &&
+    validDutyAmount(m.amount) &&
     (m.expenditure === true || m.budgetSource === null && m.paymentMethod === null && m.amount === null) &&
     typeof m.memo === "string" && [...m.memo].length <= 2000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(m.memo);
 }

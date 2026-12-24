@@ -47,28 +47,72 @@
 .shared-duty-calendar-drawer-heading .workflow-action-icon:focus-visible::after {
   inset-block: calc(100% + 3px) auto;
 }
-.shared-duty-summary-tools > .workflow-action-icon:focus-visible::after { inset-inline: 0 auto; }
 
 .shared-duty-calendar-drawer-body { gap: 8px; padding: 10px 14px 16px; }
 .shared-duty-drawer-summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   justify-items: start;
   gap: 8px;
   padding: 12px 0;
   border-bottom: 1px solid var(--shared-duty-line);
 }
 .shared-duty-drawer-summary :is(h3,p,dl,dd) { margin: 0; }
-.shared-duty-drawer-kicker, .shared-duty-drawer-actions, .shared-duty-drawer-end-actions { display: flex; align-items: center; gap: 6px; }
+.shared-duty-drawer-summary .favorite-original {
+  justify-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #edf9f5;
+  color: #16483e;
+}
+.favorite-original > div { flex: 1 1 15rem; min-width: 0; }
+.favorite-original p, .favorite-copy-caption {
+  font-size: .875rem;
+  line-height: 1.55;
+  word-break: keep-all;
+  color: #395964;
+}
+.favorite-original time { font-weight: 650; white-space: nowrap; }
+.shared-duty-task-drawer .favorite-original button {
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #00644e;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 #005343;
+  background: #00745c;
+  color: white;
+  font: inherit;
+  font-weight: 700;
+}
+.shared-duty-task-drawer .favorite-original button:hover { background: #005c4c; }
+.shared-duty-task-drawer .favorite-original button:focus-visible { outline: 3px solid #246899; outline-offset: 3px; }
+.favorite-original-warning { color: #90370f; font-weight: 650; }
+.duty-repeat-copy-note, .shared-calendar-drop-summary h3 { overflow-wrap: anywhere; }
+.shared-duty-drawer-kicker, .shared-duty-drawer-actions { display: flex; align-items: center; gap: 6px; }
 .shared-duty-drawer-kicker, .shared-duty-drawer-actions { flex-wrap: wrap; }
 dl.shared-duty-drawer-category,
 .shared-duty-drawer-statuses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .shared-duty-drawer-category dt { color: #1b2530; font-weight: 700; }
 .shared-duty-drawer-category dd { color: var(--drawer-accent); font-weight: 650; min-width: 0; }
-.shared-duty-drawer-category [data-common] {
+.shared-duty-drawer-category :is([data-common], [data-important]) {
   display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
   background: #e6f3ed; border: 1px solid #b9d7cc; color: #215743; font-size: .8rem;
 }
-.shared-duty-drawer-category [data-common]::before {
+.shared-duty-drawer-category dd[data-important] {
+  white-space: nowrap; color: #8b371c; border-color: #edb698; background: #fff1e7;
+}
+.shared-duty-drawer-category :is([data-common], [data-important])::before {
   content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor;
 }
 .shared-duty-drawer-statuses > span[data-completed] {
@@ -86,8 +130,6 @@ dl.shared-duty-drawer-category,
 }
 .shared-duty-summary-facts > .shared-duty-fact-wide { grid-column: 1 / -1; }
 .shared-duty-drawer-summary .shared-duty-summary-facts > div { grid-template-columns: 4rem minmax(0, 1fr); gap: 4px; }
-.shared-duty-summary-tools { width: 100%; gap: 3px; }
-.shared-duty-summary-tools .shared-duty-drawer-end-actions { margin-inline-start: auto; gap: 3px; }
 .shared-duty-task-drawer .shared-duty-drawer-statuses .duty-share-trigger {
   border-color: var(--drawer-line);
   color: var(--drawer-accent);
@@ -97,7 +139,7 @@ dl.shared-duty-drawer-category,
 .shared-duty-calendar-drawer button.shared-duty-drawer-complete:not(:disabled):hover { border-color: #145e4f; background: #edf5f0; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-danger { border-color: #ac6255; color: #852f24; }
 .shared-duty-calendar-drawer button.shared-duty-drawer-danger:not(:disabled):hover { border-color: #852f24; background: #fcf0ed; }
-.shared-duty-drawer-form { display: grid; gap: 9px; width: 100%; }
+.shared-duty-drawer-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; }
 .shared-duty-drawer-fields {
   min-width: 0;
   display: grid;
@@ -107,40 +149,101 @@ dl.shared-duty-drawer-category,
   padding: 0;
   border: 0;
 }
-.shared-duty-drawer-fields legend {
-  padding: 0 0 6px;
-  color: #526869;
-  font-size: .86rem;
-  font-weight: 650;
+.shared-duty-drawer-form .shared-duty-drawer-fields legend {
+  padding: 0 0 4px;
+  color: var(--drawer-ink);
+  font-size: 1rem;
+  font-weight: 700;
 }
 .shared-duty-drawer-field-wide { grid-column: 1 / -1; }
 .shared-duty-drawer-inherited { color: #526869; font-size: .86rem; }
 .shared-duty-drawer-form label { display: grid; gap: 4px; font-weight: 600; }
-.shared-duty-drawer-form :is(input,select) {
+.shared-duty-drawer-form :is(input:not([type="checkbox"]),select) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid #97b6ac;
+  border: 1px solid #8195a8;
   border-radius: 7px;
   background: #fff;
-  color: #173c3e;
+  color: var(--drawer-ink);
   font: inherit;
 }
-.shared-duty-drawer-form .shared-duty-drawer-toggle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
+.shared-duty-drawer-form:has(.shared-duty-schedule-options) {
+  padding-block-start: 12px;
+  border-top: 1px solid var(--drawer-line);
 }
+.shared-duty-drawer-form .shared-duty-drawer-fields + .shared-duty-drawer-actions { justify-content: flex-end; }
+.shared-duty-drawer-fields .duty-date-fields input:disabled { background: #f3f6f8; color: var(--drawer-muted); }
+.shared-duty-drawer-fields .shared-calendar-repeat-field label {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.shared-duty-drawer-fields .shared-calendar-repeat-field small { color: var(--drawer-muted); line-height: 1.5; }
+.shared-duty-schedule-options { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.shared-duty-drawer-form .shared-duty-drawer-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 9px;
+  border: 1px solid var(--drawer-line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.shared-duty-drawer-toggle:has(:checked) {
+  background: var(--drawer-pale);
+  color: var(--drawer-accent);
+  border-color: var(--drawer-accent);
+}
+.shared-duty-drawer-toggle:has(:focus-visible) {
+  outline: 2px solid var(--drawer-accent);
+  outline-offset: 2px;
+}
+.shared-duty-drawer-toggle:has(:disabled) { cursor: default; opacity: .65; }
 .shared-duty-drawer-toggle input[type="checkbox"] {
   flex: none;
   width: 20px;
   height: 20px;
   min-height: 0;
+  margin: 0;
   padding: 0;
-  accent-color: #256b65;
+  accent-color: var(--drawer-accent);
+  cursor: inherit;
+}
+@media (forced-colors: none) {
+  .shared-duty-drawer-toggle input[type="checkbox"] {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid #71869b;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .shared-duty-drawer-toggle input[type="checkbox"]:checked {
+    background: var(--drawer-accent);
+    border-color: var(--drawer-accent);
+  }
+  .shared-duty-drawer-toggle input[type="checkbox"]:checked::before {
+    content: "";
+    width: 10px;
+    height: 6px;
+    border: solid #fff;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  .shared-duty-drawer-toggle input[type="checkbox"]:focus-visible { outline: none; }
+  .shared-duty-drawer-form .shared-duty-drawer-toggle:has(:enabled):hover {
+    border-color: var(--drawer-accent);
+    background: var(--drawer-pale);
+  }
+}
+@container shared-duties (max-width: 26rem) {
+  .shared-duty-drawer-fields .duty-date-picker-trigger { flex-grow: 1; }
+  .shared-duty-schedule-options { column-gap: 6px; }
 }
 .shared-duty-drawer-sharing-confirm {
   display: grid;
@@ -167,7 +270,16 @@ dl.shared-duty-drawer-category,
   text-align: start;
   overflow-wrap: anywhere;
 }
-.shared-duty-drawer-children li small { color: #526869; font-weight: 400; }
+.shared-duty-drawer-children li > :is(button, div) > span:first-child {
+  flex: 1 1 9rem;
+  min-width: 0;
+  word-break: keep-all;
+}
+.shared-duty-drawer-children li small { color: var(--drawer-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.shared-duty-drawer-children li[data-completed] small { color: #245c41; font-weight: 600; }
+@container shared-duties (max-width: 26rem) {
+  .shared-duty-drawer-children li > :is(button, div) > span:first-child { flex-basis: 100%; }
+}
 .shared-duty-drawer-children > button { min-height: 44px; margin-block-end: 10px; }
 .shared-duty-drawer-history > div { padding-block-end: 10px; }
 .shared-duty-drawer-history :is(p,ol,dl,dd) { margin: 0; }
@@ -244,6 +356,10 @@ dl.shared-duty-drawer-category,
   color: var(--drawer-ink);
   box-shadow: -12px 0 32px #20344720;
 }
+.shared-duty-task-drawer[data-duty-body] > .shared-duty-calendar-drawer-body {
+  /* Keep short forms packed against the top of the viewport-height drawer. */
+  align-content: start;
+}
 .shared-duty-task-drawer[data-duty-body]:not([data-duty-companion])[open] {
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
 }
@@ -284,16 +400,10 @@ dl.shared-duty-drawer-category,
     min-height: 44px; min-width: 44px; padding: .25rem .75rem; border: 0; border-radius: .5rem;
     background: transparent; color: var(--drawer-accent); font: inherit; font-size: .9rem; font-weight: 650;
   }
-  .duty-progress-toggle::after {
-    content: ""; width: .45rem; height: .45rem; border: solid currentColor; border-width: 0 2px 2px 0;
-    transform: translateY(.12rem) rotate(225deg);
-  }
-  .duty-progress-toggle[aria-expanded="false"]::after { transform: translateY(-.12rem) rotate(45deg); }
   .duty-progress-toggle:is(:hover, :focus-visible) { background: #e2eef8; }
   .duty-progress-toggle:focus-visible { outline: 2px solid var(--drawer-accent); outline-offset: -2px; }
   .shared-duty-companion-progress:has(.duty-progress-toggle[aria-expanded="false"]) { padding-block-end: 0; }
-  .shared-duty-companion-progress:has(.duty-progress-toggle[aria-expanded="false"]) > div,
-  .shared-duty-companion-progress > header:has(.duty-progress-toggle[aria-expanded="false"]) h3 { display: none; }
+  .shared-duty-companion-progress:has(.duty-progress-toggle[aria-expanded="false"]) > div { display: none; }
 }
 @media (min-width: 54rem) {
   .shared-duty-task-drawer[data-duty-companion][open] {
@@ -321,6 +431,7 @@ dl.shared-duty-drawer-category,
   font-weight: 750;
   line-height: 1.35;
   letter-spacing: -.025em;
+  word-break: keep-all;
 }
 .shared-duty-task-drawer > .shared-duty-calendar-drawer-body {
   --shared-duty-ink: var(--drawer-ink);
@@ -346,13 +457,6 @@ dl.shared-duty-drawer-category,
   border-radius: 20px;
   padding: 1px 8px;
   font-size: .74rem;
-}
-.shared-duty-task-drawer .shared-duty-drawer-kicker [data-completed]::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 .shared-duty-task-drawer dl.shared-duty-summary-primary {
   box-sizing: border-box;
@@ -415,7 +519,8 @@ dl.shared-duty-drawer-category,
   --workflow-tint: var(--drawer-pale);
   --workflow-green: var(--drawer-accent);
 }
-.shared-duty-task-drawer .shared-duty-drawer-summary dt { color: #1b2530; font-weight: 700; }
+.shared-duty-task-drawer .shared-duty-drawer-summary > dl dt,
+.shared-duty-task-drawer .shared-duty-drawer-category dt { color: #1b2530; font-weight: 700; }
 .shared-duty-task-drawer .shared-duty-drawer-kicker [data-completed="false"],
 .shared-duty-task-drawer .workflow-step-status[data-status="active"] { background: var(--drawer-pale); color: var(--drawer-accent); }
 .shared-duty-task-drawer .workflow-timeline-card { background: #fff; border-color: var(--drawer-line); }
@@ -439,7 +544,6 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer .workflow-dot-menu { color: var(--drawer-ink); }
 .shared-duty-task-drawer .workflow-next-work,
 .shared-duty-task-drawer .workflow-timeline-panel > .workflow-purchase-picker { border-color: var(--drawer-line); }
-.shared-duty-task-drawer .workflow-stage-summary-extras,
 .shared-duty-task-drawer .workflow-timeline-panel > .workflow-purchase-picker > button,
 .shared-duty-task-drawer .workflow-timeline-panel .workflow-link-retry button { color: var(--drawer-muted); }
 .shared-duty-task-drawer .workflow-dot-material-summary:hover { background: var(--drawer-pale); color: var(--drawer-accent); }
@@ -447,8 +551,7 @@ dl.shared-duty-drawer-category,
 .shared-duty-task-drawer .workflow-action-icon:not([data-icon="remove"], .shared-duty-drawer-danger):is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--drawer-accent); background: var(--drawer-pale); }
 .shared-duty-task-drawer :is(button, input, select, textarea, summary):focus-visible { outline-color: var(--drawer-accent); }
 .shared-duty-task-drawer .staff-workflow-workspace :is(select, textarea, input:not([type="checkbox"])),
-.shared-duty-task-drawer .staff-workflow-workspace button:not(.workflow-action-icon, .workflow-stage-marker, .workflow-primary, [role="menuitem"], .workflow-purchase-picker > button, .workflow-link-retry button),
-.shared-duty-task-drawer .shared-duty-drawer-form :is(input, select) { border-color: #b8c7d3; }
+.shared-duty-task-drawer .staff-workflow-workspace button:not(.workflow-action-icon, .workflow-stage-marker, .workflow-primary, [role="menuitem"], .workflow-purchase-picker > button, .workflow-link-retry button) { border-color: #b8c7d3; }
 .shared-duty-task-drawer button.shared-duty-drawer-complete { border-color: #9db2c5; color: var(--drawer-accent); }
 .shared-duty-task-drawer button.shared-duty-drawer-complete:enabled:hover { border-color: var(--drawer-accent); background: var(--drawer-pale); }
 @media (max-width: 36rem) {
@@ -487,21 +590,59 @@ dl.shared-duty-drawer-category,
   background: #edf5f0;
   color: #245c41;
 }
+.shared-duty-task-drawer .shared-duty-drawer-kicker button.shared-duty-status-button:disabled {
+  opacity: 1;
+  cursor: default;
+  border-color: transparent;
+}
 
 .duty-drawer-leave {
   position: sticky;
   z-index: 3;
   top: 0;
+  min-width: 0;
+  max-height: calc(100dvh - 6rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   margin: .75rem;
   padding: 1rem;
-  color: #19374e;
+  color: var(--drawer-ink, #183d37);
   background: white;
-  border: 1px solid #99b4c9;
-  border-radius: .5rem;
-  box-shadow: 0 .3rem 1rem #16314d1a;
+  border: 1px solid var(--drawer-line, #c7ddd5);
+  border-radius: .875rem;
+  box-shadow: 0 .35rem 1.25rem #15392e24;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
-.duty-drawer-leave div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
-.duty-drawer-leave button { min-height: 2.75rem; padding: .375rem .75rem; }
+.duty-drawer-leave strong { font: 400 1.32rem/1.35 "Inventory Jua", "Entry Sans", sans-serif; }
+.duty-drawer-leave p { margin: .45rem 0 0; color: var(--drawer-muted, #44645b); font-size: .925rem; }
+.duty-drawer-leave .duty-leave-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: #09654f; font-weight: 700;
+}
+.duty-drawer-leave .duty-leave-hint, .duty-drawer-leave [role="alert"] {
+  padding: .55rem .7rem; border-radius: .5rem; color: #803e10; background: #fff3da; font-weight: 600;
+}
+.duty-leave-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+.duty-leave-actions button {
+  flex: 1 1 auto; min-height: 2.75rem; min-width: 0; padding: .4rem .65rem;
+  font: inherit; font-weight: 650; font-size: .925rem; line-height: 1.4;
+  color: #075b48; background: white; border: 1px solid #93bcae; border-radius: .55rem;
+  box-shadow: 0 2px 0 #15392e12; overflow-wrap: anywhere; white-space: normal;
+}
+.duty-leave-actions button:enabled:hover { background: #edf8f3; }
+.duty-leave-actions .shared-duty-primary { background: #09654f; color: white; border-color: #09654f; }
+.duty-leave-actions .shared-duty-primary:enabled:hover { background: #064c3c; }
+.duty-leave-actions button:focus-visible { outline: 3px solid #176b9a; outline-offset: 2px; }
+.duty-leave-actions button:disabled {
+  box-shadow: none; opacity: 1; color: #576970; background: #edf1f1; border-color: #cbd5d5; cursor: not-allowed;
+}
+@media (max-width: 25rem) {
+  .duty-drawer-leave { padding: .8rem; }
+  .duty-leave-actions button:last-child:nth-child(n+3) { flex-basis: 100%; }
+}
 
 .shared-duty-task-drawer .duty-current-step { align-items: center; }
 .duty-current-step button {
@@ -526,13 +667,13 @@ dl.shared-duty-drawer-category,
 .duty-current-step button span:last-child { font-size: .8rem; white-space: nowrap; }
 .duty-current-step button:not(:disabled):hover { background: #deedfa; }
 .shared-duty-task-drawer .shared-duty-summary-tools {
+  --duty-shadow: 0 2px 0 #1b504514, 0 3px 7px #1b504509;
+  width: 100%;
   padding-top: 14px;
   margin-top: 8px;
-  gap: 6px;
   border-top: 1px solid var(--drawer-line);
 }
 .shared-duty-summary-tools h3 {
-  flex-basis: 100%;
   color: var(--drawer-ink);
   margin: 0 0 4px;
   font-size: .9rem;
@@ -576,11 +717,301 @@ dl.shared-duty-drawer-category,
   border-color: #dcb9ba;
   color: #9c282e;
 }
-.shared-duty-task-drawer .shared-duty-summary-tools .shared-duty-drawer-end-actions { gap: 6px; }
 .shared-duty-task-drawer :is(.shared-duty-drawer-actions,.shared-duty-drawer-kicker,.workflow-stage-actions) .workflow-action-caption {
   font-size: .8125rem;
 }
 .shared-duty-task-drawer :is(.shared-duty-drawer-actions,.duty-current-step) button:focus-visible {
   outline: 2px solid var(--drawer-accent);
   outline-offset: 1px;
+}
+
+/* Scope the calendar detail theme to the workflow drawer. The calendar,
+   relation dialogs and other forms retain their own theme and geometry. */
+.shared-duty-task-drawer:has([data-drawer-action="toolbox"]) {
+  --drawer-accent: #09654f;
+  --drawer-ink: #183d37;
+  --drawer-muted: #44645b;
+  --drawer-line: #c7ddd5;
+  --drawer-pale: #e5f6ef;
+  --duty-display: "Inventory Jua", "Entry Sans", sans-serif;
+  --duty-shadow: 0 2px 0 #1b504514, 0 3px 7px #1b504509;
+  --duty-panel: min(38rem, 53vw);
+}
+.shared-duty-task-drawer:has([data-drawer-action="toolbox"]) > .shared-duty-calendar-drawer-heading {
+  background: #f6fbf8;
+  padding-block: 8px;
+}
+.shared-duty-task-drawer:has([data-drawer-action="toolbox"]) > .shared-duty-calendar-drawer-heading h2 {
+  max-block-size: 22dvh;
+  overflow: auto;
+  font: 400 1.45rem/1.3 var(--duty-display);
+}
+.shared-duty-task-drawer .workflow-calendar-case .workflow-timeline-panel > .workflow-panel-heading h3,
+.shared-duty-task-drawer .shared-duty-companion-progress h3 {
+  font: 400 1.16rem/1.35 var(--duty-display, sans-serif);
+}
+.shared-duty-task-drawer .shared-duty-companion-progress,
+.shared-duty-task-drawer:has(.shared-duty-companion-progress) > .shared-duty-companion-dock {
+  background: #f3f9f6;
+}
+@media (min-width: 54rem) {
+  .shared-duty-task-drawer[data-duty-companion][open]:has([data-drawer-action="toolbox"]) {
+    width: min(100%, calc(23rem + var(--duty-panel)));
+    grid-template-columns: minmax(0, 1fr) var(--duty-panel);
+  }
+  .shared-duty-task-drawer[open]:not([data-duty-companion]):has([data-drawer-action="toolbox"]) {
+    width: var(--duty-panel);
+  }
+}
+@media (width < 54rem) {
+  .shared-duty-companion-dock:has(> .shared-duty-companion-progress) { max-height: 28dvh; }
+  .shared-duty-companion-dock:has(> .shared-duty-companion-progress:only-child) { max-height: 24dvh; }
+  .shared-duty-companion-progress .duty-progress-toggle:is(:hover,:focus-visible) { background: var(--drawer-pale); }
+}
+.shared-duty-task-drawer:has([data-drawer-action="toolbox"]) .duty-detail-overview {
+  background: #f0f8f4;
+  border: 1px solid #d7ebe1;
+  border-radius: 14px;
+}
+.shared-duty-task-drawer .duty-current-step button {
+  border-color: var(--drawer-line);
+  color: var(--drawer-accent);
+  border-radius: 9px;
+}
+.shared-duty-task-drawer .duty-current-step button:enabled:hover { background: var(--drawer-pale); }
+.duty-detail-dates :is(.duty-deadline-overdue,.duty-deadline-today) {
+  margin-inline-start: .4rem;
+  white-space: nowrap;
+}
+.shared-duty-task-drawer .workflow-calendar-case .workflow-timeline-panel > .workflow-panel-heading {
+  column-gap: 5px;
+  row-gap: 4px;
+}
+.shared-duty-task-drawer .workflow-timeline-panel > .workflow-panel-heading .workflow-controls { gap: 6px; }
+.shared-duty-task-drawer .workflow-timeline-panel > .workflow-panel-heading .workflow-controls button {
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: .875rem;
+  background: var(--drawer-pale);
+  color: var(--drawer-accent);
+  border-radius: 10px;
+  box-shadow: var(--duty-shadow);
+}
+.shared-duty-task-drawer .workflow-timeline-panel > .workflow-panel-heading .workflow-controls button:enabled:hover {
+  background: var(--drawer-accent);
+  color: white;
+}
+.shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-card { border-radius: 12px; }
+.shared-duty-task-drawer .workflow-timeline-panel li[aria-current="step"] > .workflow-timeline-card {
+  background: linear-gradient(90deg, #f0faf5, white 80%);
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-more {
+  background: #edf5f1;
+  color: #20574a;
+  border-radius: 8px;
+}
+.shared-duty-task-drawer .workflow-step-heading button.workflow-stage-more svg {
+  stroke-width: 3.4;
+  width: 20px;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-more:is(:enabled:hover,[aria-expanded="true"]) {
+  background: var(--drawer-accent);
+  color: white;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-toggle svg { stroke-width: 2.4; }
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button:is(.workflow-stage-toggle,.workflow-stage-more):focus-visible {
+  outline: 2px solid var(--drawer-accent);
+  outline-offset: 1px;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-toggle[aria-expanded="true"] {
+  background: var(--drawer-pale);
+  color: var(--drawer-accent);
+}
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls {
+  border-block-start: 1px solid var(--drawer-line);
+  container: stage-actions / inline-size;
+  align-items: stretch;
+  gap: 6px;
+  padding-block: 8px 2px;
+}
+/* The help launcher has a wrapper for its drawer. Keep pending notices on their own row. */
+.shared-duty-task-drawer .workflow-stage-actions > .workflow-stage-help { display: contents; }
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-action-labelled {
+  flex: 1 0 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-inline-size: 44px;
+  padding: 4px;
+}
+.shared-duty-task-drawer .workflow-stage-actions button.workflow-action-labelled .workflow-action-caption {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.shared-duty-task-drawer .workflow-stage-actions button.workflow-action-labelled svg { flex: none; }
+@container stage-actions (max-width: 26rem) {
+  .shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-action-labelled {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+@container stage-actions (max-width: 21rem) {
+  /* Four actions fit in two balanced rows. Fewer actions share one row. */
+  .shared-duty-task-drawer .workflow-stage-actions:has(> .workflow-stage-help):has(> .workflow-stage-complete):has(> [data-stage-file-trigger]) button.workflow-action-labelled {
+    flex-basis: calc(50% - 4px);
+    flex-direction: row;
+    gap: 5px;
+  }
+}
+.shared-duty-task-drawer .duty-detail-stage-progress small span {
+  display: block;
+  font-size: .76rem;
+  letter-spacing: -.025em;
+  white-space: nowrap;
+  color: var(--drawer-muted);
+}
+.shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branch-text {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.shared-duty-task-drawer .workflow-final-evidence .workflow-flow-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: #fff3ea;
+  overflow-wrap: anywhere;
+}
+.shared-duty-task-drawer .workflow-final-evidence .workflow-flow-error p {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #832d1a;
+}
+.shared-duty-task-drawer .workflow-final-evidence .workflow-flow-error button {
+  min-height: 44px;
+  margin-inline-start: auto;
+}
+.shared-duty-task-drawer :is(.duty-primary-tools,.workflow-stage-actions) button.workflow-action-labelled .workflow-action-caption {
+  font-size: .875rem;
+}
+@container staff-workflow (max-width: 21rem) {
+  .shared-duty-task-drawer .workflow-timeline-panel > .workflow-panel-heading .workflow-controls button { padding-inline: 6px; }
+  .shared-duty-task-drawer .workflow-calendar-case .workflow-timeline-panel > .workflow-panel-heading h3 { font-size: 1.04rem; }
+}
+
+/* Information, the next action and progress share a hierarchy in the regular duty drawer.
+   Keep the number rail and every stage toggle aligned, even on a small screen. */
+.shared-duty-task-drawer .shared-duty-drawer-statuses button.shared-duty-status-button[data-completed] {
+  color:#20588d;
+  background:#eaf4ff;
+  border:1px solid #c4dcf6;
+  border-radius:11px;
+  box-shadow:0 2px 0 #1b504513;
+  padding-inline:9px 5px;
+  gap:1px;
+}
+.shared-duty-task-drawer .shared-duty-drawer-statuses button.shared-duty-status-button[data-completed="true"] {
+  color:#075f4e;
+  background:#dcf6ed;
+  border-color:#aadac9;
+}
+.shared-duty-task-drawer .shared-duty-drawer-statuses button.shared-duty-status-button:enabled:hover {
+  border-color:currentColor;
+}
+.shared-duty-task-drawer button.shared-duty-status-button > .calendar-state-chip {
+  background:none; color:inherit; padding:0;
+}
+.shared-duty-task-drawer .shared-duty-drawer-statuses > .calendar-state-chip[data-cal-tone],
+.shared-duty-task-drawer .workflow-step-status[data-status][data-cal-tone] {
+  background:var(--cal-fill);
+  color:var(--cal-ink);
+  border-color:var(--cal-edge);
+  border-radius:8px;
+  font-weight:700;
+}
+.shared-duty-task-drawer .duty-stage-summary-row .calendar-state-chip { white-space:nowrap; }
+.shared-duty-task-drawer .duty-stage-summary-row button.duty-stage-title {
+  min-block-size:40px; line-height:1.5;
+}
+.shared-duty-task-drawer .duty-stage-summary-row button.duty-stage-title strong { overflow-wrap:anywhere; }
+.shared-duty-task-drawer .workflow-calendar-case .workflow-timeline-panel > .workflow-panel-heading {
+  padding-block:4px;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button:is(.workflow-requirement,.workflow-step-status,.workflow-stage-toggle,.workflow-stage-add-dot,.workflow-stage-more) {
+  min-block-size:44px;
+  border-radius:9px;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-more { min-inline-size:44px; }
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-toggle {
+  justify-self:end;
+  inline-size:28px;
+}
+.shared-duty-task-drawer .workflow-timeline-branch-actions > button.workflow-action-icon {
+  min-inline-size:44px;
+  min-block-size:44px;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button.workflow-stage-add-dot {
+  background:#f3faf7; color:#185c4a; border-color:#b7d9ce;
+}
+.shared-duty-task-drawer .workflow-step-heading[data-stage-summary] button:is(.workflow-step-status,.workflow-stage-add-dot):enabled:hover {
+  border-color:currentColor;
+}
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-action-labelled {
+  border:1px solid #d9e7e2;
+  color:#284f45;
+  background:#f7faf9;
+  border-radius:10px;
+  box-shadow:0 2px 0 #194b410b;
+}
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-stage-complete[aria-pressed="false"],
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-action-labelled[aria-expanded="true"] {
+  color:#065640; border-color:#93ceba; background:#e0f6ee;
+}
+.shared-duty-task-drawer .workflow-stage-actions.workflow-controls button.workflow-action-labelled:enabled:hover {
+  color:#07553f; background:#cff3e5; border-color:#348770;
+}
+.shared-duty-task-drawer :is(.shared-duty-status-button,.workflow-stage-actions button,.workflow-step-heading button,.duty-stage-summary-row button):focus-visible {
+  outline:3px solid #246091; outline-offset:1px;
+}
+@media (pointer:coarse), (max-width:54rem) {
+  .shared-duty-task-drawer .duty-stage-summary-row button.duty-stage-title { min-block-size:44px; }
+}
+@container staff-workflow (max-width:26rem) {
+  .shared-duty-task-drawer .workflow-stage-actions.workflow-controls { gap:4px; }
+}
+@container staff-workflow (max-width: 21rem) {
+  /* Keep the title beside the controls, with recurrence under its marker. */
+  .shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branches {
+    margin-inline-start: 0;
+    padding-inline-start: 5px;
+  }
+  .shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branch {
+    padding-inline: 3px 0;
+    column-gap: 1px;
+  }
+  .shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branch::before {
+    inset-inline-start: -6px;
+    width: 5px;
+  }
+  .shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branch-label {
+    gap: 3px;
+  }
+  .shared-duty-task-drawer .workflow-timeline-panel .workflow-timeline-branch-label:has(.workflow-dot-repeat,.workflow-help-direction) {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 0 4px;
+    align-content: center;
+  }
+  .shared-duty-task-drawer .workflow-timeline-branch-label > :is(.workflow-dot-color,.workflow-dot-priority,.workflow-dot-repeat,.workflow-help-direction) {
+    grid-column: 1;
+    justify-self: center;
+  }
+  .shared-duty-task-drawer .workflow-timeline-branch-label > .workflow-timeline-branch-text {
+    grid-area: 1 / 2 / span 3;
+  }
 }

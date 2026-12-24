@@ -1,11 +1,11 @@
-import { InboxCalendarContext } from "./workflow-inbox-calendar";
+import { StatusToast } from "./status-toast-view";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { createDutySearch } from "./shared-duty-search";
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
-import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
 import { workflowSourceRecords, workflowSourceKey, type WorkflowSourceRecord as Dot } from "./staff-workflow-source-records";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
@@ -112,7 +112,7 @@ type Actions = ReturnType<typeof useActions>;
 
 function Feedback({ actions }: { actions: Actions }) {
   return <>{actions.error && <p className="workflow-error" role="alert">{actions.error}</p>}
-    {actions.message && <p className="workflow-flow-feedback" role="status">{actions.message}</p>}</>;
+    {actions.message && <StatusToast message={actions.message} />}</>;
 }
 export function ReadState({ error, retry }: { error?: string; retry: () => void }) {
   return error
@@ -183,7 +183,7 @@ function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpen
   const [selected, setSelected] = useState<string[]>([]);
   useCalendarDrawerDraft({dirty: !!adjust && (selected.length !== adjust.files.length || adjust.files.some(file => !selected.includes(file.id))),
     label: "연결 자료 선택", discard: () => setAdjust(null)});
-  return links.length ? <ul className="workflow-flow-rows" aria-label={reverse ? "연결된 최종업무" : "단계에 연결된 DOT"}>
+  return links.length ? <ul className="workflow-flow-rows" aria-label={reverse ? "연결된 최종업무" : "단계에 연결된 캘린더 업무"}>
     {links.map(link => <li key={link.id} tabIndex={-1} data-flow-link={link.id}>
       <div className="workflow-flow-line"><strong>{reverse ? link.caseTitle : link.title}</strong>
         <span>{link.completedAt ? "수행 완료" : "진행 중"}</span></div>
@@ -232,18 +232,19 @@ function AddDot({ caseId, dutyId, steps, tasks, cases, links, fileApi, actions, 
     event.preventDefault();
     if (!selected || !step || already || actions.busy) return;
     if (await actions.save({ op: "link", caseId, stepKey: step, dutyId: selected.task.id,
-      childIndex: selected.childIndex, occurrenceOn: selected.occurrenceOn, wholeCase: false, sourceRevision: selected.task.revision, fileIds: files }, "기존 DOT를 단계에 연결했습니다.")) close();
+      childIndex: selected.childIndex, occurrenceOn: selected.occurrenceOn, wholeCase: false, sourceRevision: selected.task.revision, fileIds: files }, "캘린더의 점 업무를 단계에 연결했습니다.")) close();
   }}><fieldset disabled={actions.busy}>
+    <p className="workflow-subtle">캘린더의 기존 점 업무를 연결합니다. 새 업무를 만들지 않으며, 선택한 증빙만 함께 연결합니다.</p>
     <StageSelect label="연결할 단계" stages={steps} value={step} onChange={setStep} />
-    <div className="workflow-flow-pair"><label>DOT 검색<input type="search" value={query}
+    <div className="workflow-flow-pair"><label>점 업무 검색<input type="search" value={query}
       onChange={event => setQuery(event.currentTarget.value)} /></label><label>수행 날짜<input type="date" value={date}
       onChange={event => { setDate(event.currentTarget.value); setKey(""); setFiles([]); }} /></label></div>
-    <label>연결할 DOT<select required value={key} onChange={event => { setKey(event.currentTarget.value); setFiles([]); }}>
-      <option value="">DOT 선택</option>{visible.map(dot => <option key={workflowSourceKey(dot)} value={workflowSourceKey(dot)}>
+    <label>연결할 점 업무<select required value={key} onChange={event => { setKey(event.currentTarget.value); setFiles([]); }}>
+      <option value="">점 업무 선택</option>{visible.map(dot => <option key={workflowSourceKey(dot)} value={workflowSourceKey(dot)}>
         {dot.title} · {dateText(dot.occurrenceOn)} · {dot.done ? "완료" : dutyAssigneeLabel(dot.task)}</option>)}
     </select></label>
-    {!visible.length && <p className="workflow-subtle">연결할 DOT가 없습니다. 반복 업무는 수행 날짜를 선택해 찾아보세요.</p>}
-    {already ? <p role="status">이 단계에 이미 연결한 DOT입니다.</p> : selected && (selected.task.assigneeId === actorId || canManage) &&
+    {!visible.length && <p className="workflow-subtle">연결할 점 업무가 없습니다. 반복 업무는 수행 날짜를 선택해 찾아보세요.</p>}
+    {already ? <p role="status">이 단계에 이미 연결한 점 업무입니다.</p> : selected && (selected.task.assigneeId === actorId || canManage) &&
       <DotMaterialSelection dot={selected} cases={cases} fileApi={fileApi} selected={files} onChange={setFiles} />}
     <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
       <button className="workflow-primary" disabled={!step || !selected || already}>단계에 연결</button></div>
@@ -258,7 +259,6 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
   canManage?: boolean; onProcessed?: (handoffId: string) => void;
   onRevise?: (item: WorkflowHandoff) => void;
 }) {
-  const calendar = useContext(InboxCalendarContext);
   const [returnId, setReturnId] = useState("");
   const [forwardId, setForwardId] = useState("");
   const [note, setNote] = useState("");
@@ -276,7 +276,6 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
   return <ol className={"workflow-flow-rows" + (inbox ? " workflow-inbox-cards" : "")} aria-label={inbox ? "받은 인계 목록" : "단계 인계 이력"}>
     {items.map(item => {
       const source = inbox ? cases?.find(entry => entry.id === item.caseId) : undefined;
-      const target = source && calendar?.target("duty", source.dutyId);
       const original = source && onOpenCase ? () => onOpenCase(item.caseId, item.stepKey) : undefined;
       const canForward = item.state === "accepted" && item.recipientId === actorId && source?.status === "open"
         && !source.completedAt && (source.assigneeId === actorId || canManage);
@@ -310,14 +309,11 @@ function HandoffHistory({ items, actorId, api, fileApi, actions, inbox = false, 
       return <li key={item.id} data-inbox-handoff={inbox ? item.id : undefined} data-state={item.state}>
       {inbox ? <>
         <button type="button" className="workflow-inbox-title" disabled={actions.busy}
-          aria-label={item.caseTitle} aria-description={target ? "캘린더에서 원래 업무 표시" : "인계 내용 확인"}
+          aria-label={item.caseTitle} aria-description="인계 내용 확인"
           onClick={event => {
-            if (target) target.reveal(original);
-            else {
-              const panel = event.currentTarget.closest("li")?.querySelector<HTMLDetailsElement>("[data-inbox-source]");
-              if (panel) { panel.open = true; panel.querySelector("summary")?.focus(); }
-            }
-          }}><strong>{item.caseTitle}</strong><small>{target ? "캘린더 보기" : "인계 확인"}</small></button>
+            const panel = event.currentTarget.closest("li")?.querySelector<HTMLDetailsElement>("[data-inbox-source]");
+            if (panel) { panel.open = true; panel.querySelector("summary")?.focus(); }
+          }}><strong>{item.caseTitle}</strong><small>인계 확인</small></button>
         <p className="workflow-inbox-context">{item.stepTitle}</p>
         <div className="workflow-inbox-meta"><span className="workflow-inbox-state" data-pending={item.state === "sent"}>{handoffStatus[item.state]}</span>
           <span>인계자 {item.senderName}</span>
@@ -477,10 +473,12 @@ function SendHandoff({ caseId, steps, flow, actorId, fileApi, actions, close, bu
 type PanelProps = Common & {
   api: ReturnType<typeof createStaffWorkflowApi>;
   fileApi: ReturnType<typeof createStaffWorkflowFilesApi>;
-  calendarMap?: { scope: SharedDutyScope; open: boolean; focusStep?: string; focusLink?: string; onOpen: () => void; onClose: () => void };
+  inArchive: boolean;
+  calendarMap?: { externalTrigger?: boolean; scope: SharedDutyScope; open: boolean; focusStep?: string; focusLink?: string; pickDot?: boolean; onOpen: () => void; onClose: () => void };
   caseId: string; steps: readonly Stage[]; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
   actorId: string; canManage: boolean; editable: boolean;
   onLinks?: (links: WorkflowFlowLink[] | null) => void;
+  onLinksError?: (error: string) => void;
   renderNext?: (links: WorkflowFlowLink[], requestLeave?: DrawerNavigation) => ReactNode;
 };
 export function StaffWorkflowFlowPanel(props: PanelProps) {
@@ -503,14 +501,21 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
   const data = flow?.value;
   useLayoutEffect(() => {
     props.onLinks?.(data?.links ?? null);
-    return () => props.onLinks?.(null);
-  }, [props.onLinks, data]);
+    props.onLinksError?.(flow?.error ?? "");
+    return () => {
+      props.onLinks?.(null);
+      props.onLinksError?.("");
+    };
+  }, [props.onLinks, props.onLinksError, data, flow?.error]);
   const dutyId = cases.find(row => row.id === caseId)?.dutyId ?? caseId;
   const map = props.calendarMap;
+  const [showTree, setShowTree] = useState(false);
+  const quick = !!map?.pickDot && !!map.focusStep && !showTree;
   const anchor = useRef<HTMLButtonElement>(null);
   const navigation = useRef<DrawerNavigation | null>(null);
   function closeMap() {
     close();
+    setShowTree(false);
     setMapStep("");
     setMapPair(false);
     map?.onClose();
@@ -518,7 +523,7 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
   const linkedGroup = useRef<HTMLElement | null>(null);
   const focusedLink = useRef("");
   useEffect(() => {
-    if (!map?.open) { focusedLink.current = ""; return; }
+    if (!map?.open || quick) { focusedLink.current = ""; return; }
     if (!map.focusStep || !data || !linkedGroup.current) return;
     if (!map.focusLink) { linkedGroup.current.focus(); return; }
     if (focusedLink.current === map.focusLink) return;
@@ -527,47 +532,53 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
     focusedLink.current = map.focusLink;
     item.focus({ preventScroll: true });
     item.scrollIntoView({ block: "nearest" });
-  }, [map?.open, map?.focusStep, map?.focusLink, data]);
-  const content = <section className="workflow-flow" aria-label="단계 연결과 인계">
-    {!map && <header><h3>단계 연결과 인계</h3></header>}
+  }, [map?.open, map?.focusStep, map?.focusLink, data, quick]);
+  const title = props.inArchive ? "단계 연결과 인계" : "단계 연결";
+  const content = <section className="workflow-flow" aria-label={title}>
+    {!map && <header><h3>{title}</h3></header>}
     {data ? <>
-      {steps.map(stage => {
+      {!quick && steps.map(stage => {
         const links = data.links.filter(link => link.stepKey === stage.key);
         return links.length ? <section key={stage.key} className="workflow-flow-stage" tabIndex={-1}
           ref={map?.focusStep === stage.key ? linkedGroup : undefined} data-flow-linked-stage={stage.key} aria-label={stage.title + " 연결 기록"}>
           <h4>{stage.title}</h4><LinkedDots links={links} fileApi={fileApi} actions={actions} editable={editable} />
         </section> : null;
       })}
-      {props.renderNext?.(data.links, map ? next => navigation.current?.(() => { closeMap(); next(); }) : undefined)}
-      {data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} api={api} actorId={actorId} fileApi={fileApi} actions={actions}
+      {!quick && props.renderNext?.(data.links, map ? next => navigation.current?.(() => { closeMap(); next(); }) : undefined)}
+      {props.inArchive && data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} api={api} actorId={actorId} fileApi={fileApi} actions={actions}
         onRevise={editable && !form ? item => { setPrior(item); setForm(item.fileScope === "case" ? "bundle" : "send"); } : undefined} />}
       {editable && !form && !mapPair && <div className="workflow-flow-tools">
-        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("link")}>기존 DOT 연결</button>
-        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("send")}>단계 인계</button>
-        <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("bundle")}>증빙 파일철 인계</button>
+        <button type="button" disabled={actions.busy || !steps.length || quick && !mapStep} onClick={() => setForm("link")}>캘린더 점 업무 연결</button>
+        {quick && <button type="button" disabled={actions.busy} onClick={() => setShowTree(true)}>전체 업무지도 보기</button>}
+        {props.inArchive && <>
+          <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("send")}>단계 인계</button>
+          <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("bundle")}>증빙 파일철 인계</button>
+        </>}
       </div>}
       {editable && form === "link" && <AddDot {...{ caseId, dutyId, steps, tasks, cases, fileApi, actions, actorId, canManage, close }} initialStep={mapStep} links={data.links} />}
-      {editable && (form === "send" || form === "bundle") && <SendHandoff key={prior?.id ?? form}
+      {props.inArchive && editable && (form === "send" || form === "bundle") && <SendHandoff key={prior?.id ?? form}
         {...{ caseId, steps, actorId, fileApi, actions, close, prior }} flow={data} bundle={form === "bundle"} initialStep={mapStep} />}
-      {!editable && !data.links.length && !data.handoffs.length && <p className="workflow-subtle">이 회차의 연결·인계 기록이 없습니다.</p>}
+      {!editable && !data.links.length && (!props.inArchive || !data.handoffs.length) && <p className="workflow-subtle">
+        {props.inArchive ? "이 회차의 연결·인계 기록이 없습니다." : "이 회차의 연결 기록이 없습니다."}
+      </p>}
     </> : <ReadState error={flow?.error} retry={() => setRetry(value => value + 1)} />}
     <Feedback actions={actions} />
   </section>;
   if (!map) return content;
   return <>
-    <button ref={anchor} type="button" className="workflow-relation-launch" aria-haspopup="dialog" aria-expanded={map.open}
-      onClick={map.onOpen}>단계 연결과 인계<WorkflowActionIcon icon="map" /></button>
-    {map.open && <CalendarDrawerShell navigation={navigation} besideTask taskDetail title="단계 연결과 인계" blocked={actions.saving || mapBusy} onClose={() => {
+    {!map.externalTrigger && <button ref={anchor} type="button" className="workflow-relation-launch" aria-haspopup="dialog" aria-expanded={map.open}
+      onClick={map.onOpen}>{title}<WorkflowActionIcon icon="map" /></button>}
+    {map.open && <CalendarDrawerShell navigation={navigation} besideTask taskDetail title={title} blocked={actions.saving || mapBusy} onClose={() => {
       closeMap();
       requestAnimationFrame(() => {
         if (document.activeElement === document.body || document.activeElement?.tagName === "DIALOG")
           anchor.current?.focus({ preventScroll: true });
       });
     }}>
-      <CalendarRelationMapEntry api={api} fileApi={fileApi} caseId={caseId} scope={map.scope} tasks={tasks} cases={cases} focusStep={map.focusStep}
+      {(!quick || !form) && <CalendarRelationMapEntry api={api} fileApi={fileApi} caseId={caseId} scope={map.scope} tasks={tasks} cases={cases} focusStep={map.focusStep} pickDot={quick}
           canManage={canManage} editable={editable} locked={actions.busy || !!form}
           revision={actions.revision + (props.reloadToken ?? 0)} onPending={markMapBusy}
-          onChanged={() => { setRetry(n => n + 1); props.onChanged?.(); }} onStep={setMapStep} onPair={setMapPair} />
+          onChanged={() => { setRetry(n => n + 1); props.onChanged?.(); }} onStep={setMapStep} onPair={setMapPair} />}
       {content}
     </CalendarDrawerShell>}
   </>;
@@ -585,7 +596,7 @@ export function StaffWorkflowStepReferences({ caseId, stepKey, links, onOpen }: 
         '[data-flow-linked-stage="' + CSS.escape(stepKey) + '"]',
       );
       group?.focus();
-    }}>연결된 DOT {items.length}건 보기</button>
+    }}>캘린더 업무 연결 {items.length}건 보기</button>
     <span>{items.slice(0, 3).map(item => item.title).join(" · ")}{items.length > 3 ? " 외 " + (items.length - 3) + "건" : ""}</span>
   </div>;
 }
@@ -665,12 +676,12 @@ export function StaffWorkflowInbox(props: Common & {
   onOpenCase?: (caseId: string, stepKey: string) => void;
 }) {
   const { api, fileApi, actorId } = props;
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [state, setState] = useState("");
   const [processed, setProcessed] = useState("");
   const [retry, setRetry] = useState(0);
-  const calendar = useContext(InboxCalendarContext);
+  const listId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const region = useRef<HTMLElement>(null);
   const actions = useActions({ ...props, onChanged: () => { setOpen(true); props.onChanged?.(); } });
@@ -679,14 +690,6 @@ export function StaffWorkflowInbox(props: Common & {
     setState("");
     setQuery("");
   }
-  useImperativeHandle(calendar?.showHandoffs, () => () => {
-    setOpen(true);
-    if (!actions.busy) { reset(); refresh(); }
-    requestAnimationFrame(() => {
-      toggle.current?.focus({ preventScroll: true });
-      toggle.current?.scrollIntoView({ block: "start" });
-    });
-  });
   const load = useCallback(() => api.flow(null), [api]);
   const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
   const items = flow?.value?.handoffs.filter(row => row.recipientId === actorId)
@@ -723,15 +726,17 @@ export function StaffWorkflowInbox(props: Common & {
   </>;
   else content = <>
     <p className="workflow-subtle">받은 인계가 없습니다.</p>
-    <p>담당자가 업무에서 ‘단계 인계’를 보내면 여기서 접수할 수 있습니다.</p>
+    <p>담당자가 보관함의 업무 상세에서 ‘단계 인계’를 보내면 여기서 접수할 수 있습니다.</p>
     <button type="button" disabled={actions.busy} onClick={refresh}>다시 조회</button>
   </>;
-  const expanded = open ?? (!!waiting || !!flow?.error);
   return <section ref={region} className="workflow-flow workflow-flow-inbox" aria-label="받은 업무 인계">
-    <button ref={toggle} type="button" className="workflow-flow-inbox-toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
-      <strong>받은 업무 인계</strong>{!!waiting ? <span>접수 대기 {waiting}건</span> : !!items?.length && <small>{items.length}건</small>}
+    <button ref={toggle} type="button" className="workflow-flow-inbox-toggle" aria-expanded={open} aria-controls={listId}
+      disabled={actions.busy} onClick={() => setOpen(value => !value)}>
+      <strong>받은 업무 인계</strong>
+      {flow?.error ? <span>조회 실패</span> : !!waiting ? <span>접수 대기 {waiting}건</span> : !!items?.length && <small>{items.length}건</small>}
     </button>
-    <Feedback actions={actions} />{expanded && content}
+    <Feedback actions={actions} />
+    <div id={listId} className="workflow-inbox-content" hidden={!open}>{open && content}</div>
   </section>;
 }
 

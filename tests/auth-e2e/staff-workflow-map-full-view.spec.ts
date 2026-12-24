@@ -17,7 +17,10 @@ for (const viewport of [{width:1109,height:901},{width:390,height:844}]) {
       const dialog = page.getByRole("dialog",{name:"공유 업무 지도"});
       await expect(dialog).toBeVisible();
       expect(await dialog.boundingBox()).toEqual({x:0,y:0,...viewport});
-      await expect(page.getByRole("button",{name:"업무 배정",exact:true})).toHaveCount(0);
+      await expect(dialog).toHaveAttribute("aria-modal","true");
+      await expect(page.getByRole("button",{name:"업무 생성",exact:true})).toHaveCount(0);
+      // The staff member's personal action stays in the toolbar behind the full-screen map.
+      await expect(dialog.getByRole("button",{name:"내 업무 등록",exact:true})).toHaveCount(0);
       const canvas = dialog.locator(".work-map-scroll");
       const bounds = await canvas.boundingBox();
       expect(bounds?.height).toBeGreaterThan(viewport.height * .56);
@@ -27,9 +30,9 @@ for (const viewport of [{width:1109,height:901},{width:390,height:844}]) {
         await page.screenshot({path:join(process.env.STAFF_WORKFLOW_SCREENSHOTS,"map-full-" + viewport.width + ".png")});
       }
       const tools = dialog.getByRole("region",{name:"업무지도 편집"});
-      await tools.getByRole("button",{name:"띠업무 추가",exact:true}).click();
-      const form = tools.getByRole("form",{name:"띠업무 추가"});
-      await expect(form.getByLabel("띠업무 이름")).toBeEditable();
+      await tools.getByRole("button",{name:"띠 업무 추가",exact:true}).click();
+      const form = tools.getByRole("form",{name:"띠 업무 추가"});
+      await expect(form.getByLabel("띠 업무 이름")).toBeEditable();
       await form.getByRole("button",{name:"취소"}).click();
       await dialog.getByRole("tab",{name:"화이트보드"}).click();
       await expect(dialog.getByRole("tab",{name:"화이트보드"})).toHaveAttribute("aria-selected","true");

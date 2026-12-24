@@ -8,7 +8,7 @@
 }
 
 .shared-calendar-sidebar-settings { grid-column: 1 / -1; padding: 0 10px; }
-.shared-calendar-sidebar-settings summary {
+.shared-calendar-sidebar-settings > summary {
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -19,10 +19,30 @@
   font-weight: 700;
 }
 
-.shared-calendar-sidebar-settings[open] { padding-bottom: 10px; }
-.shared-calendar-sidebar-settings[open] summary { justify-content: space-between; }
-.shared-calendar-sidebar-settings[open] > button { width: 100%; padding-inline: 3px; font-size: .8rem; }
-.shared-calendar-sidebar-settings[open] > button + button { margin-top: 5px; }
+.shared-calendar-sidebar-settings[open] {
+  padding: 0 8px 8px;
+  border-block-start: 3px solid var(--shared-duty-accent);
+}
+.shared-calendar-sidebar-settings[open] > summary {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--shared-duty-line);
+  font-size: .9rem;
+}
+.shared-calendar-sidebar-settings[open] > button {
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 3px;
+  color: var(--shared-duty-accent);
+  font-size: .84rem;
+}
+.shared-calendar-sidebar-settings[open] > button + button {
+  margin-top: 6px;
+  background: var(--shared-duty-accent);
+  border-color: var(--shared-duty-accent);
+  color: white;
+}
+.shared-calendar-sidebar-settings[open] > button + button:not(:disabled):hover { background: #183f61; }
 .shared-calendar-sidebar-settings:not([open]) {
   grid-area: 1 / 1 / 2 / -1;
   place-self: start end;
@@ -31,18 +51,18 @@
   background: transparent;
   border: 0;
 }
-.shared-calendar-sidebar-settings:not([open]) summary {
+.shared-calendar-sidebar-settings:not([open]) > summary {
   width: 42px;
   border-radius: 8px;
   justify-content: center;
 }
-.shared-calendar-sidebar-settings:not([open]) summary span { display: none; }
-.shared-calendar-sidebar-settings:not([open]) summary:is(:hover, :focus-visible) { background: #e7f1f9; }
+.shared-calendar-sidebar-settings:not([open]) > summary span { display: none; }
+.shared-calendar-sidebar-settings:not([open]) > summary:is(:hover, :focus-visible) { background: #e7f1f9; }
 .shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) {
   grid-area: 1 / 1 / 2 / -1;
 }
 .shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty))
-  > :first-child > :is(summary, h4, .workflow-flow-inbox-toggle, .shared-calendar-quick-rail-header) {
+  > :first-child > :is(summary, h4, .shared-calendar-quick-rail-header) {
   box-sizing: border-box;
   width: auto;
   margin-inline-end: 36px;
@@ -50,18 +70,12 @@
 }
 .shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty))
   > .calendar-cooperation-inbox:first-child > summary { min-height: 44px; }
-.shared-calendar-sidebar .shared-calendar-sidebar-settings summary svg { width: 19px; height: 19px; }
-.shared-calendar-sidebar .workflow-flow-inbox-toggle::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin: 0 4px 3px auto;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.shared-calendar-sidebar .workflow-flow-inbox-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
-.shared-calendar-sidebar-settings summary svg, .shared-calendar-sidebar-card h4 svg {
+.shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty))
+  > .calendar-shared-summary:first-child > h4 { min-height: 44px; }
+.shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty))
+  > .calendar-shared-summary:first-child > h4 svg { display: none; }
+.shared-calendar-sidebar .shared-calendar-sidebar-settings > summary svg { width: 19px; height: 19px; }
+.shared-calendar-sidebar-settings > summary svg, .shared-calendar-sidebar-card h4 svg {
   width: 16px;
   height: 16px;
   flex: none;
@@ -70,15 +84,24 @@
 
 .shared-calendar-sidebar-settings fieldset {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 4px;
-  margin: 7px 0;
-  padding: 2px 0;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 0;
   border: 0;
 }
-
-.shared-calendar-sidebar-settings legend,
-.shared-calendar-sidebar-card p {
+.shared-calendar-sidebar-settings legend {
+  padding: 0;
+  font-size: .82rem;
+  color: var(--shared-duty-accent);
+  font-weight: 700;
+}
+.shared-calendar-sidebar-settings .shared-calendar-inbox-settings {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--shared-duty-line);
+}
+.shared-calendar-sidebar-card p, .shared-calendar-sidebar-settings p {
   color: var(--shared-duty-muted, #526477);
   font-size: .78rem;
 }
@@ -86,33 +109,85 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
-.shared-duty-calendar .shared-calendar-sidebar-setting label {
+.shared-duty-calendar .shared-calendar-sidebar-switch,
+.shared-duty-calendar .shared-calendar-inbox-filter {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
+  min-height: 38px;
+  min-width: 0;
   margin: 0;
   cursor: pointer;
-  font-size: .8rem;
+  font-size: .86rem;
+  line-height: 1.35;
+  color: var(--shared-duty-ink);
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.shared-duty-calendar .shared-calendar-sidebar-setting label input[type="checkbox"] {
+.shared-calendar-inbox-settings .shared-calendar-sidebar-switch { flex-direction: row-reverse; justify-content: space-between; }
+.shared-duty-calendar .shared-calendar-inbox-filter { flex-wrap: wrap; justify-content: space-between; }
+.shared-duty-calendar .shared-calendar-inbox-filter select {
+  appearance: none;
+  flex: 1 1 6.7rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  color: var(--shared-duty-ink);
+  font-size: .86rem;
+  border: 1px solid #a4b8ca;
+  border-radius: 6px;
+  padding: 5px 26px 5px 8px;
+  background: white url("data:image/svg+xml,%3Csvg width='14' height='14' viewBox='0 0 14 14' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m3 5 4 4 4-4' fill='none' stroke='%23245b88' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 8px center;
+}
+.shared-duty-calendar .shared-calendar-sidebar-setting label { font-size: .82rem; gap: 4px; }
+.shared-duty-calendar .shared-calendar-sidebar-switch input[role="switch"] {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 34px;
+  height: 20px;
   min-width: 0;
   min-height: 0;
   margin: 0;
+  padding: 0;
+  border: 1px solid #748597;
+  border-radius: 20px;
+  background: #e8edf2;
   cursor: pointer;
-  accent-color: var(--shared-duty-accent);
+}
+.shared-calendar-sidebar-switch input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--shared-duty-muted);
+}
+.shared-duty-calendar .shared-calendar-sidebar-switch input:checked {
+  background: var(--shared-duty-accent);
+  border-color: var(--shared-duty-accent);
+}
+.shared-calendar-sidebar-switch input:checked::after { left: 16px; background: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .shared-calendar-sidebar-switch input::after { transition: left .14s; }
+}
+@media (forced-colors: active) {
+  .shared-duty-calendar .shared-calendar-sidebar-switch input[role="switch"],
+  .shared-duty-calendar .shared-calendar-inbox-filter select { appearance: auto; }
+  .shared-calendar-sidebar-switch input[role="switch"]::after { display: none; }
 }
 .shared-duty-calendar .shared-calendar-sidebar-setting button {
-  min-width: 28px;
+  min-width: 26px;
   min-height: 32px;
-  padding: 2px 4px;
+  padding: 2px 3px;
+  border-radius: 6px;
   font-size: .75rem;
 }
 
@@ -155,7 +230,10 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.shared-calendar-sidebar-slot > :is(.workflow-flow-inbox, .shared-calendar-quick-rail, .shared-calendar-sidebar-card) {
+.shared-calendar-quick-rail:has(.shared-calendar-quick-disclosure[aria-expanded="false"]) + .shared-calendar-sidebar-hint {
+  display: none;
+}
+.shared-calendar-sidebar-slot > :is(.shared-calendar-quick-rail, .shared-calendar-sidebar-card) {
   min-width: 0;
   margin: 0;
   padding: 10px;
@@ -166,30 +244,10 @@
   font-size: .84rem;
   overflow-wrap: anywhere;
 }
-.shared-calendar-sidebar-slot > :is(.workflow-flow-inbox, .shared-calendar-quick-rail) {
+.shared-calendar-sidebar-slot > .shared-calendar-quick-rail {
   padding-block: 0;
 }
-.shared-calendar-sidebar-slot > .workflow-flow-inbox:has([aria-expanded="true"]) {
-  padding-bottom: 10px;
-}
-.shared-calendar-sidebar .workflow-flow-inbox-toggle {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  font-size: .88rem;
-}
-.shared-calendar-sidebar .workflow-flow-inbox-toggle span {
-  margin: 0;
-  color: #844409;
-  background: #fff4df;
-  border: 0;
-  font-size: .78rem;
-}
-.shared-calendar-sidebar .shared-calendar-sidebar-card > button {
+.shared-calendar-sidebar .shared-calendar-sidebar-card > button:not(.calendar-panel-help) {
   width: 100%;
   padding-inline: 6px;
   color: var(--shared-duty-accent);
@@ -200,13 +258,6 @@
   background: var(--shared-duty-pale);
   border-inline-start-color: var(--shared-duty-accent);
 }
-.shared-calendar-sidebar .workflow-flow-inbox :is(button, input, textarea, select) {
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-}
-.shared-calendar-sidebar .workflow-flow-inbox :is(.workflow-flow-form, .workflow-flow-docs) { padding: 5px; }
 .shared-calendar-sidebar .shared-calendar-quick-rail-header > h3 > .shared-calendar-quick-disclosure { font-size: .88rem; }
 .shared-calendar-sidebar .shared-calendar-sidebar-list button { border-color: transparent; background: var(--shared-duty-pale); }
 .shared-calendar-sidebar .shared-calendar-sidebar-list button:hover { border-color: var(--shared-duty-accent); }
@@ -217,27 +268,31 @@
 
 @container shared-duties (max-width: 720px) {
   .shared-duty-calendar .shared-calendar-sidebar-setting button { min-width: 38px; min-height: 44px; }
+  .shared-duty-calendar .shared-calendar-sidebar-switch,
+  .shared-duty-calendar .shared-calendar-inbox-filter select,
+  .shared-calendar-sidebar-settings[open] > button { min-height: 44px; }
 }
 
-/* The compact card is moved, never cloned. It stays in the document flow. */
-.calendar-shared-slot:empty { display: none; }
 .shared-duty-calendar .calendar-shared-summary {
   display: grid;
   min-width: 0;
-  gap: 6px;
-  padding: 10px;
+  gap: 0;
+  padding: 0;
+  border-block-start: 3px solid var(--stripe);
+  background: var(--surface);
 }
 .calendar-shared-summary h4, .shared-duty-calendar .calendar-shared-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
+  gap: 4px;
   min-width: 0;
   margin: 0;
   flex-wrap: wrap;
-  font-size: .9rem;
-  font-weight: 700;
+  min-height: 44px;
+  font-size: .88rem;
+  font-weight: 750;
 }
+.calendar-shared-summary h4 { padding-inline: 7px 36px; }
 .calendar-shared-summary h4 time, .calendar-shared-range {
   margin-inline-start: auto;
   font-size: .8rem;
@@ -245,16 +300,23 @@
   font-weight: 500;
 }
 .calendar-shared-count {
+  white-space: nowrap;
   padding: 2px 6px;
-  border-radius: 8px;
-  background: #e6f3ed;
-  color: #195740;
-  font-size: .8rem;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--lane);
+  font-size: .75rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
 }
 .calendar-shared-summary > div:not([hidden]) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
+  padding: 0 6px 6px;
+  background: white;
+  border-radius: 0 0 7px 7px;
 }
 .calendar-shared-scopes, .calendar-shared-links, .calendar-shared-route {
   display: flex;
@@ -265,41 +327,47 @@
   flex-wrap: wrap;
 }
 .calendar-shared-scopes {
-  background: var(--shared-duty-pale);
-  border-radius: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  width: auto;
+  padding: 0 5px;
+  margin-inline: -6px;
+  gap: 4px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--shared-duty-line);
 }
 .shared-duty-calendar :is(.calendar-shared-scopes, .calendar-shared-links) button {
   min-width: 0;
-  min-height: 38px;
-  flex: 1 0 auto;
-  padding: 4px;
-  border: 1px solid transparent;
+  min-height: 36px;
+  padding: 3px 1px;
+  border: 0;
+  border-radius: 5px 5px 0 0;
   background: transparent;
-  color: var(--shared-duty-ink);
-  font-size: .8rem;
+  color: var(--shared-duty-muted);
+  font-size: .79rem;
+  line-height: 1.2;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.calendar-shared-scopes button :is(time, span) {
+  padding: 0 3px;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .shared-duty-calendar .calendar-shared-scopes button[aria-pressed="true"] {
-  background: white;
-  border-color: var(--shared-duty-accent);
-  color: var(--shared-duty-accent);
-  font-weight: 700;
+  box-shadow: inset 0 -3px #26815f;
+  color: #14523e;
+  background: #dff3e9;
+  font-weight: 750;
 }
 .shared-duty-calendar .calendar-shared-links button {
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-  border-color: var(--shared-duty-line);
+  flex: 1 0 auto;
+  border: 1px solid var(--shared-duty-line);
+  border-radius: 6px;
   color: var(--shared-duty-accent);
 }
-.shared-duty-calendar .calendar-shared-links small { color: var(--shared-duty-muted); font-size: .75rem; }
-.shared-duty-calendar .calendar-shared-summary .calendar-shared-purpose {
-  margin: 0;
-  color: #1b634b;
-  font-size: .78rem;
-  line-height: 1.45;
-  word-break: keep-all;
-}
-.shared-duty-calendar .calendar-shared-summary { border-block-start: 3px solid #3b8872; }
 .shared-duty-calendar :is(.calendar-shared-scopes, .calendar-shared-links) button:hover {
   border-color: var(--shared-duty-accent);
 }
@@ -311,110 +379,77 @@
   font-size: .8rem;
 }
 .calendar-shared-route {
-  font-size: .77rem;
-  color: var(--shared-duty-muted);
+  justify-content: flex-start;
+  font-size: .76rem;
+  font-weight: 650;
 }
-.calendar-shared-route [data-assigned] { color: #195740; font-weight: 700; }
-.calendar-shared-route span:last-child {
+.calendar-shared-route > span {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  color: var(--shared-duty-accent);
-  font-weight: 700;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #eef2f5;
+  color: #435a70;
+  word-break: keep-all;
 }
-.calendar-shared-route svg { width: 14px; height: 14px; }
+.calendar-shared-route > span:first-child { color: #204e73; background: #eaf2fa; }
+.calendar-shared-route > span[data-assigned] { color: #195944; background: #e2f5ec; }
+.calendar-shared-route > .duty-late-badge { color: var(--duty-late-ink); background: var(--duty-late-soft); }
+.calendar-shared-summary [data-personal-completed] .calendar-shared-route > span {
+  background: #eee;
+  color: #494949;
+}
 .calendar-shared-summary .shared-calendar-sidebar-list {
-  max-height: min(36dvh, 20rem);
+  max-height: clamp(12rem, 33dvh, 20rem);
   padding: 0;
   margin: 0;
   overflow-y: auto;
-  gap: 5px;
+  gap: 0;
 }
+.calendar-shared-summary li + li { border-top: 1px solid var(--shared-duty-line); }
 .shared-duty-calendar .calendar-shared-summary li > button {
   justify-items: start;
   grid-template-columns: minmax(0, 1fr);
   justify-content: stretch;
-  padding: 7px;
+  padding: 9px 4px;
   gap: 4px;
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--shared-duty-ink);
-  background: #f3f7fb;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  font-size: .88rem;
+  background: white;
+  border: 0;
+  border-radius: 4px;
+  font-size: .875rem;
 }
 .shared-duty-calendar .calendar-shared-summary li > button:is(:hover, :focus-visible) {
-  background: #ebf4ff;
-  border-color: var(--shared-duty-accent);
+  background: var(--surface);
 }
 .shared-duty-calendar .calendar-shared-summary button:focus-visible {
   outline: 2px solid var(--shared-duty-accent);
   outline-offset: -2px;
 }
-.calendar-shared-owner, .calendar-shared-schedule {
-  font-size: .8rem;
-  font-weight: 500;
-  color: #42576a;
-}
 .calendar-shared-schedule {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   width: 100%;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 1px 5px;
+  font-size: .75rem;
+  font-weight: 500;
+  color: var(--shared-duty-muted);
 }
-.calendar-shared-schedule > span { color: #235a88; font-weight: 700; }
-.calendar-shared-schedule [data-due="today"] { color: #8b5007; }
-.calendar-shared-schedule [data-due="overdue"] { color: #ac3030; }
-.calendar-shared-slot .calendar-shared-summary { padding: 0 9px; gap: 0; }
-.calendar-shared-slot .calendar-shared-summary > div:not([hidden]) { padding-block: 2px 10px; }
 .shared-duty-calendar .calendar-shared-toggle {
+  width: 100%;
   min-height: 44px;
   padding: 2px;
   border: 0;
   color: var(--shared-duty-ink);
   background: transparent;
 }
-.calendar-shared-toggle::after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  margin: 0 4px 3px 6px;
-  transform: rotate(45deg);
-}
-.calendar-shared-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 6px; }
-/* Share one row with the closed filters. Give an open list its own line. */
 @container shared-duties (max-width: 45rem) {
   .shared-duty-calendar :is(.calendar-shared-scopes button, .calendar-shared-links button, .calendar-shared-search) {
     min-height: 44px;
   }
-  .shared-calendar-scope-toolbar:has(.calendar-shared-toggle) {
-    flex-direction: row;
-    align-items: center;
-    column-gap: 8px;
-  }
-  .shared-calendar-scope-toolbar:has(.calendar-shared-toggle) > :not(.shared-calendar-signal-filters, .calendar-shared-slot) {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  .shared-calendar-scope-toolbar .calendar-shared-slot:not(:empty) { flex: 1 1 9.25rem; min-width: 0; }
-  .shared-calendar-scope-toolbar .shared-calendar-signal-filters[open],
-  .shared-calendar-scope-toolbar .calendar-shared-slot:has(.calendar-shared-toggle[aria-expanded="true"]) { flex-basis: 100%; }
+  .shared-calendar-sidebar-slot[data-calendar-sidebar-widget="shared"] { grid-column: 1 / -1; }
 }
-@container shared-duties (max-width: 26rem) {
-  .shared-calendar-scope-toolbar .calendar-shared-toggle {
-    display: grid;
-    grid-template-columns: max-content minmax(0, auto) 1fr;
-    overflow-wrap: anywhere;
-    gap: 0 6px;
-    text-align: left;
-    line-height: 1.28;
-  }
-  .calendar-shared-slot .calendar-shared-toggle svg { display: none; }
-  .calendar-shared-slot .calendar-shared-toggle :is(time, .calendar-shared-range) { grid-row: 2; grid-column: 1/3; margin-inline: 0; }
-  .calendar-shared-slot .calendar-shared-toggle::after { grid-column: 3; grid-row: 1/3; margin-inline-start: auto; }
-}
-@media print { .calendar-shared-slot { display: none; } }

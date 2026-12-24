@@ -1,0 +1,179 @@
+/* Only the buttons receive input. The row is the hub, and the calendar
+   stays fully visible and interactive in the space between the spokes. */
+.shared-duty-calendar .quick-fan {
+  position: fixed;
+  z-index: 110;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  pointer-events: none;
+  color: #087863;
+  font-family: "Entry Sans", "Malgun Gothic", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+.shared-duty-calendar [data-quick-rail="favorites"] .shared-calendar-quick-row[data-fan-open] {
+  background: #e4f6ef;
+  border-inline-start-color: #008569;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px #b3e3d5;
+}
+.quick-fan .quick-fan-stem {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px white) drop-shadow(0 0 2px white);
+}
+.quick-fan-stem path {
+  stroke: #3c9e89;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+}
+.quick-fan .quick-fan-main, .quick-fan .quick-fan-extra {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+.quick-fan .quick-fan-extra { gap: 32px; }
+.quick-fan-extra[data-open="false"] { visibility: hidden; }
+.shared-duty-calendar .quick-fan button[data-action],
+.shared-duty-calendar .quick-fan button[data-action]:is(:hover,:focus,:active) {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  font: 650 max(.875rem, 14px)/1.35 "Entry Sans","Malgun Gothic",sans-serif;
+  letter-spacing: -.018em;
+  text-align: center;
+  color: #15383c;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  margin: 0;
+  padding: 0;
+  min-width: 44px;
+  min-height: 46px;
+  width: max-content;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+  transform: none;
+  transition: none;
+}
+.quick-fan[data-axis="x"] :is(.quick-fan-main,.quick-fan-extra):has(> :nth-child(3)) > button[data-action]:nth-child(2) {
+  left: var(--bow);
+}
+.quick-fan .quick-fan-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 8px;
+  padding: 0 15px;
+  border-radius: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--ink, #163639);
+  background: var(--face, white);
+  box-shadow: inset 0 0 0 1px var(--edge, #c6dfd9), 0 2px 4px #133b3914, 0 7px 18px #163d3b24;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.quick-fan .quick-fan-content > svg {
+  flex: none;
+  color: var(--icon, #017a65);
+  width: 20px;
+  height: 20px;
+}
+.quick-fan [data-action="copy"] {
+  --face: #00765f;
+  --icon: #b0f5db;
+  --ink: #fff;
+  --edge: #005d4b;
+}
+.quick-fan [data-action="more"] {
+  --face: #15383e;
+  --icon: #76e8c7;
+  --ink: white;
+  --edge: #15383e;
+}
+.quick-fan .quick-fan-extra {
+  --face: #193845;
+  --ink: #f5ffff;
+  --icon: #8de7cd;
+  --edge: #284957;
+}
+.quick-fan [data-action="detail"] {
+  --face: #ecfffa;
+  --edge: #81beae;
+}
+.quick-fan [data-action="more"][aria-expanded=true], .quick-fan [data-action][aria-pressed=true] {
+  --face: #c1f6e3;
+  --ink: #004636;
+  --edge: #31a787;
+  --icon: #006b54;
+}
+.quick-fan button[data-action]:not(:disabled):hover .quick-fan-content {
+  box-shadow: inset 0 0 0 2px #43ab91, 0 4px 16px #123e3b36;
+}
+.quick-fan button[data-action]:not(:disabled):active .quick-fan-content { filter: brightness(.93); }
+.shared-duty-calendar .quick-fan button[data-action]:focus-visible { outline: 3px solid #146e91; outline-offset: 3px; }
+.shared-duty-calendar .quick-fan button[data-action]:disabled { cursor: wait; }
+.quick-fan[data-axis="y"] :is(.quick-fan-main,.quick-fan-extra) { flex-direction: row; gap: 9px; }
+.quick-fan[data-axis="y"] :is(.quick-fan-main,.quick-fan-extra):has(> :nth-child(3)) > button[data-action]:nth-child(2) {
+  top: var(--bow);
+}
+@media (max-width: 425px) {
+  .shared-duty-calendar .quick-fan[data-axis="y"] button[data-action] {
+    border-radius: 18px;
+  }
+  .quick-fan[data-axis="y"] .quick-fan-content {
+    flex-direction: column;
+    gap: 4px;
+    min-width: 68px;
+    box-sizing: border-box;
+    padding: 10px 9px;
+  }
+}
+.shared-duty-calendar .shared-calendar-quick-tools button.quick-fan-switch {
+  grid-column: 1/-1;
+  justify-content: center;
+  font-size: .875rem;
+  padding-inline: 0;
+  color: #086554;
+}
+.quick-fan-switch > span {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 19px;
+  padding: 3px;
+  border-radius: 16px;
+  background: #677b83;
+}
+.quick-fan-switch[aria-checked="true"] > span { background: #087763; justify-content: flex-end; }
+.quick-fan-switch > span::before {
+  content: "";
+  width: 13px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px #12363336;
+}
+@media print { .shared-duty-calendar .quick-fan { display: none; } }

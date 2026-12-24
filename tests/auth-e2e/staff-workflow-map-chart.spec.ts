@@ -331,7 +331,7 @@ test("double-click renames each editable work kind and the mobile inspector edit
     const mobile = await device.newPage(),
       mobileMap = await connect(mobile, "staff", service);
     await mobileMap.getByRole("tab", { name: "조직도" }).tap();
-    await mobileMap.getByRole("navigation", {name:"띠업무 바로가기"})
+    await mobileMap.getByRole("navigation", {name:"띠 업무 바로가기"})
       .getByRole("button", {name:renames[0][1] + " 위치로 이동", exact:true}).tap();
     const frame = mobileMap.locator('[data-mode="chart"] .work-map-scroll');
     await frame.evaluate((element) =>

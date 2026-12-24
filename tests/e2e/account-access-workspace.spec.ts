@@ -14,6 +14,28 @@ type Call = { command: AccessCommand; projectId: string | null; requestId: strin
 type Fixture = { state: AccessState; entry: AccessEntry; admin: AccessAdmin; rolePageState?: RolePageAccessState; programs: TeacherPrograms; operationsState: OpsViewState; peopleState: PeopleState; calls: Call[]; flags: { uncertain: boolean; conflict: boolean; hold: boolean }; release?: () => void; emit(): void; show(mode: Mode, projectId?: string): void; entryWorkspace: AccountEntryWorkspace; adminWorkspace: AccountAccessWorkspace; teacherWorkspace: TeacherProgramsWorkspace };
 type FixtureWindow = Window & { accountAccessFixture: Fixture };
 
+async function showAdminArea(page: Page, area: "signups" | "links" | "institution" | null) {
+  await page.evaluate(area => (window as unknown as FixtureWindow).accountAccessFixture.adminWorkspace.showReviewQueue(area), area);
+}
+
+async function expandAccount(page: Page, userId: string) {
+  const disclosure = page.locator(`button[data-aa-disclosure="${userId}"]`);
+  await expect(disclosure).toBeVisible();
+  if (await disclosure.getAttribute("aria-expanded") !== "true") await disclosure.click();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  const detailId = await disclosure.getAttribute("aria-controls");
+  expect(detailId).toBeTruthy();
+  const detail = page.locator(`[id="${detailId}"]`);
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+async function editAccount(page: Page, userId: string) {
+  const detail = await expandAccount(page, userId);
+  await detail.locator(`[data-aa-edit="${userId}"]`).click();
+}
+
+
 async function openAdvancedPermissions(page: Page) {
   const panel = page.locator("#aa-advanced-permissions");
   if (!(await panel.evaluate(element => (element as HTMLDetailsElement).open))) await panel.locator("summary").click();
@@ -131,9 +153,78 @@ async function setup(page: Page, mode: Mode, withPagePolicy = false) {
   }, { mode, owner, applicant, staff, project, instructor, requestId, programId, roleSnapshot });
 }
 
+test("search by team and sidebar name shows the saved menu scope independently of data permissions", async ({ page }) => {
+  await setup(page, "admin", true);
+  const search = page.locator("#aa-account-search");
+  await search.fill("교육팀 교육운영");
+  const disclosure = page.locator(`[data-aa-disclosure="${staff}"]`);
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(`[data-aa-edit="${staff}"]`)).not.toBeVisible();
+  await disclosure.press("Enter");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  const row = await expandAccount(page, staff);
+  await expect(row.locator(".aa-data-scope strong")).toHaveText("교육운영");
+  await row.locator(".aa-menu-summary summary").click();
+  await expect(row.locator(".aa-menu-summary")).toContainText("비공개 자료");
+  await expect(row.locator(".aa-menu-summary")).toContainText("통합 업무분장");
+  await expect(row.locator(".aa-menu-summary")).toContainText("내 캘린더 · 업무분장표");
+  await expect(row.locator(".aa-menu-summary")).not.toContainText("로그인·접근 신청");
+  await search.fill("내 캘린더");
+  await expect(page.locator(`[data-aa-account="${staff}"]`)).toBeVisible();
+  await expect((await expandAccount(page, staff)).locator("[data-aa-person-pages]")).toBeEnabled();
+  await search.fill("행정팀");
+  await expect(page.locator(`[data-aa-account="${staff}"]`)).toHaveCount(0);
+  await expect(row).not.toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
+test("directory filters, paging and a reviewed account target keep only one person's details visible", async ({ page }) => {
+  await page.setViewportSize({width:320, height:800});
+  await setup(page, "admin");
+  const selectedId = await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    const source = f.admin.accounts[0];
+    f.admin.accounts = Array.from({length:21}, (_, index) => ({
+      ...structuredClone(source), userId:crypto.randomUUID(), name:"합성직원" + String(index + 1).padStart(2, "0"),
+      email:"synthetic-" + index + "@example.invalid", status:index === 20 ? "suspended" : "active",
+    }));
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+    return f.admin.accounts[20].userId;
+  });
+  const rows = page.locator("#aa-account-results [data-aa-account]");
+  await expect(rows).toHaveCount(20);
+  await expect(page.locator("[data-aa-edit]")).toHaveCount(0);
+  await page.locator("#aa-directory-next").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute("data-aa-account", selectedId);
+  await page.locator("#aa-account-state-filter").selectOption("active");
+  await expect(rows).toHaveCount(20);
+  await page.locator("#aa-account-kind-filter").selectOption({label:"강사"});
+  await expect(rows).toHaveCount(0);
+  await page.evaluate(id => (window as unknown as FixtureWindow).accountAccessFixture.adminWorkspace.focusAccount(id), selectedId);
+  const toggle = page.locator(`[data-aa-disclosure="${selectedId}"]`);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(`[data-aa-edit="${selectedId}"]`)).toBeFocused();
+  await expect(page.locator("#aa-account-kind-filter")).toHaveValue("");
+  await expect(page.locator("#aa-account-state-filter")).toHaveValue("");
+  await expectContainedPage(page);
+  await toggle.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("[data-aa-edit]")).toHaveCount(0);
+  await page.locator("#aa-directory-prev").click();
+  await expect(rows).toHaveCount(20);
+  await rows.nth(0).locator("[data-aa-disclosure]").click();
+  await rows.nth(1).locator("[data-aa-disclosure]").click();
+  await expect(rows.nth(0).locator("[data-aa-disclosure]")).toHaveAttribute("aria-expanded", "false");
+  await expect(rows.nth(1).locator("[data-aa-edit]")).toBeVisible();
+  await expect(page.locator("[data-aa-edit]")).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
 test("inventory ledger status follows the verified menu and saved account permissions", async ({ page }) => {
   await setup(page, "admin", true);
-  const row = page.locator(`[data-aa-account="${staff}"]`);
+  const row = await expandAccount(page, staff);
   const status = row.locator("[data-aa-inventory-status]");
   const menu = "operations-inventory";
   await expect(row).toBeVisible();
@@ -144,13 +235,13 @@ test("inventory ledger status follows the verified menu and saved account permis
     fixture.emit();
   }, menu);
   await expect(status).toContainText("메뉴 허용 설정 · 원장 조회 미허용");
-  await row.getByRole("button", { name: "업무 권한 수정", exact: true }).click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await expect(page.getByRole("rowheader", { name: /물품관리.*물품 대장과 도서대장/ })).toBeVisible();
   await page.getByRole("checkbox", { name: "물품관리·도서관리 조회", exact: true }).check();
   await page.locator("#aa-account-save").click();
   await expect(status).toHaveText("물품관리 원장 · 조회만");
-  await row.getByRole("button", { name: "업무 권한 수정", exact: true }).click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true }).check();
   await page.locator("#aa-account-save").click();
@@ -177,10 +268,9 @@ test("a verified staff account can save and revoke only the receiving capability
     }
     fixture.emit();
   });
-  const row = page.locator(`[data-aa-account="${staff}"]`);
-  const edit = row.getByRole("button", { name: "업무 권한 수정", exact: true });
+  const row = await expandAccount(page, staff);
   const grant = page.getByRole("checkbox", { name: "물품 등록·입고 확정", exact: true });
-  await edit.click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await expect(grant).not.toBeChecked();
   await grant.check();
@@ -189,7 +279,7 @@ test("a verified staff account can save and revoke only the receiving capability
   await expect(page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true })).not.toBeChecked();
   await page.locator("#aa-account-save").click();
   await expect(row.locator("[data-aa-inventory-status]")).toHaveText("물품관리 · 물품 등록·입고 확정");
-  await edit.click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await grant.uncheck();
   await page.locator("#aa-account-save").click();
@@ -214,26 +304,25 @@ test("team receiving stays inherited on account edits and a personal revocation 
     }
     fixture.emit();
   });
-  const row = page.locator(`[data-aa-account="${staff}"]`);
+  const row = await expandAccount(page, staff);
   const status = row.locator("[data-aa-inventory-status]");
-  const edit = row.getByRole("button", { name: "업무 권한 수정", exact: true });
   const receive = page.getByRole("combobox", { name: "물품 등록·입고 확정", exact: true });
   const save = page.locator("#aa-account-save");
   await expect(status).toHaveText("물품 등록·입고 확정 · 팀 기본값");
-  await edit.click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await expect(receive).toHaveValue("default");
   await page.locator("#aa-account-name").fill("합성 직원 업무 이름 변경");
   await save.click();
   await expect(status).toHaveText("물품 등록·입고 확정 · 팀 기본값");
-  await edit.click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await receive.selectOption("deny");
   await expect(page.locator("#aa-permission-summary .aa-removed")).toHaveText("물품 등록·입고 확정 · 팀 기본값 → 개별 회수");
   await expect(page.getByRole("checkbox", { name: "물품관리·도서관리 수정·등록", exact: true })).toBeChecked();
   await save.click();
   await expect(status).toHaveText("물품 등록·입고 확정 · 개별 회수");
-  await edit.click();
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await expect(receive).toHaveValue("deny");
   await receive.selectOption("default");
@@ -261,7 +350,7 @@ test("rebasing an unrelated account edit preserves another administrator's recei
     }
     fixture.emit();
   });
-  await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await editAccount(page, staff);
   await page.locator("#aa-account-name").fill("합성 직원 업무 이름 변경");
   await page.evaluate(() => {
     const fixture = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -299,7 +388,9 @@ test("an unconnected account submits only its own identity and preserves the exa
 });
 
 test("approval requires one exact candidate and a deliberate operator identity check", async ({ page }) => {
-  await setup(page, "admin"); const card = page.locator(`[data-aa-request="${requestId}"]`);
+  await setup(page, "admin");
+  await showAdminArea(page, "links");
+  const card = page.locator(`[data-aa-request="${requestId}"]`);
   const originalURL = page.url();
   await expect(card.locator(`[data-aa-instructor-detail="${instructor}"]`)).toContainText("SYNTHETIC_INSTRUCTOR");
   await expect(card.locator(`[data-aa-instructor-detail="${instructor}"]`)).toContainText("000-0000-0000");
@@ -307,19 +398,22 @@ test("approval requires one exact candidate and a deliberate operator identity c
   await expect(card.locator("[data-aa-approve]")).toBeDisabled();
   await card.locator("[data-aa-confirm]").check(); await expect(card.locator("[data-aa-approve]")).toBeEnabled();
   await card.locator("[data-aa-approve]").click();
+  await expect(card).toHaveCount(0);
+  await showAdminArea(page, null);
   await expect(page.locator(`[data-aa-account="${applicant}"]`)).toContainText("강사");
   const call = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls[0]);
   expect(call.command).toEqual({ type: "approveLink", requestId, expectedRevision: 3, instructorId: instructor, expectedInstructorRevision: 4, expectedAccountRevision: 0 });
   expect(page.url()).toBe(originalURL);
-  await page.locator(`[data-aa-edit="${applicant}"]`).click();
+  await editAccount(page, applicant);
   await expect(page.locator('[data-aa-permission="programs.write"]')).toBeDisabled();
   await expect(page.locator('[data-aa-permission="learners.read"]')).toBeDisabled();
   page.once("dialog", dialog => dialog.accept()); await page.locator("#aa-unlink").click();
-  await expect(page.locator(`[data-aa-account="${applicant}"]`)).toContainText("재승인 필요");
+  await expect(await expandAccount(page, applicant)).toContainText("재승인 필요");
 });
 
 test("staff permissions show category dependencies and retain edits for CAS comparison", async ({ page }) => {
-  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await setup(page, "admin");
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   await page.locator('[data-aa-permission="enrollments.write"]').check();
   await expect(page.locator('[data-aa-permission="enrollments.read"]')).toBeChecked();
@@ -341,9 +435,11 @@ test("staff permissions show category dependencies and retain edits for CAS comp
 
 test("ambiguous requests stay unapproved and revoked access removes private drafts", async ({ page }) => {
   await setup(page, "admin");
+  await showAdminArea(page, "links");
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.admin.requests[0].candidateIds = []; f.state.admin = structuredClone(f.admin); f.emit(); });
   await expect(page.locator("[data-aa-approve]")).toBeDisabled();
   await expect(page.locator("[data-aa-confirm]")).toHaveCount(0);
+  await showAdminArea(page, null);
   await page.locator("#aa-new-staff").click(); await page.locator("#aa-account-name").fill("SYNTHETIC_PRIVATE_DRAFT");
   await page.evaluate(() => { const f = (window as unknown as FixtureWindow).accountAccessFixture; f.state.phase = "denied"; f.state.entry = null; f.state.admin = null; f.emit(); });
   await expect(page.locator("#aa-account-form")).toHaveCount(0); await expect(page.getByText("SYNTHETIC_PRIVATE_DRAFT")).toHaveCount(0); await expect(page.locator("[data-aa-request]")).toHaveCount(0);
@@ -366,16 +462,15 @@ test("teacher view exposes assigned minimum roster and closes on link or project
 
 test("people search finds the account and its sidebar groups keep enrollment prerequisites", async ({ page }) => {
   await setup(page, "admin");
-  await page.getByRole("button", { name: "가입 승인 대기", exact: true }).click();
-  await expect(page.locator("#aa-verified-queue")).toBeFocused();
-  await page.getByRole("button", { name: "업무 계정", exact: true }).click();
-  const search = page.getByRole("searchbox", { name: "업무 계정 찾기" });
-  await expect(search).toBeFocused();
+  await expect(page.locator("#aa-verified-queue, #aa-instructor-review, #aa-institution-settings")).toHaveCount(0);
+  const search = page.locator("#aa-account-search");
+  await expect(search).toBeVisible();
   await search.fill("조회 불가 계정");
   await expect(page.locator("#aa-account-results")).toContainText("검색 조건에 맞는 업무 계정이 없습니다.");
   await search.fill("SYNTHETIC_STAFF 직원");
-  await expect(page.locator("#aa-account-results tbody tr")).toHaveCount(1);
-  await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await expect(search).toBeFocused();
+  await expect(page.locator("#aa-account-results [data-aa-account]")).toHaveCount(1);
+  await editAccount(page, staff);
   await openAdvancedPermissions(page);
   const groups = page.locator(".aa-permission-group h3");
   await expect(groups).toHaveText(["교육운영", "교육생 관리", "강사 관리", "기관운영", "문서·자료"]);
@@ -394,7 +489,11 @@ test("people search finds the account and its sidebar groups keep enrollment pre
   await learners.uncheck();
   await expect(page.locator('[data-aa-permission="enrollments.read"]')).not.toBeChecked();
   await expect(page.getByText("예산·회계, 전자결재 등 아직 연결하지 않은 화면의 개별 권한은 준비 중입니다.")).toBeVisible();
+  await expect(page.locator('[data-go="기관·조직"]')).toHaveCount(0);
+  await showAdminArea(page, "institution");
   await expect(page.locator('[data-go="기관·조직"]')).toBeVisible();
+  await showAdminArea(page, null);
+  await expect(page.locator('[data-aa-permission="enrollments.read"]')).not.toBeChecked();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
   await expectContainedPage(page);
 });
@@ -409,6 +508,7 @@ test("a late confirmation does not restore an old actor or institution draft", a
 
 test("pending request search and selection stay in the page and do not transfer identity confirmation", async ({ page }) => {
   await setup(page, "admin");
+  await showAdminArea(page, "links");
   const second = "94000000-0000-4000-8000-000000000002", originalURL = page.url();
   await page.evaluate(second => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -430,6 +530,7 @@ test("pending request search and selection stay in the page and do not transfer 
 
 test("candidate revision changes invalidate identity confirmation and directory views do not override ambiguous matches", async ({ page }, testInfo) => {
   await setup(page, "admin");
+  await showAdminArea(page, "links");
   await page.locator("[data-aa-confirm]").check();
   await page.evaluate(() => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -468,6 +569,7 @@ test("candidate revision changes invalidate identity confirmation and directory 
 
 test("same-page programme context is hidden when either directory belongs to another project", async ({ page }) => {
   await setup(page, "admin");
+  await showAdminArea(page, "links");
   await expect(page.locator(`[data-aa-program="${programId}"]`)).toBeVisible();
   await page.evaluate(otherProject => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -484,7 +586,8 @@ test("same-page programme context is hidden when either directory belongs to ano
 });
 
 test("education and administration presets remain editable drafts until an explicit account save", async ({ page }, testInfo) => {
-  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await setup(page, "admin");
+  await editAccount(page, staff);
   await page.locator('[data-aa-preset="education"]').focus();
   await page.locator('[data-aa-preset="education"]').press("Enter");
   await expect(page.locator('[data-aa-preset="education"]')).toBeFocused();
@@ -519,8 +622,13 @@ test("education and administration presets remain editable drafts until an expli
 });
 
 test("a teacher preset cannot convert the account or add profile and write permissions", async ({ page }) => {
-  await setup(page, "admin"); await page.locator("[data-aa-confirm]").check(); await page.locator("[data-aa-approve]").click();
-  await page.locator(`[data-aa-edit="${applicant}"]`).click();
+  await setup(page, "admin");
+  await showAdminArea(page, "links");
+  await page.locator("[data-aa-confirm]").check();
+  await page.locator("[data-aa-approve]").click();
+  await expect(page.locator("[data-aa-request]")).toHaveCount(0);
+  await showAdminArea(page, null);
+  await editAccount(page, applicant);
   await page.locator('[data-aa-preset="instructor"]').click();
   await expect(page.locator("#aa-advanced-permissions")).toHaveJSProperty("open", false);
   for (const id of ["education", "admin"]) {
@@ -536,8 +644,105 @@ test("a teacher preset cannot convert the account or add profile and write permi
   expect(calls[1].command).toMatchObject({ type: "saveAccount", kind: "instructor", instructorId: instructor, expectedRevision: 1, permissions: { programs: { read: true, write: false, delete: false }, learners: { read: false, write: false, delete: false }, instructors: { read: false, write: false, delete: false } } });
 });
 
+async function setupApprovedInstructor(page: Page, withPagePolicy: boolean) {
+  await setup(page, "admin", withPagePolicy);
+  await page.evaluate(({ instructor }) => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    const request = f.admin.requests[0];
+    Object.assign(request, { signupKind: "instructor", source: "verified_signup", status: "approved" });
+    const permissions = structuredClone(f.admin.accounts[0].permissions);
+    permissions.enrollments.read = permissions.documents.read = true;
+    f.admin.inventoryReceiveDefaults = true;
+    f.admin.accounts.push({
+      userId: request.userId, email: request.email, name: request.name, kind: "instructor",
+      status: "active", revision: 7, instructorId: instructor, permissions,
+      inventoryReceiveDefault: false, inventoryReceiveEffective: false, inventoryReceiveEligible: false,
+    });
+    f.rolePageState?.snapshot?.assignments?.push({
+      userId: request.userId, displayName: request.name, role: "instructor", source: "default",
+      canAssign: false, canCustomize: true, accountRevision: 7, eligiblePages: [], extraPages: [],
+    });
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+  }, { instructor });
+  return expandAccount(page, applicant);
+}
+
+for (const { team, label, width } of [
+  {team: "education", label: "교육팀", width: 1149},
+  {team: "admin", label: "행정팀", width: 360},
+]) {
+  test(`instructor conversion to ${team} previews changes and saves one confirmed account at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({width, height: 909});
+    const row = await setupApprovedInstructor(page, true);
+    await expect(row).toContainText("외부강사");
+    await expect(row.locator(".aa-menu-summary")).toHaveCount(0);
+    await expect(row.locator("[data-aa-page-role]")).toHaveCount(0);
+    await expect(page.locator(`[data-aa-switch-staff="${staff}"]`)).toHaveCount(0);
+    const shortcut = row.locator(`[data-aa-switch-staff="${applicant}"]`);
+    await expect(shortcut).toBeVisible();
+    await shortcut.press("Enter");
+    await page.locator(`[data-aa-staff-team="${team}"]`).click();
+    await expect(page.locator("#aa-permission-summary")).toContainText(label);
+    await expect(page.locator(".aa-data-notice")).toHaveCount(team === "education" ? 1 : 0);
+    await expect(page.locator("#aa-permission-summary .aa-added").first()).toBeVisible();
+    await expect(page.locator("#aa-unlink")).toHaveCount(0);
+    const confirm = page.locator("#aa-conversion-confirm"), save = page.locator("#aa-account-save");
+    await expect(confirm).not.toBeChecked();
+    await expect(save).toBeDisabled();
+    await expectContainedPage(page);
+    await page.locator(".aa-editor").screenshot({path: testInfo.outputPath(`convert-${team}.png`)});
+    await confirm.check();
+    await expect(save).toBeEnabled();
+    expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+    await save.click();
+    await expect(page.locator("#aa-account-form")).toHaveCount(0);
+    await expandAccount(page, applicant);
+    await expect(row).toContainText(label);
+    await expect(row).not.toContainText("담당 프로그램 범위만");
+    await expect(row.locator("[data-aa-switch-staff]")).toHaveCount(0);
+    const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls);
+    const education = {read: team === "education", write: team === "education", delete: false};
+    const read = {read: true, write: false, delete: false};
+    expect(calls).toHaveLength(1);
+    expect(calls[0].projectId).toBe(project);
+    expect(calls[0].command).toEqual({
+      type: "saveAccount", userId: applicant, name: "SYNTHETIC_INSTRUCTOR", kind: "staff", status: "active",
+      instructorId: null, expectedRevision: 7, permissions: {
+        programs: education, learners: education, enrollments: education, instructors: read, documents: read,
+        inventory: {read: false, write: false, delete: false},
+      },
+    });
+  });
+}
+
+test("instructor conversion cancellation restores the linked draft and losing admin access discards it", async ({ page }) => {
+  const row = await setupApprovedInstructor(page, false);
+  await row.locator("[data-aa-edit]").click();
+  await openAdvancedPermissions(page);
+  const documentAccess = page.locator('[data-aa-permission="documents.read"]');
+  await documentAccess.uncheck();
+  await page.locator('[data-aa-staff-team="education"]').click();
+  await page.locator("#aa-conversion-confirm").check();
+  await page.locator("#aa-conversion-cancel").click();
+  await expect(page.locator("#aa-unlink")).toBeVisible();
+  await expect(documentAccess).not.toBeChecked();
+  await expect(page.locator('[data-aa-permission="learners.read"]')).toBeDisabled();
+  await page.locator('[data-aa-staff-team="admin"]').click();
+  await expect(page.locator("#aa-conversion-confirm")).not.toBeChecked();
+  await expect(page.locator("#aa-account-save")).toBeDisabled();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.state.phase = "denied"; f.state.admin = null; f.state.entry = null; f.emit();
+  });
+  await expect(page.locator("#aa-account-form, [data-aa-switch-staff]")).toHaveCount(0);
+  await expect(page.locator(".account-access-workspace")).not.toContainText("SYNTHETIC_INSTRUCTOR");
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
 test("an unknown preset save retries the original command and never applies a second role silently", async ({ page }) => {
-  await setup(page, "admin"); await page.locator(`[data-aa-edit="${staff}"]`).click();
+  await setup(page, "admin");
+  await editAccount(page, staff);
   await page.locator('[data-aa-preset="education"]').click();
   await page.evaluate(() => { (window as unknown as FixtureWindow).accountAccessFixture.flags.uncertain = true; });
   await page.locator("#aa-account-save").click(); await expect(page.locator("#aa-retry")).toBeVisible();
@@ -548,9 +753,27 @@ test("an unknown preset save retries the original command and never applies a se
   expect(calls).toHaveLength(2); expect(calls[0]).toEqual(calls[1]);
 });
 
+test("institution settings open independently and retain their unsaved draft through queue changes", async ({ page }) => {
+  await setup(page, "admin");
+  await expect(page.locator("#aa-institution-settings")).toHaveCount(0);
+  await showAdminArea(page, "institution");
+  const label = page.locator("#aa-label");
+  await expect(label).toBeVisible();
+  await expect(label).toHaveValue("SYNTHETIC_INSTITUTION");
+  await label.fill("SYNTHETIC_INSTITUTION_DRAFT");
+  await showAdminArea(page, "signups");
+  await expect(label).not.toBeVisible();
+  await showAdminArea(page, "institution");
+  await expect(label).toHaveValue("SYNTHETIC_INSTITUTION_DRAFT");
+  await showAdminArea(page, null);
+  await expect(page.locator("#aa-account-search")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as FixtureWindow).accountAccessFixture.calls)).toEqual([]);
+});
+
 test("the visible approval queue discovers new requests and requires a new choice after a concurrent change", async ({ page }) => {
   await page.clock.install();
   await setup(page, "admin");
+  await showAdminArea(page, "signups");
   const queue = page.locator("#aa-verified-queue");
   await expect(queue).toContainText("목록을 확인할 수 없습니다");
   await page.evaluate(() => {
@@ -559,8 +782,11 @@ test("the visible approval queue discovers new requests and requires a new choic
     f.state.admin = structuredClone(f.admin);
     f.emit();
   });
-  await expect(queue.getByRole("link")).toContainText("별도 강사 명부 연결 신청 1건");
-  await expect(queue.locator(".aa-count")).toHaveText("1명");
+  await expect(queue.locator(".aa-count")).toHaveText("0명");
+  await expect(queue.locator("[data-aa-verified-row]")).toHaveCount(0);
+  await showAdminArea(page, "links");
+  await expect(page.locator(`[data-aa-request="${requestId}"]`)).toBeVisible();
+  await showAdminArea(page, "signups");
   await page.evaluate(() => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
     f.state.admin!.requests = [];
@@ -578,7 +804,11 @@ test("the visible approval queue discovers new requests and requires a new choic
   await expect(approve).toBeDisabled();
   await education.check();
   await expect(approve).toBeEnabled();
-  await page.locator("#aa-refresh").click();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).accountAccessFixture;
+    f.state.admin = structuredClone(f.admin);
+    f.emit();
+  });
   await expect(education).toBeChecked();
   await page.evaluate(() => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
@@ -597,6 +827,7 @@ test("the visible approval queue discovers new requests and requires a new choic
 
 test("verified instructor identity confirmation expires when the reviewed directory record changes", async ({ page }) => {
   await setup(page, "admin");
+  await showAdminArea(page, "signups");
   await page.evaluate(() => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
     f.admin.supportsVerifiedSignups = true;
@@ -623,6 +854,7 @@ test("verified instructor identity confirmation expires when the reviewed direct
 
 test("one-click volunteer approval cannot submit a newer applicant record from an older card", async ({ page }) => {
   await setup(page, "admin");
+  await showAdminArea(page, "signups");
   await page.evaluate(() => {
     const f = (window as unknown as FixtureWindow).accountAccessFixture;
     f.admin.supportsVerifiedSignups = true;

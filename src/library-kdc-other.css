@@ -1,0 +1,20 @@
+.lb-classification-other-option { grid-column: 2 / -1; }
+@media (min-width: 540px) {
+  .lb-classification-other-option { grid-column: 1 / -1; }
+}
+
+.lb-classification-other {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.lb-classification-other label { font-weight: 600; }
+.lb-classification-other span { color: var(--lb-muted); font-size: .875rem; }
+.lb-classification-other :is(input, p) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.lb-classification-other .lb-classification-result[data-invalid=true] {
+  color: var(--lb-warn-ink);
+  background: var(--lb-warn-bg);
+}

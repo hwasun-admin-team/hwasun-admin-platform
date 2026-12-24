@@ -33,7 +33,10 @@ export function parseLibraryQR(raw: string, projectId: string): string {
   return parts[5];
 }
 
-type LabelBook = { id: string; title: string; serial: number; bookNumber?: string; verified: boolean; author?: string; publisher?: string; classificationCode?: number | null };
+type LabelBook = {
+  id: string; title: string; serial: number; bookNumber?: string; verified: boolean; author?: string; publisher?: string;
+  classificationCode?: number | null; kdcClassification?: string | null; recommendationLevel?: 0 | 1 | 2;
+};
 export async function downloadLibraryLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   if (books.some(book => !book.verified)) throw new Error("실물을 확인한 책을 선택하세요.");
   return printBookLabels(projectId, books, signal);
@@ -45,8 +48,10 @@ export function downloadLibraryInspectionLabel(projectId: string, book: LabelBoo
 
 async function printBookLabels(projectId: string, books: readonly LabelBook[], signal?: AbortSignal): Promise<void> {
   const { downloadLibraryLabelSheets } = await import("./inventory-label-pdf");
-  await downloadLibraryLabelSheets(books.map(({ id, serial, bookNumber, title, author, publisher, classificationCode }) =>
-    ({ serial, bookNumber, title, author, publisher, classificationCode, payload: encodeLibraryQR(projectId, id) })), { signal });
+  await downloadLibraryLabelSheets(books.map(book => {
+    const { id, serial, bookNumber, title, author, publisher, classificationCode, kdcClassification, recommendationLevel } = book;
+    return { serial, bookNumber, title, author, publisher, classificationCode, kdcClassification, recommendationLevel, payload: encodeLibraryQR(projectId, id) };
+  }), { signal });
 }
 
 export type LibraryScannerHandle = { restartForRescan(discardedCode: string): void };

@@ -41,7 +41,7 @@ test("a published map plan and selected original reach an independently editable
       await route.fulfill(allowed ? {contentType:"text/plain",body:"123"} : {status:403,json:{message:"private original"}});
     });
     await page.reload();
-    await page.getByRole("button",{name:"공유 업무 지도",exact:true}).click();
+    await page.getByRole("tab",{name:"공유 업무 지도",exact:true}).click();
     await page.getByRole("button",{name:"전체 업무",exact:true}).click();
     const map = page.getByRole("region",{name:"공유 업무 지도",exact:true});
     await map.locator('button[data-band-id="duty:' + extra + '"]').click();
@@ -74,6 +74,7 @@ test("a published map plan and selected original reach an independently editable
     await form.getByRole("combobox",{name:"대표 담당자",exact:true}).selectOption(ids.staff);
     await applySetting(form);
     await enterSetting(form,"stages");
+    await form.getByRole("button",{name:/^1단계 펼치기/}).click();
     const stage = form.getByRole("textbox",{name:"단계 1",exact:true});
     await expect(stage).toHaveValue("정산 기본 단계");
     await stage.fill("이번 달의 정산 단계");

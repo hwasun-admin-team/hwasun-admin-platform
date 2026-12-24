@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { rememberedEmailKey } from "../../src/login-preferences";
 
 // Only synthetic applicants and unsigned tokens are used. All HTTPS traffic is
 // fulfilled locally or aborted, including unknown Auth and business-data paths.
@@ -46,6 +47,7 @@ async function mockOnboarding(context: BrowserContext, options: { autoConfirm?: 
       }
       return ok([]);
     }
+    if (url.pathname === "/rest/v1/rpc/portal_access_request_registered") return ok(false);
     if (url.pathname === "/rest/v1/rpc/portal_account_entry") {
       reads.push(url.pathname);
       return ok({ contractVersion: "account-access-1", actorId, institutions: [], projects: [], requests: [] });
@@ -78,14 +80,37 @@ async function loginPending(page: Page) {
   await expect(page.locator("#pending-observer-page")).toBeVisible();
 }
 
+test("a saved login email stays out of signup opened from the login screen or a direct link", async ({ page, context }) => {
+  const api = await mockOnboarding(context);
+  const savedEmail = "saved-login@example.invalid";
+  await page.goto("/?view=account");
+  await page.evaluate(({ key, email }) => localStorage.setItem(key, email), { key: rememberedEmailKey, email: savedEmail });
+  await page.reload();
+  await expect(page.locator("#login-form [name=email]")).toHaveValue(savedEmail);
+  await expect(page.locator("#remember-email")).toBeChecked();
+  await page.locator("#show-signup").click();
+  const form = page.locator("#signup-form");
+  await expect(form.locator("[name=email]")).toHaveValue("");
+  await expect(form.locator(".signup-institution")).toHaveCount(0);
+  await form.locator("[name=email]").fill("applicant@example.invalid");
+  await page.goto("/?view=signup");
+  await expect(form.locator("[name=email]")).toHaveValue("");
+  await expect(form.locator(".signup-institution")).toHaveCount(0);
+  await page.locator("#show-login").click();
+  await expect(page.locator("#login-form [name=email]")).toHaveValue(savedEmail);
+  expect(await page.evaluate(key => localStorage.getItem(key), rememberedEmailKey)).toBe(savedEmail);
+  expect(api.signups).toHaveLength(0);
+  expect(api.reads).toEqual([]);
+  expect(api.blocked).toEqual([]);
+});
+
 for (const invalid of [
   { title: "missing name", field: "signupName", value: "   ", text: "이름" },
   { title: "missing phone", field: "signupPhone", value: "", text: "전화" },
   { title: "invalid full phone", field: "signupPhone", value: "010-ABC", text: "전화" },
   { title: "missing category", field: "signupKind", value: null, text: "선택" },
   { title: "invalid email", field: "email", value: "invalid-email", text: "이메일" },
-  { title: "short password", field: "password", value: "short!7", text: "8자" },
-  { title: "mismatching password", field: "confirm", value: "other!8?", text: "확인", focus: "password" },
+  { title: "short password", field: "password", value: "short", text: "6자" },
 ]) test(`signup ${invalid.title} opens a focused error dialog without sending a request`, async ({ page, context }) => {
   const api = await mockOnboarding(context);
   await page.goto("/?view=signup", { waitUntil: "networkidle" });
@@ -99,7 +124,45 @@ for (const invalid of [
   expect(api.signups).toHaveLength(0);
   await page.locator("#signup-validation-close").click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.locator(`#signup-form [name=${"focus" in invalid ? invalid.focus : invalid.field}]`).first()).toBeFocused();
+  await expect(page.locator(`#signup-form [name=${invalid.field}]`).first()).toBeFocused();
+  expect(api.blocked).toEqual([]);
+});
+
+for (const issue of [
+  { title: "empty", value: "", message: "비밀번호 확인란에 같은 비밀번호를 입력해 주세요." },
+  { title: "mismatching", value: "other!8?", message: "비밀번호가 일치하지 않습니다. 다시 입력해 주세요." },
+]) test(`signup lets users correct the ${issue.title} confirmation without retyping the original password`, async ({ page, context }) => {
+  const api = await mockOnboarding(context);
+  await page.goto("/?view=signup");
+  await fillSignup(page);
+  const password = page.locator("#auth-password");
+  const confirmation = page.locator("#signup-form [name=confirm]");
+  const dialog = page.locator("#signup-validation-dialog");
+  await confirmation.fill(issue.value);
+  await submitSignup(page);
+  await expect(dialog).toHaveAttribute("role", "alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#signup-validation-message")).toHaveText(issue.message);
+  expect(api.signups).toHaveLength(0);
+  if (issue.value) await page.keyboard.press("Escape");
+  else await dialog.locator("#signup-validation-close").click();
+  await expect(dialog).not.toBeVisible();
+  await expect(confirmation).toBeFocused();
+  await expect(confirmation).toHaveAttribute("aria-invalid", "true");
+  await expect(confirmation).toHaveValue("");
+  await expect(password).toHaveValue(signupPassword);
+  await expect(password).not.toHaveAttribute("aria-invalid", "true");
+  await confirmation.fill(signupPassword);
+  await expect(confirmation).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#notice")).toHaveText("");
+  expect(api.signups).toHaveLength(0);
+  await submitSignup(page);
+  await expect(page.locator('#auth-guidance-dialog[data-stage="signup-sent"]')).toBeVisible();
+  expect(api.signups).toHaveLength(1);
+  expect(api.signups[0].password).toBe(signupPassword);
+  await page.locator("#auth-guidance-close").click();
+  await expect(page.locator("#login-form [name=email]")).toBeFocused();
+  expect(api.reads).toEqual([]);
   expect(api.blocked).toEqual([]);
 });
 
@@ -119,7 +182,7 @@ for (const kind of ["instructor", "staff", "volunteer"] as const) {
   });
 }
 
-test("an unapproved applicant sees a static observer page and self-declared roles never unlock business data", async ({ page, context }) => {
+test("an unapproved applicant sees the limited account page and self-declared roles never unlock business data", async ({ page, context }) => {
   const api = await mockOnboarding(context, { metadata: { onboarding_profile: { ...profile, kind: "staff" }, role: "director", hwasun_admin_roles: { synthetic: { role: "director" } } } });
   await loginPending(page);
   await expect(page.locator("#pending-observer-page")).toContainText("승인");
@@ -131,10 +194,11 @@ test("an unapproved applicant sees a static observer page and self-declared role
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "request-needed");
     await page.locator("#auth-guidance-close").click();
   }
-  await page.locator("#pending-observer-page [data-go=\"내 계정\"]").click();
-  await expect(page.locator("#account-connection-number")).toHaveText(actorId);
+  await expect(page).toHaveURL(/view=account/);
+  await expect(page.locator("#account-connection-number")).toHaveCount(0);
+  await page.locator("#ac-tab-profile").click();
   await expect(page.locator("#account-password-workspace")).toBeVisible();
-  await expect(page.locator("#project-select option")).toHaveCount(1);
+  await expect(page.locator("#project-select")).toHaveCount(0);
   expect(api.signups).toHaveLength(0); expect(api.blocked).toEqual([]);
   expect(api.reads.every(path => path === "/rest/v1/portal_memberships" || path === "/rest/v1/rpc/portal_account_entry")).toBe(true);
 });
@@ -160,7 +224,7 @@ for (const [width, height] of [[320, 640], [360, 740], [390, 844], [1440, 900]])
       ["signupPhone", "전화", "010-0000-0000"],
       ["signupKind", "선택", "staff"],
       ["email", "이메일", "onboarding@example.invalid"],
-      ["password", "8자", ""],
+      ["password", "6자", ""],
     ]) {
       await submitSignup(page);
       await expect(dialog).toBeVisible();
@@ -210,7 +274,10 @@ for (const [width, height, percent] of [
       return r.top >= 0 && r.bottom <= innerHeight &&
         el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     };
-    const heading = dialog.getByRole("heading", { name: "가입 메일을 확인해 주세요" });
+    const heading = dialog.getByRole("heading", { name: "가입 메일을 확인해 주세요", exact: true });
+    await expect(dialog.locator("#auth-guidance-steps, ol, ul")).toHaveCount(0);
+    await expect(dialog.locator("#auth-guidance-message")).toContainText("계정인증");
+    await expect(dialog.locator("#auth-guidance-message")).toContainText("스팸함");
     expect(await heading.evaluate(readable)).toBe(true);
     expect(await dialog.evaluate(el => el.scrollTop)).toBe(0);
     const close = dialog.getByRole("button", { name: "로그인 화면으로" });
@@ -258,11 +325,11 @@ test("a delayed membership check never exposes a locally saved academic schedule
   }, { text: sentinel });
   const loading = api.holdNextMembership();
   await page.goto("/?view=academic-schedule", { waitUntil: "domcontentloaded" }); await loading;
-  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator(".entry-loading")).toBeVisible();
   await expect(page.locator("body")).not.toContainText(sentinel);
   expect(await page.evaluate(() => (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule)).toBe(false);
   api.releaseMembership();
-  await expect(page.locator("#pending-observer-page")).toContainText("확인되지 않았습니다");
+  await expect(page.locator("#pending-observer-page")).toContainText("내 계정 권한 연결");
   expect(await page.evaluate(() => (window as unknown as { observedPrivateSchedule: boolean }).observedPrivateSchedule)).toBe(false);
   expect(api.blocked).toEqual([]);
 });
@@ -277,8 +344,12 @@ test("new and already registered addresses get identical guidance without openin
     await submitSignup(page);
     const dialog = page.locator('#auth-guidance-dialog[data-stage="signup-sent"]');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("스팸메일함");
+    await expect(dialog.locator("#auth-guidance-steps, ol, ul")).toHaveCount(0);
+    await expect(dialog).toContainText("스팸함");
+    await expect(dialog).toContainText("계정인증");
+    await expect(dialog).toContainText("이미 인증했다면 새 메일 없이 로그인하세요.");
     await expect(page.locator("#notice")).toContainText("받은편지함");
+    await expect(page.locator("#notice")).toContainText("이미 인증했다면 새 메일 없이 로그인하세요.");
     messages.push(await dialog.innerText(), await page.locator("#notice").innerText());
     await expect(page.locator("body")).not.toContainText("synthetic-private-error-detail");
     await expect(page.locator("#auth-password")).toHaveValue("");
@@ -305,6 +376,9 @@ test("a server weak-password rejection opens a safe criteria dialog and clears t
 
 test("delayed initial Auth callbacks and identity proof keep a saved schedule out of the DOM", async ({ page, context }) => {
   const api = await mockOnboarding(context); await loginPending(page);
+  // Let the signed-in document finish its own background identity checks.
+  // Hold only the new schedule document's first proof, even under load.
+  await page.goto("about:blank");
   // This local HTTP fixture delays SDK notifications only. Production files and
   // the deployed service are not modified; the Auth HTTP proof is also mocked.
   await context.route("http://127.0.0.1:4181/src/main.ts*", async route => {
@@ -333,11 +407,11 @@ test("delayed initial Auth callbacks and identity proof keep a saved schedule ou
   }, { text: sentinel });
   const proof = api.holdNextProof();
   await page.goto("/?view=academic-schedule", { waitUntil: "commit" }); await proof;
-  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator(".entry-loading")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { initialAuthFixtureHeld: boolean }).initialAuthFixtureHeld)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule)).toBe(false);
   api.releaseProof();
-  await expect(page.locator("#notice")).toContainText("참여 승인 대기");
+  await expect(page.locator("#pending-observer-page")).toContainText("내 계정 권한 연결");
   await page.evaluate(() => (window as unknown as { releaseInitialAuthFixture: () => void }).releaseInitialAuthFixture());
   await expect(page.locator("#pending-observer-page")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { observedInitialSchedule: boolean }).observedInitialSchedule)).toBe(false);
@@ -364,12 +438,14 @@ for (const kind of ["staff", "volunteer"] as const) {
       return route.fulfill({ json: { contractVersion: "account-access-1", requestId: body.p_request_id, id: requestId, revision: 1 } });
     });
     await loginPending(page);
-    await page.locator('#pending-observer-page [data-go="내 계정"]').click();
+    await expect(page.locator("#ac-tab-link")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#ae-name")).not.toBeEditable();
+    await expect(page.locator("#ae-phone")).not.toBeEditable();
     await expect(page.locator("#ae-institution")).toHaveValue("");
     await expect(page.locator("#ae-name")).toHaveValue(profile.name);
     await expect(page.locator("#ae-phone")).toHaveValue(profile.phone);
     await page.locator("#ae-institution").selectOption("second");
-    await page.getByRole("button", { name: "기관 연결 신청", exact: true }).click();
+    await page.locator("#ae-submit").click();
     await expect(page.locator(`[data-ae-request="${requestId}"]`)).toContainText("운영자 확인 대기");
     await expect(page.locator("#ae-link-form")).toHaveCount(0);
     expect(submissions).toBe(1); expect(api.blocked).toEqual([]);

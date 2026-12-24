@@ -83,7 +83,7 @@ export function DutyBoardAssociation({ task, childIndex, middle, entries, client
 
   return <section className="shared-duty-drawer-summary duty-board-association" aria-label="업무분장표 연결">
     <h3>{task.title}</h3>
-    {childIndex !== undefined && <p>등록 업무와 모든 하위업무에 같은 중분류 연결을 적용합니다.</p>}
+    {childIndex !== undefined && <p>등록 업무와 모든 체크 항목에 같은 중분류 연결을 적용합니다.</p>}
     <dl className="shared-duty-summary-facts">
       <div><dt>현재 중분류</dt><dd>{middle || "미지정"}</dd></div>
       <div><dt>연결된 분장 업무</dt><dd>{title || (source ? "기존 분장 업무" : "미연결")}</dd></div>

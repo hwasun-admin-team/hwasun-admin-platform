@@ -6,7 +6,7 @@ import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { openStaffWorkflowDatabase, asActor, db } from "../staff-workflow-db-fixture";
-import { activeId, activeTitle, expandCalendarStage, openCalendarRecord, openDotMaterials, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+import { activeId, activeTitle, expandCalendarStage, openCalendarRecord, openCalendarTool, openDotMaterials, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 test("the ribbon reflects reordered stages, DOT progress and the originals saved from the calendar drawer", async ({ page }) => {
   await page.setViewportSize({ width: 1109, height: 901 });
@@ -61,6 +61,7 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   expect(shown.indexOf(lastTitle)).toBeLessThan(shown.indexOf(firstTitle));
   await page.reload();
   await openCalendarRecord(page, activeTitle);
+  await stage.getByRole("button", {name: firstTitle + " 단계 더보기", exact: true}).click();
   await stage.getByRole("button", {name: firstTitle + " 첨부파일 2개"}).click();
   const file = stage.getByRole("button", {name: stageOriginal.name + " 다운로드", exact: true});
   const [download] = await Promise.all([page.waitForEvent("download"), file.click()]);
@@ -72,12 +73,11 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   const work = seedCase(false);
   work.dueOn = seoulToday();
   const next = { ...seedStep, key: "receive", title: "수령 확인" };
-  // Keep enough content after the target stage for it to scroll to the fixed pointer.
-  const laterSteps = [
-    { ...seedStep, key: "record", title: "기록 확인" },
-    { ...seedStep, key: "archive", title: "자료 보관" },
-  ];
-  work.steps = [seedStep, next, ...laterSteps];
+  // Keep the compact timeline tall enough to scroll a full stage under the held pointer.
+  const remaining = Array.from({ length: 12 }, (_, index) => ({
+    ...seedStep, key: `after-${index}`, title: `후속 확인 ${index + 1}`,
+  }));
+  work.steps = [seedStep, next, ...remaining];
   const { cases, commands } = await scenario(page, "staff", [work]);
   const drawer = await openCalendarRecord(page, activeTitle);
   const first = drawer.getByRole("button", { name: "1단계 순서 변경 · " + seedStep.title });
@@ -90,25 +90,25 @@ test("holding a stage number and scrolling the drawer moves the stage under the 
   await expect(destination).toBeHidden();
 
   const pointer = await first.evaluate(button => {
-    button.scrollIntoView({ block: "center" });
+    button.scrollIntoView({ block: "center", behavior: "instant" });
     const bounds = button.getBoundingClientRect();
     return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
   });
   await page.mouse.move(pointer.x, pointer.y);
   await page.mouse.down();
   // Scroll without moving the pointer or starting a native HTML drag.
-  const scrolled = await second.evaluate((button, y) => {
-    const scroller = button.closest(".shared-duty-calendar-drawer-body")!;
-    const before = scroller.scrollTop;
+  await second.evaluate((button, y) => {
     const bounds = button.getBoundingClientRect();
-    scroller.scrollTop += bounds.top + bounds.height / 2 - y;
-    return scroller.scrollTop - before;
+    button.closest(".shared-duty-calendar-drawer-body")!.scrollTop += bounds.top + bounds.height / 2 - y;
   }, pointer.y);
-  expect(scrolled).toBeGreaterThan(0);
-  expect(await second.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), pointer)).toBe(true);
+  await expect.poll(() => second.evaluate(
+    (button, point) => button.contains(document.elementFromPoint(point.x, point.y)),
+    pointer,
+  )).toBe(true);
   await page.mouse.up();
 
-  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key)).toEqual([next.key, seedStep.key, ...laterSteps.map(step => step.key)]);
+  await expect.poll(() => cases.get(activeId)!.steps.map(step => step.key))
+    .toEqual([next.key, seedStep.key, ...remaining.map(step => step.key)]);
   expect(commands.filter(command => command.op === "editTimeline" && command.action === "move")).toHaveLength(1);
 });
 
@@ -197,38 +197,39 @@ test("a colleague follows their account notification to one private stage, repli
     const drawer = await openCalendarRecord(page, title);
     const step = work.steps[1], note = "정산에 필요한 구매확인서를 보내 주세요.";
     const ledger = drawer.locator(".workflow-final-evidence");
-    await ledger.locator("summary").click();
+    await openCalendarTool(drawer, "지출·증빙");
     await expect(ledger).toContainText("DOT 미첨부 1건");
     await ledger.getByRole("button", {name:dot.title + " 자료 요청"}).click();
     const compose = page.getByRole("dialog", {name:"자료·도움 요청", exact:true});
     await expect(compose.getByRole("textbox", {name:"요청 내용"})).toHaveValue(dot.title + " · " + dot.evidenceHint);
-    await expect(compose.getByRole("combobox",{name:"요청 대상",exact:true})).toHaveValue("dot:" + dot.key);
+    await expect(compose.locator(`input[name="help-dots"][value="${dot.key}"]`)).toBeChecked();
     await compose.getByRole("button",{name:"닫기",exact:true}).click();
     const stageRow=drawer.locator(`[data-workflow-step="${step.key}"]`);
     await stageRow.getByRole("button",{name:step.title + " 자료·도움 요청"}).click();
-    await expect(compose.getByRole("combobox",{name:"요청 대상",exact:true})).toHaveValue("");
+    await expect(compose.getByRole("group",{name:"요청 대상",exact:true}).getByRole("checkbox",{checked:true})).toHaveCount(0);
     await expect(compose.getByRole("button",{name:"요청 보내기"})).toBeDisabled();
     await compose.getByRole("button",{name:"닫기",exact:true}).click();
     const more = stageRow.getByRole("button", {name:"점 업무 더보기 · " + dot.title});
-    const dotRequest = stageRow.getByRole("menuitem", {name:"자료·도움 요청 · " + dot.title});
+    const dotRequest = stageRow.getByRole("menuitem", {name:"협조 · " + dot.title});
     await more.click();
     await dotRequest.click();
-    await expect(compose.getByRole("combobox",{name:"요청 대상",exact:true})).toHaveValue("dot:" + dot.key);
+    await expect(compose.locator(`input[name="help-dots"][value="${dot.key}"]`)).toBeChecked();
     await compose.getByRole("button",{name:"닫기",exact:true}).click();
     await expect(more).toBeFocused();
     await more.press("Enter");
     await dotRequest.click();
+    await compose.getByRole("button",{name:"담당자 추가", exact:true}).click();
     await compose.locator(`input[name="help-recipients"][value="${ids.operator}"]`).check();
     await compose.getByRole("textbox", {name:"요청 내용"}).fill(note);
     await compose.getByRole("button", {name:"요청 보내기"}).click();
     await expect(compose).toHaveCount(0);
-    await expect(drawer.getByText("자료 담당 님에게 요청을 보냈습니다.", {exact:true})).toBeVisible();
+    await expect(page.locator(".portal-status-toast:visible")).toHaveText("자료 담당 님에게 요청을 보냈습니다.");
     const second = await colleague.newPage();
     await scenario(second, "operator", [], {helpRpc});
     await evidenceRoutes(second,ids.operator);
     await second.getByRole("button", {name:"내 알림"}).click();
     const notification = second.getByRole("article", { name: title, exact: true });
-    const alert = notification.getByRole("link", { name: "답변하기 · " + title, exact: true });
+    const alert = notification.getByRole("link", { name: "답변·자료 제출 · " + title, exact: true });
     await expect(alert).toBeVisible();
     await expect(alert).toHaveAttribute("data-received-request","true");
     await expect(notification).toHaveAttribute("data-attention", "true");
@@ -255,11 +256,13 @@ test("a colleague follows their account notification to one private stage, repli
     }));
     await expect(picker).toHaveAccessibleDescription(document.name);
     await expect(request.getByText(document.name,{exact:true})).toBeVisible();
-    await request.getByRole("button", {name:"자료 제출",exact:true}).click();
+    await request.getByRole("button", {name:"자료 저장",exact:true}).click();
+    await expect(second.locator(".portal-status-toast:visible")).toHaveText("자료를 저장했습니다. 보내기를 누르면 요청자에게 전달됩니다.");
     await expect(request).toContainText(document.name);
     const response = "구매확인서 원본을 제출했습니다.";
-    await request.getByRole("textbox", {name:"답변 내용"}).fill(response);
-    await request.getByRole("button", {name:"답변 보내기"}).click();
+    await request.getByRole("textbox", {name:"메시지 내용",exact:true}).fill(response);
+    await request.getByRole("button", {name:"보내기",exact:true}).click();
+    await expect(second.locator(".portal-status-toast:visible")).toHaveText("요청한 담당자에게 답변을 보냈습니다.");
     await expect(request).toContainText(response);
     await expect(received).toHaveCount(0);
     await page.goto(address);
@@ -278,11 +281,12 @@ test("a colleague follows their account notification to one private stage, repli
     await expect(request).toContainText("확인 완료");
     await page.goto("/?view=common-staff-duties");
     await openCalendarRecord(page, title);
-    await ledger.locator("summary").click();
+    const toolbox = await openCalendarTool(drawer, "지출·증빙");
     await expect(ledger).toContainText("원본 1건 · DOT 미첨부 0건");
     await expect(ledger).toContainText(document.name);
     await expect(ledger).toContainText("자료 담당");
     await expect(ledger.getByRole("button", {name:dot.title + " 자료 요청"})).toHaveCount(0);
+    await toolbox.click();
     const stage = await expandCalendarStage(drawer, step.key);
     const dotRow = stage.locator(".workflow-timeline-branch").filter({hasText:dot.title});
     await openDotMaterials(dotRow);

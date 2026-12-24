@@ -1,0 +1,52 @@
+/* The handoff inbox sets the shape for existing disclosures. Menus, dialogs and
+   tool buttons can also have aria-expanded, so buttons opt in explicitly. */
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+
+/* Reserve space in the header without adding a column to grid summaries.
+   Stock trees already have a leading icon slot and draw a branch with ::after.
+   The calendar settings control is a standalone gear. */
+details:not(.shared-calendar-sidebar-settings, .si-stock-list details) > summary {
+  position: relative;
+  padding-inline-end: var(--disclosure-room, 26px);
+}
+details:not(.shared-calendar-sidebar-settings, .si-stock-list details) > summary::after {
+  position: absolute;
+  inset-inline-end: calc(var(--disclosure-room, 26px) - 16px);
+  top: calc(50% - 5px);
+}
+details[open]:not(.shared-calendar-sidebar-settings, .si-stock-list details) > summary::after {
+  top: calc(50% - 2px);
+}
+.calendar-cooperation-inbox > summary { --disclosure-room: 60px; }
+#recovery-causes summary { --disclosure-room: 22px; }
+details > .workflow-dot-material-summary { --disclosure-room: 21px; }
+
+details:not(.shared-calendar-sidebar-settings, .si-stock-list details) > summary::after,
+.si-stock-list details > summary::before,
+button:is([data-disclosure], .workflow-flow-inbox-toggle, .shared-calendar-quick-disclosure,
+  .calendar-shared-toggle, .sw-stage-toggle, .duty-progress-toggle, .calendar-relation-expand)[aria-expanded]::after {
+  content: "";
+  display: inline-block;
+  box-sizing: content-box;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+details[open]:not(.shared-calendar-sidebar-settings, .si-stock-list details) > summary::after,
+.si-stock-list details[open] > summary::before,
+button:is([data-disclosure], .workflow-flow-inbox-toggle, .shared-calendar-quick-disclosure,
+  .calendar-shared-toggle, .sw-stage-toggle, .duty-progress-toggle, .calendar-relation-expand)[aria-expanded="true"]::after { transform: rotate(225deg); }
+
+button[data-disclosure][aria-expanded]::after { margin-inline: 8px 4px; vertical-align: .17em; }
+button[data-disclosure][aria-expanded="true"]::after { vertical-align: 0; }
+.workflow-flow-inbox-toggle::after,
+.shared-calendar-quick-disclosure::after { margin: 0 4px 3px auto; }
+.calendar-shared-toggle::after { margin: 0 4px 3px 6px; }
+:is(.workflow-flow-inbox-toggle, .shared-calendar-quick-disclosure, .calendar-shared-toggle)[aria-expanded="true"]::after {
+  margin-block: 3px 0;
+}

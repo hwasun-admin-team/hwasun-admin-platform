@@ -1,0 +1,25 @@
+@media screen {
+  #academic-schedule .schedule-days .schedule-day[data-date] {
+    user-select: none;
+    -webkit-user-select: none;
+    scroll-margin-block: 90px;
+  }
+  #academic-schedule .schedule-days .schedule-day[data-range-preview] {
+    background: #d8f2e9;
+    box-shadow: inset 0 2px var(--cal-green), inset 0 -2px var(--cal-green);
+    cursor: crosshair;
+  }
+  #academic-schedule .schedule-days .schedule-day[data-range-preview="edge"] {
+    box-shadow: inset 0 0 0 2px var(--cal-green);
+    border-radius: 9px;
+  }
+  #academic-schedule .schedule-days .schedule-day[data-range-preview="edge"] .schedule-day-number {
+    color: white;
+    background: var(--cal-green);
+  }
+  @media (forced-colors: active) {
+    #academic-schedule .schedule-days .schedule-day[data-range-preview] {
+      border-block: 2px solid Highlight;
+    }
+  }
+}

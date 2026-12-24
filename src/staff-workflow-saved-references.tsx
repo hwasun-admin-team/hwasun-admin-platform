@@ -1,11 +1,13 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { SharedDutyError } from "./shared-staff-duty-api";
 import type { WorkflowDetails, WorkflowStep } from "./staff-workflow-model";
 import { staffWorkflowOriginalKey, type StageReference } from "./staff-workflow-files-api";
 import { ReceivedPreview, ReceivedStagePicker } from "./staff-workflow-received-picker";
+import { MaterialDiagram } from "./staff-workflow-material-diagram";
 import { runStageAction, type StageAction, type ReceivedServices } from "./staff-workflow-received-plan";
 import { stageHelpChanged } from "./staff-workflow-help-address";
+import { WorkflowActionIcon } from "./workflow-action-button";
 
 type ReferenceState = Awaited<ReturnType<ReceivedServices["files"]["stageReferences"]>>;
 export function useSavedStageReferences(
@@ -39,11 +41,48 @@ export function useSavedStageReferences(
   return { data, error, reload: () => setRefresh((value) => value + 1), setData };
 }
 
+// The calendar guide is read-only. Keep the stage's existing edit/unlink
+// controls in its notes panel and always read through the original's ACL.
+export function NextStageFiles({stepKey, refs, files, disabled}: {
+  stepKey: string;
+  refs: ReturnType<typeof useSavedStageReferences>;
+  files: ReceivedServices["files"];
+  disabled: boolean;
+}) {
+  const [selected, setSelected] = useState<{row:StageReference; opener:HTMLButtonElement}>();
+  const [lost, setLost] = useState(false);
+  const rows = refs.data?.items.filter(row=>row.stepKey === stepKey) ?? [];
+  const current = selected && rows.includes(selected.row) ? selected.row.file : undefined;
+  function close() {
+    const opener = selected?.opener;
+    setSelected(undefined);
+    requestAnimationFrame(()=>opener?.isConnected && opener.focus({preventScroll:true}));
+  }
+  if (!rows.length && !lost && !refs.error) return null;
+  return <div className="duty-next-files">
+    {lost && <small role="status">원본 열람 권한이 변경되어 연결 자료를 다시 확인했습니다.</small>}
+    {refs.error && <button type="button" disabled={disabled} onClick={refs.reload}>단계 공통 자료 다시 확인</button>}
+    {rows.map(row=><button type="button" key={staffWorkflowOriginalKey(row.file)}
+      disabled={disabled} title={row.sourceTitle + " · " + row.file.name}
+      aria-label={"단계 공통 자료 열기 · " + row.file.name + " · " + row.sourceTitle}
+      aria-haspopup="dialog" onClick={event=>{setLost(false);setSelected({row,opener:event.currentTarget});}}>
+      <WorkflowActionIcon icon="attach" /><span>단계 공통 자료 · {row.file.name}</span>
+    </button>)}
+    {current && <Suspense fallback={<small role="status">원본 준비 중</small>}>
+      <ReceivedPreview file={current} disabled={disabled} readOnly
+        load={async()=>new Uint8Array(await (await files.download(current.caseId,current)).arrayBuffer())}
+        onAccessLost={()=>{close();setLost(true);refs.reload();}} onClose={close} />
+    </Suspense>}
+  </div>;
+}
+
 export function SavedStageReferences({
   services,
   record,
   step,
   refs,
+  memoCount,
+  refreshButton,
   locked,
   onChanged,
 }: {
@@ -51,6 +90,8 @@ export function SavedStageReferences({
   record: WorkflowDetails["case"];
   step: WorkflowStep;
   refs: ReturnType<typeof useSavedStageReferences>;
+  memoCount?: number;
+  refreshButton: ReactNode;
   locked: boolean;
   onChanged: () => void;
 }) {
@@ -148,12 +189,19 @@ export function SavedStageReferences({
       }
     }
   }
-  if (!refs.data && !refs.error && !actions.length) return null;
-  if (!editable && !saved.length && !refs.error && !open && !message) return null;
+  const counts = <h4>
+    <span><WorkflowActionIcon icon="memo" />메모 {memoCount ?? "…"}</span>
+    {refs.data && <span><WorkflowActionIcon icon="attach" />참고 자료 {saved.length}</span>}
+  </h4>;
+  if ((!refs.data && !refs.error && !actions.length) ||
+      (!editable && !saved.length && !refs.error && !open && !message)) {
+    return <div className="workflow-notes-heading">{counts}{refreshButton}</div>;
+  }
   return (
     <section className="swr-saved" aria-label={step.title + " 단계 참고 자료"}>
-      <div className="swr-line">
-        <strong>참고 자료 {saved.length ? saved.length + "건" : ""}</strong>
+      <div className="swr-line workflow-notes-heading">
+        {counts}
+        <div className="workflow-notes-actions">
         {editable && !open && (
           <button
             type="button"
@@ -171,31 +219,12 @@ export function SavedStageReferences({
             연결 자료 다시 조회
           </button>
         )}
+        {refreshButton}
+        </div>
       </div>
       {refs.error && <small role="status">{refs.error}</small>}
-      {saved.map((row) => (
-        <div key={staffWorkflowOriginalKey(row.file)} className="swr-line">
-          <span>
-            {row.file.name}
-            <small>
-              {row.sourceTitle} · {row.file.uploaderName}
-            </small>
-          </span>
-          <button type="button" disabled={blocked} onClick={() => setPreview(row)}>
-            원본 보기
-          </button>
-          {refs.data?.canEdit && (
-            <button
-              type="button"
-              disabled={blocked}
-              aria-label={row.file.name + " 단계 연결 해제"}
-              onClick={() => void unlink(row)}
-            >
-              연결 해제
-            </button>
-          )}
-        </div>
-      ))}
+      <MaterialDiagram rows={saved} stages={[step]} disabled={blocked}
+        open={row => setPreview(row)} remove={refs.data?.canEdit ? unlink : undefined} />
       {preview && (
         <Suspense fallback={<small>원본 준비 중</small>}>
           <ReceivedPreview
@@ -277,7 +306,7 @@ export function SavedStageReferences({
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" data-status-toast="">{message}</p>}
     </section>
   );
 }

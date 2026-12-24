@@ -2,7 +2,7 @@ import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { createDutySearch } from "./shared-duty-search";
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import {
-  startFromWorkflowProcedure, stepsFromWorkflowCase, workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryForTitle,
+  startFromWorkflowProcedure, stepsFromWorkflowCase, validWorkflowStepPlan, workflowCaseProcedureLabel, workflowCaseSection, workflowCategoryForTitle,
   workflowCategoryLabels, workflowProcedures, workflowStageSubtaskLimit,
   workflowRequirementLabels, workflowStatusLabels, workflowStoragePath,
   workflowStepLimit, workflowStepTitleLimit, workflowVersionLabel,
@@ -18,9 +18,13 @@ import "./staff-workflow-composer.css";
 
 import { NewWorkflowDotPlan, type DotPlanPerson } from "./workflow-new-dot-plan";
 import type { WorkflowDotPlanDraft } from "./staff-workflow-dot-plans-api";
+import { WorkflowDotBatch } from "./workflow-dot-batch";
+import { dotDateSummary } from "./workflow-dot-plan-dates";
+import { invalidDotPeriod, type DotPeriod } from "./workflow-dot-rounds";
 
 type Props = {
   people?: DotPlanPerson[];
+  period?: DotPeriod;
   value: WorkflowDesign | null;
   onChange: Dispatch<SetStateAction<WorkflowDesign | null>>;
   received: ReceivedServices;
@@ -62,7 +66,7 @@ function previousCases(cases: WorkflowCaseSummary[], title: string, query: strin
 }
 
 export function StaffWorkflowComposer({
-  value, onChange, title, today, date, cases, loading, error,
+  value, onChange, title, today, date, period, cases, loading, error,
   procedures, proceduresLoading, proceduresError, loadCase, onRefresh, people, priorFiles, onUseTitle, received,
 }: Props) {
   const group = useId();
@@ -72,6 +76,7 @@ export function StaffWorkflowComposer({
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState("");
+  const [openStages, setOpenStages] = useState<string[]>([]);
   const [retry, setRetry] = useState(0);
   const [reset, setReset] = useState<{ label: string; run: () => void }>();
   const stages = useRef<HTMLOListElement>(null);
@@ -102,6 +107,7 @@ export function StaffWorkflowComposer({
 
   function resetSource() {
     setMaterialTarget("");
+    setOpenStages([]);
     setRenaming("");
     setSource(null);
     setLoadingSource(false);
@@ -122,7 +128,11 @@ export function StaffWorkflowComposer({
       return;
     }
     if (mode === "repeat" && value?.mode === "adapt" && source && source.id === sourceId) {
-      replacePlan("지난 순서로 복원", () => onChange({ ...value, mode, dotPlans: undefined, stageActions:undefined, steps: stepsFromWorkflowCase(value.category, source) }));
+      replacePlan("지난 순서로 복원", () => {
+        setOpenStages([]);
+        setRenaming("");
+        onChange({ ...value, mode, dotPlans: undefined, stageActions:undefined, steps: stepsFromWorkflowCase(value.category, source) });
+      });
       return;
     }
     replacePlan(modes[mode][0], () => {
@@ -167,7 +177,8 @@ export function StaffWorkflowComposer({
     });
   }
 
-  function moveStep(index: number, target: number) {
+  function moveStep(index: number, target: number, control: HTMLButtonElement) {
+    const key = value?.steps[index]?.key;
     onChange(current => {
       if (!current || target < 0 || target >= current.steps.length) return current;
       const steps = [...current.steps];
@@ -175,15 +186,26 @@ export function StaffWorkflowComposer({
       steps.splice(target, 0, step);
       return {...current, steps};
     });
+    requestAnimationFrame(() => {
+      if (control.disabled && key) focusStage(key);
+      else control.focus();
+    });
   }
 
-  function focusStage(key: string) {
+  function showStage(key: string, open: boolean) {
+    setOpenStages(current => open
+      ? current.includes(key) ? current : [...current, key]
+      : current.filter(item => item !== key));
+  }
+
+  function focusStage(key: string, showPlan = false) {
     const stage = stages.current?.querySelector<HTMLElement>('[data-stage-key="' + CSS.escape(key) + '"]');
     if (!stage) return;
-    const plan = stage.querySelector<HTMLDetailsElement>("[data-workflow-stage-plan]");
+    const plan = showPlan ? stage.querySelector<HTMLDetailsElement>("[data-workflow-stage-plan]") : null;
     if (plan) plan.open = true;
-    (plan?.querySelector("summary") ?? stage).focus({ preventScroll: true });
-    stage.scrollIntoView({ block: "start" });
+    const target = plan?.querySelector("summary") ?? stage.querySelector<HTMLButtonElement>(".sw-stage-toggle");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
   }
 
   function moveDot(from: string, dotKey: string, to: string) {
@@ -197,7 +219,9 @@ export function StaffWorkflowComposer({
       : step.key === to ? { ...step, subtasks: [...step.subtasks ?? [], dot] } : step);
     const dotPlans = value.dotPlans?.map(plan => plan.stepKey === from && plan.dotKey === dotKey ? { ...plan, stepKey: to } : plan);
     onChange({ ...value, steps, dotPlans });
-    requestAnimationFrame(() => focusStage(to));
+    showStage(to, true);
+    if (!editingRequest) setMaterialTarget(to);
+    requestAnimationFrame(() => focusStage(to, true));
   }
 
   function withSteps(current: WorkflowDesign, steps: WorkflowStepDefinition[]): WorkflowDesign {
@@ -213,8 +237,13 @@ export function StaffWorkflowComposer({
     onChange(current => {
       if (!current) return current;
       const plans = (current.dotPlans ?? []).filter(plan => plan.stepKey !== next.stepKey || plan.dotKey !== next.dotKey);
-      if (next.startOn || next.dueOn || next.assigneeId) plans.push(next);
-      return { ...current, dotPlans: plans.length ? plans : undefined };
+      if (next.daily || next.startOn || next.dueOn || next.assigneeId) plans.push(next);
+      const wasDaily = current.dotPlans?.some(plan => plan.stepKey === next.stepKey && plan.dotKey === next.dotKey && plan.daily);
+      const steps = next.daily || wasDaily ? current.steps.map(step => step.key !== next.stepKey ? step : {
+        ...step, subtasks: step.subtasks?.map(dot => dot.key === next.dotKey ?
+          {...dot, recurrence: next.daily ? "repeat" as const : "once" as const} : dot),
+      }) : current.steps;
+      return { ...current, steps, dotPlans: plans.length ? plans : undefined };
     });
   }
 
@@ -261,9 +290,9 @@ export function StaffWorkflowComposer({
   </>;
   return <section className="sw-composer" aria-labelledby={group}>
     <div className="sw-composer-heading">
-      <h4 id={group}>시작 방법</h4>
+      <h4 id={group}>이 업무의 단계</h4>
       {value && <button type="button" className="sw-composer-simple" disabled={editingRequest} onClick={() =>
-        replacePlan("일정만 등록", () => { resetSource(); onChange(null); })}>일정만 등록</button>}
+        replacePlan("단계 설정 해제", () => { resetSource(); onChange(null); })}>단계 설정 해제</button>}
     </div>
     {reset && <div className="sw-composer-confirm" role="alert" data-editor-pending>
       <p>‘{reset.label}’ 선택 시 작성한 단계와 점 업무 설정이 바뀝니다. 이전 업무를 바꾸면 여기서 고른 참고 자료와 수정본도 해제됩니다.</p>
@@ -282,7 +311,7 @@ export function StaffWorkflowComposer({
     {usesMap ? <details className="sw-composer-alternatives"><summary>다른 진행 방식 선택</summary>{modePicker}{startOptions}</details> : modePicker}
     {!value && <p className="sw-composer-tip">{!loading && !error && suggestions.length
       ? `이전 업무 ${suggestions.length}건에서 단계와 자료를 가져올 수 있습니다.`
-      : "단계를 만들지 않으면 일정만 등록됩니다."}</p>}
+      : "단계 없이도 상위 업무에 연결할 수 있어요."}</p>}
     {!usesMap && !usesPrior && startOptions}
     {value && procedure && <>
       <div className="sw-composer-controls">
@@ -344,11 +373,16 @@ export function StaffWorkflowComposer({
             현재 절차까지 포함하면 단계가 {workflowStepLimit}개를 넘습니다. ‘수정 후 사용’에서 불필요한 단계를 제외해 주세요.
           </p>}
           {!!addedRequired && <p className="sw-composer-tip">이전 업무에 없던 필수 단계 {addedRequired}개를 끝에 추가했습니다.</p>}
-          <p className="sw-composer-tip">{prior && "완료 기록과 메모는 원본에 남습니다. "}단계를 눌러 점 업무를 확인하고 자료를 연결하세요.</p>
+          <p className="sw-composer-tip">{prior && "완료 기록과 메모는 원본에 남습니다. "}단계를 선택한 뒤 아래 목록에서 펼쳐 점 업무와 자료를 설정하세요.</p>
           <div className="sw-step-route" role="group" aria-label="단계별 점 업무 바로가기">
-            {value.steps.map((step, index) => <button type="button" key={step.key}
+            {value.steps.map((step, index) => <button type="button" key={step.key} data-stage-target={step.key}
               aria-current={currentStage?.key === step.key ? "step" : undefined} disabled={editingRequest}
-              onClick={() => { setMaterialTarget(step.key); focusStage(step.key); }}>
+              onClick={() => {
+                const materials = picker.current?.querySelector<HTMLDetailsElement>("details.swr-browser");
+                if (materials && !editingRequest) materials.open = false;
+                setMaterialTarget(step.key);
+                requestAnimationFrame(() => focusStage(step.key));
+              }}>
               <strong>{index + 1}. {step.title || "새 단계"}</strong>
               <span>점 업무 {step.subtasks?.length ?? 0}개</span>
               {value.stageActions?.some(a=>a.stepKey===step.key)&&<span>자료·요청 {value.stageActions.filter(a=>a.stepKey===step.key).length}건</span>}
@@ -364,61 +398,124 @@ export function StaffWorkflowComposer({
             const canArrange = !usesBoard && value.mode !== "repeat";
             const standard = !canArrange || !usesMap && procedure.steps.some(item => item.key === step.key && item.requirement === "required");
             const editableTitle = canArrange && (!standard || !!purchasePhaseForStep(step) || renaming === step.key || !step.title.trim());
-            return <li key={step.key} tabIndex={-1} data-stage-key={step.key}>
+            const expanded = openStages.includes(step.key);
+            const panel = group + "-stage-" + index;
+            const stageTitle = step.title.trim() || "새 단계";
+            const materials = value.stageActions?.filter(row => row.stepKey === step.key).length ?? 0;
+            const invalidDates = invalidDotPeriod(value.dotPlans?.filter(plan => plan.stepKey === step.key), period);
+            const invalid = !step.title.trim() || !validWorkflowStepPlan(step, false) || invalidDates ||
+              value.dotPlans?.some(plan => plan.stepKey === step.key && plan.assigneeId &&
+                (!plan.note.trim() || !people?.some(person => person.id === plan.assigneeId)));
+            return <li key={step.key} data-stage-key={step.key}>
               <span className="sw-step-number" aria-hidden="true">{index + 1}</span>
-              <div className="sw-composer-step-line">
-              {!editableTitle ? <span className="sw-composer-step-title">{step.title}</span>
-                : <label className="sw-composer-custom">단계 {index + 1}
-                  <input value={step.title} maxLength={workflowStepTitleLimit} required onChange={event => setStep(step.key, { title: event.target.value })} />
-                </label>}
-              {standard ? <span className="sw-composer-requirement" data-requirement={step.requirement}>{workflowRequirementLabels[step.requirement]}</span>
-                : <label className="sw-composer-custom">단계 기준<select value={step.requirement}
-                  onChange={event => setStep(step.key, { requirement: event.target.value as WorkflowRequirement })}>
-                  {Object.entries(workflowRequirementLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select></label>}
-              {canArrange && <span className="sw-composer-order">
-                {standard && !editableTitle && <button type="button" aria-label={`${index + 1}단계 이름 수정`} onClick={() => {
-                  setRenaming(step.key);
-                  requestAnimationFrame(() => stages.current?.querySelector<HTMLInputElement>('[data-stage-key="' + CSS.escape(step.key) + '"] input')?.select());
-                }}>이름 수정</button>}
-                <button type="button" aria-label={`${index + 1}단계 위로 이동`} disabled={index === 0} onClick={() => moveStep(index,index-1)}>위로</button>
-                <button type="button" aria-label={`${index + 1}단계 아래로 이동`} disabled={index === value.steps.length-1} onClick={() => moveStep(index,index+1)}>아래로</button>
-              </span>}
-              {value.mode !== "repeat" && !standard && <button type="button" disabled={editingRequest || usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
+              <button type="button" className="sw-stage-toggle" aria-controls={panel} aria-expanded={expanded}
+                aria-label={`${index + 1}단계 ${expanded ? "접기" : "펼치기"} · ${stageTitle}`}
+                aria-describedby={panel + "-info"} aria-current={currentStage?.key === step.key ? "step" : undefined}
                 onClick={() => {
-                  const remove=()=>onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)));
-                  if (value.stageActions?.some(row=>row.stepKey===step.key)) replacePlan(step.title+" 제외",remove);
-                  else remove();
-                }}>제외</button>}
-            </div>
-              {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
-              <button type="button" className="swr-jump" disabled={editingRequest} aria-label={`${index+1}단계 받은 자료 찾기`} onClick={()=>{
-                setMaterialTarget(step.key);
-                picker.current?.scrollIntoView({block:"start"});
-                picker.current?.querySelector<HTMLElement>("select, input, button")?.focus({preventScroll:true});
-              }}>받은 자료 찾기{value.stageActions?.some(a=>a.stepKey===step.key)?" · "+value.stageActions.filter(a=>a.stepKey===step.key).length+"건 선택":""}</button>
-              {step.subtasks?.length ? <p className="sw-dot-preview">{step.subtasks.map(dot => dot.title || "새 점 업무").join(" · ")}</p> : null}
-              <WorkflowStagePlanFields step={step} index={index} dots dotExpenses={!usesBoard}
-                dotSettings={people && (dotKey => <>
-                  {canArrange && value.steps.length > 1 && <label className="sw-dot-destination">연결 단계
-                    <select aria-label={`${index + 1}단계 ${step.subtasks?.find(dot => dot.key === dotKey)?.title} 연결 단계`}
-                      value={step.key} onChange={event => moveDot(step.key, dotKey, event.target.value)}>
-                      {value.steps.map((target, i) => <option key={target.key} value={target.key}
-                        disabled={target !== step && ((target.subtasks?.length ?? 0) >= workflowStageSubtaskLimit ||
-                          target.subtasks?.some(item => item.key === dotKey))}>
-                        {i + 1}. {target.title || "새 단계"}
-                      </option>)}
-                    </select>
+                  showStage(step.key, !expanded);
+                  if (!expanded && !editingRequest) setMaterialTarget(step.key);
+                }}>
+                <span className="sw-composer-step-title" title={stageTitle}>{stageTitle}</span>
+                <span id={panel + "-info"} className="sw-stage-info">
+                  <span className="sw-composer-requirement" data-requirement={step.requirement}>{workflowRequirementLabels[step.requirement]}</span>
+                  <span>점 업무 {step.subtasks?.length ?? 0}개</span>
+                  <span>자료·요청 {materials}건</span>
+                  {step.estimatedMinutes != null && <span>예상 {step.estimatedMinutes}분</span>}
+                  {invalid && !expanded && <strong className="sw-composer-error">입력 확인</strong>}
+                </span>
+              </button>
+              <div className="sw-stage-body" id={panel} hidden={!expanded} onInvalidCapture={event => {
+                // Reveal all ancestors before the browser tries to focus the invalid field.
+                event.currentTarget.hidden = false;
+                showStage(step.key, true);
+                event.currentTarget.querySelectorAll("details").forEach(detail => {
+                  if (event.target instanceof Node && detail.contains(event.target)) detail.open = true;
+                });
+              }}>
+                {canArrange && <div className="sw-composer-step-line">
+                  {editableTitle && <label className="sw-composer-custom">단계 {index + 1}
+                    <input value={step.title} maxLength={workflowStepTitleLimit} required onChange={event => setStep(step.key, { title: event.target.value })} />
                   </label>}
-                  <NewWorkflowDotPlan stepKey={step.key} dotKey={dotKey}
-                  value={value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey)}
-                  people={people} onChange={setDotPlan} /></>)}
-                onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
+                  {!standard && <label className="sw-composer-custom">단계 기준<select value={step.requirement}
+                      onChange={event => setStep(step.key, { requirement: event.target.value as WorkflowRequirement })}>
+                      {Object.entries(workflowRequirementLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                    </select></label>}
+                  <span className="sw-composer-order">
+                    {standard && !editableTitle && <button type="button" aria-label={`${index + 1}단계 이름 수정`} onClick={() => {
+                      setRenaming(step.key);
+                      requestAnimationFrame(() => stages.current?.querySelector<HTMLInputElement>('[data-stage-key="' + CSS.escape(step.key) + '"] input')?.select());
+                    }}>이름 수정</button>}
+                    <button type="button" aria-label={`${index + 1}단계 위로 이동`} disabled={index === 0} onClick={event => moveStep(index,index-1,event.currentTarget)}>위로</button>
+                    <button type="button" aria-label={`${index + 1}단계 아래로 이동`} disabled={index === value.steps.length-1} onClick={event => moveStep(index,index+1,event.currentTarget)}>아래로</button>
+                  </span>
+                  {!standard && <button type="button" disabled={editingRequest || usesMap && value.steps.length === 1} aria-label={`${step.title || "단계"} 제외`}
+                    onClick={() => {
+                      const remove = () => {
+                        const next = value.steps[index + 1] ?? value.steps[index - 1];
+                        onChange(current => current && withSteps(current, current.steps.filter(item => item.key !== step.key)));
+                        showStage(step.key, false);
+                        if (next) {
+                          setMaterialTarget(next.key);
+                          requestAnimationFrame(() => focusStage(next.key));
+                        }
+                      };
+                      if (materials) replacePlan(step.title + " 제외", remove);
+                      else remove();
+                    }}>제외</button>}
+                </div>}
+                {step.hint && <p className="sw-composer-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
+                <button type="button" className="swr-jump" disabled={editingRequest} aria-label={`${index+1}단계 받은 자료 찾기`} onClick={() => {
+                  setMaterialTarget(step.key);
+                  const browser = picker.current?.querySelector<HTMLDetailsElement>("details.swr-browser");
+                  if (browser) browser.open = true;
+                  requestAnimationFrame(() => {
+                    const target = picker.current?.querySelector<HTMLElement>("select:enabled, input[type=search]:enabled")
+                      ?? browser?.querySelector("summary");
+                    target?.focus({ preventScroll: true });
+                    target?.scrollIntoView({ block: "nearest" });
+                  });
+                }}>받은 자료 찾기{materials ? " · " + materials + "건 선택" : ""}</button>
+                {invalidDates && <p role="alert">점 업무의 시작일과 마감일을 확인하세요. 회차 날짜는 띠 기간 안에서 순서대로 지정하세요.</p>}
+                {step.subtasks?.length && !step.subtasks.some(dot => /^(batch|round)-/.test(dot.key)) ?
+                  <p className="sw-dot-preview">{step.subtasks.map(dot => dot.title || "새 점 업무").join(" · ")}</p> : null}
+                <WorkflowStagePlanFields step={step} index={index} dots dotExpenses={!usesBoard}
+                  daily={dotKey => !!value.dotPlans?.some(plan => plan.stepKey === step.key && plan.dotKey === dotKey && plan.daily)}
+                  batch={!usesBoard && people && <WorkflowDotBatch step={step} period={period} add={(dots, plans) => {
+                    onChange(current => {
+                      if (!current) return current;
+                      const steps = current.steps.map(item => item.key === step.key ?
+                        { ...item, subtasks: [...item.subtasks ?? [], ...dots] } : item);
+                      return { ...current, steps, ...(plans.length && { dotPlans: [...current.dotPlans ?? [], ...plans] }) };
+                    });
+                  }} />}
+                  dotSummary={dotKey => {
+                    const plan = value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey);
+                    return plan ? dotDateSummary(plan) : "날짜 미정";
+                  }}
+                  dotSettings={people && (dotKey => <>
+                    {canArrange && value.steps.length > 1 && <label className="sw-dot-destination">연결 단계
+                      <select aria-label={`${index + 1}단계 ${step.subtasks?.find(dot => dot.key === dotKey)?.title} 연결 단계`}
+                        value={step.key} onChange={event => moveDot(step.key, dotKey, event.target.value)}>
+                        {value.steps.map((target, i) => <option key={target.key} value={target.key}
+                          disabled={target !== step && ((target.subtasks?.length ?? 0) >= workflowStageSubtaskLimit ||
+                            target.subtasks?.some(item => item.key === dotKey))}>
+                          {i + 1}. {target.title || "새 단계"}
+                        </option>)}
+                      </select>
+                    </label>}
+                    <NewWorkflowDotPlan stepKey={step.key} dotKey={dotKey} period={period}
+                    evidenceHint={step.subtasks?.find(dot=>dot.key===dotKey)?.evidenceHint}
+                    value={value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey)}
+                    people={people} onChange={setDotPlan} /></>)}
+                  onChange={usesBoard ? undefined : plan => setStep(step.key, plan)} />
+              </div>
             </li>;
           })}</ol>
           {value.mode !== "repeat" && !usesBoard && <button type="button" disabled={value.steps.length >= workflowStepLimit} onClick={() => {
             const key = crypto.randomUUID();
             onChange(current => current && { ...current, steps: [...current.steps, { key, title: "", requirement: "optional" }] });
+            showStage(key, true);
+            if (!editingRequest) setMaterialTarget(key);
             requestAnimationFrame(() => stages.current?.querySelector<HTMLInputElement>('[data-stage-key="' + key + '"] input')?.focus());
           }}>단계 추가</button>}
         </section>}

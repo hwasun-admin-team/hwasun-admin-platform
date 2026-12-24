@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import type { InventoryLineEvidence, ReceiptCellSources } from "./inventory-receipt";
+import { isReceiptShipping, receiptQuantity, type InventoryLineEvidence, type ReceiptCellSources } from "./inventory-receipt";
+import { stockLocations } from "./inventory-stock-presets";
 import { printedPackChoice } from "./receipt-review-unit";
 import {
   inventorySheetColumns, inventorySheetLabels,
@@ -43,7 +44,7 @@ const numberLimits = {
 } as const;
 
 function receiptNumber(line: ReceiptRow, field: keyof typeof numberLimits) {
-  const value = line[field].trim();
+  const value = field === "quantity" ? receiptQuantity(line.quantity) : line[field].trim();
   if (!value) return null;
   const number = Number(value);
   const { min, max } = numberLimits[field];
@@ -61,6 +62,7 @@ export function receiptValueUnread(
 }
 
 function RowAmount({ line }: { line: ReceiptRow }) {
+  if (isReceiptShipping(line.name)) return <small>배송비 · 입고 및 합계 제외</small>;
   const price = receiptNumber(line, "unitPrice"), quantity = receiptNumber(line, "quantity");
   const product = price === null || quantity === null ? null : price * quantity;
   const total = product !== null && Number.isSafeInteger(product) ? product : null;
@@ -89,7 +91,7 @@ const fieldLabels: Record<EditableField, string> = {
   location: "보관 위치(선택)", category: "구분(분류)",
 };
 const fieldPlaceholders: Record<EditableField, string> = {
-  name: "물품명 입력", spec: "규격", quantity: "수량", unitPrice: "미기재",
+  name: "물품명 입력", spec: "규격", quantity: "1", unitPrice: "미기재",
   location: "위치 입력", category: "관 > 항 > 목",
 };
 
@@ -110,6 +112,7 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
     return [`${previous.printedNumber} → ${here.printedNumber}`];
   });
   return <>
+    <datalist id="si-receipt-locations">{stockLocations.map(value => <option key={value} value={value} />)}</datalist>
     <div className="si-receipt-table-tools">
       <div className="si-receipt-names">
         <h3 id="si-receipt-heading" tabIndex={-1}>물품 검수 {lines.length}행</h3>
@@ -151,9 +154,9 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
 
           function cell(field: InventorySheetColumnKey): ReactNode {
             if (field === "serial") return <>
-              <button id={prefix + "details"} type="button" className="si-receipt-toggle" aria-expanded={expanded}
+              <button id={prefix + "details"} type="button" className="si-receipt-toggle" data-disclosure="" aria-expanded={expanded}
                 aria-label={rowLabel + (expanded ? " 상세 닫기" : " 상세 보기")} aria-controls={expanded ? prefix + "panel" : undefined}
-                onClick={() => setPanel(expanded ? null : { key: line.key, kind: "details" })}>{rowLabel} {expanded ? "접기" : "상세"}</button>
+                onClick={() => setPanel(expanded ? null : { key: line.key, kind: "details" })}>{rowLabel} 상세</button>
               {showSourceRows && line.evidence?.source.page && <small className="si-sheet-source-location">
                 {line.evidence.source.page}쪽 {line.evidence.source.row}행</small>}
               {printedNumber && <small className="si-sheet-source-number">원문 연번 {printedNumber}</small>}
@@ -183,10 +186,11 @@ export function InventoryReceiptTable<T extends ReceiptRow>({
                   step={numeric ? 1 : undefined}
                   maxLength={numeric ? undefined : field === "location" ? 120 : field === "category" ? 80 : 200}
                   aria-label={fieldLabels[field]} title={numeric ? undefined : line[field] || undefined}
-                  aria-invalid={unread || (numeric && line[field] !== "" && receiptNumber(line, field) === null) || undefined}
+                  aria-invalid={field === "name" && unread || (numeric && line[field] !== "" && receiptNumber(line, field) === null) || undefined}
                   aria-describedby={unread ? unreadId : pending && warning ? prefix + "warning" : undefined}
                   data-review={pending || undefined}
-                  required={field === "name" || field === "category"}
+                  list={field === "location" ? "si-receipt-locations" : undefined}
+                  required={field === "name"}
                   disabled={locked} placeholder={disputed && field === "unitPrice" ? "미확인" : fieldPlaceholders[field]} value={line[field]}
                   onBlur={field === "name" || field === "spec" ? () => onFinishIdentity(line.key) : undefined}
                   onChange={event => onEdit(line.key, field, event.target.value)} />;

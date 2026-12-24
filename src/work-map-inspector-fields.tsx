@@ -62,7 +62,7 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
   }
   if (readOnly) return <>
     <h3>{node.title}</h3>
-    {node.important && <strong>중요 DOT</strong>}
+    {node.important && <strong>중요 점 업무</strong>}
     {dot && <p>업무 구분 · {workflowDotRecurrenceLabels[dot.recurrence ?? "once"]}</p>}
     {dot?.evidenceHint && <p className="work-map-dot-hint"><strong>필요한 증빙</strong> {dot.evidenceHint}</p>}
     {source?.error && <p role="status">{source.error}</p>}
@@ -96,7 +96,7 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
       <label>필요한 증빙<input value={values.evidenceHint} maxLength={workflowStepTitleLimit} disabled={disabled}
       placeholder="서명부, 지출결의서 등" onChange={event => change({...values, evidenceHint:event.target.value})} /></label>
       <label className="work-map-important"><input type="checkbox" checked={values.important} disabled={disabled}
-        onChange={event => change({...values, important:event.target.checked})} />중요 DOT</label></>}
+        onChange={event => change({...values, important:event.target.checked})} />중요 점 업무</label></>}
     {dirty && (node.recurring || node.repeat || node.kind === "occurrence") && <small>원본 업무와 모든 회차에 적용됩니다.</small>}
     {source?.error && <div role="alert">{source.error}
       <button type="button" onClick={() => {refresh(); setRetry(count => count + 1);}}>다시 조회</button></div>}

@@ -8,6 +8,7 @@ import { array, bool, date, integer, malformed, member, nullableUuid, record, st
 import { createStaffStageHelpApi } from "./staff-workflow-stage-help-api";
 import { createStaffStageMemoApi } from "./staff-workflow-stage-memos-api";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { invalidateCalendarReads, sharedCalendarRead } from "./staff-calendar-reads";
 import type { DutyShareCommand } from "./shared-duty-share";
 import type { WorkflowFlow, WorkflowFlowCommand, WorkflowFlowLink, WorkflowHandoff } from "./staff-workflow-flow";
 import { parseStaffWorkflowFile } from "./staff-workflow-files-api";
@@ -23,11 +24,25 @@ import {
 export type { WorkflowCaseSummary, WorkflowCommand, WorkflowDetails, WorkflowStep };
 
 const errors: Record<string, string> = {
+  staff_dot_transfer_consent: "새 담당자가 수락해야 변경됩니다. 최신 화면에서 인계 제안을 보내세요.",
+  staff_dot_adjust_pending: "이미 검토 중인 조정 요청이 있습니다. 요청을 검토하거나 철회한 뒤 변경하세요.",
+  staff_dot_adjust_propose: "받은 협조의 일정이나 담당자는 요청자에게 조정을 요청해 주세요.",
+  staff_dot_adjust_invalid: "조정할 내용과 사유를 확인해 주세요. 사유와 답변은 각각 500자까지 입력할 수 있습니다.",
+  staff_dot_adjust_dates: "띠 업무 기간 안에서 기존 일정과 다른 날짜를 선택하세요. 매일 반복하는 점 업무는 날짜가 고정됩니다.",
+  staff_dot_adjust_expired: "이미 처리됐거나 배정이 바뀌었습니다. 최신 요청을 확인하세요.",
+  staff_dot_adjust_recipient: "현재 이 업무를 맡을 수 있는 다른 직원을 선택하세요.",
   staff_submission_changed: "제출 내용이 변경되었습니다. 최신 자료를 다시 확인한 뒤 회수해 주세요.",
   staff_dot_plan_invalid: "점 업무, 회차와 입력한 내용을 다시 확인해 주세요.",
   staff_dot_plan_response: "수행 내용을 입력해 주세요.",
   staff_dot_plan_dates: "시작일과 종료일을 함께 선택하고 순서를 확인해 주세요.",
+  staff_dot_daily_range: "띠 기간 안에서 최대 366일까지 매일 반복할 수 있어요. 이전에 등록한 회차도 기간 안에 남겨 주세요.",
+  staff_dot_daily_existing: "기존 회차나 배정, 자료가 있습니다. 원래 기록을 유지하고 새 점 업무에 매일 반복을 설정하세요.",
+  staff_dot_daily_fixed: "매일 반복 중인 회차의 날짜는 옮길 수 없습니다. 해당 날짜의 점 업무를 열어 주세요.",
+  staff_dot_daily_future: "아직 시작하지 않은 회차입니다. 해당 날짜부터 완료할 수 있어요.",
+  staff_dot_daily_progress: "날짜별 완료 기록이 있습니다. 매일 반복 중인 점 업무에서 해당 날짜의 완료 상태를 확인하세요.",
   staff_dot_plan_locked: "이 업무 또는 단계의 일정과 협조를 변경할 수 없습니다.",
+  staff_dot_plan_has_result: "완료 또는 제출 기록이 있어 배정을 바꿀 수 없습니다. 완료를 취소하고 제출자가 답변과 파일을 회수한 뒤 다시 시도해 주세요.",
+  staff_dot_plan_assigned: "협조 배정 중인 점 업무가 있습니다. 해당 점 업무의 배정을 먼저 취소한 뒤 삭제해 주세요.",
   staff_dot_plan_occurrence: "반복 업무의 회차를 선택해 주세요.",
   staff_help_pending_dot: "자료 요청에 연결된 점 업무입니다. 해당 요청을 확인 완료한 뒤 변경해 주세요.",
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
@@ -44,7 +59,7 @@ const errors: Record<string, string> = {
   staff_workflow_procedure_unavailable: "저장된 기본 절차가 변경되었거나 사용할 수 없습니다. 최신 절차를 다시 불러와 주세요.",
   staff_workflow_procedure_conflict: "다른 창에서 절차를 저장했습니다. 최신 절차를 불러온 뒤 다시 편집해 주세요.",
   staff_workflow_dot_has_evidence: "제출 자료가 있는 점 업무입니다. 자료와 실행 기록을 보존하려면 이름을 수정해 주세요.",
-  staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 연결된 단계는 제거할 수 없습니다.",
+  staff_workflow_timeline_protected: "필수 단계, 마지막 단계 또는 진행 기록이나 자료가 있는 단계는 삭제할 수 없습니다. 연결 업무와 인계 기록을 확인해 주세요.",
   staff_workflow_approved_step_locked: "이번 회차의 생략이 승인된 필수 단계는 편집할 수 없습니다.",
   staff_workflow_dot_already_linked: "이 날짜의 DOT가 같은 업무의 다른 단계에 연결되어 있습니다. 기존 연결을 확인해 주세요.",
   staff_workflow_link_cycle: "자기 자신이나 이미 연결된 최종업무를 하위 DOT로 선택할 수 없습니다.",
@@ -56,6 +71,7 @@ const errors: Record<string, string> = {
   staff_workflow_invalid_recipient: "현재 기관에서 인계를 받을 수 있는 다른 담당자를 선택해 주세요.",
   staff_workflow_handoff_pending: "이 담당자에게 이미 인계를 보냈습니다. 최신 접수 상태를 확인해 주세요.",
   staff_duty_share_dot_done: "이미 완료된 점 업무입니다. 다른 업무를 선택해 주세요.",
+  staff_duty_share_note_too_long: "한 단계의 점 업무 이름과 전달 메모가 2,000자를 넘습니다. 메모를 줄이거나 선택을 조정해 주세요.",
   staff_workflow_handoff_answered: "이 인계는 이미 처리되었습니다. 최신 접수 상태를 확인해 주세요.",
   staff_workflow_invalid_steps: "단계 제목, 예상 시간과 하위업무를 다시 확인해 주세요.",
 };
@@ -154,11 +170,15 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
   const check = () => {
     if (!active()) throw new SharedDutyError("access", "계정이나 기관이 바뀌었습니다. 현재 보관함을 다시 열어 주세요.");
   };
-  async function call(rpc: string, args: Record<string, unknown> = {}) {
+  async function call(rpc: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     check();
     let response;
     try {
-      response = await client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
+      const invoke = () => client.rpc(rpc, { p_project_id: scope.projectId, p_expected_actor_id: scope.userId, ...args });
+      response = rpc === "portal_staff_workflow_dot_plans_v1" && !args.p_after &&
+        (args.p_mode === "mine" || args.p_mode === "calendar")
+        ? await sharedCalendarRead(client, scope, args.p_mode === "mine" ? "my-plans" : "calendar-plans", active, invoke)
+        : await invoke();
     } catch {
       check();
       return malformed();
@@ -166,11 +186,17 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
     check();
     const { data, error } = response;
     if (error) {
+      // Only a missing projection on an older deployment may use the full
+      // map. A revoked permission or transport failure is never retried here.
+      if (rpc === "portal_staff_calendar_progress_v1" && error.code === "PGRST202")
+        return call("portal_staff_workflow_map_v2");
       if (error.message === "staff_duty_share_recipient")
         throw new SharedDutyError("access", "현재 공유할 수 없는 직원입니다. 소속과 재직 상태를 확인해 주세요.");
       if (error.message === "staff_duty_share_unavailable")
         throw new SharedDutyError("access", "업무가 삭제되었거나 공유 권한이 변경되었습니다. 업무를 다시 열어 주세요.");
       if (error.message === "staff_evidence_share_required") throw new SharedDutyError("invalid", "원본 자료의 공개 범위가 바뀌었습니다. 받는 담당자의 열람 권한을 확인해 주세요.");
+      if (error.message === "staff_dot_adjust_propose")
+        throw new SharedDutyError("access", errors.staff_dot_adjust_propose);
       if (error.message === "staff_dot_plan_unavailable")
         throw new SharedDutyError("access", "협조 배정 또는 업무 권한이 변경되어 이 점 업무를 열 수 없습니다.");
       if (error.message === "staff_duty_stage_link_changed") throw stageLinkChangedError();
@@ -180,12 +206,18 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       if (error.code === "42501" || error.code === "28000" || error.code === "PGRST301") {
         throw new SharedDutyError("access", "현재 권한으로 이 업무 보관함을 이용할 수 없습니다.");
       }
+      if (error.code === "23503" && rpc === "portal_staff_workflow_command_v1") {
+        const command = args.p_command as WorkflowCommand;
+        if (command.op === "editTimeline" && command.action === "remove")
+          throw new SharedDutyError("invalid", "연결된 업무나 자료 요청 기록이 있어 삭제할 수 없습니다. 연결 내역을 확인하거나 단계 이름을 변경하세요.");
+      }
       if (["22023", "23503", "23514", "40001", "23505"].includes(error.code)) {
         throw new SharedDutyError("invalid", errors[error.message] ?? "업무 정보와 저장할 내용을 다시 확인해 주세요.");
       }
       if (error.code === "PGRST202") throw new SharedDutyError("unavailable", "공유 업무 보관함의 서버 연결을 확인해 주세요.");
       return malformed();
     }
+    if ("p_command" in args) invalidateCalendarReads();
     return record(data);
   }
   return {
@@ -245,7 +277,33 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       if (uuid(receipt.id) !== command.dutyId) return malformed();
       request.release();
     },
+    async calendarOrigin(id: string) {
+      if (!opsUUID(id)) return malformed();
+      const result = await call("portal_staff_calendar_origin_v1", { p_case_id: id });
+      const source = nullableUuid(result.sourceId);
+      if (source === id) return malformed();
+      return source;
+    },
     async command(command: WorkflowCommand, requestId: string) {
+      if (command.op === "attach" && command.calendarReuse) {
+        const {sourceId,revision,dutyRevision,plan} = command.calendarReuse;
+        const result = await call("portal_staff_calendar_reuse_v1", {
+          p_request_id:requestId, p_source_id:sourceId, p_source_revision:revision,
+          p_duty_id:command.dutyId, p_duty_revision:dutyRevision, p_plan:plan,
+        });
+        if (uuid(result.id) !== command.dutyId || sourceId === command.dutyId) return malformed();
+        return {id:command.dutyId,revision:integer(result.revision,1,Number.MAX_SAFE_INTEGER)};
+      }
+      if (command.op === "create" && command.calendarCopy) {
+        const { calendarCopy, ...payload } = command;
+        const result = await call("portal_staff_calendar_copy_v1", {
+          p_request_id: requestId, p_source_id: calendarCopy.sourceId, p_source_revision: calendarCopy.revision,
+          p_command: normalizeWorkflowCommand(payload),
+        });
+        const id = uuid(result.id);
+        if (id === calendarCopy.sourceId) return malformed();
+        return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER) };
+      }
       const args = { p_request_id: requestId, p_command: normalizeWorkflowCommand(command) };
       const result = command.op === "create" && command.dotPlans?.length
         ? await call("portal_staff_workflow_create_with_dot_plans_v1", args)

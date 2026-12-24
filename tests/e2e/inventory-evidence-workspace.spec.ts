@@ -152,7 +152,7 @@ test("nine-column receipt keeps same-name stock in the stated location and uses 
   await waitForEvidence(page);
   await page.locator("#si-receipt-columns").click();
   const rows = page.locator(".si-receipt-line"), newRow = rows.nth(0), existing = rows.nth(1);
-  await expect(newRow.getByRole("textbox", { name: "보관 위치(선택)" })).toHaveValue("창고 B");
+  await expect(newRow.getByRole("combobox", { name: "보관 위치(선택)" })).toHaveValue("창고 B");
   await expect(newRow.getByRole("textbox", { name: "구분(분류)" })).toHaveValue("교육 > 미술");
   await expect(newRow.locator('[data-field="amount"]')).toContainText("차이 20원");
   await expect(newRow.locator('[data-field="productCode"]')).toHaveText("등록 시 부여");
@@ -419,16 +419,17 @@ test("editable receipt cells compare against the original line amount before sto
   expect(await page.evaluate(() => (window as unknown as EvidenceWindow).evidenceHarness.calls)).toEqual([]);
 });
 
-test("validation focuses the missing category in the visible row even with extra columns collapsed", async ({ page }) => {
+test("validation focuses invalid quantities while blank category and quantity use defaults", async ({ page }) => {
   await setup(page);
   await pasteInventoryEvidence(page, "물품명\t수량\n합성 검수 품목\t1");
-  await page.getByLabel("수량", { exact: true }).fill("");
+  await page.getByLabel("수량", { exact: true }).fill("0");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
   await bodyField(page, "물품명").fill("합성 검수 품목");
   const line = page.locator(".si-receipt-line").first();
   await expect(line.locator(".si-receipt-toggle")).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "확인할 칸으로" }).click();
   await expect(line.getByLabel("수량", { exact: true })).toBeFocused();
+  await line.getByLabel("수량", { exact: true }).fill("");
   const columns = page.locator("#si-receipt-columns");
   await columns.click();
   const category = line.getByLabel("구분(분류)", { exact: true });
@@ -436,11 +437,11 @@ test("validation focuses the missing category in the visible row even with extra
   await category.fill("");
   await columns.click();
   await expect(category).toBeVisible();
-  await page.getByRole("button", { name: "확인할 칸으로" }).click();
-  await expect(category).toBeFocused();
+  await expect(page.getByRole("button", { name: "확인할 칸으로" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
   await line.getByRole("textbox", { name: "구분(분류)", exact: true }).fill("교구");
-  await page.getByRole("button", { name: "확인할 칸으로" }).click();
-  await expect(line.getByLabel("수량", { exact: true })).toBeFocused();
+  await goToReceiptConfirmation(page);
+  await expect(page.getByRole("region", { name: "실수령 물품 요약표" })).toContainText("1 개");
 });
 
 test("source sheet recovers unrecognized columns into a guarded draft and protects human edits across file switches", async ({ page }) => {
@@ -516,7 +517,7 @@ test("applying one page of a scanned statement preserves reviewed quantities on 
   })).toEqual([1, 2]);
 });
 
-test("a scanned receipt can keep the amount unknown after explicit confirmation that the specification is absent", async ({ page }) => {
+test("a scanned receipt can keep the amount unknown without confirming that the specification is absent", async ({ page }) => {
   await setup(page);
   await page.locator("#oi-receipt-file").setInputFiles(png());
   await waitForEvidence(page);
@@ -527,10 +528,10 @@ test("a scanned receipt can keep the amount unknown after explicit confirmation 
   const register = page.getByRole("button", { name: "등록 · QR 라벨 받기", exact: true });
   const missingSpec = page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/ });
   const advance = page.getByRole("button", { name: "입고 확정 단계로", exact: true });
-  await expect(advance).toBeDisabled();
+  await expect(advance).toBeEnabled();
   await expect(missingSpec).toHaveCount(0);
   await openReceiptWarning(page, 1);
-  await missingSpec.check();
+  await expect(missingSpec).not.toBeChecked();
   await expect(advance).toBeEnabled();
   await goToReceiptConfirmation(page);
   await expect(page.getByRole("region", { name: "입고 확정 요약" })).toContainText("입고 금액 미확인");

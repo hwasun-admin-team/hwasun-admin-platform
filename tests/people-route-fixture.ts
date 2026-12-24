@@ -184,6 +184,16 @@ export async function mockPeopleOperations(page: Page) {
       ].some((table) => path === `/rest/v1/${table}`)
     )
       return ok([]);
+    if (path === "/rest/v1/rpc/portal_attendance_today_count" || path === "/rest/v1/rpc/portal_leave_read_v4") {
+      const body = request.postDataJSON(), projectId = String(body.p_project_id);
+      const visible = active === "a" ? [projects.a, projects.other] : [projects.b];
+      const attendance = path.endsWith("portal_attendance_today_count");
+      if (denied || (attendance ? body.p_actor_id : body.p_expected_actor_id) !== actors[active] || !visible.includes(projectId)) return ok({ code: "42501" }, 403);
+      return ok(attendance ? 0 : {
+        contractVersion: "leave-2", directoryApplicant: null, directoryContact: null, projectId, actorId: actors[active], initialized: true,
+        canInitialize: false, canManage: false, canReview: false, approvers: [], managerIds: [], profiles: [], grants: [], requests: [], events: [],
+      });
+    }
     if (path === "/rest/v1/rpc/portal_role_page_read_v5" || isStageHelpSummaryPath(path)) {
       const body = request.postDataJSON(), projectId = String(body.p_project_id);
       const visible = active === "a" ? [projects.a, projects.other] : [projects.b];
@@ -257,7 +267,7 @@ export async function mockPeopleOperations(page: Page) {
       if (denied || actor !== actors[active] || body.p_expected_actor_id !== actor || !(active === "a" ? [projects.a, projects.other] : [projects.b]).includes(projectId))
         return ok({ code: "42501", message: "synthetic inventory access denied" }, 403);
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true } : {}), p_project_id: projectId, p_expected_actor_id: actor });
+      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true, p_include_shortage_alerts: true, p_include_item_trash: true, p_include_alert_trash: true } : {}), p_project_id: projectId, p_expected_actor_id: actor });
       reads.push({ kind: "inventory", projectId });
       const result = (path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(snapshots.get(projectId)!, actor!, { write: true, recipients: true });
       inventoryReads.push({

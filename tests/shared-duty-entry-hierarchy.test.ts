@@ -50,11 +50,11 @@ it("keeps entered child titles visible after reload even when a linked middle an
     boardSource: { taskId: office.id, itemId: null, childItemIds: ["check"] } });
   const switched = selectEntryHierarchy(typed, "교육 운영", entries.at(-1));
   expect(buildDutyEntry(switched, index, switched.section)).toMatchObject({ title: "사진과 수량 대조",
-    boardSource: { taskId: other.id, itemId: null }, structure: { section: "교육 운영", checklist: [{ title: "사진과 수량 대조" }] } });
+    boardSource: { taskId: other.id, itemId: null }, structure: { section: "교육 운영", checklist: [] } });
   expect(switched.checklist[0].boardItemId).toBeUndefined();
   const custom = { ...middle, checklist: [{ key: "k", title: "사진 전달", workType: null }] };
   const withSuggestions = { ...custom, checklist: importEntrySuggestions(custom, parent, 100) };
-  expect(readBack(withSuggestions)).toMatchObject({ title: "사진 전달", structure: { checklist: [{ title: "사진 전달" }, { title: "검수표 확인" }] } });
+  expect(readBack(withSuggestions)).toMatchObject({ title: "사진 전달", structure: { checklist: [{ title: "검수표 확인", childKind:"dot" }] } });
 });
 
 it("preserves an individual quick-rail source then maps its original child ID when additional work is entered", () => {

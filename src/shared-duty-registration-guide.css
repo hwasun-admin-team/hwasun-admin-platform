@@ -1,0 +1,233 @@
+.duty-editor-form[data-registration] {
+  --duty-ink: #153e36;
+  --duty-hint: #476258;
+  --duty-tint: #f0f8f5;
+  --duty-border: #c7ded5;
+  --drawer-accent: #096451;
+  --drawer-pale: #e5f4ee;
+}
+.duty-editor-form[data-registration] .duty-editor-section { grid-template-columns: minmax(0,1fr); }
+.duty-editor-form .duty-editor-choices.duty-work-type { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.duty-editor-form .duty-editor-section .duty-editor-choices.duty-work-type label { justify-content: center; gap: 5px; padding-inline: 2px; }
+.duty-registration-display > summary small { font-size: .84rem; color: var(--duty-hint); }
+.duty-editor-form .duty-registration-display summary { flex-wrap: wrap; row-gap: 2px; }
+.duty-category-review {
+  background: #fff8eb;
+  color: #674011;
+  border: 1px solid #eac68e;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: .91rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.duty-category-review ul { margin: 6px 0; padding-left: 1.2em; }
+.duty-category-review button { min-height: 44px; margin-right: 5px; }
+.duty-appearance-suggestion {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-inline-start: 3px solid var(--drawer-accent);
+  padding-inline-start: 10px;
+  color: var(--duty-ink);
+  font-size: .88rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.duty-appearance-suggestion small { display: block; font-size: .82rem; color: var(--duty-hint); line-height: 1.5; }
+.duty-appearance-suggestion button { min-height: 44px; }
+.duty-editor-form[data-registration] :is(button, summary, .duty-appearance-suggestion strong):focus-visible {
+  outline: 2px solid #174873;
+  outline-offset: 1px;
+}
+.duty-editor-form[data-registration] :is(.duty-editor-rows button, .duty-editor-date, summary, .duty-registration-steps button) {
+  scroll-margin-block: 80px;
+}
+.duty-editor-form[data-registration] .duty-editor-section-actions button { min-height: 44px; }
+.duty-editor-form[data-registration] .duty-editor-section-actions { padding-bottom: max(8px,env(safe-area-inset-bottom)); }
+.duty-registration-steps, .duty-setting-guide {
+  --step-ink: #15483c;
+  --step-active: #08624e;
+  --step-line: #c3ded3;
+  --step-font: "Inventory Jua", "Entry Sans", sans-serif;
+  color: var(--step-ink);
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.duty-registration-steps {
+  display: block;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid #d4e5df;
+  padding: 0 0 6px;
+}
+.drs-caption, .drs-title, .drs-preview, .drs-choices {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.drs-caption { margin-bottom: 4px; flex-wrap: wrap; row-gap: 2px; }
+.drs-caption strong { font: 400 1rem/1.35 var(--step-font); }
+.drs-caption span, .drs-preview small { color: #44685e; font-size: .8rem; }
+.drs-caption span { font-weight: 600; }
+.duty-registration-steps + .duty-editor-main [data-editor-row="budget"] small {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.duty-registration-steps ol, .drs-explain ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+}
+.duty-registration-steps li { flex: 1; min-width: 0; position: relative; }
+.duty-registration-steps li + li::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--step-line);
+}
+.shared-duty-task-drawer .duty-registration-steps button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  color: #406056;
+  font-size: .86rem;
+  line-height: 1.3;
+  box-shadow: none;
+}
+.duty-registration-steps button span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #f7fbfa;
+  color: #426b60;
+  border: 1px solid #b2d1c5;
+  font-size: .82rem;
+  font-weight: 700;
+  box-shadow: 0 2px 0 #215d4b12;
+}
+.duty-registration-steps button[data-applied] span { color: var(--step-active); background: #daefe7; }
+.shared-duty-task-drawer .duty-registration-steps button:enabled:hover { color: #064f40; background: transparent; }
+.duty-registration-steps button:enabled:hover span { border-color: var(--step-active); box-shadow: 0 0 0 3px #e2f3ed; }
+.shared-duty-task-drawer .duty-registration-steps button[aria-current="step"] { color: var(--step-active); font-weight: 800; }
+.duty-registration-steps button[aria-current="step"] span {
+  color: white;
+  background: var(--step-active);
+  border-color: var(--step-active);
+  box-shadow: 0 0 0 3px #d9efe6, 0 3px 0 #0c443627;
+}
+.duty-editor-section .drs-title h3 {
+  font: 400 1.26rem/1.35 var(--step-font);
+  color: var(--step-ink);
+  letter-spacing: -.02em;
+}
+.shared-duty-task-drawer .duty-setting-guide button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  line-height: 1.35;
+  color: var(--step-active);
+  font-size: .9rem;
+  background: #fff;
+  border: 1px solid var(--step-line);
+  border-radius: 9px;
+  padding: 6px;
+  box-shadow: 0 2px 0 #214c401a;
+}
+.shared-duty-task-drawer .duty-setting-guide .drs-toggle { border-color: transparent; box-shadow: none; flex: none; }
+.drs-toggle span {
+  width: 21px;
+  line-height: 21px;
+  border-radius: 50%;
+  background: #def3eb;
+  box-shadow: inset 0 -2px 0 #bdded1;
+}
+.drs-toggle i {
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.drs-toggle[aria-expanded="true"] i { transform: translateY(2px) rotate(225deg); }
+.drs-example {
+  background: #fff;
+  border: 1px solid var(--step-line);
+  border-radius: 13px;
+}
+.drs-preview {
+  justify-content: flex-start;
+  gap: 12px;
+  background: linear-gradient(105deg, #e3f6ed, #f6fbf8);
+  padding: 7px 12px;
+  border-radius: 12px;
+}
+.drs-preview strong { display: block; font: 400 1.09rem/1.4 var(--step-font); }
+.drs-preview .dga-art { flex-shrink: 0; }
+.drs-example section { padding: 10px; }
+.shared-duty-task-drawer .drs-choices button { flex: 1; }
+.shared-duty-task-drawer .duty-setting-guide button:enabled:hover { border-color: #519480; background: #edf9f3; }
+.shared-duty-task-drawer .duty-setting-guide .drs-choices button[aria-pressed="true"],
+.shared-duty-task-drawer .duty-setting-guide ~ .duty-editor-section-actions button:last-child:enabled {
+  background: var(--step-active, #08624e);
+  color: white;
+  border-color: #07543e;
+  box-shadow: 0 2px 0 #043d31;
+}
+.drs-explain { padding: 12px 2px 2px; font-size: .88rem; line-height: 1.5; }
+.drs-explain ol { flex-wrap: wrap; gap: 4px 7px; font-weight: 700; }
+.drs-explain span { color: #528f80; padding-right: 7px; }
+.drs-explain p { margin: 5px 0 0; color: #3d6158; }
+.duty-setting-guide ~ .duty-editor-section-actions { gap: 6px; }
+.duty-setting-guide ~ .duty-editor-section-actions button:first-child { margin-right: auto; }
+.shared-duty-task-drawer .duty-editor-form :is(.duty-registration-steps, .duty-setting-guide) button:focus-visible {
+  outline: 3px solid #185b9c;
+  outline-offset: 1px;
+}
+.shared-duty-task-drawer :is(.duty-registration-steps, .duty-setting-guide) button:enabled:active { transform: translateY(1px); }
+@media (max-height: 38rem) {
+  .duty-editor-form[data-registration] .duty-editor-section { gap: 8px; }
+  .duty-setting-guide:has(.drs-toggle[aria-expanded="false"]) .drs-example { display: none; }
+}
+@media (max-width: 25rem) {
+  .duty-editor-form[data-registration] .duty-editor-rows button { grid-template-columns: 18px minmax(0,max-content) minmax(0,1fr) 14px; gap: 4px; }
+  .duty-editor-form[data-registration] .duty-editor-rows button > span { white-space: normal; line-height: 1.35; word-break: keep-all; }
+  .duty-editor-section .drs-title h3 { font-size: 1.1rem; }
+  .drs-preview { gap: 7px; padding: 8px; }
+  .drs-preview strong { font-size: 1rem; }
+  .shared-duty-task-drawer .drs-choices button { font-size: .83rem; }
+  .shared-duty-task-drawer .duty-registration-steps button { font-size: .8rem; }
+  .shared-duty-task-drawer .duty-setting-guide ~ .duty-editor-section-actions button { padding-inline: 9px; font-size: .9rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .duty-registration-steps button[aria-current="step"] span { animation: drs-arrive .23s ease-out; }
+  .drs-explain li { animation: drs-follow .19s ease-out backwards; }
+  .drs-explain li:nth-child(2) { animation-delay: .09s; }
+  .drs-explain li:nth-child(n+3) { animation-delay: .18s; }
+}
+@keyframes drs-arrive { from { transform: scale(.84); } }
+@keyframes drs-follow { from { transform: translateX(-4px); opacity: .4; } }

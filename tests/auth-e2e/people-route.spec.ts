@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { chooseProject, goTo, openWorkspacePicker, revealAccount } from "../ui-navigation";
 import {
   firstProgramId,
   actors,
@@ -425,7 +425,7 @@ for (const mobile of [false, true]) {
       "SYNTHETIC_REVOKED_PRIVATE_NOTE",
     );
     await directory(page).locator('[data-go="내 계정"]').click();
-    await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+    await page.getByRole("button", { name: "로그아웃 (상단 메뉴)", exact: true }).click();
     await expect(page.locator("#login-form")).toBeVisible();
     await expect(page.locator("#login-form [name=email]")).toBeEnabled();
     await page.goto("/?view=people-learners", { waitUntil: "networkidle" });
@@ -464,10 +464,13 @@ test("mobile preserves a new menu choice while Back is checking the timetable's 
   const choice = page.locator("#workspace-route");
   try {
     await checking;
+    await openWorkspacePicker(page);
     await choice.selectOption("강사·계약");
   } finally { release(); }
   await back;
   await expect(page.getByRole("heading", { level: 1, name: "시간표", exact: true })).toBeVisible();
+  await expect(choice).toHaveValue("강사·계약");
+  await openWorkspacePicker(page);
   await expect(choice).toHaveValue("강사·계약");
   await page.locator("#workspace-go").click();
   await expect(page).toHaveURL(/[?&]view=people-instructors(?:[&#]|$)/);

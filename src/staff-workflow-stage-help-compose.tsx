@@ -1,15 +1,18 @@
 import { useRecipientRequestEvidence } from "./use-request-evidence";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SharedDutyError } from "./shared-staff-duty-api";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { WorkflowFlow } from "./staff-workflow-flow";
 import { stageHelpChanged, type HelpDraft } from "./staff-workflow-help-address";
-import type { StaffStageHelpApi, StageHelpCommand } from "./staff-workflow-stage-help-api";
+import type { StaffStageHelpApi, StageHelpCommand, StageHelpRequest } from "./staff-workflow-stage-help-api";
+import { planHelpRequests, requestTargets, type HelpSelection } from "./staff-workflow-help-deliveries";
+import "./staff-workflow-help-compose.css";
 
 type Recipient = WorkflowFlow["recipients"][number];
 type Delivery = {
   name: string;
+  target: string;
   requestId: string;
   command: Extract<StageHelpCommand, { op: "request" }>;
   outcome: "waiting" | "sent" | "rejected" | "unconfirmed";
@@ -29,19 +32,29 @@ type Props = HelpStageFiles & {
   stepKey: string;
   actorId: string;
   initial: HelpDraft;
+  suggestedRecipientId?: string;
+  existingRequests?: readonly StageHelpRequest[];
+  onTargetsChange?: (keys: string[]) => void;
   locked: boolean;
   loadRecipients: () => Promise<Recipient[]>;
   onPending: (value: boolean) => void;
+  shareDialog?: { onCancel: () => void; onDirtyChange: (value: boolean) => void };
   onSent: (message: string, navigating: boolean) => void;
 };
 const describeError = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 
-export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stageFiles, filesReady, dots, locked, loadRecipients, onPending, onSent }: Props) {
+export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, suggestedRecipientId, stageFiles, filesReady, dots, locked,
+  loadRecipients, onPending, shareDialog, onSent, existingRequests, onTargetsChange }: Props) {
   const [recipientIds, setRecipientIds] = useState<string[]>([]);
-  const [target, setTarget] = useState(() => initial.dotKey ? "dot:" + initial.dotKey : dots.length ? "" : "stage");
-  const position = dots.findIndex(dot => target === "dot:" + dot.key);
-  const selectedDot = dots[position];
-  const hasTarget = target === "stage" || !!selectedDot;
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const peopleButton = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const [selection, setSelection] = useState<HelpSelection>(() => ({
+    stage: !initial.dotKey && !dots.length, keys: initial.dotKey ? [initial.dotKey] : [],
+  }));
+  const targets = requestTargets(selection, dots);
+  const staleTargets = !selection.stage && selection.keys.length !== targets.length;
+  const hasTarget = !staleTargets && targets.length > 0;
 
   const [material, setMaterial] = useState(initial.material?.slice(0, 160) ?? "");
   const [note, setNote] = useState(initial.note?.slice(0, 2000) ?? "");
@@ -57,10 +70,10 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
   const eligible = () => stageFiles.filter(file => file.caseId === caseId && file.stepKey === stepKey &&
     file.kind === "material" && !file.originalFileId);
   // A live refresh must not silently add newly uploaded files to an open request.
-  const captureIds = () => new Set(eligible().map(file => file.id));
-  const [snapshot, setSnapshot] = useState<Set<string> | null>(() => filesReady ? captureIds() : null);
-  const targetFiles = filesReady && snapshot ? eligible().filter(file => snapshot.has(file.id) &&
-    (target === "stage" || selectedDot && file.dotKey === selectedDot.key)) : [];
+  const captureIds = () => new Map(eligible().map(file => [file.id, file.dotKey ?? null] as const));
+  const [snapshot, setSnapshot] = useState(() => filesReady ? captureIds() : null);
+  const targetFiles = filesReady && snapshot ? eligible().filter(file => snapshot.get(file.id) === (file.dotKey ?? null) &&
+    (selection.stage || file.dotKey && selection.keys.includes(file.dotKey))) : [];
 
   const access = useRecipientRequestEvidence(targetFiles, recipientIds, api.access);
   const recipients = (people ?? []).filter(person => recipientIds.includes(person.id)).map(person => {
@@ -70,10 +83,41 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
     return { ...person, originals, selected, sharedFileIds, ready: selected.length === sharedFileIds.length };
   });
 
+  const plan = planHelpRequests({caseId, stepKey, actorId, material, note, targets, recipients, existing: existingRequests});
+  const pending = plan.filter(request => !request.duplicate);
+  const duplicates = plan.length - pending.length;
   const retryBatch = batch?.some(delivery => delivery.outcome !== "rejected") ? batch : undefined;
   const canSend = !locked && !sending && (retryBatch ? retryBatch.some(delivery => delivery.outcome !== "sent") :
-    hasTarget && recipientIds.length > 0 && recipients.length === recipientIds.length && recipients.every(person => person.ready) &&
+    hasTarget && pending.length > 0 && recipients.length === recipientIds.length && recipients.every(person => person.ready) &&
     !!(note.trim() || material.trim()));
+
+  function changeTargets(next: HelpSelection) {
+    if (initial.dotKey && selection.keys.includes(initial.dotKey) && !next.keys.includes(initial.dotKey)) {
+      if (note === initial.note) setNote("");
+      if (material === initial.material) setMaterial("");
+    }
+    // Switching between stage and DOT changes the disclosure scope. Removing
+    // one DOT drops just its files, even when it is subsequently reselected.
+    if (selection.stage !== next.stage) setIncluded({});
+    else if (next.keys.length < selection.keys.length) {
+      const keep = new Set(targetFiles.filter(file => file.dotKey && next.keys.includes(file.dotKey)).map(file => file.id));
+      setIncluded(previous => Object.fromEntries(Object.entries(previous).map(([id, files]) => [id,files.filter(file => keep.has(file))])));
+    }
+    setSelection(next);
+    setError("");
+    setBatch(undefined);
+    onTargetsChange?.(next.keys);
+  }
+  function recipientChange(id: string, add: boolean) {
+    setRecipientIds(previous => add ? [...new Set([...previous,id])] : previous.filter(value => value !== id));
+    if (!add) setIncluded(previous => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+    setError("");
+    setBatch(undefined);
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -82,20 +126,21 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
   useEffect(() => {
     let current = true;
     setPeople(undefined); setDirectoryError("");
-    void loadRecipients().then(rows => { if (current) setPeople(rows.filter(row => row.id !== actorId)); })
+    void loadRecipients().then(rows => {
+      if (!current) return;
+      const eligible = rows.filter(row => row.id !== actorId);
+      setPeople(eligible);
+      if (suggestedRecipientId) setRecipientIds(eligible.some(row => row.id === suggestedRecipientId) ? [suggestedRecipientId] : []);
+    })
       .catch(e => { if (current) setDirectoryError(describeError(e)); });
     return () => { current = false; };
-  }, [loadRecipients, actorId, retry]);
+  }, [loadRecipients, actorId, retry, suggestedRecipientId]);
 
   async function send(navigating = false) {
     if (!canSend || saving.current) return false;
     // Keep the exact payload and request ID until that recipient's receipt is confirmed.
-    const deliveries: Delivery[] = retryBatch ?? recipients.map(person => ({
-      name: person.name, requestId: crypto.randomUUID(), outcome: "waiting",
-      command: { op: "request", caseId, stepKey, recipientId: person.id,
-        ...(selectedDot ? { dotKey: selectedDot.key, expectedDot: { title: selectedDot.title, position: position + 1 } } : {}),
-        note: note.trim() || material.trim(), ...(material.trim() ? { material: material.trim() } : {}),
-        ...(person.sharedFileIds.length ? { sharedFileIds: person.sharedFileIds } : {}) },
+    const deliveries: Delivery[] = retryBatch ?? pending.map(({name,target,command}) => ({
+      name, target, command, requestId: crypto.randomUUID(), outcome: "waiting",
     }));
     saving.current = true;
     setSending(true);
@@ -120,10 +165,13 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
           if (!rejected) refreshRequests = true;
           completed.push({ ...delivery, outcome: rejected ? "rejected" : "unconfirmed", message: describeError(e) });
         }
+        if (mounted.current && deliveries.length > 1) setBatch([...completed,...deliveries.slice(completed.length)]);
       }
       if (!mounted.current) return false;
       if (completed.every(delivery => delivery.outcome === "sent")) {
-        onSent(completed.length === 1 ? completed[0].name + " 님에게 요청을 보냈습니다." :
+        const count = new Set(completed.map(delivery => delivery.command.recipientId)).size;
+        onSent(targets.length > 1 ? `담당자 ${count}명에게 요청 ${completed.length}건을 보냈습니다.` :
+          completed.length === 1 ? completed[0].name + " 님에게 요청을 보냈습니다." :
           `담당자 ${completed.length}명에게 요청을 보냈습니다.`, navigating);
         return true;
       }
@@ -143,48 +191,72 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
       }
     }
   }
-  const signature = JSON.stringify([recipientIds, target, note, material]);
-  const initialSignature = useRef(signature);
-  useCalendarDrawerDraft({dirty: signature !== initialSignature.current || !!retryBatch, busy: sending,
-    label: retryBatch ? "자료·도움 요청 다시 보내기" : "자료·도움 요청 보내기",
+  const signature = JSON.stringify([recipientIds, selection, note, material]);
+  const initialFields = useRef([selection, note, material]);
+  const defaultRecipients = suggestedRecipientId && people?.some(person => person.id === suggestedRecipientId)
+    ? [suggestedRecipientId] : [];
+  const dirty = signature !== JSON.stringify([defaultRecipients, ...initialFields.current]) ||
+    Object.values(included).some(files => files.length > 0) || !!retryBatch;
+  const onDirtyChange = shareDialog?.onDirtyChange;
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  const saveHint = !hasTarget ? "요청 대상을 선택해 주세요." : !recipientIds.length ? "받는 담당자를 선택해 주세요."
+    : !material.trim() && !note.trim() ? "자료명이나 요청 내용을 적어 주세요."
+    : pending.length === 0 && duplicates ? "같은 내용으로 보낸 요청이 있습니다." : undefined;
+  useCalendarDrawerDraft({dirty, busy: sending, saveHint: !retryBatch ? saveHint : undefined,
+    label: (shareDialog ? "답변·자료 요청" : "자료·도움 요청") + (retryBatch ? " 다시 보내기" : " 보내기"),
     canSave: canSend, save: () => send(true)});
+  const submit = <button type="submit" className="workflow-primary" disabled={!canSend}>{retryBatch && !sending ? "요청 다시 보내기" : "요청 보내기"}</button>;
   return <form className="workflow-help-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
     <fieldset disabled={locked || sending || !!retryBatch}>
-      <label>요청 대상<select required value={target} onChange={e => {
-        const next = e.currentTarget.value;
-        if (initial.dotKey && target === "dot:" + initial.dotKey && next !== target) {
-          if (note === initial.note) setNote("");
-          if (material === initial.material) setMaterial("");
-        }
-        setIncluded({}); setTarget(next); setError("");
-      }}>
-        {dots.length > 0 && <option value="" disabled>요청 대상 선택</option>}
-        <option value="stage">단계 전체</option>
-        {target.startsWith("dot:") && !selectedDot && <option value={target} disabled>변경된 점 업무 · 다시 선택하세요</option>}
-        {dots.map((dot, index) => <option key={dot.key} value={"dot:" + dot.key}>{index + 1}번 점 업무 · {dot.title}</option>)}
-      </select></label>
-      <fieldset className="workflow-help-recipients">
-        <legend>받는 담당자 (자료 제공)</legend>
-        {people?.length ? <>
-          <div className="workflow-help-recipient-list">
-            {people.map(person => <label className="workflow-help-check" key={person.id}>
-              <input type="checkbox" name="help-recipients" value={person.id} checked={recipientIds.includes(person.id)} onChange={event => {
-                if (event.currentTarget.checked) {
-                  setRecipientIds(previous => [...previous, person.id]);
-                } else {
-                  setRecipientIds(previous => previous.filter(id => id !== person.id));
-                  setIncluded(previous => {
-                    const next = { ...previous };
-                    delete next[person.id];
-                    return next;
-                  });
-                }
-                setError("");
+      <fieldset className="workflow-help-targets">
+        <legend>요청 대상</legend>
+        <div className="help-target-heading">
+          <label className="workflow-help-check">
+            <input type="checkbox" checked={selection.stage} disabled={!dots.length && selection.stage}
+              onChange={e => changeTargets({stage:e.currentTarget.checked,keys:[]})} />단계 전체
+          </label>
+          {!!dots.length && <small aria-live="polite">{selection.stage ? "단계 전체에 한 번만 요청" : `점 업무 ${targets.length} / ${dots.length}개 선택`}</small>}
+        </div>
+        {!!dots.length && <div className="help-dot-choices">
+          {dots.map((dot, index) => <label key={dot.key} className="workflow-help-check">
+            <input type="checkbox" name="help-dots" value={dot.key} checked={selection.keys.includes(dot.key)}
+              onChange={e => {
+                const keys = new Set(selection.keys);
+                if (e.currentTarget.checked) keys.add(dot.key); else keys.delete(dot.key);
+                changeTargets({stage:false,keys:dots.filter(item => keys.has(item.key)).map(item => item.key)});
               }} />
+            <span>{index + 1}번 점 업무 · {dot.title}</span>
+          </label>)}
+        </div>}
+        {staleTargets && <p role="alert">점 업무가 바뀌었습니다. 요청 대상을 다시 선택해 주세요.</p>}
+      </fieldset>
+      <fieldset className="workflow-help-recipients">
+        <legend>{shareDialog ? "요청받을 직원" : "받는 담당자 (자료 제공)"}</legend>
+        {suggestedRecipientId && people && !people.some(person => person.id === suggestedRecipientId) &&
+          <p role="status">이전 담당자는 현재 선택할 수 없습니다. 다른 담당자를 선택하세요.</p>}
+        {people?.length ? <>
+          <div className="help-recipient-heading">
+            <button type="button" aria-expanded={peopleOpen} aria-controls={peopleOpen ? listId : undefined}
+              ref={peopleButton} onClick={() => setPeopleOpen(value => !value)}>
+              {peopleOpen ? "목록 접기" : "담당자 추가"}</button>
+            <small aria-live="polite">{recipientIds.length ? `${recipientIds.length}명 선택` : "여러 명 선택 가능"}</small>
+          </div>
+          {!!recipients.length && <div className="help-recipient-chips">
+            {recipients.map(person => <button type="button" key={person.id} aria-label={person.name + " 제외"}
+              onClick={() => {recipientChange(person.id,false);peopleButton.current?.focus({preventScroll:true});}}>
+              {person.name} <span aria-hidden="true">×</span>
+            </button>)}
+          </div>}
+          {peopleOpen && <div id={listId} className="workflow-help-recipient-list">
+            {people.map(person => <label className="workflow-help-check" key={person.id}>
+              <input type="checkbox" name="help-recipients" value={person.id} checked={recipientIds.includes(person.id)}
+                onChange={event => recipientChange(person.id,event.currentTarget.checked)} />
               <span>{person.name}{person.team && <> <small>{person.team}</small></>}</span>
             </label>)}
-          </div>
-          <small aria-live="polite">{recipientIds.length ? `${recipientIds.length}명 선택` : "여러 명을 선택할 수 있습니다."}</small>
+          </div>}
         </> : directoryError ? <p role="alert">{directoryError} <button type="button" onClick={() => setRetry(n => n + 1)}>담당자 다시 조회</button></p>
           : <p role="status">{people ? "같은 기관에서 요청을 받을 담당자가 없습니다." : "담당자 조회 중…"}</p>}
       </fieldset>
@@ -207,7 +279,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
                   const checked = e.currentTarget.checked;
                   setIncluded(previous => ({ ...previous, [person.id]: checked ? [...person.selected, file.id] : person.selected.filter(id => id !== file.id) }));
                 }} />{file.name}
-                {target === "stage" && <small>{file.dotKey ? dots.find(dot => dot.key === file.dotKey)?.title || "점 업무" : "단계 공통"}</small>}
+                {(selection.stage || targets.length > 1) && <small>{file.dotKey ? dots.find(dot => dot.key === file.dotKey)?.title || "점 업무" : "단계 공통"}</small>}
               </label>)}
               <small aria-live="polite">선택한 자료 {person.sharedFileIds.length}개</small>
               {!person.ready && (access.checking || !filesReady ? <small role="status">선택한 원본의 공개 범위를 확인 중입니다.</small> :
@@ -219,15 +291,23 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, stage
       </section>
     </fieldset>
     {error && <p role="alert">{error}</p>}
-    {sending ? <p role="status">요청을 보내고 있습니다.</p> : batch &&
-      <div className="workflow-help-deliveries" role="status">
-        <strong>담당자별 발송 결과</strong>
-        <ul>{batch.map(delivery => <li key={delivery.command.recipientId}>
-          <span>{delivery.name}</span><strong>{deliveryLabels[delivery.outcome]}</strong>
+    {!retryBatch && hasTarget && recipients.length > 0 && <p className="help-delivery-count" aria-live="polite">
+      {selection.stage ? "단계 전체" : `점 업무 ${targets.length}개`} × 담당자 {recipients.length}명 · 총 {pending.length}건
+      {duplicates > 0 && <small>같은 내용으로 보낸 요청 {duplicates}건은 제외했습니다.</small>}
+    </p>}
+    {sending ? <p role="status">요청을 보내고 있습니다. {batch?.filter(delivery => delivery.outcome === "sent").length} / {batch?.length}건</p> : batch &&
+      <div className="workflow-help-deliveries" role="status" data-status-toast="inline">
+        <strong>요청별 발송 결과</strong>
+        <ul>{batch.map(delivery => <li key={delivery.requestId}>
+          <span>{delivery.name} · {delivery.target}</span><strong>{deliveryLabels[delivery.outcome]}</strong>
           {delivery.message && <small>{delivery.message}</small>}
         </li>)}</ul>
-        <small>{retryBatch ? "발송이 확인되지 않은 담당자에게만 다시 보냅니다." : "입력 내용을 수정한 후 요청을 보낼 수 있습니다."}</small>
+        <small>{retryBatch ? "이미 보낸 요청은 제외하고 실패하거나 확인되지 않은 건만 다시 보냅니다." : "입력 내용을 수정한 후 요청을 보낼 수 있습니다."}</small>
       </div>}
-    <button type="submit" className="workflow-primary" disabled={!canSend}>{retryBatch && !sending ? "요청 다시 보내기" : "요청 보내기"}</button>
+    {shareDialog ? <div className="duty-share-actions">
+      <span role="status">{retryBatch ? "미확인 요청만 다시 보내기" : saveHint ?? pending.length + "건 요청"}</span>
+      <button type="button" disabled={locked || sending} onClick={shareDialog.onCancel}>취소</button>
+      {submit}
+    </div> : submit}
   </form>;
 }

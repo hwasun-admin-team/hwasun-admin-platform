@@ -1,0 +1,162 @@
+.workflow-dot-detail .dot-adjust {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+  padding-top: 11px;
+  border-top: 1px solid #dbe6e5;
+  font-size: .92rem;
+}
+.dot-adjust h4 { font-size: .95rem; }
+.dot-adjust :is(small,time) { color: var(--dot-muted); font-size: .83rem; }
+.dot-adjust :is(button,select,input,summary) { min-height: 44px; }
+.workflow-dot-detail .dot-adjust button, dialog.dot-adjust-modal button {
+  display: inline-flex;
+  gap: 5px;
+  justify-content: center;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 9px;
+  box-shadow: 0 2px 3px #193b4210;
+  line-height: 1.35;
+  font-size: .9rem;
+}
+.dot-adjust button svg { flex-shrink:0; }
+.dot-adjust .dot-adjust-choices, .dot-adjust .dot-adjust-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,9.5rem),1fr));
+  gap: 8px;
+}
+.dot-adjust .dot-adjust-choices button { background:#f5f9fa; border-color:#cfdee1; color:var(--dot-ink); }
+.dot-adjust .dot-adjust-actions button.dot-confirm:not(:disabled) {
+  background:var(--dot-green); color:white; border-color:var(--dot-green);
+}
+.dot-adjust .dot-adjust-choices button:hover { border-color:var(--dot-green); }
+.dot-adjust-proposal > div[id]:not([hidden]), .dot-adjust .dot-adjust-review, .dot-adjust-record {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:9px;
+  padding:12px;
+  border-radius:12px;
+  border:1px solid #d9e6e8;
+  background:#f6f9fa;
+}
+.dot-adjust :is(.dot-quick-reasons,.dot-adjust-actions,.dot-adjust-record > div) {
+  display:flex;
+  flex-wrap: wrap;
+  align-items:center;
+  gap:6px;
+}
+.dot-adjust .dot-adjust-actions { justify-content:flex-end; }
+.dot-adjust .dot-quick-reasons button { min-height:36px; padding:5px 9px; color:var(--dot-blue); font-size:.84rem; }
+.dot-adjust label { font-weight:650; }
+.dot-adjust label :is(select,textarea,input) { font-weight:400; font-size:1rem; }
+.dot-adjust .dot-adjust-effect { display:grid; gap:4px; border-inline-start:3px solid #387f75; padding:8px 10px; background:white; font-size:.88rem; }
+.dot-adjust .dot-adjust-effect ul { margin:0; padding-left:1.15rem; }
+.workflow-dot-detail .dot-adjust label.dot-adjust-check { display:flex; flex-direction:row; align-items:center; gap:7px; min-height:44px; cursor:pointer; }
+.workflow-dot-detail .dot-adjust label.dot-adjust-check input { width:20px; height:20px; min-height:0; margin:0; flex-shrink:0; }
+.dot-adjust .dot-adjust-record > div b { color:#235747; background:#d8eee6; border-radius:6px; padding:3px 8px; font-size:.83rem; }
+.dot-adjust .dot-adjust-record b[data-status=pending] { color:#764006; background:#ffedcc; }
+.dot-adjust .dot-adjust-record b[data-status=offered] { color:var(--dot-blue); background:#e3efff; }
+.dot-adjust .dot-adjust-record :is(b[data-status=declined],b[data-status=refused],.dot-refusal) { color:#893e32; background:#ffede7; }
+.dot-adjust .dot-adjust-record .dot-refusal { border-radius:7px; padding:7px 9px; }
+.dot-adjust .dot-adjust-record time { margin-inline-start:auto; }
+.dot-adjust .dot-adjust-record p { white-space:pre-wrap; }
+.dot-adjust .dot-adjust-review .dot-adjust-record { padding:0; border:0; }
+.dot-offer-receipt { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; border-radius:12px; padding:10px 12px; background:#edf6f3; color:#115e50; }
+.dot-offer-receipt button { justify-self:start; margin-top:4px; }
+.dot-offer-receipt strong { font-size:.95rem; }
+.dot-adjust-review .dot-adjust-proposal { min-inline-size:0; margin:0; border:0; padding:0; }
+.dot-adjust summary { cursor:pointer; color:var(--dot-blue); padding-block:10px; font-weight:650; }
+.dot-adjust .dot-adjust-record + .dot-adjust-record { margin-top:6px; }
+
+/* A portal keeps the dialog outside the calendar drawer's scroll container. */
+dialog.dot-adjust-modal {
+  --dot-ink:#163731;
+  --dot-muted:#506862;
+  --dot-green:#076b58;
+  --dot-blue:#22598b;
+  box-sizing:border-box;
+  width:min(32rem,calc(100vw - 1.25rem));
+  max-width:none;
+  max-height:92dvh;
+  margin:auto;
+  padding:0;
+  border:1px solid #cde1db;
+  border-radius:1.1rem;
+  color:var(--dot-ink);
+  background:white;
+  box-shadow:0 16px 48px #0b302b29;
+  font:400 1rem/1.5 "Entry Sans","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  text-align:left;
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+dialog.dot-adjust-modal::backdrop { background:#0b272662; backdrop-filter:blur(3px); }
+.dot-adjust-modal > header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.5rem;
+  padding:.75rem 1rem;
+  border-bottom:1px solid #d4e5de;
+  background:linear-gradient(110deg,#f8fbfa,#e1f5ec);
+}
+.dot-adjust-modal :is(h3,p,fieldset) { margin:0; }
+.dot-adjust-modal h3 { font-size:1.25rem; outline:none; }
+.dot-adjust-modal .dot-adjust-context { display:grid; gap:.2rem; padding:1rem 1rem 0; }
+.dot-adjust-modal .dot-adjust-context strong { font-size:1.05rem; }
+.dot-adjust-modal fieldset { min-inline-size:0; padding:0; border:none; }
+.dot-adjust-modal .dot-adjust-proposal > div[id]:not([hidden]) { padding:.75rem 1rem 1rem; gap:12px; background:white; border:none; }
+.dot-adjust-modal .dot-adjust-effect { background:#f2f8f5; border-radius:0 9px 9px 0; }
+.dot-adjust-modal label { display:grid; grid-template-columns:minmax(0,1fr); gap:.35rem; font-size:.93rem; }
+.dot-adjust-modal label :is(select,textarea,input) {
+  color:var(--dot-ink);
+  background:white;
+  border:1px solid #a6beb7;
+  border-radius:9px;
+  padding:.5rem;
+  box-sizing:border-box;
+  min-width:0;
+  width:100%;
+}
+.dot-adjust-modal textarea { resize:vertical; min-height:4.5rem; }
+.dot-adjust-modal [role=alert] { color:#953a2d; background:#fff2ed; padding:.5rem; border-radius:9px; }
+dialog.dot-adjust-modal button {
+  min-height:44px;
+  background:white;
+  border:1px solid #b9d4ca;
+  color:var(--dot-green);
+  font-weight:650;
+  cursor:pointer;
+}
+dialog.dot-adjust-modal > header button { border-radius:50%; min-width:44px; }
+.dot-adjust-modal button:disabled { opacity:.58; cursor:default; }
+.dot-adjust-modal button:not(:disabled):hover { border-color:var(--dot-green); }
+.dot-adjust-modal :is(button,input,select,textarea):focus-visible { outline:3px solid #1658bf; outline-offset:2px; }
+.dot-adjust-modal .dot-adjust-actions {
+  position:sticky;
+  bottom:0;
+  border-top:1px solid #d4e5de;
+  padding-block:.65rem;
+  margin-bottom:-.65rem;
+  background:white;
+}
+dialog.dot-adjust-modal { scroll-padding-bottom:5rem; }
+@media (max-width:415px) {
+  .dot-adjust-modal .dot-quick-reasons button { flex:1 1 100%; }
+  .dot-adjust-modal .dot-adjust-actions button { flex:auto; }
+  .dot-adjust-modal > header, .dot-adjust-modal .dot-adjust-context,
+  .dot-adjust-modal .dot-adjust-proposal > div[id]:not([hidden]) { padding-inline:.75rem; }
+}
+@media (max-height:420px) {
+  .dot-adjust-modal .dot-adjust-actions { position:static; }
+}
+@container dot-detail (max-width: 475px) {
+  .dot-adjust .dot-adjust-choices {grid-template-columns:repeat(auto-fit,minmax(min(100%,4.5rem),1fr));gap:4px;}
+  .dot-adjust .dot-adjust-choices button { flex-direction:column; gap:3px; padding-inline:3px; font-size:.81rem; }
+  .dot-adjust .dot-adjust-actions button { flex:1 1 100%; }
+  .dot-adjust .dot-adjust-record time { margin-inline-start:0; }
+  .dot-adjust .dot-quick-reasons button { min-height:44px; width:100%; }
+}

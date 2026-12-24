@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
+import { stockDate } from "./inventory-stock-export";
 import type { StockItem } from "./inventory-stock-model";
 
 function LedgerPages<T>({ values, pageSize, firstIndex, title, unit, controls, children }: {
@@ -33,16 +34,42 @@ export function InventoryGroupPage<T>({ groups, title, reveal, children }: {
   </LedgerPages>;
 }
 
-export function InventoryLedgerPage({ items, focusItem, movedItems, headings, renderRow, title, expanded }: {
+function registrationMonth(row: StockItem) {
+  const stamp = Date.parse(row.registeredAt ?? "");
+  if (!Number.isFinite(stamp)) return "등록일 미확인";
+  const [year, month] = stockDate.format(stamp).split("-");
+  return `${year}년 ${Number(month)}월`;
+}
+
+export function InventoryLedgerPage({ items, focusItem, movedItems, headings, renderRow, title, expanded, monthColumns }: {
   items: StockItem[]; focusItem?: string; movedItems?: Set<string>; headings: ReactNode;
-  renderRow: (row: StockItem) => ReactNode; title: string; expanded: boolean;
+  renderRow: (row: StockItem) => ReactNode; title: string; expanded: boolean; monthColumns?: number;
 }) {
   const regionId = useId();
+  // Count all matches, but repeat the month on the next page when a group spans pages.
+  const months = useMemo(() => {
+    if (!monthColumns) return null;
+    const counts = new Map<string, number>();
+    for (const row of items) {
+      const month = registrationMonth(row);
+      counts.set(month, (counts.get(month) ?? 0) + 1);
+    }
+    return counts;
+  }, [items, monthColumns]);
   const firstIndex = !focusItem && !movedItems?.size ? 0 : items.findIndex(row => row.item.id === focusItem || movedItems?.has(row.item.id));
   return <LedgerPages values={items} pageSize={30} firstIndex={firstIndex} title={title} unit="종" controls={regionId}>
     {visible => <div id={regionId} className="si-ledger-sheet-scroll" data-expanded={expanded} role="region" aria-label={title + " 표"} tabIndex={0}>
       <table className="si-stock-sheet si-ledger-sheet"><thead><tr>{headings}</tr></thead>
-        {visible.map(renderRow)}
+        {!months ? visible.map(renderRow) : visible.map((row, index) => {
+          const month = registrationMonth(row);
+          return <Fragment key={row.item.id}>
+            {(!index || registrationMonth(visible[index - 1]) !== month) &&
+              <tbody className="si-stock-month"><tr><th colSpan={monthColumns}>
+                <span>{month}</span> <span>{months.get(month)}종</span>
+              </th></tr></tbody>}
+            {renderRow(row)}
+          </Fragment>;
+        })}
       </table>
     </div>}
   </LedgerPages>;

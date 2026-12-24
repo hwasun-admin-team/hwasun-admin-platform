@@ -26,15 +26,20 @@ export function secondsBeforeResend(): number {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
-export const inboxGuidance = "확인 메일이 필요한 주소라면 받은편지함과 스팸함을 확인해 주세요. 가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요. 이미 확인했다면 로그인하세요.";
-export const resendGuidance = "메일 확인이 필요하면 받은편지함과 스팸함에서 가장 최근 메일을 열어 주세요. 이미 확인했다면 로그인하세요. 요청이 많으면 발송이 제한될 수 있습니다.";
+export const inboxGuidance = "받은편지함과 스팸함을 확인하고 가장 최근 메일의 ‘계정인증’을 누르세요. 이미 인증했다면 새 메일 없이 로그인하세요.";
+export const resendGuidance = inboxGuidance;
 export function resendPanel(busy: boolean, sending: boolean): string {
   return `<div class="confirmation-resend">
-    <p id="confirmation-help" tabindex="-1">가입 메일이 오지 않았나요? 스팸함을 확인한 뒤 위에 가입 이메일을 입력하세요. 비밀번호는 필요 없습니다.</p>
-    <button type="button" id="resend-confirmation" aria-describedby="confirmation-help confirmation-wait" ${busy || secondsBeforeResend() ? "disabled" : ""}>${sending ? "메일 요청 중…" : "확인 메일 다시 받기"}</button>
-    <span id="confirmation-wait"></span>
-    <p id="confirmation-result" tabindex="-1" role="status"></p>
+    <h3><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/></svg>이메일 인증하셨나요?</h3>
+    <p id="confirmation-help" tabindex="-1">계정 만들 때 입력한 메일을 확인해 보세요.</p>
+    ${resendControls(busy, sending)}
   </div>`;
+}
+
+export function resendControls(busy: boolean, sending: boolean): string {
+  return `<button type="button" id="resend-confirmation" aria-describedby="confirmation-help confirmation-wait" ${busy || secondsBeforeResend() ? "disabled" : ""}>${sending ? "메일 요청 중…" : "인증 메일 다시받기"}</button>
+    <span id="confirmation-wait" role="timer"></span>
+    <p id="confirmation-result" tabindex="-1" role="status"></p>`;
 }
 
 let timer: number | undefined;

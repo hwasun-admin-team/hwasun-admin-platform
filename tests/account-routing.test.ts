@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { findScreen } from "../src/administration-catalog";
-import { administrationMobileNavigation, administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
+import { administrationNavigation, administrationTabs, administrationVisible, type AdministrationContext } from "../src/administration-shell";
 import { personalSettingsPage } from "../src/personal-page-scope";
 import { type RolePageAccessSnapshot } from "../src/role-page-access-types";
 import { MeetingWorkspace } from "../src/meeting-workspace";
@@ -8,6 +8,7 @@ import type { MeetingConnection } from "../src/meeting-storage";
 import { EvaluationWorkspace } from "../src/evaluation-workspace";
 import { accessRouteAllowed, categoryForPage } from "../src/account-routing";
 import { emptyAccessPermissions } from "../src/account-access-model";
+import { buildAccessPresetPermissions } from "../src/account-access-presets";
 import type { AccessProject } from "../src/account-access-types";
 const base = (mode: "staff" | "instructor" = "staff"): AccessProject => ({ id: "97000000-0000-4000-8000-000000000001", label: "합성 기관", code: "synthetic", canManage: false, mode, permissions: emptyAccessPermissions(), accountRevision: 1, instructorId: mode === "instructor" ? "97000000-0000-4000-8000-000000000002" : null });
 it("maps sidebar destinations to the actual data permission categories", () => {
@@ -52,6 +53,29 @@ it("limits teachers to the dedicated assigned-program and document views", () =>
   expect(accessRouteAllowed(scope, "교육생")).toBe(false); expect(accessRouteAllowed(scope, "구매·물품")).toBe(false);
   expect(accessRouteAllowed(scope, "기초자료 연결")).toBe(true);
 });
+it("requires a linked teacher, program and document reads for journals without granting general file access", () => {
+  const scope = { ...base("instructor"), permissions: buildAccessPresetPermissions("instructor", "instructor") };
+  const journal = "교육일지 작업실";
+  expect(accessRouteAllowed(scope, journal)).toBe(true);
+  expect(scope.permissions.documents.write).toBe(false);
+  expect(accessRouteAllowed(scope, "공동 교육일지 DEV")).toBe(false);
+  expect(accessRouteAllowed(scope, "공유자료")).toBe(false);
+  expect(accessRouteAllowed({ ...scope, instructorId: null }, journal)).toBe(false);
+  expect(accessRouteAllowed(scope, journal, true)).toBe(false);
+  for (const category of ["programs", "documents"] as const) {
+    const denied = structuredClone(scope);
+    denied.permissions[category].read = false;
+    expect(accessRouteAllowed(denied, journal)).toBe(false);
+  }
+  const staff = base();
+  staff.permissions.documents.read = true;
+  expect(accessRouteAllowed(staff, journal)).toBe(false);
+  staff.permissions.programs.read = true;
+  expect(accessRouteAllowed(staff, journal)).toBe(false);
+  staff.permissions.programs.write = true;
+  expect(accessRouteAllowed(staff, journal)).toBe(true);
+  expect(accessRouteAllowed(staff, journal, true)).toBe(false);
+});
 it("keeps unsupported or unapproved areas closed even if a presentation role changes", () => {
   const scope = base(); expect(accessRouteAllowed(scope, "교육과정")).toBe(false); expect(accessRouteAllowed(scope, "출결")).toBe(false);
   scope.permissions.programs.read = true; expect(accessRouteAllowed(scope, "출결")).toBe(false);
@@ -76,7 +100,7 @@ it("keeps selected shared-work pages within the account's role and category on d
   };
   expect(administrationNavigation(page, context)).toContain("공통 업무");
   expect(administrationNavigation(page, context)).toContain('data-go="공유자료"');
-  expect(administrationMobileNavigation(page, context, [])).toContain('value="공유자료"');
+  expect(administrationNavigation(page, context)).toContain('<option value="공유자료"');
   expect(administrationVisible(findScreen("회의 관리")!,context)).toBe(false);
   expect(administrationVisible(screen,{...context, approvedVolunteer:true})).toBe(false);
   staff.permissions.documents.read = false;
@@ -127,7 +151,7 @@ it("opens an extra dashboard and permission page while preserving the original d
   expect(administrationVisible(director,context)).toBe(true);
   expect(administrationNavigation(manager.page,context)).toContain('data-go="사용자·권한"');
   expect(administrationTabs(director.page,context)).toContain('data-go="원장 대시보드"');
-  expect(administrationMobileNavigation(manager.page,context,[])).toContain('value="원장 대시보드"');
+  expect(administrationNavigation(manager.page,context)).toContain('<option value="원장 대시보드"');
   expect(personalSettingsPage(manager,policy,"<기관>")).toContain('&lt;기관&gt;');
   expect(personalSettingsPage(manager,policy,"기관")).toContain('data-personal-view="settings-access"');
   expect(personalSettingsPage(manager,policy,"기관")).not.toContain('id="role-page-access-workspace"');

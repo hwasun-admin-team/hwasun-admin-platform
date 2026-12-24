@@ -340,7 +340,7 @@ function CasePurchase({ caseId, common, finance, locked = false, onPending }: { 
     } catch (reason) { if (mounted.current && common.active()) setError(errText(reason)); }
     finally { flight.current = false; if (mounted.current && common.active()) { setBusy(false); onPending?.(false); } }
   }
-  return <div>{message && <p role="status">{message}</p>}
+  return <div>{message && <p role="status" data-status-toast="">{message}</p>}
     {error && <p role="alert" className="workflow-error">{error} <button type="button" onClick={() => { setError(""); setRefresh(n => n+1); }}>최신 상태 조회</button></p>}
     {result?.data ? result.data.execution
       ? <ExecutionFields key={caseId + "/" + result.data.execution.revision} row={result.data.execution} canLink={result.data.canLink} common={common} finance={finance} busy={busy || locked} save={save} reload={reload} />

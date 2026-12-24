@@ -3,7 +3,7 @@ import { inventoryPackageName } from "./inventory-package-name";
 import type { InventoryAuditEvent, InventorySnapshot } from "./smart-inventory-types";
 
 export const journalKinds = { purchase: "입고", issue: "출고 · 배부·대여", return: "입고 · 반납", adjust: "수량 정정" } as const;
-type JournalEntry = ReturnType<typeof inventoryJournal>[number];
+export type JournalEntry = ReturnType<typeof inventoryJournal>[number];
 export type JournalPeriod = "all" | "fortnight" | "month" | "custom";
 export type JournalDates = { from: string; to: string };
 
@@ -48,8 +48,10 @@ export function inventoryJournal(snapshot: InventorySnapshot, readRecipients = s
       const name = inventoryPackageName(order?.itemName ?? item?.name ?? "물품 확인 필요", spec);
       return { ...line, name, spec, unit: order?.unit ?? item?.unit ?? "단위 미확인", code: codes.get(line.itemId) || "" };
     });
+    const learnerId = transaction.entity === "movement" ? transaction.record.data.learnerId : null;
+    const recipientId = learnerId && recipients.has(learnerId) ? learnerId : null;
     const party = transaction.entity === "purchase" ? transaction.record.data.vendor || "거래처 미입력"
-      : transaction.record.data.learnerId ? recipients.get(transaction.record.data.learnerId) || "수령인 확인 범위 밖" : "공용 물품 처리";
+      : learnerId ? recipients.get(learnerId) || "수령인 확인 범위 밖" : "공용 물품 처리";
     const reference = transaction.entity === "purchase" ? transaction.record.data.reference : transaction.record.data.reason;
     const kind = transaction.entity === "purchase" ? "purchase" : transaction.record.data.kind;
     const key = transaction.entity + ":" + record.id;
@@ -57,10 +59,85 @@ export function inventoryJournal(snapshot: InventorySnapshot, readRecipients = s
     const corrected = history.some(event => event.action !== "cancel");
     const missingEvidence = transaction.entity === "purchase" && !transaction.voided && !transaction.record.data.evidenceId;
     const documentTerms = [party, reference, purchaseOrder, record.data.date, record.id, ...history.map(event => event.reason)].join(" ").toLocaleLowerCase("ko-KR");
-    return { key, transaction, kind, party, reference, purchaseOrder, products, documentTerms, history, corrected, missingEvidence,
+    return { key, transaction, kind, party, recipientId, reference, purchaseOrder, products, documentTerms, history, corrected, missingEvidence,
       search: documentTerms + " " + productTerms(products).toLocaleLowerCase("ko-KR") } as const;
   }).sort((a, b) => b.transaction.record.data.date.localeCompare(a.transaction.record.data.date)
     || b.transaction.record.updatedAt.localeCompare(a.transaction.record.updatedAt) || a.key.localeCompare(b.key));
+}
+
+type IssueProduct = JournalEntry["products"][number] & {
+  records: { entry: JournalEntry; at: number }[]; recipients: Set<string>;
+};
+export type IssueGroup = {
+  start: number; end: number; entries: JournalEntry[]; recipients: Set<string>;
+  products: Map<string, IssueProduct>; units: Map<string, number>;
+};
+
+// Find session boundaries in the full journal. A search can hide the voucher
+// that connects two consecutive issues without splitting their original group.
+export function inventoryIssueGroups(snapshot: InventorySnapshot, journal: JournalEntry[], visible = journal) {
+  const included = visible === journal ? null : new Set(visible.map(entry => entry.key));
+  const distribution = new Set(["물품 대장 선택 배부", "물품 코드·수령인 명부 확인 배부", "물품 QR·수령인 QR 확인 배부"]);
+  const events = new Map(snapshot.events.filter(e => e.entity === "movement" && e.action === "dispatch").map(e => [e.id, e]));
+  const issues = journal.flatMap(entry => {
+    const { transaction } = entry;
+    if (transaction.voided || transaction.entity !== "movement" || entry.kind !== "issue") return [];
+    const { record } = transaction, event = events.get(record.id);
+    const at = Date.parse(event?.at ?? record.updatedAt);
+    const reason = record.data.reason.trim();
+    const key = JSON.stringify([record.data.date, event?.actorId ?? record.updatedBy, distribution.has(reason) ? "배부" : reason]);
+    return [{ at, key, entry }];
+  }).sort((a, b) => b.entry.transaction.record.data.date.localeCompare(a.entry.transaction.record.data.date) || b.at - a.at);
+  const groups: IssueGroup[] = [], current = new Map<string, { last: number; group?: IssueGroup }>();
+  for (const { entry, at, key } of issues) {
+    let session = current.get(key);
+    if (!session || !Number.isFinite(at) || !Number.isFinite(session.last) || session.last - at > 30 * 60_000) {
+      session = { last: at };
+      current.set(key, session);
+    }
+    session.last = at;
+    if (included && !included.has(entry.key)) continue;
+    if (!session.group) {
+      const group: IssueGroup = { start: at, end: at, entries: [], recipients: new Set(), products: new Map(), units: new Map() };
+      session.group = group;
+      groups.push(group);
+    }
+    const group = session.group;
+    group.start = at;
+    group.entries.push(entry);
+    if (entry.recipientId) group.recipients.add(entry.recipientId);
+    for (const product of entry.products) {
+      let item = group.products.get(product.itemId);
+      if (!item) {
+        item = { ...product, quantity: 0, records: [], recipients: new Set() };
+        group.products.set(product.itemId, item);
+      }
+      item.quantity += product.quantity;
+      item.records.push({ entry, at });
+      if (entry.recipientId) item.recipients.add(entry.recipientId);
+      group.units.set(product.unit, (group.units.get(product.unit) ?? 0) + product.quantity);
+    }
+  }
+  return groups;
+}
+
+// Page summaries, never partial distributions. Exports, counts and corrections
+// continue to use the individual, scoped vouchers.
+export function inventoryJournalSummaries(snapshot: InventorySnapshot, journal: JournalEntry[], visible: JournalEntry[]) {
+  const grouped = new Map<string, IssueGroup>();
+  for (const group of inventoryIssueGroups(snapshot, journal, visible)) {
+    if (group.entries.length > 1) for (const entry of group.entries) grouped.set(entry.key, group);
+  }
+  const seen = new Set<IssueGroup>(), summaries: (JournalEntry | IssueGroup)[] = [];
+  for (const entry of visible) {
+    const group = grouped.get(entry.key);
+    if (!group) summaries.push(entry);
+    else if (!seen.has(group)) {
+      summaries.push(group);
+      seen.add(group);
+    }
+  }
+  return summaries;
 }
 
 export function filterInventoryJournal(journal: JournalEntry[], filters: JournalDates & {

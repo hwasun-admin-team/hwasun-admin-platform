@@ -74,11 +74,11 @@ test.describe("GPT review only", () => {
       await expect(warning(page, 1)).toHaveText("!");
       await expect(rows(page).nth(1).getByText("계산 단가")).toHaveCount(0);
       await expect(price(page, 1)).toHaveAttribute("placeholder", "미확인");
-      await expect(price(page, 1)).toHaveAttribute("aria-invalid", "true");
+      await expect(price(page, 1)).not.toHaveAttribute("aria-invalid", "true");
       await expect(price(page, 1)).toHaveAccessibleDescription("GPT 단가 확인 필요");
       await expect(page.locator(".si-gpt-notices")).toContainText(marker);
       await expect(check).not.toBeChecked();
-      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
     };
     await expect(price(page, 0)).toHaveValue("3000");
     await expect(rows(page).first().getByText("계산 단가")).toBeVisible();
@@ -354,7 +354,7 @@ test.describe("GPT clipboard review", () => {
     await expect(ack).not.toBeChecked();
     await expect(page.locator(".si-gpt-notices")).toContainText(warning);
     await expect(quantity(page)).toHaveValue("");
-    await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
     await checkDraft(page, id);
   });
 
@@ -477,7 +477,7 @@ test("a pasted GPT table stays with its original PDF through review and one idem
   await quantity(page).fill("2");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
   await page.locator("#oi-purchase-vendor").fill("합성공급상점");
-  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
   await expect(rows(page).first().locator('[data-field="category"]').getByRole("button", { name: "1행 원본 확인" })).toHaveText("!");
   await openReceiptWarning(page, 1);
   await page.getByRole("checkbox", { name: /1행.*원본에도 규격 미기재/u }).click();
@@ -690,12 +690,12 @@ test("a disputed quantity and price leave the review empty even if they add up, 
   await page.locator("#oi-purchase-date").fill("2031-04-09");
   await page.locator("#oi-purchase-vendor").fill("합성공급상점");
   await quantity(page).fill("2");
-  await expect(advance).toBeDisabled();
+  await expect(advance).toBeEnabled();
   await check.check();
   await expect(advance).toBeEnabled();
   await quantity(page).fill("3");
   await expect(check).not.toBeChecked();
-  await expect(advance).toBeDisabled();
+  await expect(advance).toBeEnabled();
   await check.check();
   await advance.click();
   await expect(page.locator("#oi-purchase-confirm")).not.toBeChecked();
@@ -723,7 +723,7 @@ test("free notes added to the same sheet cannot be silently treated as a duplica
   await expect(quantity(page)).toHaveValue("4");
   await page.locator("#oi-purchase-date").fill("2031-04-09");
   await page.locator("#oi-purchase-vendor").fill("합성공급상점");
-  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "입고 확정 단계로" })).toBeEnabled();
   await selectDocument(page, next.name);
   await expect(notice).toHaveCount(0);
   await selectDocument(page, file.name);

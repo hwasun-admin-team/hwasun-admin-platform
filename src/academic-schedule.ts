@@ -1,10 +1,12 @@
+import { updateAcademicSeed } from './academic-schedule-seed';
+
 export type ScheduleCategory = 'holiday' | 'counsel' | 'event' | 'recruitment' | 'plan';
 export type ScheduleEvent = {
   id: string; start: string; end: string; text: string; color: string;
   category: ScheduleCategory; academic: boolean;
 };
 export type ScheduleData = {
-  schema: 1; revision: number; events: ScheduleEvent[];
+  schema: 1; revision: number; seedVersion?: string; events: ScheduleEvent[];
   notes: Record<string, string>; teachingDays: Record<string, string>;
 };
 export const scheduleCategories: Record<ScheduleCategory, { label: string; fill: string }> = {
@@ -52,7 +54,12 @@ export function validateSchedule(input: unknown): ScheduleData {
       return [key, text];
     }));
   }
-  return { schema: 1, revision: d.revision, events, notes: record(d.notes, 4000), teachingDays: record(d.teachingDays, 100) };
+  const data: ScheduleData = { schema: 1, revision: d.revision, events, notes: record(d.notes, 4000), teachingDays: record(d.teachingDays, 100) };
+  if (validDate(d.seedVersion)) data.seedVersion = d.seedVersion;
+  return data;
+}
+export function readSchedule(raw: string | null, seed: ScheduleData) {
+  return raw === null ? structuredClone(seed) : updateAcademicSeed(validateSchedule(JSON.parse(raw)));
 }
 export const scheduleStorageKey = 'hwasun-academic-schedule-v1';
 /** Local-only repository. Web Locks serializes compare-and-save across browser tabs. */
@@ -61,7 +68,7 @@ export class LocalScheduleRepository {
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'>) {}
   load(seed: ScheduleData) {
     const raw = this.storage.getItem(scheduleStorageKey);
-    const result = raw === null ? structuredClone(seed) : validateSchedule(JSON.parse(raw));
+    const result = readSchedule(raw, seed);
     this.raw = raw;
     return result;
   }
@@ -69,7 +76,7 @@ export class LocalScheduleRepository {
     if (!locks) throw new Error('이 브라우저는 동시 저장 보호를 지원하지 않습니다. 백업을 내려받고 최신 브라우저를 사용해 주세요.');
     return locks.request(scheduleStorageKey, async () => {
       if (this.storage.getItem(scheduleStorageKey) !== this.raw) throw new Error('다른 탭에서 먼저 저장했습니다. 현재 작업을 백업한 뒤 최신 저장본을 불러와 주세요.');
-      const next = validateSchedule({ ...data, revision: data.revision + 1 });
+      const next = updateAcademicSeed(validateSchedule({ ...data, revision: data.revision + 1 }));
       const raw = JSON.stringify(next);
       this.storage.setItem(scheduleStorageKey, raw);
       this.raw = raw;

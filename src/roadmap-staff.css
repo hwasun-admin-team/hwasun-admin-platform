@@ -1,0 +1,25 @@
+.rc-staff { display:grid; grid-template-columns:minmax(0,1fr);gap:14px;overflow-wrap:anywhere; }
+.rc-toolbar,.rc-pick-tabs,.rc-next { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
+.rc-toolbar { justify-content:space-between; }
+.rc-toolbar h3,.rc-detail h3 { color:#163e38; margin:0; }
+.rc-toolbar p,.rc-detail p { margin:0; line-height:1.6; }
+.rc-split { display:grid;gap:14px;grid-template-columns:minmax(0,1fr); align-items:start; }
+.rc-pick,.rc-detail { border:1px solid var(--jan-line);background:white;border-radius:14px;
+  padding:clamp(.6rem,1.2cqi,1rem);display:grid;grid-template-columns:minmax(0,1fr);gap:12px; }
+.rc-detail { scroll-margin:92px; }
+.rc-detail:focus-visible { outline:2px solid #2262a1; }
+.rc-choices { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:8px;
+  padding:4px; max-height:16rem; overflow:auto;overscroll-behavior:contain; }
+.shared-duty-workspace .rc-choices button {display:grid;gap:4px;text-align:left;justify-items:start;
+  padding:10px;white-space:normal;overflow-wrap:anywhere;line-height:1.45;grid-template-columns:minmax(0,1fr);}
+.rc-choices button[aria-pressed=true] small {color:white;}
+.rc-choices small { font-size:.82rem;font-weight:500;color:#49695e; }
+.rc-pick-tabs button { flex:1; }
+.rc-detail .rc-idea {white-space:pre-wrap; background:#f3f8f6; padding:13px;border-radius:9px;}
+.rc-next p {flex-basis:100%;font-size:.9rem;}
+.rc-staff .rc-warning {color:#924805;}
+.rc-staff .rc-message {margin:0;background:#e4f5eb;color:#125745;padding:10px;border-radius:8px;}
+@container shared-duties (min-width: 46rem){
+  .rc-split { grid-template-columns:minmax(14rem,.85fr) minmax(0,1.55fr); }
+  .rc-choices { max-height:30rem; }
+}

@@ -1,0 +1,85 @@
+.reuse-doc-button { flex: none; white-space: nowrap; }
+dialog.reuse-doc {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(1040px, 96vw);
+  max-width: none;
+  max-height: 95dvh;
+  padding: 0;
+  background: #fff;
+  border: 1px solid #b6d4ca;
+  border-top: 4px solid #08705b;
+  color: #153c37;
+  border-radius: 14px;
+  box-shadow: 0 16px 52px #132b3840;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.reuse-doc::backdrop { background: #0e263f66; }
+.reuse-doc > :is(header, footer, .reuse-doc-discard, [role="alert"]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 10px 16px;
+  gap: 10px;
+}
+.reuse-doc > header { border-bottom: 1px solid #d6e4df; }
+.reuse-doc > header h3 { font-size: 1.12rem; margin: 0; }
+.reuse-doc > :is(header, footer, .reuse-doc-discard, [role="alert"]) button,
+.duty-reuse-picker button.reuse-doc-button {
+  width: auto;
+  height: auto;
+  min-height: 40px;
+  border: 1px solid #adcac4;
+  border-radius: 8px;
+  padding: 7px 12px;
+  background: #fff;
+  box-shadow: 0 2px 2px #13473812;
+  color: #105b50;
+  font-weight: 650;
+  cursor: pointer;
+}
+.duty-reuse-picker button.reuse-doc-button { font-size: .82rem; min-height: 36px; padding: 5px 9px; }
+.reuse-doc > footer button { color: white; background: #086554; border-color: #086554; }
+.reuse-doc button:disabled, .duty-reuse-picker button.reuse-doc-button:disabled { opacity: .56; cursor: default; }
+.reuse-doc :is(input, button, textarea):focus-visible { outline: 3px solid #24669d; outline-offset: 2px; }
+.reuse-doc > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  background: #f6faf9;
+}
+.reuse-doc-name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+.reuse-doc-name span { color: #447068; }
+.reuse-doc-name input, .reuse-doc > section > textarea {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #aac5bf;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  color: #203948;
+  background: #fff;
+}
+.reuse-doc > section > textarea, .reuse-doc-engine {
+  width: 100%;
+  height: clamp(260px, 60dvh, 830px);
+  resize: vertical;
+  line-height: 1.6;
+}
+.reuse-doc-engine > iframe, .reuse-doc-engine > .document-pdf-editor { width: 100%; height: 100%; min-height: 0; border: 0; }
+.reuse-doc > .reuse-doc-discard, .reuse-doc [role="alert"] { color: #893509; background: #fff1df; }
+.reuse-doc small { color: #43625d; font-size: .88rem; line-height: 1.5; }
+.reuse-doc > footer small, .reuse-doc-discard strong { flex: 1 1 15rem; }
+dialog.reuse-doc > footer button.reuse-doc-use {background:#076854;color:white;border-color:#055341;}
+@media(max-width: 480px) {
+  .reuse-doc > :is(header, section, footer, .reuse-doc-discard) { padding: 8px 10px; }
+  .reuse-doc > footer button { width: 100%; }
+  .reuse-doc-name { gap: 5px; font-size: .9rem; }
+}

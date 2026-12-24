@@ -1,13 +1,13 @@
 .smart-inventory{--si-ink:#163e40;--si-green:#186853;--si-muted:#4e6661;--si-line:#d5e2dc;--si-pale:#eef5ef;--si-paper:#fff;--si-warn:#855216;--si-red:#9b3935;min-width:0;color:var(--si-ink);font-family:inherit;line-height:1.6}
 .smart-inventory *{box-sizing:border-box}
 .smart-inventory [hidden]{display:none!important}
-.smart-inventory .si-app{width:100%;min-width:0;max-width:1360px;margin:0 auto;padding:8px 0 36px}
+.smart-inventory .si-app{width:100%;min-width:0;max-width:1360px;margin:0 auto}
 .smart-inventory h1,.smart-inventory h2,.smart-inventory h3,.smart-inventory p{margin-top:0}
 .smart-inventory h1{font-size:clamp(1.8rem,3vw,2.3rem);letter-spacing:-.055em;line-height:1.25;margin-bottom:12px}
 .smart-inventory h2{font-size:1.25rem;letter-spacing:-.035em;margin-bottom:6px;line-height:1.4}
 .smart-inventory h3{font-size:1.05rem;letter-spacing:-.025em;margin-bottom:8px}
 .smart-inventory button,.smart-inventory input,.smart-inventory select,.smart-inventory textarea{font:inherit;min-width:0}
-.smart-inventory button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;border:1px solid #a4c4b7;border-radius:8px;padding:9px 14px;background:white;color:var(--si-ink);font-size:.9rem;line-height:1.4;font-weight:650;text-align:center;cursor:pointer;transition:background .15s,border-color .15s;overflow-wrap:anywhere}
+.smart-inventory button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;border:1px solid #b3c8c0;border-radius:var(--si-control-radius);padding:8px 13px;background:white;color:var(--si-ink);font-size:.93rem;line-height:1.4;font-weight:600;text-align:center;cursor:pointer;transition:background .15s,border-color .15s;overflow-wrap:anywhere}
 .smart-inventory button:hover:not(:disabled){background:#edf5ef;border-color:var(--si-green)}
 .smart-inventory button:disabled{cursor:not-allowed;opacity:.5}
 .smart-inventory :focus-visible{outline:3px solid #dbad52;outline-offset:3px}
@@ -15,7 +15,7 @@
 .smart-inventory button.si-primary:hover:not(:disabled){background:#0e5744}
 .smart-inventory .si-large{min-height:50px;padding:13px 22px;font-size:1rem}
 .smart-inventory button.si-text-button{background:transparent;border-color:transparent;text-decoration:underline;text-underline-offset:4px;margin-top:10px}
-.smart-inventory input:not([type=checkbox]),.smart-inventory select,.smart-inventory textarea{display:block;width:100%;min-height:44px;border:1px solid #a8c2b8;border-radius:7px;padding:9px 11px;background:white;color:var(--si-ink);line-height:1.5}
+.smart-inventory input:not([type=checkbox]),.smart-inventory select,.smart-inventory textarea{display:block;width:100%;min-height:44px;border:1px solid var(--si-control-line);border-radius:var(--si-control-radius);padding:8px 10px;background:white;color:var(--si-ink);line-height:1.5}
 .smart-inventory input[type=file]{font-size:.88rem;padding:8px;overflow:hidden}
 .smart-inventory input[type=file]::file-selector-button{padding:5px 9px;margin-right:8px;border:1px solid #b5c9c0;border-radius:5px;background:#f0f6f1;color:var(--si-ink)}
 .smart-inventory input[type=checkbox]{width:18px;height:18px;accent-color:var(--si-green);flex:none;margin:1px 0}
@@ -218,7 +218,7 @@
 .smart-inventory .si-dispatch .si-scan-card h2 { margin: 0 0 1rem; font-size: 1.35rem; }
 .smart-inventory .si-scan-shortcut a { color: var(--si-green); font-weight: 650; text-decoration: underline; }
 
-.smart-inventory .si-label-downloads { margin: 14px 0 18px; padding: 15px 18px; border: 1px solid var(--si-line); border-radius: 8px; background: #f4f8f2; }
+.smart-inventory .si-label-downloads { display: grid; gap: .4rem; margin: .625rem 0 0; padding: .75rem .875rem .4rem; border: 1px solid var(--si-line); border-radius: 8px; background: #f4f8f2; }
 .smart-inventory .si-label-downloads > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
 .smart-inventory .si-label-downloads > header span { color: var(--si-muted); font-size: .82rem; }
 .smart-inventory .si-label-downloads .si-actions { margin: 2px 0 0; }
@@ -328,7 +328,8 @@
 }
 .smart-inventory .si-quick-confirmation > button { margin-inline-start: auto; }
 .smart-inventory .si-confirm-block > .admin-check-action { margin: 4px 8px 4px 0; }
-.smart-inventory .si-label-downloads > .admin-check-action { margin-block: 8px; }
+.smart-inventory .si-label-extra { display:flex; gap: .25rem .75rem; flex-wrap: wrap; align-items: center; font-size: .875rem; color: var(--si-muted); }
+.smart-inventory .si-label-extra .admin-check-action { margin:0; background:none; border:0; padding-inline:0; }
 @media (max-width: 640px) {
   .smart-inventory .si-quick-confirmation { display: grid; }
   .smart-inventory .si-quick .si-panel-heading h2 { font-size: 1rem; }

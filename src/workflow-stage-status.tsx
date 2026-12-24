@@ -1,8 +1,10 @@
 import { useId, useRef, useState } from "react";
 import { WorkflowActionIcon } from "./workflow-action-button";
+import { calendarStageTone } from "./calendar-state-chip";
 import { workflowStatusLabels, type WorkflowStep } from "./staff-workflow-model";
 
-export function WorkflowStageStatus({ step, disabled, onProgress, onApprove, onEdit, onRemove }: {
+export function WorkflowStageStatus({ step, disabled, onProgress, onApprove, onEdit, onRemove, calendar }: {
+  calendar?: boolean;
   step: WorkflowStep;
   disabled: boolean;
   onProgress?: () => void;
@@ -13,7 +15,10 @@ export function WorkflowStageStatus({ step, disabled, onProgress, onApprove, onE
   const id = useId(), trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const state = workflowStatusLabels[step.status];
-  if (!onProgress && !onApprove && !onEdit && !onRemove) return <span className="workflow-step-status" data-status={step.status}>{state}</span>;
+  const label = step.status === "skipped"
+    ? <span><span className="workflow-skip-scope">이번 회차만 </span>생략</span> : state;
+  const tone = calendar ? calendarStageTone(step.status) : undefined;
+  if (!onProgress && !onApprove && !onEdit && !onRemove) return <span className="workflow-step-status" data-status={step.status} data-cal-tone={tone} title={state}>{label}</span>;
 
   function choose(action: (button: HTMLButtonElement) => void) {
     const button = trigger.current;
@@ -29,10 +34,10 @@ export function WorkflowStageStatus({ step, disabled, onProgress, onApprove, onE
         e.stopPropagation(); e.preventDefault(); setOpen(false); trigger.current?.focus({preventScroll:true});
       }
     }}>
-    <button ref={trigger} type="button" className="workflow-step-status" data-status={step.status}
+    <button ref={trigger} type="button" className="workflow-step-status" data-status={step.status} data-cal-tone={tone}
       aria-label={step.title + " 단계 상태 · " + state} aria-controls={id} aria-expanded={open && !disabled}
       disabled={disabled} title="단계 상태와 설정" onClick={() => setOpen(value => !value)}>
-      {state}<WorkflowActionIcon icon="collapse" />
+      {label}<WorkflowActionIcon icon="collapse" />
     </button>
     <div id={id} hidden={!open || disabled} className="workflow-stage-state-options" role="group" aria-label={step.title + " 단계 설정"}>
       {onProgress && <button type="button" onClick={() => choose(onProgress)}>진행 상태 변경</button>}

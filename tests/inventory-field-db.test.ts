@@ -156,7 +156,24 @@ beforeAll(async()=>{
       select public.portal_inventory_field_read_v1($1,$2,$3,$4,$5,$6,$7,$8,$9);
     $$;`);
   await db.exec(readFileSync("supabase/migrations/20261214053922_inventory_dispatch_batch.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261215040035_inventory_shared_shortage_alerts.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261215040506_inventory_item_trash.sql", "utf8"));
   await db.exec("reset role");
+  const legacyId = historicNumbering[0].id;
+  const previous = await setShortageAlert({ type: "setShortageAlert", id: legacyId, excluded: true,
+    expectedInventoryRevision: (await shortageProjection(owner)).revision }, owner);
+  await db.query("update public.portal_inventory_catalog_audit set created_at=clock_timestamp()-interval '24 hours' where request_id=$1", [previous.requestId]);
+  await setShortageAlert({type:"setShortageAlert", id:prePurposeRegular, excluded:true, expectedInventoryRevision:previous.revision}, owner);
+  await db.exec(readFileSync("supabase/migrations/20261215083249_inventory_alert_trash.sql", "utf8"));
+  await db.exec("reset role");
+  const migrated = await alertTrashProjection();
+  expect(migrated.shortageAlertExclusions).toEqual([legacyId]);
+  expect(migrated.shortageAlertTrash).toEqual([{ itemId: legacyId, expiresAt: expect.any(String) }]);
+  const remaining = Date.parse(migrated.shortageAlertTrash![0].expiresAt) - Date.now();
+  expect(remaining).toBeGreaterThan(47 * 3600000);
+  expect(remaining).toBeLessThanOrEqual(48 * 3600000 + 1000);
+  await setShortageAlert({ type: "setShortageAlert", id: legacyId, excluded: false,
+    expectedInventoryRevision: migrated.revision }, owner);
 },90000);
 afterAll(async()=>{await db?.close();});
 
@@ -1023,4 +1040,246 @@ it("separates project purposes from spending categories and formalizes only item
   const cleared=await projection();
   expect(cleared.itemPurposes.find(row=>row.itemId===line.itemId)).toEqual({...promoted,purposeId:null});
   expect(cleared.itemPurposes.some(row=>row.itemId===prePurposeRegular)).toBe(false);
+});
+
+const shortageProjection = async (user: string, pid = project, enabled = true) => {
+  const query = "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true,true,$3) result";
+  const { rows } = await actor<{result: unknown}>(user, query, [pid,user,enabled]);
+  return parseInventoryFieldSnapshot(rows[0].result, {projectId:pid,userId:user});
+};
+const setShortageAlert = async (value: object, user = staff, request: string = randomUUID(), pid = project, expected = user) =>
+  (await actor<{result:InventoryReceipt}>(user, "select public.portal_inventory_shortage_alert_command_v1($1,$2,$3,$4) result",
+    [pid,expected,request,JSON.stringify(value)])).rows[0].result;
+
+async function alertTrashProjection(user = owner, pid = project, enabled = true) {
+  const query = "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true,true,true,true,$3) result";
+  const { rows } = await actor<{ result: unknown }>(user, query, [pid, user, enabled]);
+  return parseInventoryFieldSnapshot(rows[0].result, { projectId: pid, userId: user });
+}
+
+it("shares shortage exclusions with readers and restores them without changing inventory or replaying old edits", {timeout:30000}, async () => {
+  const {itemId} = await receive(1), request = randomUUID();
+  const before = await shortageProjection(readonly), baseline = await counts();
+  expect(before.permissions).toMatchObject({read:true,write:false});
+  expect(before.shortageAlertExclusions).toEqual([]);
+  const hide = {type:"setShortageAlert" as const,id:itemId,excluded:true,expectedInventoryRevision:before.revision};
+  const receipt = await setShortageAlert(hide,staff,request);
+  expect(receipt).toEqual({contractVersion:"smart-inventory-1",projectId:project,actorId:staff,requestId:request,
+    entity:"shortageAlert",id:itemId,revision:before.revision+1,qrToken:null});
+  expect(parseInventoryReceipt(receipt,{projectId:project,userId:staff},request,parseInventoryCommand(hide))).toEqual(receipt);
+  expect(await setShortageAlert(hide,staff,request)).toEqual(receipt);
+  await expect(setShortageAlert({...hide,excluded:false},staff,request)).rejects.toMatchObject({code:"40001"});
+  await expect(setShortageAlert(hide,owner,request)).rejects.toMatchObject({code:"40001"});
+  await expect(setShortageAlert(hide,readonly,request)).rejects.toMatchObject({code:"42501"});
+  const hidden = await shortageProjection(readonly);
+  expect(hidden).toEqual({...before,revision:receipt.revision,shortageAlertExclusions:[itemId]});
+  const saved = await alertTrashProjection(readonly);
+  expect(saved.shortageAlertTrash).toEqual([{ itemId, expiresAt: expect.any(String) }]);
+  expect((await alertTrashProjection(owner, other)).shortageAlertTrash).toEqual([]);
+  expect((await alertTrashProjection(owner, project, false)).shortageAlertTrash).toEqual([]);
+  expect(await setShortageAlert(hide, staff, request)).toEqual(receipt);
+  expect((await alertTrashProjection(staff)).shortageAlertTrash).toEqual(saved.shortageAlertTrash);
+  expect((await shortageProjection(owner)).shortageAlertExclusions).toEqual([itemId]);
+  expect((await shortageProjection(owner,other)).shortageAlertExclusions).toEqual([]);
+  expect((await shortageProjection(owner,project,false)).shortageAlertExclusions ?? []).toEqual([]);
+  const legacy = await actor<{result:unknown}>(owner,
+    "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true,true) result",[project,owner]);
+  expect(legacy.rows[0].result).not.toHaveProperty("shortageAlertExclusions");
+
+  await expect(setShortageAlert({...hide,excluded:false},owner)).rejects.toMatchObject({code:"40001"});
+  const restore = {...hide,excluded:false,expectedInventoryRevision:hidden.revision};
+  await expect(setShortageAlert(restore,readonly)).rejects.toMatchObject({code:"42501"});
+  expect(await setShortageAlert(restore,owner)).toMatchObject({id:itemId,entity:"shortageAlert",revision:hidden.revision+1});
+  expect(await setShortageAlert(hide,staff,request)).toEqual(receipt);
+  expect(await shortageProjection(readonly)).toEqual({...before,revision:before.revision+2});
+  expect((await shortageProjection(staff)).shortageAlertExclusions).toEqual([]);
+  expect((await alertTrashProjection()).shortageAlertTrash).toEqual([]);
+  expect(await stock(itemId)).toBe(1);
+  expect(await counts()).toEqual({...baseline,requests:baseline.requests+2});
+});
+
+it("expires alert recovery independently of cleanup, preserves stock and re-arms only after the shortage ends", {timeout:30000}, async () => {
+  const { itemId } = await receive(1, {data: item({minimumQuantity: 3})});
+  const fresh = (await receive(1)).itemId;
+  const before = await alertTrashProjection();
+  const hide = { type: "setShortageAlert", id: itemId, excluded: true, expectedInventoryRevision: before.revision };
+  const receipt = await setShortageAlert(hide);
+  await setShortageAlert({ ...hide, id: fresh, expectedInventoryRevision: receipt.revision });
+  const pending = await alertTrashProjection();
+  const window = await db.query(`select deleted_at+interval '72 hours'=$3::timestamptz as exact
+    from portal_private.inventory_alert_trash where project_id=$1 and item_id=$2`,
+    [project, itemId, pending.shortageAlertTrash!.find(entry => entry.itemId === itemId)!.expiresAt]);
+  expect(window.rows).toEqual([{exact:true}]);
+  await db.query("update portal_private.inventory_alert_trash set deleted_at=clock_timestamp()-interval '72 hours' where project_id=$1 and item_id=$2", [project,itemId]);
+  const expired = await alertTrashProjection();
+  expect(expired).toEqual({...pending, shortageAlertTrash:pending.shortageAlertTrash!.filter(entry=>entry.itemId===fresh)});
+  const restore = { ...hide, excluded: false, expectedInventoryRevision: expired.revision };
+  await expect(setShortageAlert(restore)).rejects.toMatchObject({ code: "40001", message: "inventory alert trash expired" });
+  await expect(actor(owner, "select portal_private.inventory_alert_trash_purge()")).rejects.toMatchObject({ code: "42501" });
+  await expect(actor(owner, "select * from portal_private.inventory_alert_trash")).rejects.toMatchObject({ code: "42501" });
+  await db.exec("select portal_private.inventory_alert_trash_purge()");
+  expect((await db.query("select item_id from portal_private.inventory_alert_trash where project_id=$1",[project])).rows).toEqual([{item_id:fresh}]);
+  expect(await alertTrashProjection()).toEqual(expired);
+  await expect(setShortageAlert(restore)).rejects.toMatchObject({ code: "40001" });
+  expect(await stock(itemId)).toBe(1);
+  expect(expired.operations).toEqual(before.operations);
+  expect(expired.transactions).toEqual(before.transactions);
+  await receive(1, {itemId, data:null, revision:1});
+  expect((await alertTrashProjection()).shortageAlertExclusions).toContain(itemId);
+  await receive(1, {itemId, data:null, revision:1});
+  const sufficient = await alertTrashProjection();
+  expect(sufficient.shortageAlertExclusions).not.toContain(itemId);
+  await expect(setShortageAlert({...hide,expectedInventoryRevision:sufficient.revision})).rejects.toMatchObject({code:"40001"});
+  await dispatch(itemId, (await recipient()).token);
+  const next = await alertTrashProjection();
+  expect(next.shortageAlertExclusions).not.toContain(itemId);
+  const again = await setShortageAlert({...hide, expectedInventoryRevision:next.revision});
+  expect((await alertTrashProjection()).shortageAlertTrash).toContainEqual({itemId,expiresAt:expect.any(String)});
+  await setShortageAlert({...restore, expectedInventoryRevision:again.revision});
+  await receive(1, {itemId:fresh, data:null, revision:1});
+  expect((await alertTrashProjection()).shortageAlertTrash).toEqual([]);
+  expect((await alertTrashProjection()).shortageAlertExclusions).toEqual([]);
+});
+
+it("rejects forged actors, foreign items and malformed shortage preferences before writing", async () => {
+  const {itemId,id:purchaseId} = await receive(1);
+  const before = await shortageProjection(staff), elsewhere = await shortageProjection(owner,other), baseline = await counts();
+  const hide = {type:"setShortageAlert",id:itemId,excluded:true,expectedInventoryRevision:before.revision};
+  await expect(shortageProjection(outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(setShortageAlert(hide,outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(setShortageAlert(hide,staff,randomUUID(),project,owner)).rejects.toMatchObject({code:"42501"});
+  await expect(setShortageAlert({...hide,expectedInventoryRevision:elsewhere.revision},owner,randomUUID(),other)).rejects.toThrow();
+  await expect(setShortageAlert({...hide,id:purchaseId})).rejects.toThrow();
+  for (const invalid of [{excluded:"true"},{excluded:null},{excluded:undefined},{actorId:owner},{expectedInventoryRevision:-1}]) {
+    await expect(setShortageAlert({...hide,...invalid})).rejects.toMatchObject({code:"22023"});
+  }
+  expect(await counts()).toEqual(baseline);
+  expect(await shortageProjection(staff)).toEqual(before);
+  expect(await shortageProjection(owner,other)).toEqual(elsewhere);
+  await expect(actor(owner,"select * from public.portal_inventory_shortage_alerts")).rejects.toMatchObject({code:"42501"});
+  const grants = await db.query(`select not prosecdef as invoker, has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('service_role',oid,'execute') as service from pg_proc where oid in (
+      'public.portal_inventory_shortage_alert_command_v1(uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.portal_inventory_field_read_v1(uuid,uuid,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)'::regprocedure)`);
+  expect(grants.rows).toEqual(Array(2).fill({invoker:true,anon:false,service:false}));
+});
+
+async function trashProjection(user = owner, pid = project, enabled = true) {
+  const query = "select public.portal_inventory_field_read_v1($1,$2,true,true,true,true,true,true,true,true,true,true,true,$3) result";
+  const { rows } = await actor<{result:unknown}>(user, query, [pid,user,enabled]);
+  return parseInventoryFieldSnapshot(rows[0].result, {projectId:pid,userId:user});
+}
+const changeTrash = async (value: object, user = owner, request: string = randomUUID(), pid = project, expected = user) =>
+  (await actor<{result:InventoryReceipt}>(user, "select public.portal_inventory_trash_command_v1($1,$2,$3,$4) result",
+    [pid,expected,request,JSON.stringify(value)])).rows[0].result;
+const trashCommand = (itemIds: string[], expectedInventoryRevision: number, type: "trashItems" | "restoreItems" = "trashItems") =>
+  ({type,id:itemIds[0],itemIds,expectedInventoryRevision});
+
+it("shares a trash batch across accounts, restores original item states and preserves the receipt and issue ledger", {timeout:30000}, async () => {
+  const {itemId} = await receive(4), archived = randomUUID(), request = randomUUID();
+  await dispatch(itemId,(await recipient()).token);
+  await baseSave("item",archived,item({name:"Synthetic inactive item",active:false}));
+  const before = await trashProjection(), ids = [itemId,archived];
+  expect(before.canTrashItems).toBe(true);
+  const remove = trashCommand(ids,before.revision);
+  const receipt = await changeTrash(remove,owner,request);
+  expect(receipt).toEqual({contractVersion:"smart-inventory-1",projectId:project,actorId:owner,requestId:request,
+    entity:"itemTrash",id:itemId,revision:1,qrToken:null});
+  expect(parseInventoryReceipt(receipt,{projectId:project,userId:owner},request,parseInventoryCommand(remove))).toEqual(receipt);
+  const hidden = await trashProjection(staff);
+  expect(hidden).toMatchObject({permissions:{read:true,write:true},canTrashItems:false});
+  for (const id of ids) {
+    expect(hidden.operations.items.find(row=>row.id===id)?.data.active).toBe(false);
+    const expires = hidden.itemTrash!.find(row=>row.itemId===id)!.expiresAt;
+    const deadline = await db.query<{ms:string; recentlyDeleted:boolean}>(`select extract(epoch from deleted_at + interval '72 hours') * 1000 as ms,
+      deleted_at between clock_timestamp() - interval '1 minute' and clock_timestamp() as "recentlyDeleted"
+      from public.portal_inventory_item_trash where project_id=$1 and item_id=$2`,[project,id]);
+    expect(deadline.rows[0].recentlyDeleted).toBe(true);
+    expect(Math.abs(Date.parse(expires!) - Number(deadline.rows[0].ms))).toBeLessThanOrEqual(1);
+  }
+  expect(await trashProjection(readonly)).toMatchObject({itemTrash:hidden.itemTrash,canTrashItems:false});
+  expect((await trashProjection(owner,other)).itemTrash).toEqual([]);
+  expect(await trashProjection(owner,project,false)).toMatchObject({itemTrash:[],canTrashItems:false});
+  expect(await shortageProjection(owner)).not.toHaveProperty("itemTrash");
+  expect(await changeTrash(remove,owner,request)).toEqual(receipt);
+  await expect(changeTrash({...remove,itemIds:[itemId]},owner,request)).rejects.toMatchObject({code:"40001"});
+  await expect(changeTrash(trashCommand(ids,before.revision,"restoreItems"))).rejects.toMatchObject({code:"40001"});
+  expect((await trashProjection()).revision).toBe(hidden.revision);
+  const restore = trashCommand(ids,hidden.revision,"restoreItems");
+  await expect(changeTrash(restore,staff)).rejects.toMatchObject({code:"42501"});
+  const restored = await changeTrash(restore);
+  expect(restored).toMatchObject({entity:"itemTrash",id:itemId,revision:1});
+  expect(await changeTrash(remove,owner,request)).toEqual(receipt);
+  const after = await trashProjection();
+  expect(after.itemTrash).toEqual(before.itemTrash);
+  for (const id of ids) expect(after.operations.items.find(row=>row.id===id)?.data)
+    .toEqual(before.operations.items.find(row=>row.id===id)?.data);
+  expect(after.operations.purchases).toEqual(before.operations.purchases);
+  expect(after.operations.movements).toEqual(before.operations.movements);
+  expect(after.itemNumbers).toEqual(before.itemNumbers);
+  expect(await stock(itemId)).toBe(3);
+});
+
+it("expires trash at 72 hours without a client visit and rejects partial recovery or legacy reactivation", async () => {
+  const {itemId:fresh} = await receive(2), {itemId:expired} = await receive(3);
+  const before = await trashProjection();
+  await changeTrash(trashCommand([fresh,expired],before.revision));
+  const pending = await trashProjection();
+  const restore = trashCommand([fresh,expired],pending.revision,"restoreItems");
+  // Move only the fixture clock for one row, retaining the exact revision from before expiry.
+  await db.query("update public.portal_inventory_item_trash set deleted_at=clock_timestamp()-interval '72 hours' where project_id=$1 and item_id=$2",
+    [project,expired]);
+  await expect(changeTrash(restore)).rejects.toMatchObject({code:"40001"});
+  const after = await trashProjection();
+  expect(after.itemTrash).toContainEqual({itemId:expired,expiresAt:null});
+  expect(after.itemTrash!.find(row=>row.itemId===fresh)).toEqual(pending.itemTrash!.find(row=>row.itemId===fresh));
+  expect(after.revision).toBe(pending.revision);
+  expect(after.operations.purchases).toEqual(before.operations.purchases);
+  const expiredItem = after.operations.items.find(row=>row.id===expired)!;
+  expect(expiredItem.data.active).toBe(false);
+  await expect(baseSave("item",expired,{...expiredItem.data,active:true},expiredItem.revision)).rejects.toMatchObject({code:"23514"});
+  await expect(changeTrash(trashCommand([expired],after.revision,"restoreItems"))).rejects.toMatchObject({code:"40001"});
+  await changeTrash(trashCommand([fresh],after.revision,"restoreItems"));
+  const final = await trashProjection();
+  expect(final.operations.items.find(row=>row.id===fresh)?.data.active).toBe(true);
+  expect(final.operations.items.find(row=>row.id===expired)?.data.active).toBe(false);
+});
+
+it("rejects invalid, unauthorized and cross-project trash requests without changing any member of the batch", async () => {
+  const {itemId,id:purchaseId} = await receive(2);
+  const before = await trashProjection(), elsewhere = await trashProjection(owner,other), baseline = await counts();
+  const remove = trashCommand([itemId],before.revision);
+  await expect(trashProjection(outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(changeTrash(remove,staff)).rejects.toMatchObject({code:"42501"});
+  await expect(changeTrash(remove,readonly)).rejects.toMatchObject({code:"42501"});
+  await expect(changeTrash(remove,outsider)).rejects.toMatchObject({code:"42501"});
+  await expect(changeTrash(remove,owner,randomUUID(),project,staff)).rejects.toMatchObject({code:"42501"});
+  await expect(changeTrash(trashCommand([itemId],elsewhere.revision),owner,randomUUID(),other)).rejects.toThrow();
+  await expect(changeTrash(trashCommand([itemId,purchaseId],before.revision))).rejects.toThrow();
+  for (const invalid of [{itemIds:[]},{itemIds:[itemId,itemId]},{itemIds:[itemId,"bad-id"]},{id:purchaseId},
+    {itemIds:[itemId,...Array.from({length:500},()=>randomUUID())]},{deletedAt:"2026-12-15"},{expectedInventoryRevision:-1}]) {
+    await expect(changeTrash({...remove,...invalid})).rejects.toMatchObject({code:"22023"});
+  }
+  expect(await counts()).toEqual(baseline);
+  expect(await trashProjection()).toEqual(before);
+  expect(await trashProjection(owner,other)).toEqual(elsewhere);
+  await expect(actor(owner,"select * from public.portal_inventory_item_trash")).rejects.toMatchObject({code:"42501"});
+  const grants = await db.query(`select not prosecdef as invoker, has_function_privilege('anon',oid,'execute') as anon,
+    has_function_privilege('service_role',oid,'execute') as service from pg_proc where oid in (
+      'public.portal_inventory_trash_command_v1(uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.portal_inventory_field_read_v1(uuid,uuid,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean,boolean)'::regprocedure)`);
+  expect(grants.rows).toEqual(Array(2).fill({invoker:true,anon:false,service:false}));
+});
+
+it("keeps the whole trash batch intact when a loan or purchase order is outstanding", async () => {
+  const {itemId:free} = await receive(2), {itemId:loan} = await receive(3,{data:item({kind:"loan"})});
+  await dispatch(loan,(await recipient()).token);
+  const {itemId} = await receive(1);
+  const terms = {id:randomUUID(),itemId,vendor:"합성 거래처",orderedOn:"2026-11-20",dueOn:"",quantity:3,memo:"합성 발주"};
+  await field({type:"saveReorderIntent",id:itemId,expectedRevision:0,status:"ordered",note:"HEDU-PO/1 " + JSON.stringify(terms)});
+  const before = await trashProjection();
+  for (const blocked of [loan,itemId]) {
+    await expect(changeTrash(trashCommand([free,blocked],before.revision))).rejects.toMatchObject({code:"23514"});
+  }
+  expect(await trashProjection()).toEqual(before);
 });

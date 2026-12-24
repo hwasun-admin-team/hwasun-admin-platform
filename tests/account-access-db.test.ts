@@ -1243,7 +1243,12 @@ it("intersects explicit settings with existing account category routes across th
     await pageRoleCommand(saveRolePages(role,allViews,index));
     const policy=await pageRoleRead(user);
     const accessProject=(await entry(user)).projects.find(row=>row.id===project)!;
-    const expected=catalog.filter(screen=>policy.mandatoryPages.includes(screen.view) || accessRouteAllowed(accessProject,screen.page)).map(screen=>screen.view).sort();
+    // The v1 SQL catalog does not grant academic-schedule via the programs category.
+    // The current UI has a separate programs check, subject to the signed-in page policy.
+    expect(policy.allowedPages).not.toContain("academic-schedule");
+    expect(accessRouteAllowed(accessProject,"학사일정")).toBe(!!accessProject.permissions?.programs.read);
+    const expected=catalog.filter(screen=>policy.mandatoryPages.includes(screen.view) ||
+      (screen.view !== "academic-schedule" && accessRouteAllowed(accessProject,screen.page))).map(screen=>screen.view).sort();
     expect(policy.allowedPages).toEqual(expected);
   }
   const rowCount=async(table:"audit"|"requests")=>(await db.query<{n:number}>(`select count(*)::integer n from public.portal_role_page_${table} where project_id=$1`,[project])).rows[0].n;

@@ -104,7 +104,7 @@ test("smart snapshot renders independently of the legacy port, with keyboard tab
   await setup(page);
   await expect(page.locator("#si-tab-home")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tablist", { name: "물품 업무", exact: true }).getByRole("tab")).toHaveText([
-    "작업 홈", "물품 등록", "물품 대장", "물품 라벨 인쇄", "배부", "최근 입출고", "물품 검수", "발주 관리",
+    "작업 홈", "물품 등록", "물품 대장", "물품 라벨 인쇄", "물품 배부", "최근 입출고", "물품 검수", "발주 관리",
   ]);
   await page.locator("#si-tab-items").click();
   await expect(page.locator(".si-table-wrap")).toContainText("SYNTHETIC_용지");
@@ -128,7 +128,7 @@ test("the workbench opens each named task and labels remain reachable from the s
   await expect(home).toHaveAttribute("aria-selected", "true");
   const actions = page.getByRole("region", { name: "작업 바로가기" });
   await expect(page.getByRole("heading", { name: "빠른 작업", exact: true })).toHaveCount(0);
-  const shortcuts = ["물품 등록", "배부", "물품 대장", "물품 검수"];
+  const shortcuts = ["물품 등록", "물품 배부", "물품 대장", "물품 검수"];
   await expect(actions.getByRole("button").locator("strong")).toHaveText(shortcuts);
   const changes = page.getByRole("region", { name: "최근 변화" });
   await expect(changes.getByRole("region", { name: "입고 요약" })).toContainText("SYNTHETIC_용지");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EvidenceAccessControl } from "./staff-evidence-access-control";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import type { SharedStageFile, StaffStageHelpApi, StageHelpMessage, StageHelpRequest } from "./staff-workflow-stage-help-api";
@@ -33,7 +33,14 @@ function conversation(row: StageHelpRequest, api: StaffStageHelpApi, messages: S
 export function StageHelpConversation({ api, row, locked, download, refresh }: RoomProps & { refresh: () => void }) {
   const [data, setData] = useState<{ api: StaffStageHelpApi; row: StageHelpRequest; messages: StageHelpMessage[]; error?: string }>();
   const list = useRef<HTMLOListElement>(null);
-  const atLatest = useRef(true);
+  const [atLatest, setAtLatest] = useState(true);
+  const top = useRef(0);
+  const bottom = () => {
+    const box = list.current;
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+    setAtLatest(true);
+  };
   useEffect(() => {
     if (row.canPostMessage === undefined) return;
     let current = true;
@@ -45,17 +52,26 @@ export function StageHelpConversation({ api, row, locked, download, refresh }: R
     return () => { current = false; };
   }, [api, row]);
   const snapshot = data?.api === api && data.row === row ? data : undefined;
-  const entries = conversation(row, api, snapshot?.messages ?? []);
-  const last = entries.at(-1)?.id;
-  useEffect(() => {
-    if (snapshot && atLatest.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [snapshot, last]);
+  const entries = useMemo(() => conversation(row, api, snapshot?.messages ?? []), [row, api, snapshot]);
+  const loading = row.canPostMessage !== undefined && !snapshot;
+  useLayoutEffect(() => {
+    // Keep the scroll position across a refresh without reusing data from an older access check.
+    const box = list.current;
+    if (!box || loading) return;
+    box.scrollTop = atLatest ? box.scrollHeight : top.current;
+    if (!atLatest && box.scrollHeight - box.clientHeight - box.scrollTop < 32) setAtLatest(true);
+  }, [entries, loading, atLatest]);
   return <section className="stage-help-conversation" aria-label="현재 요청 대화">
-    <div className="stage-help-room-heading"><h4>현재 요청 대화</h4>
+    <div className="stage-help-room-heading"><h4><WorkflowActionIcon icon="help" />현재 요청 대화</h4>
+      {!atLatest && !loading && <button className="stage-help-latest" type="button" onClick={() => {
+        bottom(); list.current?.focus({preventScroll:true});
+      }}>최근 메시지 ↓</button>}
       <WorkflowActionButton icon="refresh" label="대화 새로고침" disabled={locked} onClick={refresh} /></div>
-    <ol ref={list} tabIndex={0} aria-label="대화 이력" onScroll={event => {
+    <ol ref={list} aria-busy={loading} tabIndex={0} aria-label="대화 이력" onScroll={event => {
       const box = event.currentTarget;
-      atLatest.current = box.scrollHeight - box.scrollTop - box.clientHeight < 32;
+      if (loading) return;
+      top.current = box.scrollTop;
+      setAtLatest(box.scrollHeight - box.scrollTop - box.clientHeight < 32);
     }}>
       {entries.map(entry => <li key={entry.id} data-mine={entry.mine || undefined} data-event={entry.mine === undefined || undefined}>
         <div className="stage-help-message-meta">{entry.sender && <strong>{entry.sender}</strong>}
@@ -87,11 +103,11 @@ export function StageHelpAttachments({ api, row, locked, download, comment, reca
     </li>;
   }
   return <>
-    {!!row.sharedFiles?.length && <section className="stage-help-files" aria-label="요청자가 공유한 자료">
-      <h4>요청자가 공유한 자료 <small>{row.sharedFiles.length}</small></h4>
+    {!!row.sharedFiles?.length && <section className="stage-help-files" tabIndex={-1} aria-label="요청자가 공유한 자료">
+      <h4><WorkflowActionIcon icon="attach" />요청자가 공유한 자료 <small>{row.sharedFiles.length}</small></h4>
       <ul>{row.sharedFiles.map(file => actions(file, false))}</ul></section>}
-    {row.files.length > 0 && <section className="stage-help-files" aria-label="제출한 원본">
-      <h4>제출한 원본 <small>{row.files.length}</small></h4><ul>{row.files.map(file => actions(file, true))}</ul></section>}
+    {row.files.length > 0 && <section className="stage-help-files" tabIndex={-1} aria-label="제출한 원본">
+      <h4><WorkflowActionIcon icon="folder" />제출한 원본 <small>{row.files.length}</small></h4><ul>{row.files.map(file => actions(file, true))}</ul></section>}
     {received && row.lastRecalledAt && row.answeredAt && !row.response && row.files.length === 0 &&
       <p>자료를 교체하려면 제출 전체를 회수한 뒤 요청이 다시 열렸는지 확인하세요.</p>}
     {received && row.replyRevision !== undefined && (row.answeredAt || row.files.some(file => file.canRecallSubmission)) &&

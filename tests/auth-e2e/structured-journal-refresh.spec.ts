@@ -11,6 +11,9 @@ const photos = (page: Page) => page.locator(".sj-preview-viewport .sj-photo img"
 
 async function journalService(page: Page) {
   const documents = await mockDocuments(page, "coordinator");
+  // Regression coverage for the pre-migration layout preview only.
+  await page.route(educationOrigin + "/rest/v1/rpc/portal_journal_snapshot", route =>
+    route.fulfill({ status: 404, json: { code: "PGRST202" } }));
   const reads: { projectId: string; actorId: string }[] = [];
   let holdNext = false, denyNext = false, release: (() => void) | undefined;
   let holdEntry = false;
@@ -257,7 +260,7 @@ for (const mobile of [false, true]) {
     await content(page).fill("SYNTHETIC_DRAFT_BEFORE_LOGOUT");
     await addPhoto(page);
     await revealAccount(page);
-    await page.locator("#logout").click();
+    await page.locator("#portal-logout").click();
     await expect(page.locator("#login-form")).toBeVisible();
     await login(page);
     await page.locator("#sj-program").selectOption(firstProgram);

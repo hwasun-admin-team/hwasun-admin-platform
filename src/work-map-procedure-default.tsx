@@ -67,6 +67,6 @@ export function WorkMapProcedureDefault({ caseId, revision, section, middleTitle
     <p>이 업무의 단계와 점업무를 해당 중분류의 다음 등록에 사용합니다.</p>
     <button type="button" disabled={disabled} onClick={() => void submit()}>{saved ? "기본 절차 갱신" : "기본 절차 저장"}</button>
     {error && <p role="alert">{error}</p>}
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status" data-status-toast="">{message}</p>}
   </details>;
 }

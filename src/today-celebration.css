@@ -1,0 +1,67 @@
+.today-celebration {
+  position: fixed; inset: 0; z-index: 10; overflow: hidden;
+  pointer-events: none; user-select: none;
+}
+.today-celebration .tc-result {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  width: fit-content; max-width: min(400px, 100% - 24px); margin: 12px auto 0;
+  padding: 9px 18px 9px 10px; border-radius: 18px; color: white;
+  background: linear-gradient(120deg, #086853, #064d43);
+  box-shadow: 0 3px 0 #033f35, 0 8px 24px #093c3233;
+}
+.today-celebration .tc-result svg { flex: none; }
+.today-celebration .tc-result strong { font: 400 19px/1.3 "Today Jua", sans-serif; }
+.today-celebration .tc-result span { color: #befce5; margin-left: 10px; white-space: nowrap; }
+.today-celebration .tc-title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.today-celebration[data-last] .tc-result { box-shadow: 0 2px 0 2px #ffcd60, 0 6px 24px #093c3233; }
+.today-celebration .tc-burst { display: none; }
+@container (max-width: 680px) {
+  .today-celebration .tc-result { margin-top: min(68px, 18dvh); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .today-celebration .tc-result { animation: tc-toast 2300ms both; }
+  .today-celebration .tc-result svg { animation: tc-pop 540ms both; }
+  .today-celebration .tc-result path:first-of-type {
+    stroke-dasharray: 1;
+    animation: tc-draw 270ms 145ms ease-out backwards;
+  }
+  .today-celebration .tc-burst {
+    display: block; position: absolute;
+    left: clamp(20px, var(--tap-x, 50%), 100% - 20px);
+    top: clamp(20px, var(--tap-y, 46%), 100% - 20px);
+  }
+  .today-celebration .tc-finale { left: 50%; top: 105px; transform: scale(1.6); }
+  .today-celebration .tc-burst::before {
+    content: ""; position: absolute; inset: -22px; border-radius: 50%;
+    border: 3px solid #00a37c; animation: tc-ring 540ms ease-out both;
+  }
+  .today-celebration .tc-burst i {
+    position: absolute; width: 7px; height: 11px; border-radius: 2px;
+    animation: tc-confetti 980ms both;
+  }
+  .today-celebration .tc-burst i:nth-child(3n) { height: 7px; border-radius: 50%; }
+  .today-celebration .tc-burst i:nth-child(4n) {
+    width: 16px; height: 16px; clip-path: polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%);
+  }
+  .today-celebration .tc-finale i { animation-duration: 1500ms; }
+}
+@keyframes tc-draw { from { stroke-dashoffset: 1; } }
+@keyframes tc-ring { from { transform: scale(.5); } to { transform: scale(1.95); opacity: 0; } }
+@keyframes tc-pop {
+  0% { transform: scale(.45) rotate(-26deg); }
+  47% { transform: scale(1.16) rotate(6deg); }
+  74% { transform: scale(.94) rotate(-3deg); }
+}
+@keyframes tc-toast {
+  0% { transform: translateY(-16px) scale(.85); opacity: 0; }
+  11% { transform: translateY(2px) scale(1.03); opacity: 1; }
+  19%, 88% { transform: none; opacity: 1; }
+  100% { transform: translateY(-12px); opacity: 0; }
+}
+@keyframes tc-confetti {
+  0% { transform: translate(0,0) scale(.25); opacity: 0; animation-timing-function: ease-out; }
+  9% { opacity: 1; }
+  42% { transform: translate(var(--burst-x),var(--burst-y)) rotate(var(--spin)); animation-timing-function: ease-in; }
+  66% { opacity: 1; }
+  100% { transform: translate(calc(var(--burst-x) * 1.24),calc(var(--burst-y) + 100px)) rotate(calc(var(--spin) * 2)) scale(.5); opacity: 0; }
+}

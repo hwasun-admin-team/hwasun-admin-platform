@@ -1,0 +1,22 @@
+.wf-app .wf-picked{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 12px;border:1px solid #c7e1d6;border-radius:12px;background:#f5fbf8}
+.wf-picked p{font-size:13px}
+.wf-picked>button{flex-shrink:0}
+.wf-picked>div{overflow-wrap:anywhere}
+.wf-app .wf-read{padding-block:12px 18px}
+.wf-app .wf-read-name{margin:0 0 10px;color:#32564d;overflow-wrap:anywhere}
+.wf-read-name b{display:inline-block;background:#e2f5ed;color:#08624d;border-radius:7px;padding:2px 7px;margin-right:7px}
+.wf-app .wf-read-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+.wf-app .wf-read-controls button{width:44px;padding:0;font-size:23px;line-height:1}
+.wf-read-controls span{min-width:46px;text-align:center;font-variant-numeric:tabular-nums;font-size:14px}
+.wf-app .wf-read-controls select{width:auto;min-width:96px;padding-inline:8px;margin-left:auto}
+.wf-read-page{overflow:auto;position:relative;max-height:clamp(210px,58dvh,800px);background:#edf3f1;border:1px solid #d6e4dd;border-radius:10px;overscroll-behavior:contain}
+.wf-read-page canvas{max-width:none;height:auto;display:block}
+.wf-read-page [role=status]{padding:18px}
+.wf-read-image{display:block;object-fit:contain;margin:auto;max-width:100%;max-height:60dvh;border-radius:8px}
+.wf-modal header h2{max-height:18dvh;overflow:auto}
+@media(max-width:390px){
+  .wf-app .wf-read-controls{gap:5px}
+  .wf-app .wf-read-controls select{min-width:80px;font-size:13px;padding-inline:4px}
+  .wf-app .wf-picked{padding:8px;gap:6px}
+  .wf-app .wf-picked>button{padding-inline:8px}
+}

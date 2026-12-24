@@ -285,7 +285,27 @@ export class SmartInventoryController implements SmartInventoryPort {
       this.value.message = "용도 분류를 지원하는 물품 원장을 먼저 확인하세요.";
       this.emit(); return false;
     }
-    if (!this.pending && "expectedInventoryRevision" in command && command.type !== "saveStockExpiry" && !isPurposeCommand(command)) {
+    if (!this.pending && (command.type === "trashItems" || command.type === "restoreItems")) {
+      const snapshot = this.value.snapshot;
+      const trash = new Map(snapshot?.itemTrash?.map(item => [item.itemId, item.expiresAt]));
+      const known = new Set(snapshot?.operations.items.map(item => item.id));
+      if (!snapshot?.canTrashItems || !snapshot.itemTrash || command.expectedInventoryRevision !== snapshot.revision ||
+          command.itemIds.some(id => !known.has(id) || (command.type === "trashItems" ? trash.has(id) : !trash.get(id)))) {
+        this.value.message = "공동 원장을 새로고침한 뒤 삭제 권한과 선택한 물품을 확인하세요.";
+        this.emit(); return false;
+      }
+    }
+    if (!this.pending && command.type === "setShortageAlert") {
+      const snapshot = this.value.snapshot;
+      if (!snapshot?.shortageAlertExclusions || command.expectedInventoryRevision !== snapshot.revision ||
+          (!command.excluded && snapshot.shortageAlertTrash && !snapshot.shortageAlertTrash.some(entry => entry.itemId === command.id && Date.parse(entry.expiresAt) > Date.now())) ||
+          snapshot.shortageAlertExclusions.includes(command.id) === command.excluded ||
+          !snapshot.operations.items.some(item => item.id === command.id && (!command.excluded || item.data.active))) {
+        this.value.message = "공동 원장을 새로고침한 뒤 부족 알림 설정을 확인하세요.";
+        this.emit(); return false;
+      }
+    }
+    if (!this.pending && "expectedInventoryRevision" in command && command.type !== "setShortageAlert" && command.type !== "saveStockExpiry" && !isPurposeCommand(command)) {
       const snapshot = this.value.snapshot!;
       if (!snapshot.groups || !snapshot.quarterlyAudits || !snapshot.itemRegistrations) {
         this.value.message = "분류·위치 및 분기 실사가 적용된 물품 원장을 먼저 확인하세요.";
@@ -332,7 +352,9 @@ export class SmartInventoryController implements SmartInventoryPort {
         this.refreshQueued = false;
         const snapshot = await this.repository.read(scope);
         if (!this.current(scope, token)) return false;
-        this.value = { ...this.value, phase: "ready", snapshot: immutableInventorySnapshot(snapshot), lastCheckedAt: Date.now(), message: "처리 결과를 서버와 최신 원장에서 확인했습니다." };
+        // The workspace announces the specific result. A generic success here
+        // would replay it as a second notification on the next tab.
+        this.value = { ...this.value, phase: "ready", snapshot: immutableInventorySnapshot(snapshot), lastCheckedAt: Date.now(), message: "" };
       } catch (error) {
         if (!this.current(scope, token)) return false;
         this.failure(error, false);

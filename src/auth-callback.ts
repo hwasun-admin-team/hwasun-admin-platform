@@ -15,6 +15,7 @@ export function authCallbackContext(href: string) {
     "token_type",
     "provider_token",
     "provider_refresh_token",
+    "sb_flow_id",
   ];
   const present = keys.some(
     (key) => url.searchParams.has(key) || hashParams.has(key),
@@ -26,7 +27,7 @@ export function authCallbackContext(href: string) {
   // Auth can return an expired or already consumed one-time link without
   // type=signup. Keep a flag only and do not treat it as proof of confirmation.
   const expired = [url.searchParams, hashParams].some(params =>
-    params.getAll("error_code").includes("otp_expired"));
+    params.getAll("error_code").some(code => code === "otp_expired" || code === "flow_state_expired"));
   const hadError = ["error", "error_code", "error_description"].some(
     (key) => url.searchParams.has(key) || hashParams.has(key),
   );
@@ -43,5 +44,21 @@ export function authCallbackContext(href: string) {
   }
   return { present, hadCode, hadError, ...(expired ? { expired: true as const } : {}), ...(present && signup ? { signup: true as const } : {}), ...(present && !signup && (callbackType || providerFlow) ? { otherFlow: true as const } : {}), cleanHref: url.href };
 }
-export const callbackFailureMessage =
-  "이메일 링크의 자동 로그인에 실패했습니다. 가입한 이메일과 비밀번호로 로그인해 보세요. 이메일 미확인 오류가 나면 가입한 같은 브라우저에서 가장 최근 확인 메일의 링크를 열어 주세요. 메일이 없다면 로그인 화면에서 확인 메일 다시 받기를 누르세요.";
+
+export type ConfirmationProblem = "expired" | "exchange" | "invalid";
+
+// A prior session can survive a failed code exchange. Its presence tells us
+// nothing about the address in the link. Never reuse it as proof of success.
+export function confirmationProblem(
+  context: ReturnType<typeof authCallbackContext>,
+  failed: boolean,
+  errorCode?: string,
+): ConfirmationProblem | null {
+  if (!context.present || context.otherFlow) return null;
+  if (context.expired || errorCode === "otp_expired" || errorCode === "flow_state_expired") return "expired";
+  if (context.hadError) return "invalid";
+  if (context.hadCode) return failed ? "exchange" : null;
+  // The dedicated signup fragment was already consumed before startup.
+  // Generic token hashes and incomplete callbacks must not open a previous account.
+  return "invalid";
+}

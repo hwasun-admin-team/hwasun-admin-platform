@@ -1,4 +1,7 @@
 import { WorkflowActionIcon } from "./workflow-action-button";
+import { atDot, missingDotMaterial, pendingCaption, type PendingRows } from "./dot-material-status";
+import { materialSnapshot } from "./pending-materials";
+import { materialHint, needsNewMaterial } from "./duty-material-reminder";
 import { useEffect, useState } from "react";
 import { SharedDutyError } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
@@ -9,14 +12,23 @@ import { workflowCurrentStep, workflowDotDefaultColor, workflowDotRecurrenceLabe
 type Api = Pick<ReturnType<typeof createStaffWorkflowApi>, "get" | "flow">;
 type FileApi = Pick<ReturnType<typeof createStaffWorkflowFilesApi>, "list">;
 type Material = Pick<StaffWorkflowFile, "id" | "name">;
-type Dot = WorkflowDotSettings & { key: string; title: string; done: boolean; important?: boolean; linked?: boolean; date?: string | null; evidenceHint?: string; files: Material[] };
+type Dot = WorkflowDotSettings & { key: string; title: string; done: boolean; important?: boolean; linked?: boolean; date?: string | null; evidenceHint?: string; materialPending?: boolean; materialCaption?: string; files: Material[] };
 
-export function projectCalendarTimeline(work: WorkflowDetails["case"], files: readonly StaffWorkflowFile[], links: readonly WorkflowFlowLink[]) {
+export function projectCalendarTimeline(work: WorkflowDetails["case"], files: readonly StaffWorkflowFile[] | null, links: readonly WorkflowFlowLink[],
+  pending?: PendingRows, occurrenceOn?: string) {
   const stages = work.steps.map(step => {
-    const relevant = files.filter(file => file.caseId === work.id && file.kind === "material" && file.stepKey === step.key);
-    const dots: Dot[] = (step.subtasks ?? []).map(dot => ({
-      ...dot, key: "plan:" + dot.key, files: relevant.filter(file => file.dotKey === dot.key),
-    }));
+    const relevant = files?.filter(file => file.caseId === work.id && file.kind === "material" && file.stepKey === step.key) ?? [];
+    const dots: Dot[] = (step.subtasks ?? []).map(dot => {
+      const gaps = atDot(pending, work.id, step.key, dot.key, occurrenceOn);
+      return {
+        ...dot, key: "plan:" + dot.key, files: relevant.filter(file => file.dotKey === dot.key),
+        ...(needsNewMaterial(dot.evidenceHint) && {
+          evidenceHint: materialHint(dot.evidenceHint) || undefined,
+          materialPending: files !== null && step.status !== "skipped" && step.status !== "not_applicable" && missingDotMaterial(dot, relevant, gaps),
+          ...(gaps?.length && { materialCaption: pendingCaption(gaps) }),
+        }),
+      };
+    });
     for (const link of links) {
       if (link.caseId !== work.id || link.stepKey !== step.key) continue;
       dots.push({ key: "link:" + link.id, title: link.title, done: !!link.completedAt, linked: true,
@@ -38,12 +50,16 @@ export async function readCalendarTimeline(caseId: string, api: Api, fileApi: Fi
   for (const result of [files, flow]) {
     if (result.status === "rejected" && result.reason instanceof SharedDutyError && result.reason.code === "access") throw result.reason;
   }
-  return { ...projectCalendarTimeline(work, files.status === "fulfilled" ? files.value : [], flow.status === "fulfilled" ? flow.value.links : []),
+  const state = materialSnapshot();
+  return { ...projectCalendarTimeline(work, files.status === "fulfilled" ? files.value : null, flow.status === "fulfilled" ? flow.value.links : [],
+      state.scope && !state.failed ? state.rows : undefined),
     filesAvailable: files.status === "fulfilled", linksAvailable: flow.status === "fulfilled" };
 }
 
 type Summary = Awaited<ReturnType<typeof readCalendarTimeline>>;
 export type CalendarTimelineSource = {
+  listRevision?: number;
+  stageMemos?: ReturnType<typeof createStaffWorkflowApi>["stageMemos"];
   cases: ReadonlyMap<string, WorkflowCaseSummary>; loading: boolean; error: string;
   read: (caseId: string) => Promise<Summary>;
 };
@@ -98,6 +114,7 @@ export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTi
             <div><span className="calendar-timeline-dot-symbol" style={dot.done ? undefined : { color: dot.color ?? workflowDotDefaultColor }} aria-label={dot.done ? "완료" : "진행 전"} role="img">{dot.done ? "✓" : "●"}</span>
               <span>{dot.important && <span role="img" aria-label="중요">★ </span>}{dot.title}</span>
               {dot.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
+              {dot.materialPending && <small>자료 등록 필요{dot.materialCaption && " · " + dot.materialCaption}</small>}
               {dot.linked && <small>연결{dot.date ? " · " + dot.date : ""}</small>}
             </div>
             {dot.evidenceHint?.trim() && <p className="workflow-dot-preparation"><strong>[자료]</strong> {dot.evidenceHint.trim()}</p>}

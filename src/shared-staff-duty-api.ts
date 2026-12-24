@@ -1,3 +1,4 @@
+import { repeatRuleError, type DutyRepeatRule } from "./shared-duty-repeat-rule";
 import { parseRegistrationSource, type WorkflowRegistrationSource } from "./staff-workflow-whiteboard";
 import { dutyAssignmentErrors, normalizeDutyAssignment, parseDutyAssignment, type DutyAssignment } from "./shared-duty-assignees";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -14,7 +15,7 @@ export type SharedDutyVisibility = "private" | "team";
 type Assignee = { id: string; name: string; team: string | null };
 
 export type SharedDutyRepeat = "daily" | "weekly" | "monthly";
-export type SharedDutyDatePlan = { startOn: string | null; dueOn: string | null; recurring: boolean; repeat?: SharedDutyRepeat };
+export type SharedDutyDatePlan = { startOn: string | null; dueOn: string | null; recurring: boolean; repeat?: SharedDutyRepeat; repeatRule?: DutyRepeatRule };
 export type SharedDutyBoardSource = {
   taskId: string;
   itemId: string | null;
@@ -35,11 +36,13 @@ export type SharedDutyStructure = {
 
 export type DutyDetailsChanges = {
   title: string; dueOn: string | null; workType: DutyWorkType; section: string | null; visibility: SharedDutyVisibility;
+  assigneeId?: string; coAssigneeIds?: string[]; expectedCoAssigneeIds?: string[]; expectedShareTeam?: string;
   metadata?: DutyMetadata; calendar?: SharedDutyCalendarSettings; schedule?: SharedDutyDatePlan;
 };
 
 export type DutyDetailsHistoryValues = {
   childIndex: number | null; title?: string; section?: string | null; workType?: DutyWorkType;
+  assigneeId?: string; assigneeName?: string; coAssignees?: DutyAssignment["coAssignees"];
   dueOn?: string | null; sharedTeam?: string | null; completedAt?: string | null;
   metadata?: DutyMetadata;
   calendar?: SharedDutyCalendarSettings | null;
@@ -56,7 +59,9 @@ export const isDutyBandScope = (value: unknown): value is DutyBandScope => dutyB
 
 export type SharedDutyCalendarSettings = {
   startOn: string | null;
+  /** Legacy display discriminator. Existing rows also used this for priority. */
   importance: "normal" | "high" | "low";
+  priority?: "normal" | "high" | "low";
   color: string | null;
   defaultColor?: string;
   bandScope?: DutyBandScope | null;
@@ -64,6 +69,7 @@ export type SharedDutyCalendarSettings = {
   endTime?: string | null;
   recurring: boolean;
   repeat?: SharedDutyRepeat;
+  repeatRule?: DutyRepeatRule;
 };
 
 export const defaultSharedDutyCalendar: SharedDutyCalendarSettings = {
@@ -87,11 +93,14 @@ export type SharedDuty = DutyAssignment & {
   assigneeId: string;
   assigneeName: string;
   assignedByName: string;
+  assignedByMe?: boolean;
   assignedAt: string;
   dueOn: string | null;
   visibility: SharedDutyVisibility;
   completedByName: string | null;
   completedAt: string | null;
+  /** Current co-assignee's part only. Never authorizes closing or reopening the duty. */
+  personalCompletedAt?: string | null;
   structure: SharedDutyStructure | null;
   calendar?: SharedDutyCalendarSettings;
   metadata?: DutyMetadata;
@@ -101,6 +110,12 @@ export type SharedDuty = DutyAssignment & {
   registrationSource?: WorkflowRegistrationSource;
   boardAssociationRevision?: number;
   datePresence?: SharedDutyDatePresence[];
+  /** Present only on independent repeating DOTs with server-side daily checks. */
+  completedOccurrences?: Record<string, string>;
+  /** Original timestamps for live checklist and daily checks verified against my writes. */
+  ownCheckTimes?: string[];
+  /** Per-date checklist timestamps. Legacy completedSubtasks remain series-level history. */
+  occurrenceChecks?: Record<string, Record<number, string>>;
   revision?: number;
   completedSubtasks?: { index: number; completedAt: string; completedByName: string }[];
 };
@@ -120,6 +135,7 @@ export type SharedDutyCommand =
   | { op: "create"; title: string; assigneeId: string; coAssigneeIds?: string[]; dueOn: string | null;
       visibility: SharedDutyVisibility; structure?: SharedDutyStructure; calendar?: SharedDutyCalendarSettings; metadata?: DutyMetadata; boardSource?: SharedDutyBoardSource; referenceFiles?: WorkflowFileReference[]; linkToStage?: DutyStageLink }
   | { op: "complete"; id: string }
+  | { op: "setOccurrenceDone"; id: string; expectedRevision: number; date: string; done: boolean; checkIndex?: number }
   | { op: "reopen"; id: string; childIndex: number | null; expectedRevision: number; expectedCompletedAt: string }
   | { op: "edit"; id: string; title: string; dueOn: string | null; expectedRevision: number }
   | ({ op: "editDetails"; id: string; childIndex: number | null; expectedRevision: number } & Partial<DutyDetailsChanges>)
@@ -182,13 +198,20 @@ function parseRepeat(input: unknown, allowed: boolean): SharedDutyRepeat | undef
   return malformed();
 }
 
+function parseRepeatRule(raw: unknown, repeat: SharedDutyRepeat | undefined, anchor: string | null) {
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && !Object.keys(raw).length) return {};
+  if (repeatRuleError(repeat, raw, anchor)) return malformed();
+  return raw === undefined ? {} : {repeatRule: raw as DutyRepeatRule};
+}
+
 function parseDatePlan(input: unknown): SharedDutyDatePlan {
   const value = row(input);
   const startOn = value.startOn === null ? null : civilDate(value.startOn);
   const dueOn = value.dueOn === null ? null : civilDate(value.dueOn);
   if (typeof value.recurring !== "boolean" || startOn && dueOn && startOn > dueOn) return malformed();
   const repeat = parseRepeat(value.repeat, value.recurring && !!(startOn || dueOn));
-  return { startOn, dueOn, recurring: value.recurring, ...(repeat ? { repeat } : {}) };
+  return { startOn, dueOn, recurring: value.recurring, ...(repeat ? { repeat } : {}),
+    ...parseRepeatRule(value.repeatRule, repeat, dueOn ?? startOn) };
 }
 
 function parseStructure(input: unknown): SharedDutyStructure | null {
@@ -220,6 +243,8 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
     ...(value.workType === undefined ? {} : { workType: parseWorkType(value.workType) }),
     ...(value.dueOn === undefined ? {} : { dueOn: value.dueOn === null ? null : civilDate(value.dueOn) }),
     ...(value.sharedTeam === undefined ? {} : { sharedTeam: nullableString(value.sharedTeam) }),
+    ...(value.assigneeId === undefined ? {} : { assigneeId: uuid(value.assigneeId), assigneeName: string(value.assigneeName),
+      coAssignees: parseDutyAssignment(value, malformed).coAssignees }),
     ...(value.completedAt === undefined ? {} : { completedAt: value.completedAt === null ? null : timestamp(value.completedAt) }),
     ...(value.metadata === undefined ? {} : { metadata: validDutyMetadata(value.metadata) ? value.metadata : malformed() }),
     ...(value.calendar === undefined ? {} : { calendar: value.calendar === null ? null : parseCalendar(value.calendar,
@@ -230,9 +255,10 @@ function parseHistoryValues(input: unknown): DutyDetailsHistoryValues {
 
 function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendarSettings {
   const value = row(input);
-  const { startOn, importance, color, recurring, defaultColor, bandScope } = value;
+  const { startOn, importance, priority, color, recurring, defaultColor, bandScope } = value;
   if ((startOn !== null && !opsDate(startOn)) || (startOn && dueOn && startOn > dueOn) ||
       (importance !== "normal" && importance !== "high" && importance !== "low") ||
+      (priority !== undefined && priority !== "normal" && priority !== "high" && priority !== "low") ||
       (color !== null && !validSharedDutyColor(color)) || (defaultColor !== undefined && !validSharedDutyColor(defaultColor)) ||
       (bandScope != null && !isDutyBandScope(bandScope)) || typeof recurring !== "boolean") return malformed();
   const repeat = parseRepeat(value.repeat, recurring && !!(startOn || dueOn));
@@ -243,7 +269,8 @@ function parseCalendar(input: unknown, dueOn: string | null): SharedDutyCalendar
     if (time !== null && (typeof time !== "string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))) return malformed();
     times[key] = time;
   }
-  return { startOn, importance, color, recurring, ...times,
+  return { startOn, importance, ...(priority === undefined ? {} : {priority}), color, recurring, ...times,
+    ...parseRepeatRule(value.repeatRule, repeat, dueOn ?? startOn),
     ...(defaultColor === undefined ? {} : { defaultColor }), ...(bandScope === undefined ? {} : { bandScope }),
     ...(repeat ? { repeat } : {}) };
 }
@@ -311,14 +338,26 @@ function parseTask(input: unknown): SharedDuty {
   return {
     id: uuid(task.id), title: string(task.title), assigneeId: uuid(task.assigneeId), assigneeName: string(task.assigneeName),
     ...parseDutyAssignment(task, malformed),
+    ...(task.personalCompletedAt == null ? {} : { personalCompletedAt: timestamp(task.personalCompletedAt) }),
     ...(task.registrationSource == null ? {} : { registrationSource: parseRegistrationSource(task.registrationSource, malformed) }),
     assignedByName: string(task.assignedByName), assignedAt: timestamp(task.assignedAt),
+    ...(typeof task.assignedByMe === "boolean" ? { assignedByMe: task.assignedByMe } : {}),
     dueOn, visibility,
     completedByName: nullableString(task.completedByName), completedAt: task.completedAt === null ? null : timestamp(task.completedAt),
     structure,
     ...(task.boardSource == null ? {} : { boardSource: parseBoardSource(task.boardSource, structure?.checklist.length ?? 0) }),
     ...(task.boardAssociationRevision === undefined ? {} : { boardAssociationRevision: revision(task.boardAssociationRevision) }),
     ...(task.datePresence == null ? {} : { datePresence: parseDatePresence(task.datePresence, structure?.checklist.length ?? 0) }),
+    ...(task.ownCheckTimes == null ? {} : { ownCheckTimes: Array.isArray(task.ownCheckTimes)
+      ? task.ownCheckTimes.map(timestamp) : malformed() }),
+    ...(task.completedOccurrences == null ? {} : { completedOccurrences: Object.fromEntries(
+      Object.entries(row(task.completedOccurrences)).map(([date,at]) => [civilDate(date), timestamp(at)])) }),
+    ...(task.occurrenceChecks == null ? {} : { occurrenceChecks: Object.fromEntries(
+      Object.entries(row(task.occurrenceChecks)).map(([date,items]) => [civilDate(date), Object.fromEntries(
+        Object.entries(row(items)).map(([key,at]) => {
+          if (!/^(0|[1-9]\d?)$/.test(key) || !structure?.checklist[Number(key)]) return malformed();
+          return [Number(key), timestamp(at)];
+        }))])) }),
     ...(task.calendar == null ? {} : { calendar: parseCalendar(task.calendar, dueOn) }),
     ...(task.metadata === undefined ? {} : { metadata: validDutyMetadata(task.metadata) ? task.metadata : malformed() }),
     ...(task.dotExpenses === undefined ? {} : { dotExpenses: parseDotExpenses(task.dotExpenses) }),
@@ -371,21 +410,23 @@ export function createSharedDutyApi(client: SupabaseClient, scope: SharedDutySco
       if (error.message === "staff_duty_revision_conflict") {
         throw new SharedDutyError("invalid", "다른 창이나 직원이 먼저 저장했습니다. 최신 업무를 확인한 뒤 다시 수정해 주세요.", "revision");
       }
+      if (error.message === "staff_duty_occurrence_unavailable")
+        throw new SharedDutyError("invalid", "이 날짜의 반복 일정이 변경되었습니다. 새로고침 후 일정을 다시 확인해 주세요.", "revision");
       if (error.message === "staff_duty_already_completed") {
-        throw new SharedDutyError("invalid", "완료된 업무에는 현재 내용을 수정하거나 세부업무를 추가할 수 없습니다.");
+        throw new SharedDutyError("invalid", "완료된 업무는 내용을 수정하거나 체크 항목을 추가할 수 없습니다.");
       }
       if (error.message === "staff_duty_completion_changed")
         throw new SharedDutyError("invalid", "완료 상태가 바뀌었습니다. 최신 업무를 다시 확인해 주세요.", "revision");
       if (error.message === "staff_duty_reopen_quick_conflict")
         throw new SharedDutyError("invalid", "같은 분장 업무에 진행 중인 빠른 배치가 있습니다. 해당 회차를 완료한 뒤 다시 시도해 주세요.");
       if (error.message === "staff_duty_checklist_full") {
-        throw new SharedDutyError("invalid", "세부업무는 한 업무에 최대 100개까지 추가할 수 있습니다.");
+        throw new SharedDutyError("invalid", "체크 항목은 한 업무에 최대 100개까지 추가할 수 있습니다.");
       }
       if (error.message === "staff_duty_subtasks_required") {
-        throw new SharedDutyError("invalid", "달력에서 남은 하위업무를 먼저 완료해 주세요.");
+        throw new SharedDutyError("invalid", "캘린더에서 남은 체크 항목을 먼저 완료해 주세요.");
       }
       if (error.message === "staff_duty_subtask_completed") {
-        throw new SharedDutyError("invalid", "완료한 하위업무는 수정하거나 삭제할 수 없습니다.");
+        throw new SharedDutyError("invalid", "완료한 체크 항목은 수정하거나 삭제할 수 없습니다.");
       }
       if (error.message === "staff_duty_calendar_range_invalid") {
         throw new SharedDutyError("invalid", "시작일은 마감일과 같거나 그보다 앞서야 합니다.");

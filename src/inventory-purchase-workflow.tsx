@@ -87,7 +87,7 @@ function PurchaseEvidence({ caseId, services, hasReceipt, active, disabled, onSa
           <button type="button" disabled={!file} onClick={() => void upload()}>선택한 곳에 자료 저장</button></>}
       </fieldset> : <p>캘린더에서 구매 절차의 자료 제출 DOT를 추가하거나 기존 단계에 자료를 연결하세요.</p>
         : <p>이 업무의 진행 담당자가 자료를 제출할 수 있습니다.</p>) : !error && <p role="status">업무 단계를 확인하고 있습니다.</p>}
-      {saved && <p role="status">{saved}</p>}
+      {saved && <p role="status" data-status-toast="">{saved}</p>}
     </>}
   </details>;
 }

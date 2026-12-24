@@ -1,4 +1,4 @@
-import { chooseProject, goTo, revealAccount } from "../ui-navigation";
+import { chooseProject, goTo, openWorkspacePicker, revealAccount } from "../ui-navigation";
 import { replyRolePageRead, isStageHelpSummaryPath, replyEmptyStageHelpSummary } from "../role-page-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import { accessCategories, type AccessAdmin, type AccessEntry, type AccessPermissions } from "../../src/account-access-types";
@@ -43,6 +43,7 @@ async function mock(
     hold = false,
     release = () => {};
   const unexpected: string[] = [];
+  let verifiedSignup = false;
   const reviews: Record<string, unknown>[] = [];
   const reviewRequests: string[] = [];
   let loseReviewResponse = false;
@@ -80,6 +81,18 @@ async function mock(
       return ok(session(active));
     }
     if (path === "/auth/v1/user") return ok(user(active));
+    // A first project selection now opens its dashboard. These legacy
+    // collaboration memberships have no data grant for its ledger widgets.
+    if (path === "/rest/v1/rpc/portal_operations_read" || path === "/rest/v1/rpc/portal_leave_read_v4") {
+      const body = route.request().postDataJSON();
+      const bearer = route.request().headers().authorization?.replace(/^Bearer /i, "") ?? "";
+      expect(route.request().method()).toBe("POST");
+      expect(active).not.toBe("n");
+      expect(JSON.parse(Buffer.from(bearer.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
+      expect(body.p_expected_actor_id).toBe(ids[active]);
+      expect(active !== "n" && Object.values(projects[active]).includes(body.p_project_id)).toBe(true);
+      return ok({ code: "42501", message: "No ledger grant" }, 403);
+    }
     if (path === "/rest/v1/rpc/portal_role_page_read_v5" || isStageHelpSummaryPath(path)) {
       const projectId = route.request().postDataJSON().p_project_id;
       if (active === "n" || !Object.values(projects[active]).includes(projectId)) {
@@ -88,6 +101,7 @@ async function mock(
       if (isStageHelpSummaryPath(path)) return replyEmptyStageHelpSummary(route, ids[active], projectId);
       return replyRolePageRead(route, { actorId: ids[active], projectId, allowedPages: ["tasks", "roadmap", "feedback", "handoff", "dashboard-staff", "dashboard-director", "dashboard-instructor"], legacyWorkspace: true });
     }
+    if (path === "/rest/v1/rpc/portal_access_request_registered") return route.fulfill({ json: false });
     if (path === "/rest/v1/rpc/portal_account_entry") {
       const body = route.request().postDataJSON();
       const headers = route.request().headers();
@@ -98,6 +112,17 @@ async function mock(
       }
       expect(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub).toBe(ids[active]);
       expect(body).toEqual({ p_expected_actor_id: ids[active], p_include_signups: true, p_include_receiving: true });
+      if (active === "n" && verifiedSignup) {
+        return ok({
+          contractVersion: "account-access-1", actorId: ids.n, projects: [],
+          institutions: [{ projectId: projects.a.one, code: "hwasun", label: "합성 교육원" }],
+          requests: [{
+            id: "30000000-0000-4000-8000-000000000001", projectId: projects.a.one,
+            name: "합성 가입자", phone: "01000000000", signupKind: "instructor", source: "verified_signup",
+            status: "pending", revision: 1, createdAt: "2026-01-01T00:00:00Z",
+          }],
+        } satisfies AccessEntry);
+      }
       // Legacy collaboration membership does not grant a managed business account.
       return ok({ contractVersion: "account-access-1", actorId: ids[active], institutions: [], projects: [], requests: [] });
     }
@@ -215,6 +240,7 @@ async function mock(
   });
   return {
     unexpected,
+    verifySignup: () => { verifiedSignup = true; },
     reviews,
     reviewRequests,
     failReviewReload: () => {
@@ -242,12 +268,58 @@ async function mock(
   };
 }
 async function login(page: Page, email: string) {
-  await revealAccount(page);
-  await page.getByLabel("이메일", { exact: true }).fill(email);
-  await page
-    .getByLabel("비밀번호", { exact: true })
-    .fill("synthetic-test-input");
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  const form = page.locator("#login-form");
+  await form.getByLabel("이메일", { exact: true }).fill(email);
+  await form.getByLabel("비밀번호", { exact: true }).fill("synthetic-test-input");
+  await form.getByRole("button", { name: "로그인", exact: true }).click();
+  if (email !== "bad@example.invalid") {
+    await expect(page.locator(".entry-projects #reload-data, #pending-observer-page, .admin-shell").first()).toBeVisible({ timeout: 15000 });
+  }
+}
+
+async function expectNoBusinessUI(page: Page) {
+  await expect(page.locator([
+    ".admin-shell", ".admin-sidebar", ".admin-topbar", ".admin-breadcrumb", ".admin-mobile-nav",
+    ".admin-mobile-picker", "#workspace-route", "#admin-menu-search", ".demo-banner", ".admin-dashboard",
+    ".sync-strip", ".admin-role-tabs", ".work", "#sj-program", "[data-demo-select]",
+  ].join(", "))).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/출시 전 둘러보기|업무 화면 미리보기|로그아웃했습니다\./);
+}
+
+async function expectGuestLogin(page: Page) {
+  await expect(page.locator("#login-form")).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("view") === "account");
+  await expect(page.locator("#show-login")).toBeVisible();
+  await expect(page.locator("#show-signup")).toBeVisible();
+  await expect(page.locator("#remember-email")).toBeVisible();
+  await expect(page.locator("#project-select, #signup-form, #pending-observer-page, #account-entry-workspace")).toHaveCount(0);
+  await expectNoBusinessUI(page);
+}
+
+async function expectTimeline(page: Page) {
+  const steps = page.locator(".access-entry-guide li");
+  await expect(steps).toHaveCount(3);
+  await expect(steps).toContainText(["계정 만들기", "이메일 인증 필수", "권한 요청"]);
+  await expect(steps.nth(1)).toContainText("계정인증");
+  for (const step of await steps.all()) await expect(step).toBeVisible();
+}
+
+async function expectRestrictedAccount(page: Page, state: "unlinked" | "pending" = "unlinked") {
+  const pending = page.locator("#pending-observer-page");
+  await expect(pending).toBeVisible();
+  await expect(pending).toContainText("교육원");
+  await expect(pending).toContainText("권한");
+  await expect(page.locator("#login-form, .admin-dashboard, .admin-sidebar, .work, #workspace-route, #admin-menu-search, .demo-banner")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/업무 화면 미리보기|출시 전 둘러보기|권한을 기다리는 동안 둘러보세요/);
+  await expect(page).toHaveURL(url => url.searchParams.get("view") === "account");
+  await expect(pending.locator(".ac-tabs [role=tab]")).toHaveText(["권한 연결 신청", "계정 정보 및 보안"]);
+  await expect(pending.locator("#ac-tab-link")).toHaveAttribute("aria-selected", "true");
+  await expect(pending.locator("#account-entry-workspace")).toBeVisible();
+  await expect(pending.locator(".ac-role")).toHaveText(state === "pending" ? "승인 대기" : "권한 미연결");
+  await expect(pending.locator("#project-select, .auth-panel, #ac-tab-pages, #account-access-workspace")).toHaveCount(0);
+  await expect(pending.locator("#ae-lookup")).toHaveCount(state === "pending" ? 1 : 0);
+  await expect(pending.locator("#request-access")).toHaveCount(state === "pending" ? 1 : 0);
+  await expect(page.locator("#portal-logout")).toBeEnabled();
 }
 
 for (const scenario of [
@@ -293,7 +365,7 @@ for (const scenario of [
     await expect(page.locator(".account-state")).toHaveText(`${scenario.label} 업무`);
     await expect(page.locator(".admin-role-tabs")).toHaveCount(0);
     await expect(page.locator("#admin-staff-focus")).toHaveCount(0);
-    await expect(page.locator(".admin-data-caption")).not.toContainText("업무 화면 미리보기");
+    await expect(page.locator(".admin-data-caption")).toHaveCount(0);
     expect(verifiedUserReads).toBeGreaterThan(0);
 
     for (const other of ["director", "staff", "instructor"]) {
@@ -310,8 +382,9 @@ for (const scenario of [
     }
 
     await revealAccount(page);
-    await expect(page.locator(".auth-panel")).toContainText("현재 프로젝트 역할: 개발 담당자");
-    await expect(page.getByLabel("프로젝트 선택")).toHaveValue(projects.a.one);
+    await expect(page.locator(".ac-hero .ac-role")).toHaveText("개발 담당자");
+    await expect(page.locator(".ac-hero [data-ac-email]")).toHaveText("a@example.invalid");
+    await expect(page.locator(".auth-panel, #project-select, #account-connection-number")).toHaveCount(0);
     expect(api.unexpected).toEqual([]);
   });
 }
@@ -337,7 +410,7 @@ test("mock login errors, membership-based project switching, logout and account 
   ).toBeVisible();
   await expect(page.getByText("a-one 전용 작업")).toHaveCount(0);
   await revealAccount(page);
-  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("button", { name: "로그아웃 (상단 메뉴)", exact: true }).click();
   await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
   await expect(page.getByText("a-two 전용 작업")).toHaveCount(0);
   await login(page, "b@example.invalid");
@@ -359,15 +432,13 @@ test("mock nonmember account remains signed in with clear denial and logout", as
   const api = await mock(page);
   await page.goto("/?view=account");
   await login(page, "n@example.invalid");
-  await expect(page.locator("#notice")).toContainText("참여 승인 대기");
-  await expect(page.locator("#pending-observer-page")).toBeVisible();
-  await expect(page.locator(".work")).toHaveCount(0);
-  await revealAccount(page);
-  await expect(
-    page.getByRole("button", { name: "로그아웃", exact: true }),
-  ).toBeEnabled();
-  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
+  await expectRestrictedAccount(page);
+  await page.goto("/?view=dashboard-director");
+  await expectRestrictedAccount(page);
+  await expect(page.locator('#auth-guidance-dialog[data-stage="request-needed"]')).toBeVisible();
+  await page.locator("#auth-guidance-close").click();
+  await page.locator("#portal-logout").click();
+  await expectGuestLogin(page);
   expect(api.unexpected).toEqual([]);
 });
 test("mock late query cannot restore old user data after logout", async ({
@@ -382,7 +453,7 @@ test("mock late query cannot restore old user data after logout", async ({
   api.hold();
   await page.locator("#reload-data,#refresh-shared").click();
   await revealAccount(page);
-  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("button", { name: "로그아웃 (상단 메뉴)", exact: true }).click();
   await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
   api.release();
   await page.waitForTimeout(200);
@@ -400,7 +471,7 @@ test("mock logout failure clears rendered data and offers retry", async ({
   await expect(page.getByText("a-one 전용 작업")).toBeVisible();
   api.failLogout();
   await revealAccount(page);
-  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("button", { name: "로그아웃 (상단 메뉴)", exact: true }).click();
   await expect(page.locator("#notice")).toContainText("로그아웃 요청에 실패");
   await expect(page.getByText("a-one 전용 작업")).toHaveCount(0);
   await expect(
@@ -421,9 +492,8 @@ test("mock session ended in another tab removes the first tab data", async ({
   const second = await context.newPage();
   await mock(second);
   await second.goto("/?view=account");
-  await second.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await revealAccount(page);
-  await expect(page.getByLabel("이메일", { exact: true })).toBeEnabled();
+  await second.getByRole("button", { name: /^로그아웃(?: \(상단 메뉴\))?$/ }).click();
+  await expectGuestLogin(page);
   await expect(page.getByText("a-one 전용 작업")).toHaveCount(0);
   await second.close();
 });
@@ -445,15 +515,29 @@ for (const failure of ["service", "network"] as const)
     await expect(page.locator("body")).not.toContainText(
       "internal-query-detail",
     );
-    await expect(page.locator("#pending-observer-page")).toBeVisible();
-    await revealAccount(page);
+    await expect(page.locator("#pending-observer-page, .admin-shell")).toHaveCount(0);
+    await expect(page.locator("#reload-data")).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "로그아웃", exact: true }),
     ).toBeEnabled();
     await expect(page.locator(".work")).toHaveCount(0);
     api.recoverMembership();
-    await page.locator("#reload-data,#refresh-shared").click();
-    await chooseProject(page, projects.a.one);
+    await page.locator("#reload-data").click();
+    await expect(page.locator("#project-select option")).toHaveCount(3);
+    await expectNoBusinessUI(page);
+    expect(api.unexpected).toEqual([]);
+    // The dashboard may request its ledger only after a verified project selection.
+    // The fixture developer can open the task board but has no ledger grant.
+    await page.route(origin + "/rest/v1/rpc/portal_operations_read", route => {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_project_id: projects.a.one });
+      return route.fulfill({ status: 403, json: { code: "42501", message: "No ledger grant" } });
+    });
+    await page.locator("#project-select").selectOption(projects.a.one);
+    await expect(page.locator(".admin-shell")).toBeVisible();
+    await revealAccount(page);
+    await expect(page.locator("#project-select")).toHaveValue(projects.a.one);
+    await expect(page.locator("#account-entry-workspace #ae-refresh")).toBeEnabled();
     await goTo(page, "작업 보드");
     await expect(page.getByText("a-one 전용 작업")).toBeVisible();
     expect(api.unexpected).toEqual([]);
@@ -523,13 +607,11 @@ test("mock reviews append after confirmed success but reuse UUID for an uncertai
     "저장은 성공했지만 다시 조회하지 못했습니다",
   );
   expect(api.reviews).toHaveLength(7);
-  await expect(page.locator("#notice")).toBeFocused();
-  await expect(page.locator("#pending-observer-page")).toBeVisible();
-  await revealAccount(page);
+  await expect(page.locator("#reload-data")).toBeFocused();
+  await expect(page.locator("#pending-observer-page, .admin-shell")).toHaveCount(0);
   await page.locator("#reload-data").click();
-  await expect(page.locator("#reload-data")).toBeEnabled();
-  await expect(page.locator("#account-entry-workspace #ae-refresh")).toBeEnabled();
-  await goTo(page, "제안·검수");
+  await expect(page.locator("#refresh-shared")).toBeEnabled();
+  await expect(page).toHaveURL(/view=feedback/);
   await expect(card.getByText("검수 이력:", { exact: false })).toHaveCount(7);
   await card
     .getByRole("button", { name: "현재 버전 재확인: 수정 필요", exact: true })
@@ -548,7 +630,7 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-    await mock(page);
+    const api = await mock(page);
     let requests = 0;
     let outcome = "service";
     await page.route(`${origin}/auth/v1/signup**`, async (route) => {
@@ -577,12 +659,13 @@ for (const mobile of [false, true]) {
       });
     });
     await page.goto("/?view=account");
-    await page
-      .getByRole("button", { name: "계정 만들기", exact: true })
-      .click();
-    await expect(page.getByRole("heading", { name: "행정망 계정 신청", exact: true })).toBeVisible();
-    await expect(page.locator(".access-entry-signup .access-entry-guide li")).toHaveCount(3);
-    await expect(page.locator("#signup-form").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveAttribute("aria-haspopup", "dialog");
+    await page.locator("#show-signup").click();
+    await expect(page.locator("#signup-form")).toBeVisible();
+    await expectTimeline(page);
+    await expectNoBusinessUI(page);
+    await expect(page.locator("#signup-form").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveCount(0);
+    await expect(page.locator(".admin-footer").getByRole("link", { name: "개인정보 처리 안내", exact: true })).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(page.locator(".confirmation-resend, #resend-confirmation")).toHaveCount(0);
     const fill = async (confirm = "test-password-123") => {
       await page.locator("#signup-form [name=signupName]").fill("합성 가입자");
       await page.locator("#signup-form [name=signupPhone]").fill("010-0000-0000");
@@ -598,7 +681,7 @@ for (const mobile of [false, true]) {
     await fill("mismatch");
     await page.getByRole("button", { name: "가입 요청", exact: true }).click();
     await expect(page.locator("#signup-validation-dialog")).toBeVisible();
-    await expect(page.locator("#signup-validation-message")).toContainText("확인 입력이 같아야");
+    await expect(page.locator("#signup-validation-message")).toContainText("비밀번호가 일치하지 않습니다");
     expect(requests).toBe(0);
     await page.locator("#signup-validation-close").click();
     for (const failure of ["service", "smtp", "limit", "network"]) {
@@ -630,22 +713,20 @@ for (const mobile of [false, true]) {
     }
     outcome = "success";
     await fill();
-    if (mobile) await page.locator("#workspace-route").selectOption("예산 업무실");
+    await expect(page.locator("#workspace-route")).toHaveCount(0);
     const before = requests;
     await page.locator("#signup-form").evaluate((form) => {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       form.dispatchEvent(new Event("submit", { cancelable: true }));
     });
-    await expect(page.locator("#notice")).toContainText(
-      "가입을 진행한 같은 브라우저에서 가장 최근에 받은 확인 메일의 링크를 열어 주세요.",
-    );
-    expect(requests).toBe(before + 1);
-    await expect(page.locator("#login-form")).toBeVisible();
-    if (mobile) await expect(page.locator("#workspace-route")).toHaveValue("내 계정");
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "signup-sent");
-    await expect(page.locator("#auth-guidance-steps")).toContainText("이메일 확인하기");
-    await expect(page.locator("#auth-guidance-steps")).toContainText("스팸메일함");
-    await expect(page.locator("#auth-guidance-steps")).toContainText("확인 메일 다시 받기");
+    expect(requests).toBe(before + 1);
+    await expectGuestLogin(page);
+    await expect(page.locator("#auth-guidance-title")).toHaveText("가입 메일을 확인해 주세요");
+    await expect(page.locator("#auth-guidance-dialog")).toContainText("계정인증");
+    await expect(page.locator("#auth-guidance-dialog")).toContainText("스팸함");
+    await expect(page.locator("#auth-guidance-help")).toHaveText("재발송 방법 보기");
+    await expect(page.locator(".access-entry-story .access-entry-guide + .confirmation-resend #resend-confirmation")).toHaveText("인증 메일 다시받기");
     await expect(page.locator("#resend-confirmation")).toBeDisabled();
     await page.locator("#auth-guidance-close").click();
     await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
@@ -658,30 +739,61 @@ for (const mobile of [false, true]) {
       .getByLabel("비밀번호", { exact: true })
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
-    await expect(page.locator("#notice")).toContainText("이메일 확인이 필요");
+    await expect(page.locator("#notice")).toContainText(/이메일 (인증|확인)이 필요/);
     await expect(page.locator("#auth-guidance-dialog")).toHaveAttribute("data-stage", "verify-required");
     await page.locator("#auth-guidance-close").click();
     await expect(page.locator("#auth-guidance-dialog")).toHaveCount(0);
     await expect(page.locator("#auth-password")).toBeFocused();
+    api.verifySignup();
     await page.getByLabel("이메일", { exact: true }).fill("n@example.invalid");
     await page
       .getByLabel("비밀번호", { exact: true })
       .fill("test-password-123");
     await page.locator("#login-form button[type=submit]").click();
-    await expect(page.locator("#notice")).toContainText("참여 승인 대기");
-    await expect(page.locator("#pending-observer-page")).toBeVisible();
-    await revealAccount(page);
-    await expect(page.locator("#project-select option")).toHaveCount(1);
-    await page.getByRole("button", { name: "로그아웃", exact: true }).click();
-    await expect(page.locator("#login-form")).toBeVisible();
+    await expectRestrictedAccount(page, "pending");
+    await expect(page.getByRole("button", { name: "관리자 승인 기다리기" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "권한 연결 신청", exact: true })).toBeEnabled();
+    await expect(page.locator(".ae-facts")).toContainText("합성 가입자");
+    await expect(page.locator(".ae-facts")).toContainText("01000000000");
+    await expect(page.locator("#ae-name, #ae-phone, #ae-kind")).toHaveCount(0);
+    await expect(page.locator("#auth-guidance-dialog, #project-select")).toHaveCount(0);
+    await page.route(origin + "/rest/v1/rpc/portal_record_access_request", async route => {
+      expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.n });
+      return route.fulfill({ json: "registered" });
+    });
+    const alerts: unknown[] = [];
+    await page.route(origin + "/functions/v1/access-alert", async route => {
+      expect(route.request().method()).toBe("POST");
+      const bearer = route.request().headers().authorization?.split(" ")[1] ?? "";
+      expect(JSON.parse(Buffer.from(bearer.split(".")[1], "base64url").toString()).sub).toBe(ids.n);
+      alerts.push(route.request().postDataJSON());
+      if (alerts.length === 1) return route.fulfill({ status: 503, json: { error: "synthetic-private-detail" } });
+      return route.fulfill({ json: { status: "sent" } });
+    });
+    const requestAccess = page.locator("#request-access");
+    await requestAccess.click();
+    await expect.poll(() => alerts.length).toBe(1);
+    await expect(page.locator("#access-alert-result")).toContainText("권한 요청이 접수됐습니다");
+    await expect(page.locator("body")).not.toContainText("synthetic-private-detail");
+    await expect(requestAccess).toHaveText("승인 대기 중");
+    await requestAccess.evaluate(button => {
+      (button as HTMLButtonElement).click();
+      (button as HTMLButtonElement).click();
+    });
+    await expect(page.locator("#access-alert-result")).toContainText("다시 신청하지 않아도 됩니다");
+    await expect(requestAccess).toBeDisabled();
+    expect(alerts).toEqual([{ expectedActor: ids.n }]);
+    await expectRestrictedAccount(page, "pending");
+    await page.locator("#portal-logout").click();
+    await expectGuestLogin(page);
+    await expect(page.locator("#access-alert-result")).toHaveCount(0);
+    expect(api.unexpected).toEqual([]);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page
-      .getByRole("button", { name: "계정 만들기", exact: true })
-      .focus();
+    await page.locator("#show-signup").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#signup-name")).toBeFocused();
     await page.locator("#show-login").click();
@@ -724,8 +836,7 @@ test("mock expired stored session cannot restore private data when refresh fails
     localStorage.setItem(key, JSON.stringify(saved));
   });
   await page.reload();
-  await revealAccount(page);
-  await expect(page.locator("#login-form")).toBeVisible();
+  await expectGuestLogin(page);
   expect(refreshCalls).toBeGreaterThan(0);
   await expect(page.locator("body")).not.toContainText("a-one 전용 작업");
   await expect(page.locator("body")).not.toContainText(
@@ -742,16 +853,34 @@ test("mock expired stored session cannot restore private data when refresh fails
   await expect(page.locator("body")).not.toContainText("a-one 전용 작업");
 });
 
-for (const outcome of [
-  "expired",
-  "missing-verifier",
-  "success",
-  "redirect-error",
-]) {
+async function expectConfirmationRecovery(page: Page, signedIn = false) {
+  const recovery = page.locator("#confirmation-recovery");
+  await expect(recovery).toBeVisible();
+  await expect(recovery.getByRole("heading", { level: 1 })).toBeVisible();
+  const causes = recovery.locator("#recovery-causes li");
+  await expect(causes).toHaveCount(3);
+  for (const cause of await causes.all()) await expect(cause).toBeVisible();
+  await expect(recovery.locator("#recovery-login")).toHaveAccessibleName("먼저 로그인하기");
+  await expect(recovery.locator("#recovery-resend")).toHaveAccessibleName("인증 메일 다시받기");
+  if (signedIn) {
+    await expect(recovery.locator("#recovery-current")).toHaveAccessibleName("현재 계정으로 계속하기");
+  } else {
+    await expect(page.locator("#recovery-current")).toHaveCount(0);
+  }
+  await expect(page.locator([
+    "#auth-guidance-dialog", "#login-form", "#signup-form", ".auth-panel", "#project-select",
+    "#account-entry-workspace", "#account-password-workspace", "#account-connection-number",
+    "#pending-observer-page", ".account-nav", ".signup-own-profile",
+  ].join(", "))).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/인증이 완료되었습니다|인증되었습니다|가입이 완료되었습니다|승인되었습니다/);
+  await expectNoBusinessUI(page);
+}
+
+for (const outcome of ["expired", "missing-verifier", "success", "redirect-error"]) {
   test(`mock PKCE callback ${outcome} sanitizes URL and preserves ordinary state`, async ({
     page,
   }) => {
-    await mock(page);
+    const api = await mock(page);
     if (outcome !== "missing-verifier" && outcome !== "redirect-error") {
       await page.addInitScript(() =>
         localStorage.setItem(
@@ -767,6 +896,7 @@ for (const outcome of [
       )
         return route.fallback();
       exchanges++;
+      expect(route.request().postDataJSON()).toMatchObject({ auth_code: "synthetic-code", code_verifier: "synthetic-verifier" });
       await route.fulfill({
         status: outcome === "success" ? 200 : 400,
         contentType: "application/json",
@@ -786,29 +916,113 @@ for (const outcome of [
         : "/?view=review&code=synthetic-code#help",
     );
     if (outcome === "success") {
-      await expect(page.locator(".account-nav")).toContainText("프로젝트");
+      await expect(page.locator("#project-select")).toBeEnabled();
+      await expect(page.locator("#project-select option")).toHaveCount(3);
+      await expect(page.locator("#confirmation-recovery")).toHaveCount(0);
+      await expectNoBusinessUI(page);
       expect(exchanges).toBe(1);
     } else {
-      await expect(page.locator("#notice")).toContainText(
-        "자동 로그인에 실패했습니다",
-      );
-      await expect(page.locator("#notice")).toContainText(
-        "가입한 이메일과 비밀번호로 로그인해 보세요",
-      );
-      await expect(page.locator(".account-nav [data-go=\"내 계정\"]")).toBeVisible();
-      if (outcome === "missing-verifier") expect(exchanges).toBe(0);
+      await expectConfirmationRecovery(page);
+      expect(exchanges).toBe(outcome === "expired" ? 1 : 0);
+      const title = page.locator("#confirmation-recovery").getByRole("heading", { level: 1 });
+      await expect(title).toContainText(outcome === "redirect-error"
+        ? /인증 링크.*확인할 수 없/
+        : /자동 로그인.*완료하지 못|인증 링크.*사용할 수 없/);
+      if (outcome === "missing-verifier") {
+        await expect(title).toContainText(/자동 로그인.*완료하지 못/);
+        await expect(page.locator("#recovery-causes")).toContainText(/다른 (브라우저|기기)|가입한 브라우저/);
+      }
     }
     await expect
       .poll(() => new URL(page.url()).searchParams.has("code"))
       .toBe(false);
-    expect(new URL(page.url()).searchParams.get("view")).toBe("review");
-    expect(new URL(page.url()).hash).toBe(
-      outcome === "redirect-error" ? "#section=help" : "#help",
-    );
-    await expect(page.locator("body")).not.toContainText(
-      "callback-private-detail",
-    );
-    await expect(page.locator("body")).not.toContainText("fixture-private");
+    const destination = new URL(page.url());
+    expect(destination.search).toBe("?view=review");
+    expect(destination.hash).toBe(outcome === "redirect-error" ? "#section=help" : "#help");
+    const secrets = /fixture-private|synthetic-code|access_denied|callback-private-detail|flow_state_expired/;
+    expect(destination.href).not.toMatch(secrets);
+    expect(await page.locator("body").innerHTML()).not.toMatch(secrets);
+    expect(await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).not.toMatch(secrets);
+    if (outcome !== "success") {
+      await page.locator("#recovery-login").click();
+      await expect(page.locator("#confirmation-recovery")).toHaveCount(0);
+      await expect(page.locator("#login-form [name=email]")).toBeFocused();
+      await expectNoBusinessUI(page);
+    }
+    expect(api.unexpected).toEqual([]);
+  });
+}
+
+for (const action of ["current", "login", "resend"] as const) {
+  test(`a failed verification with a saved session waits for explicit recovery via ${action}`, async ({ page }) => {
+    const api = await mock(page);
+    await page.goto("/?view=account");
+    await login(page, "a@example.invalid");
+    await expect(page.locator("#project-select option")).toHaveCount(3);
+    await page.evaluate(() => localStorage.setItem(
+      "sb-gbqmrsyjxdoyusfcjlna-auth-token-code-verifier", JSON.stringify("synthetic-existing-session-verifier"),
+    ));
+    await page.goto("about:blank");
+    // Detect even a briefly mounted old account during SDK initialization.
+    await page.addInitScript(() => {
+      const privateSelector = ".admin-shell, #project-select, #account-entry-workspace, #account-connection-number, #account-password-workspace, #pending-observer-page";
+      new MutationObserver(records => {
+        for (const record of records) for (const node of Array.from(record.addedNodes)) {
+          if (node instanceof Element && (node.matches(privateSelector) || node.querySelector(privateSelector))) {
+            document.documentElement.dataset.exposedAccount = "true";
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const logouts: (string | null)[] = [], dataRequests: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.origin !== origin) return;
+      if (url.pathname === "/auth/v1/logout") logouts.push(url.searchParams.get("scope"));
+      if (/^\/(rest|storage|functions)\//.test(url.pathname)) dataRequests.push(url.pathname);
+    });
+    let exchanges = 0;
+    await page.route(origin + "/auth/v1/token**", async route => {
+      if (new URL(route.request().url()).searchParams.get("grant_type") !== "pkce") return route.fallback();
+      exchanges++;
+      expect(route.request().postDataJSON()).toMatchObject({ auth_code: "synthetic-reused-code", code_verifier: "synthetic-existing-session-verifier" });
+      return route.fulfill({ status: 400, json: { error_code: "bad_code_verifier", message: "synthetic-private-error" } });
+    });
+    await page.goto("/?view=account&code=synthetic-reused-code");
+    await expectConfirmationRecovery(page, true);
+    await expect(page.locator("#recovery-title")).toContainText("자동 로그인");
+    expect(exchanges).toBe(1);
+    await expect(page.locator("html")).not.toHaveAttribute("data-exposed-account", "true");
+    await expect(page.locator("body")).not.toContainText(/A 첫 프로젝트|A 둘째 프로젝트|a@example\.invalid|synthetic-reused-code|synthetic-private-error/);
+    expect(new URL(page.url()).search).toBe("?view=account");
+    expect(dataRequests).toEqual([]);
+    expect(logouts).toEqual([]);
+
+    await page.locator("#recovery-" + action).click();
+    if (action === "current") {
+      await expect(page.locator("#project-select")).toBeEnabled();
+      await expect(page.locator("#project-select option")).toHaveCount(3);
+      await expect(page.locator("#project-select")).toContainText("A 첫 프로젝트");
+      expect(dataRequests).toContain("/rest/v1/portal_memberships");
+      expect(logouts).toEqual([]);
+    } else {
+      const confirm = page.getByRole("button", { name: "로그아웃하고 계속", exact: true });
+      await expect(confirm).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(confirm).toBeHidden();
+      await expect(page.locator("#recovery-current")).toBeVisible();
+      await page.locator("#recovery-" + action).click();
+      expect(logouts).toEqual([]);
+      await expect(page.locator("#project-select, #login-form, .admin-shell")).toHaveCount(0);
+      await confirm.click();
+      await expect(page.locator("#login-form [name=email]")).toBeFocused();
+      expect(logouts).toEqual(["local"]);
+      await expectNoBusinessUI(page);
+      expect(dataRequests).toEqual([]);
+    }
+    await expect(page.locator("#confirmation-recovery")).toHaveCount(0);
+    expect(exchanges).toBe(1);
+    expect(api.unexpected).toEqual([]);
   });
 }
 
@@ -890,10 +1104,10 @@ for (const outcome of [
       await page
         .getByRole("button", { name: "현재 버전 재확인: 통과", exact: true })
         .click();
-      await expect(page.locator("#notice")).toContainText(
-        ["revoked", "after-write"].includes(outcome)
-          ? "참여 승인 대기"
-          : outcome === "expired"
+      if (["revoked", "after-write"].includes(outcome)) {
+        await expectRestrictedAccount(page);
+      } else await expect(page.locator("#notice")).toContainText(
+        outcome === "expired"
             ? "다시 로그인"
             : outcome === "revoked-current"
               ? "현재 프로젝트의 참여 권한이 없습니다"
@@ -918,11 +1132,10 @@ for (const outcome of [
       })).toHaveCount(0);
       await expect(page.locator("#notice")).not.toContainText("참여 승인 대기");
       recheckRecovered = true;
-      // Accounts are a separate workspace now, rather than the old drawer.
-      await revealAccount(page);
+      await expect(page.locator(".admin-shell, #pending-observer-page")).toHaveCount(0);
       await page.locator("#reload-data").click();
-      await expect(page.locator("#reload-data")).toBeEnabled();
-      await goTo(page, "제안·검수");
+      await expect(page.locator("#refresh-shared")).toBeEnabled();
+      await expect(page).toHaveURL(/view=feedback/);
       await expect(page.getByRole("heading", {
         name: "반복 검수 가상 의견", exact: true,
       })).toBeVisible();
@@ -1039,33 +1252,21 @@ test("task CAS conflict preserves draft until explicit latest-version review and
   await expect(form.locator(".task-conflict")).toHaveCount(0);
 });
 
-test("public fictional approvals never authenticate or write shared project data", async ({
-  page,
-}) => {
+test("guest requests for demo approvals and tasks cannot open or change project data", async ({ page }) => {
   await mock(page);
   const writes: string[] = [];
-  page.on("request", (request) => {
-    if (
-      request.url().startsWith(origin) &&
-      ["POST", "PATCH", "PUT", "DELETE"].includes(request.method())
-    )
+  page.on("request", request => {
+    if (request.url().startsWith(origin) && ["POST", "PATCH", "PUT", "DELETE"].includes(request.method()))
       writes.push(request.method());
   });
-  await page.goto("/?view=account");
-  await expect(page.locator("#login-form")).toBeVisible();
-  await goTo(page, "전자결재 체험");
-  await page
-    .getByLabel("체험 화면", { exact: true })
-    .selectOption("검토자 체험");
-  await page.locator('[data-demo-select="SIM-002"]').click();
-  await page.getByRole("button", { name: "모의 승인", exact: true }).click();
-  await expect(page.locator("[data-demo-status]")).toContainText(
-    "상태: 승인 /",
-  );
-  await expect(page.locator("#login-form")).toHaveCount(0);
-  await expect(page.locator("#project-select")).toHaveCount(0);
-  await goTo(page, "작업 보드");
-  await expect(page.locator(".work")).toHaveCount(0);
+  await page.goto("/?view=approval-demo");
+  await expectGuestLogin(page);
+  await expect(page.getByLabel("체험 화면", { exact: true })).toHaveCount(0);
+  await expect(page.locator("[data-demo-status]")).toHaveCount(0);
+  await page.goto("/?view=tasks");
+  await expectGuestLogin(page);
+  await page.goBack();
+  await expectGuestLogin(page);
   expect(writes).toEqual([]);
 });
 
@@ -1170,14 +1371,12 @@ test("mock offline refresh quarantines drafts until same account and project rev
   await page.locator("#refresh-shared").click();
   await expect(page.locator("#notice")).toContainText("숨겨 보관");
   await expect(page.locator('[data-task="a-task"]')).toHaveCount(0);
-  await expect(page.locator("#notice")).toBeFocused();
-  await expect(page.locator("#pending-observer-page")).toBeVisible();
+  await expect(page.locator("#reload-data")).toBeFocused();
+  await expect(page.locator("#pending-observer-page, .admin-shell")).toHaveCount(0);
   api.recoverMembership();
-  await revealAccount(page);
   await page.locator("#reload-data").click();
-  await expect(page.locator("#reload-data")).toBeEnabled();
-  await expect(page.locator("#account-entry-workspace #ae-refresh")).toBeEnabled();
-  await goTo(page, "로드맵");
+  await expect(page.locator("#refresh-shared")).toBeEnabled();
+  await expect(page).toHaveURL(/view=roadmap/);
   await expect(page.locator('[data-task="a-task"] [name=title]')).toHaveValue(
     "private unsaved offline fixture",
   );
@@ -1212,35 +1411,35 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     await mock(page);
     await page.goto('/');
-    await expect(page.locator('#login-form')).toHaveCount(1);
+    await expectGuestLogin(page);
     await expect(page.getByRole("heading", { name: "교육원 행정망", exact: true })).toBeVisible();
     await page.locator('#show-signup').click();
     await expect(page).toHaveURL(/view=signup/);
     await expect(page.locator('#signup-form')).toBeVisible();
-    await page.goBack();
-    await expect(page.locator('#login-form')).toBeVisible();
-    await expect(page.locator('#signup-form')).toHaveCount(0);
-    await page.locator('.account-nav [data-go="내 계정"]').click();
-    await expect(page).toHaveURL(/view=account/);
-    await expect(page.locator('#login-form')).toBeVisible();
+    await expectNoBusinessUI(page);
+    await page.locator('#show-login').click();
+    await expectGuestLogin(page);
     await page.locator('#show-signup').click();
     await expect(page).toHaveURL(/view=signup/);
     await expect(page.locator('#signup-form')).toBeVisible();
     await expect(page.locator('#signup-form select')).toHaveCount(0);
     await page.goBack();
-    await expect(page.locator('#login-form')).toBeVisible();
+    await expectGuestLogin(page);
     await page.goForward();
     await expect(page.locator('#signup-form')).toBeVisible();
+    await expectNoBusinessUI(page);
     await page.goto('/?view=permissions');
-    await expect(page.getByRole('heading', { name: '관리자 전용 화면' })).toBeVisible();
-    await page.goto('/?view=account');
+    await expectGuestLogin(page);
+    await expect(page.getByRole('heading', { name: '관리자 전용 화면' })).toHaveCount(0);
     await login(page, 'a@example.invalid');
     await chooseProject(page, projects.a.one);
     await goTo(page, '작업 보드');
     await expect(page.locator('.auth-panel')).toHaveCount(0);
     await expect(page.locator('.account-nav [data-go="프로젝트 권한 안내"]')).toHaveCount(0);
     await page.goto('/?view=permissions');
-    await expect(page.locator("#pending-observer-page")).toBeVisible();
+    await expect(page.locator("#project-select")).toBeEnabled();
+    await expect(page.locator("#project-select option")).toHaveCount(3);
+    await expectNoBusinessUI(page);
     await expect(page.locator("#account-access-workspace, #operator-access-workspace")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
@@ -1266,13 +1465,18 @@ test('verified coordinator loads checked account management for its current proj
   await page.route(`${origin}/rest/v1/portal_tasks*`, route => route.fulfill({ contentType: 'application/json', body: '[]' }));
   await page.route(`${origin}/rest/v1/rpc/portal_role_page_read_v5`, route =>
     replyRolePageRead(route, { actorId: ids.a, projectId, role: "operator", canManage: true, legacyWorkspace: true }));
+  await page.route(`${origin}/rest/v1/rpc/portal_attendance_today_count`, route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_actor_id: ids.a });
+    return route.fulfill({ json: 0 });
+  });
   // Foundation operator status is independently checked, not inferred from a legacy role.
   await page.route(`${origin}/rest/v1/rpc/portal_account_entry`, route => {
     expect(route.request().postDataJSON()).toEqual({ p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(entry) });
   });
   await page.route(`${origin}/rest/v1/rpc/portal_account_admin`, route => {
-    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true });
+    expect(route.request().postDataJSON()).toEqual({ p_project_id: projectId, p_expected_actor_id: ids.a, p_include_signups: true, p_include_receiving: true, p_include_receiving_defaults: true, p_include_access_alerts: true });
     adminReads.push(projectId);
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(admin) });
   });
@@ -1295,11 +1499,15 @@ test('verified coordinator loads checked account management for its current proj
   });
   await page.goto('/?view=account');
   await login(page, 'a@example.invalid');
-  await chooseProject(page, projectId);
-  await expect(page.locator('#project-select option')).toHaveCount(2);
-  await expect(page.locator(`#project-select option[value="${projects.a.two}"]`)).toHaveCount(0);
-  await page.locator('.account-nav [data-go="프로젝트 권한 안내"]').click();
-  await expect(page.getByRole('heading', {name:'계정 및 권한',exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/view=dashboard-director/);
+  await expect(page.locator('.account-nav [data-go="프로젝트 권한 안내"]')).toHaveCount(0);
+  await revealAccount(page);
+  await expect(page.locator('.ac-hero .ac-role')).toHaveText('전체 관리자');
+  await expect(page.locator('#project-select, .auth-panel')).toHaveCount(0);
+  await goTo(page, '사용자·권한');
+  await expect(page).toHaveURL(/view=settings-access/);
+  await expect(page.locator('#aa-tab-people')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#aa-account-list').getByRole('heading', {name:'업무 계정',exact:true})).toBeVisible();
   await expect(page.getByRole('button', {name:'직원 계정 권한 등록',exact:true})).toBeEnabled();
   await expect(page.locator('#account-access-workspace')).toContainText('등록된 부분 업무 계정이 없습니다');
   expect(adminReads.length).toBeGreaterThan(0);
@@ -1349,9 +1557,14 @@ test('mobile destination survives an asynchronous shared-data rerender', async (
   api.hold();
   await page.locator('#refresh-shared').click();
   await expect(page.locator('#refresh-shared')).toBeDisabled();
-  await page.locator('#workspace-route').selectOption('예산 업무실');
-  api.release();
+  try {
+    const picker = await openWorkspacePicker(page);
+    await picker.selectOption('예산 업무실');
+  } finally {
+    api.release();
+  }
   await expect(page.locator('#refresh-shared')).toBeEnabled();
+  await openWorkspacePicker(page);
   await expect(page.locator('#workspace-route')).toHaveValue('예산 업무실');
   await page.locator('#workspace-go').click();
   await expect(page.getByRole('heading', { name: '예산·회계', exact: true })).toBeVisible();
@@ -1389,12 +1602,12 @@ test("screen navigation input survives an authenticated project refresh without 
     await route.fallback();
   });
   try {
-    await page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true}).click();
+    await page.locator('#reload-data').click();
     await expect.poll(() => held).toBe(true);
     const search = page.locator('#admin-menu-search');
     await search.fill('작업 보드');
     release?.();
-    await expect(page.getByRole('button', {name:'공용 자료 다시 불러오기',exact:true})).toBeEnabled();
+    await expect(page.locator('#reload-data')).toBeEnabled();
     // Project reload and account-connection refresh finish independently.
     // The account workspace legitimately blocks navigation while its read is pending.
     await expect.poll(() => accountHeld).toBe(true);
@@ -1414,26 +1627,31 @@ test("screen navigation input survives an authenticated project refresh without 
   } finally { release?.(); releaseAccount?.(); }
 });
 
-test("anonymous visitors can read the business preview and browser workspaces without a false session-error gate", async ({ page }) => {
-  await mock(page);
-  await page.goto('/?view=home');
-  await expect(page.locator('#login-form')).toBeVisible();
-  await page.getByRole('button', { name: '출시 전 둘러보기' }).click();
-  await expect(page.locator('.admin-dashboard')).toHaveAttribute('data-business-role', 'director');
-  await expect(page.getByRole('heading', { name: '오늘의 기관 운영', exact: true })).toBeVisible();
-  await expect(page.locator('.admin-data-caption')).toContainText('업무 화면 미리보기');
-  await expect(page.locator('#notice')).toContainText('공동 보관함은 로그인 후');
-  await goTo(page, '교육 업무실');
-  await expect(page.getByRole('heading', { name: '교육운영', exact: true })).toBeVisible();
-  await page.locator('.workflow-actions [data-go="교육일지 작업실"]').click();
-  await expect(page.getByRole('heading', { name: '교육일지', exact: true })).toBeVisible();
-  await expect(page.locator('#sj-program')).toBeVisible();
-  await expect(page.locator('.document-raw-files')).toBeHidden();
-  await expect(page.locator('.demo-banner')).toContainText('실제 문서 작업실');
-  await expect(page.locator('.sync-strip')).toHaveCount(0);
-  await goTo(page, '예산 작업실');
-  await expect(page.getByRole('heading', { name: '예산 작업실', exact: true })).toBeVisible();
-  await expect(page.locator('.demo-banner')).toContainText('공동 DB 저장이 아닙니다');
+test("guest deep links never mount internal pages or read project data, even during initialization", async ({ page }) => {
+  const api = await mock(page);
+  const dataReads: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.origin === origin && /^\/(rest|storage|functions)\//.test(url.pathname)) dataReads.push(url.pathname);
+  });
+  await page.addInitScript(() => {
+    const selector = ".admin-shell, #admin-sidebar, .admin-dashboard, .admin-topbar, #workspace-route, #sj-program";
+    new MutationObserver(records => {
+      for (const record of records) for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
+          document.documentElement.dataset.businessUiMounted = "yes";
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  for (const view of ["home", "dashboard-director", "education", "education-journal", "budget-workspace", "settings-access", "common-staff-duties"]) {
+    await page.goto("/?view=" + view);
+    await expectGuestLogin(page);
+    await expect(page.locator("[data-business-ui-mounted]")).toHaveCount(0);
+    await expect(page.locator(".document-raw-files, #account-access-workspace, #operator-access-workspace")).toHaveCount(0);
+  }
+  expect(dataReads).toEqual([]);
+  expect(api.unexpected).toEqual([]);
 });
 
 for (const mobile of [false, true]) {
@@ -1441,32 +1659,31 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const api = await mock(page);
     await page.goto('/');
-    await expect(page.locator('#login-form')).toHaveCount(1);
-    await expect(page.locator('#login-form')).toBeVisible();
-    await expect(page.locator('.admin-institution-logo')).toBeVisible();
-    await expect.poll(() => page.locator('.admin-institution-logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1134);
-    await page.getByText("가입과 승인 절차 보기", { exact: true }).click();
-    await expect(page.locator(".access-entry-guide")).toContainText("기관 승인");
+    await expectGuestLogin(page);
+    const logo = page.getByRole("img", { name: "화순장애인평생교육원", exact: true });
+    await expect(logo).toBeVisible();
+    await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1134);
+    await expectTimeline(page);
     await expect(page.locator(".access-entry-guide [data-go]")).toHaveCount(0);
     if (mobile) {
-      const submit = await page.getByRole('button', { name: '로그인', exact: true }).boundingBox();
+      const submit = await page.locator('#login-form button[type="submit"]').boundingBox();
       expect(submit).not.toBeNull();
       expect(submit!.y + submit!.height).toBeLessThanOrEqual(844);
     }
-    await page.getByLabel('이메일', { exact: true }).fill('n@example.invalid');
-    await page.getByLabel('비밀번호', { exact: true }).fill('synthetic-test-input');
-    await page.getByRole('button', { name: '로그인', exact: true }).click();
-    await expect(page.locator('#notice')).toContainText('참여 승인 대기');
-    await expect(page.locator('#login-form')).toHaveCount(0);
-    await expect(page.locator('#pending-observer-page')).toBeVisible();
-    await expect(page.locator('.admin-dashboard')).toHaveCount(0);
-    await expect(page.locator('.account-state')).toHaveText('프로젝트 확인 필요');
-    await expect(page.locator('.work')).toHaveCount(0);
-    await revealAccount(page);
-    await expect(page.locator('#account-entry-workspace')).toContainText('아직 연결된 업무 계정이 없습니다');
-    await expect(page.locator('.access-entry-account')).toContainText('n@example.invalid');
-    await page.getByRole('button', { name: '로그아웃', exact: true }).click();
-    await expect(page.locator('#login-form')).toBeVisible();
+    await login(page, "n@example.invalid");
+    await expectRestrictedAccount(page);
+    await page.locator("#ac-tab-link").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#ac-tab-profile")).toBeFocused();
+    await expect(page.locator("#account-password-workspace")).toBeVisible();
+    await expect(page.locator("#account-entry-workspace")).toBeHidden();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#ac-tab-link")).toBeFocused();
+    await expect(page.locator('#account-entry-workspace')).toBeVisible();
+    await expect(page.locator('body')).toContainText('n@example.invalid');
+    await expect(page.locator('.admin-dashboard, .admin-sidebar, .work, #admin-menu-search')).toHaveCount(0);
+    await page.locator('#portal-logout').click();
+    await expectGuestLogin(page);
     expect(api.unexpected).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   });

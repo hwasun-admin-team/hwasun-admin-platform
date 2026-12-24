@@ -64,7 +64,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     await state.click();
     await expect(ownerStage.getByRole("button", { name: "진행 상태 변경", exact: true })).toBeEnabled();
     await state.press("Escape");
-    await ownerStage.getByRole("button", { name: "단계 메모", exact: true }).click();
+    await ownerStage.getByRole("button", { name: "단계 메모·참고 자료", exact: true }).click();
     const author = ownerStage.getByRole("region", { name: "단계 메모", exact: true });
     const text = author.getByRole("textbox", {name:"메모 내용"});
     const share = author.getByRole("checkbox", {name:sharedCheckbox});
@@ -80,7 +80,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     async function readOther() {
       const card = await stage(reader, id);
       const request = reader.waitForResponse(response => response.url().endsWith("/" + memoRead));
-      await card.getByRole("button", { name: "단계 메모", exact: true }).click();
+      await card.getByRole("button", { name: "단계 메모·참고 자료", exact: true }).click();
       const payload = await (await request).text();
       return { panel:card.getByRole("region", {name:"단계 메모",exact:true}), payload };
     }
@@ -110,7 +110,7 @@ test("a private stage memo can be shared and withdrawn without exposing its text
     expect(JSON.stringify(general)).not.toContain(privateText);
     expect(JSON.stringify(general)).not.toContain(sharedText);
     const reopened = await stage(page,id);
-    await reopened.getByRole("button", {name:"단계 메모",exact:true}).click();
+    await reopened.getByRole("button", {name:"단계 메모·참고 자료",exact:true}).click();
     await expect(reopened.getByText(sharedText,{exact:true})).toBeVisible();
   } finally {
     await peer.close();
@@ -212,9 +212,9 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(card.getByRole("button",{name:sharedName + " 공개 범위 변경 · 일부 공개"})).toBeVisible();
     await card.getByRole("button",{name:/자료·도움 요청/}).click();
     const compose = page.getByRole("dialog", {name:"자료·도움 요청",exact:true});
-    const target=compose.getByRole("combobox",{name:"요청 대상",exact:true});
-    const requestedDot=await target.locator("option").filter({hasText:names.dot}).getAttribute("value");
-    await target.selectOption(requestedDot!);
+    const target=compose.getByRole("group",{name:"요청 대상",exact:true});
+    await target.locator("label").filter({hasText:names.dot}).getByRole("checkbox").check();
+    await compose.getByRole("button",{name:"담당자 추가",exact:true}).click();
     const applicant = compose.getByRole("checkbox", {name:/자료 담당/});
     const operator = compose.locator(`input[name="help-recipients"][value="${ids.operator}"]`);
     await applicant.check();
@@ -224,7 +224,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(compose.getByRole("checkbox",{name:sharedName})).toHaveCount(0);
     await expect(compose.getByRole("checkbox",{name:excludedName})).toHaveCount(0);
     await expect(compose.getByRole("checkbox",{name:privateName})).toHaveCount(0);
-    await target.selectOption("stage");
+    await target.getByRole("checkbox",{name:"단계 전체",exact:true}).check();
     const explicitlyShared = compose.getByRole("checkbox",{name:sharedName});
     await expect(explicitlyShared).not.toBeChecked();
     await explicitlyShared.check();
@@ -243,7 +243,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     await compose.getByLabel("요청 내용",{exact:true}).fill(note);
     await compose.getByRole("button",{name:"요청 보내기",exact:true}).click();
     await expect(compose).toHaveCount(0);
-    await expect(card).toContainText("자료 담당 님에게 요청을 보냈습니다.");
+    await expect(page.locator(".portal-status-toast:visible")).toHaveText("자료 담당 님에게 요청을 보냈습니다.");
     let historyCalls = 0;
     recipient.on("request", request => { if (request.url().endsWith("/" + helpHistory)) historyCalls++; });
     await recipient.goto(baseUrl + "&stageInbox=1");
@@ -292,7 +292,11 @@ test("the material recipient can reuse a matching earlier exchange while another
       await expect(detail).not.toContainText(confidential);
     }
     await recommendation.getByRole("button",{name:"이전 답변 사용"}).click();
-    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toHaveValue(response);
+    const message = detail.getByRole("textbox",{name:"메시지 내용",exact:true});
+    const send = detail.getByRole("button",{name:"보내기",exact:true});
+    const state = detail.locator(".workflow-help-request-target");
+    await expect(recipient.locator(".portal-status-toast:visible")).toHaveText("이전 답변을 메시지에 넣었습니다.");
+    await expect(message).toHaveValue(response);
     const useFile = recommendation.getByRole("button",{name:/이 파일 제출/});
     await useFile.click();
     await expect(useFile).toHaveText("제출됨");
@@ -302,8 +306,10 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(objects.get(submittedPath)).toEqual(bytes);
     expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);
     expect(await mayReadObject(ids.operator,submittedPath)).toBe(false);
-    await detail.getByRole("button",{name:"답변 보내기",exact:true}).click();
-    await expect(detail.getByRole("button",{name:"답변 보내기",exact:true})).toHaveCount(0);
+    await send.click();
+    await expect(state).toHaveAttribute("data-state","answered");
+    await expect(message).toHaveValue("");
+    await expect(send).toBeDisabled();
     await page.goto(recipient.url());
     const sender = page.getByRole("dialog",{name:"단계 자료 요청"});
     await expect(sender).toContainText(response);
@@ -321,16 +327,18 @@ test("the material recipient can reuse a matching earlier exchange while another
     expect(await mayReadObject(ids.staff,submittedPath)).toBe(true);
     await withdraw.click();
     await detail.getByRole("button",{name:"회수 확인",exact:true}).click();
-    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toBeVisible();
+    await expect(state).toHaveAttribute("data-state","requested");
+    await expect(message).toBeEditable();
     expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);
     await page.reload();
     await expect(sender).toContainText("최근 회수");
     await expect(sender).not.toContainText(response);
     await expect(sender.getByRole("button",{name:filename,exact:true})).toHaveCount(0);
     await expect(sender.getByRole("button",{name:"제출 전체 회수",exact:true})).toHaveCount(0);
-    await detail.getByRole("textbox",{name:"답변 내용"}).fill("변경한 제출 내용");
-    await detail.getByRole("button",{name:"답변 보내기",exact:true}).click();
-    await expect(detail.getByRole("textbox",{name:"답변 내용"})).toHaveCount(0);
+    await message.fill("변경한 제출 내용");
+    await send.click();
+    await expect(state).toHaveAttribute("data-state","answered");
+    await expect(message).toHaveValue("");
     await page.reload();
     await expect(sender).toContainText("변경한 제출 내용");
     expect(await mayReadObject(ids.staff,submittedPath)).toBe(false);

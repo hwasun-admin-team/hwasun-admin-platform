@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { seoulToday } from "../../src/directory-presentation";
 import { applySetting } from "./staff-duty-editor-helper";
-import { openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
+import { openCalendarRecord, openCalendarTools, scenario, seedCase } from "./staff-workflow-fixture";
 
 test("a saved duty's budget amount keeps the caret, validates pasted won and reads the amount above the field", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const record = { ...seedCase(false), dueOn: seoulToday() };
   await scenario(page, "staff", [record]);
   const detail = await openCalendarRecord(page, record.title);
+  await openCalendarTools(detail);
   await detail.getByRole("button", { name: "지출·예산 변경", exact: true }).click();
   const form = page.getByRole("dialog", { name: "업무 수정", exact: true });
   await form.getByLabel("지출 여부").selectOption("true");

@@ -48,6 +48,35 @@ test("an employee with no general notifications page opens a personal stage requ
   await expect(page).not.toHaveURL(/stageHelp=/);
 });
 
+test("staff can acknowledge completed sent requests through the calendar without changing the workflow", async ({ page }) => {
+  const row = {
+    id: "783cb460-093a-4978-b97a-0128c6999061", caseId: activeId, caseTitle: "합성 교구 확인",
+    stepKey: seedStep.key, stepTitle: "검수", senderId: ids.staff, senderName: "합성 담당자",
+    recipientId: ids.operator, recipientName: "합성 운영자", state: "requested", note: "확인 부탁드립니다.",
+    requestedAt: "2026-12-02T00:00:00Z", answeredAt: null, resolvedAt: null, response: "", resolverName: null,
+    files: [], canAnswer: false, canResolve: true, canOpenCase: false, unread: true,
+    alertAt: "2026-12-02T01:00:00Z", completions: [{ kind: "dot", title: "수량 점검", completedAt: "2026-12-02T01:00:00Z" }],
+  };
+  await scenario(page, "staff", [], {
+    helpAlertsRpc: route => route.fulfill({ json: { count: Number(row.unread), receivedCount: 0, sentCount: Number(row.unread), alerts: [] } }),
+    helpRpc: (route, rpc) => {
+      if (rpc === "portal_staff_workflow_help_v1") return route.fulfill({ json: [row] });
+      expect(rpc).toBe("portal_staff_workflow_help_ack_v1");
+      row.unread = false;
+      return route.fulfill({ json: true });
+    },
+  });
+  const badge = page.getByRole("link", { name: /보낸 요청 처리 1건/ });
+  await badge.click();
+  const mailbox = page.getByRole("group", { name: "협조함", exact: true });
+  await mailbox.getByRole("button", { name: /합성 교구 확인/ }).click();
+  const detail = page.getByRole("region", { name: "협조 요청 상세" });
+  await expect(detail).toContainText("수량 점검");
+  await detail.getByRole("button", { name: "알림 확인" }).click();
+  await expect(badge).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "확인함" })).toBeDisabled();
+});
+
 test("an authorized recipient follows the requested DOT and only pending incoming work is marked", async ({page, context}) => {
   await page.setViewportSize({width:1109,height:901});
   const dots = ["정산 명세", "검수 사진", "확인서"].map((title,index) => ({
@@ -99,7 +128,7 @@ test("an authorized recipient follows the requested DOT and only pending incomin
   await expect(summary).toContainText(incoming.note);
   const screenshots = process.env.STAFF_WORKFLOW_SCREENSHOTS;
   if (screenshots) await page.screenshot({path:join(screenshots, "request-target.png")});
-  const answer = request.getByRole("textbox", {name:"답변 내용",exact:true});
+  const answer = request.getByRole("textbox", {name:"메시지 내용",exact:true});
   await answer.fill("작성하던 답변");
   const [targetPage] = await Promise.all([
     context.waitForEvent("page"),
@@ -139,7 +168,8 @@ test("an authorized recipient follows the requested DOT and only pending incomin
   expect(sent).toHaveLength(0);
   await detail.getByRole("button",{name:"닫기",exact:true}).click();
   await stage.getByRole("button", {name:seedStep.title + " 자료·도움 요청"}).click();
-  await compose.getByRole("combobox",{name:"요청 대상"}).selectOption("stage");
+  await compose.getByRole("checkbox",{name:"단계 전체",exact:true}).check();
+  await compose.getByRole("button",{name:"담당자 추가"}).click();
   await compose.getByRole("checkbox", {name:/합성 행정담당/}).check();
   await compose.getByRole("textbox",{name:"요청 내용"}).fill("검수표도 요청합니다.");
   await compose.locator("summary").filter({hasText:"이 단계의 요청"}).click();
@@ -206,6 +236,7 @@ test("a mobile stage request can correct rejected requests and only retries the 
   await stage.getByRole("button", { name: `${seedStep.title} 자료·도움 요청` }).click();
   const compose = page.getByRole("dialog", { name: "자료·도움 요청", exact: true });
   const recipients = compose.getByRole("group", { name: "받는 담당자 (자료 제공)" });
+  await recipients.getByRole("button", {name:"담당자 추가"}).click();
   await recipients.getByRole("checkbox", { name: /합성 행정담당/ }).check();
   await recipients.getByRole("checkbox", { name: /합성 교육담당/ }).check();
   await expect(recipients.getByRole("checkbox", { name: /합성 요청자/ })).toHaveCount(0);
@@ -226,7 +257,82 @@ test("a mobile stage request can correct rejected requests and only retries the 
 
   await compose.getByRole("button", { name: "요청 다시 보내기", exact: true }).click();
   await expect(compose).toHaveCount(0);
-  await expect(stage).toContainText("담당자 2명에게 요청을 보냈습니다.");
+  await expect(page.locator(".portal-status-toast:visible")).toHaveText("담당자 2명에게 요청을 보냈습니다.");
   expect(calls.slice(2).map(call => call.p_command.recipientId)).toEqual([ids.operator, ids.applicant, ids.applicant]);
   expect(calls[4]).toEqual(calls[3]);
+});
+
+test("selects four of seven DOTs, edits recipient chips and retries only the failed pair", async ({page}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  const dots = Array.from({length: 7}, (_, index) => ({
+    key: "job-" + index, title: "확인 업무 " + (index + 1), done: false, important: false,
+  }));
+  const work = seedCase(false);
+  work.steps = [{ ...seedStep, subtasks: dots }];
+  type Call = { p_request_id: string; p_command: {recipientId:string;dotKey:string;expectedDot:{position:number;title:string}} };
+  const calls: Call[] = [];
+  await scenario(page, "staff", [work], {
+    flowRpc: route => route.fulfill({json: {links:[],handoffs:[],recipients:[
+      {id:ids.operator,name:"자료 담당",team:"행정팀"}, {id:ids.applicant,name:"검토 담당",team:"교육팀"},
+    ]}}),
+    helpRpc: (route,rpc) => {
+      if (rpc.endsWith("_count_v1")) return route.fulfill({json:0});
+      if (!rpc.endsWith("_command_v1")) return route.fulfill({json:[]});
+      calls.push(route.request().postDataJSON());
+      if (calls.length === 3) return route.fulfill({status:400,json:{code:"22023"}});
+      return route.fulfill({json:{id:"501e1260-093a-4978-b97a-0128c6999065"}});
+    },
+  });
+  await page.goto(`?view=common-staff-duties&dutyCase=${activeId}&dutyStep=${seedStep.key}`);
+  const stage = page.locator(`[data-workflow-step="${seedStep.key}"]`);
+  await stage.getByRole("button", { name: seedStep.title + " 자료·도움 요청" }).click();
+  const compose = page.getByRole("dialog", { name:"자료·도움 요청", exact:true });
+  const targets = compose.getByRole("group", {name:"요청 대상",exact:true});
+  const select = (index:number) => targets.locator(`input[name="help-dots"][value="${dots[index].key}"]`);
+  const assign = page.getByRole("group", {name:"협조 방식"}).getByRole("button", {name:"일정·협조 배정"});
+  const request = page.getByRole("group", {name:"협조 방식"}).getByRole("button", {name:"자료·도움 요청"});
+  await assign.click();
+  const picker = page.getByRole("combobox", {name:"배정할 점 업무"});
+  await expect(picker).toHaveValue("");
+  await picker.selectOption(dots[1].key);
+  await request.click();
+  await expect(select(1)).toBeChecked();
+  await assign.click();
+  await expect(picker).toHaveValue(dots[1].key);
+  await request.click();
+  await expect(select(1)).toBeChecked();
+  await targets.getByRole("checkbox", {name:"단계 전체",exact:true}).check();
+  await expect(select(1)).not.toBeChecked();
+  const chosen = [0,2,3,6];
+  for (const index of chosen) await select(index).check();
+  await expect(targets.getByRole("checkbox",{checked:true})).toHaveCount(4);
+  const people = compose.getByRole("group", {name:"받는 담당자 (자료 제공)"});
+  await expect(people.getByRole("checkbox")).toHaveCount(0);
+  await people.getByRole("button",{name:"담당자 추가"}).click();
+  for (const name of ["자료 담당","검토 담당"]) await people.getByRole("checkbox",{name:new RegExp(name)}).check();
+  await people.getByRole("button",{name:"검토 담당 제외"}).click();
+  await expect(people.getByRole("checkbox",{name:/검토 담당/})).not.toBeChecked();
+  await people.getByRole("checkbox",{name:/검토 담당/}).check();
+  await people.getByRole("button",{name:"목록 접기"}).click();
+  await compose.getByRole("textbox",{name:"요청 내용"}).fill("선택한 점 업무의 자료를 보내 주세요.");
+  await expect(compose).toContainText("점 업무 4개 × 담당자 2명 · 총 8건");
+  await assign.click();
+  await compose.getByRole("alertdialog").getByRole("button",{name:"계속 작성"}).click();
+  await expect(compose.getByRole("textbox", {name:"요청 내용"})).toHaveValue("선택한 점 업무의 자료를 보내 주세요.");
+  await compose.screenshot({path:test.info().outputPath("점업무-선택-요청.png")});
+  expect(await compose.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await compose.getByRole("button",{name:"닫기",exact:true}).click();
+  await compose.getByRole("button",{name:"계속 작성"}).click();
+  await expect(targets.getByRole("checkbox",{checked:true})).toHaveCount(4);
+  await compose.getByRole("button",{name:"요청 보내기",exact:true}).click();
+  const outcomes = compose.locator(".workflow-help-deliveries");
+  await expect(outcomes.getByRole("listitem")).toHaveCount(8);
+  await expect(outcomes.getByRole("listitem").filter({hasText:"발송 실패"})).toContainText("자료 담당 · 3번 점 업무");
+  expect(new Set(calls.map(call => call.p_request_id)).size).toBe(8);
+  expect(calls.map(({p_command:r}) => [r.recipientId,r.dotKey,r.expectedDot])).toEqual(chosen.flatMap(index =>
+    [ids.operator,ids.applicant].map(id => [id,dots[index].key,{title:dots[index].title,position:index+1}])));
+  await compose.getByRole("button",{name:"요청 다시 보내기"}).click();
+  await expect(compose).toHaveCount(0);
+  expect(calls).toHaveLength(9);
+  expect(calls[8]).toEqual(calls[2]);
 });

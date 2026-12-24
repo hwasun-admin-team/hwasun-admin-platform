@@ -1,0 +1,96 @@
+import { expect, test } from "@playwright/test";
+import { projects } from "./education-shared-fixture";
+import { mockInventoryReview, openInventoryWorkbench } from "./inventory-review-fixture";
+
+test("preserves access to previous shared dismissals without claiming an unsupported deadline", async ({page}) => {
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  delete state.shortageAlertTrash;
+  state.shortageAlertExclusions = [state.operations.items[0].id];
+  await openInventoryWorkbench(page);
+  await page.getByRole("button", {name:"휴지통", exact:true}).click();
+  const bin = page.getByRole("dialog", {name:"휴지통", exact:true});
+  await expect(bin).toContainText("아직 연결되지 않았습니다");
+  await expect(bin.locator("time")).toHaveCount(0);
+  await expect(bin.getByRole("button", {name:/알림 복원$/})).toBeEnabled();
+  expect(api.attempts).toEqual([]);
+});
+
+test("expires just the alert in an open trash dialog and cancels pending restore at 72 hours", async ({page}, info) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.clock.install();
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  const item = state.operations.items[0];
+  item.data.minimumQuantity = 100;
+  state.shortageAlertExclusions = [item.id];
+  state.shortageAlertTrash = [{itemId: item.id, expiresAt: new Date(Date.now() + 60_000).toISOString()}];
+  await openInventoryWorkbench(page);
+  const trash = page.getByRole("button", {name:"휴지통", exact:true});
+  await trash.press("Enter");
+  const bin = page.getByRole("dialog", {name:"휴지통", exact:true});
+  await expect(bin.locator("time")).toHaveText(/월 .*일 .* 자동 삭제/);
+  await expect(bin).toContainText("3일 후 자동 삭제");
+  await page.screenshot({path:info.outputPath("trash.png")});
+  const restore = bin.getByRole("button", {name:/알림 복원$/});
+  await restore.click();
+  await expect(page.getByRole("dialog", {name:"부족 알림 복원"})).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(bin).toContainText("복원할 수 있는 시간이 지났거나");
+  await expect(restore).toHaveCount(0);
+  await expect(page.getByRole("dialog", {name:"부족 알림 복원"})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(trash).toBeFocused();
+  await expect(page.locator(".si-shortage-row")).toHaveCount(0);
+  expect(api.attempts).toEqual([]);
+  expect(api.unexpected()).toEqual([]);
+});
+
+test("작업 홈에 두 알림이 모두 없으면 수치만 남기고 빈 목록 안내를 생략한다", async ({ page }) => {
+  const api = await mockInventoryReview(page);
+  api.data.get(projects.first)!.stockExpiries = [];
+  await openInventoryWorkbench(page);
+  const shortage = page.getByRole("region", { name: "수량 부족" });
+  const expiry = page.getByRole("region", { name: "소비기한 임박", exact: true });
+  await expect(shortage).toContainText(/0\s*품목/);
+  await expect(expiry).toContainText(/0\s*건/);
+  await expect(shortage).not.toContainText("수량이 부족한 사무·소모품 알림이 없습니다.");
+  await expect(expiry).not.toContainText("소비기한이 임박한 품목이 없습니다.");
+  await expect(expiry).not.toContainText("소비기한 정보를 확인할 수 없습니다.");
+  await page.getByRole("button", { name: "휴지통", exact: true }).click();
+  const bin = page.getByRole("dialog", { name: "휴지통", exact: true });
+  await expect(bin.getByRole("button", { name: "알림", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(bin).toContainText("복원할 알림이 없습니다.");
+  expect(api.attempts).toEqual([]);
+  expect(api.unexpected()).toEqual([]);
+});
+
+for (const width of [320, 1149]) test("shortage control is compact, named and cancelable at " + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 909});
+  const api = await mockInventoryReview(page);
+  const state = api.data.get(projects.first)!;
+  const item = state.operations.items[0];
+  item.data.name = "스티커 컬러링북을 활용하는 평생교육 미술 수업 교재";
+  item.data.minimumQuantity = 100;
+  await openInventoryWorkbench(page);
+  const alert = page.getByRole("button", {name: /스티커 컬러링북.*부족 알림 삭제/});
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveCSS("width", "44px");
+  await expect(alert.locator("span")).toBeHidden();
+  await expect(page.locator(".si-app")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await page.locator(".si-app").screenshot({path:info.outputPath("home.png")});
+  await page.locator(".si-shortage-row .si-workbench-row").first().focus();
+  await page.keyboard.press("Tab");
+  await expect(alert).toBeFocused();
+  await expect(alert.locator("span")).toBeVisible();
+  await alert.press("Enter");
+  await expect(page.getByRole("dialog", {name:"부족 알림 삭제"})).toContainText("교육원 모든 직원");
+  await page.keyboard.press("Escape");
+  await expect(alert).toBeFocused();
+  await page.locator("#si-tab-history").click();
+  await expect(page.locator("#si-panel-history")).toBeVisible();
+  await page.locator(".si-app").screenshot({path:info.outputPath("history.png")});
+  expect(api.attempts).toEqual([]);
+  expect(api.unexpected()).toEqual([]);
+});

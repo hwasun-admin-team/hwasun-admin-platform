@@ -11,7 +11,7 @@ type FixtureWindow = Window & { foundationDocumentFixture: Fixture };
 async function setup(page: Page, connected = true) {
   await page.route("https://gbqmrsyjxdoyusfcjlna.supabase.co/**", route => route.abort());
   await page.goto("/?view=education-journal");
-  await expect(page.locator("#document-workroom")).toBeVisible();
+  // The signed-out shell does not mount the workroom. Check our isolated instance after mount.
   await page.evaluate(async connected => {
     const moduleUrl = "/src/document-workroom.ts";
     const { DocumentWorkroom } = await import(/* @vite-ignore */ moduleUrl);
@@ -42,6 +42,7 @@ async function setup(page: Page, connected = true) {
     room.mount(host);
     (window as unknown as FixtureWindow).foundationDocumentFixture = { room, host, scope, calls };
   }, connected);
+  await expect(page.locator("#document-workroom")).toBeVisible();
 }
 
 async function importPdf(page: Page, context: DocumentImportContext, name = "synthetic-intake.pdf") {
@@ -87,7 +88,7 @@ test("a nonrestricted template is shared only through the existing explicit save
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).foundationDocumentFixture.calls.upload)).toBe(0);
   await expect(page.locator("#document-save")).toBeEnabled();
   await page.locator("#document-save").click();
-  await expect(page.locator("#document-notice")).toContainText("버전 1을 저장했습니다");
+  await expect(page.locator("#document-notice.portal-status-toast")).toContainText("버전 1을 저장했습니다");
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).foundationDocumentFixture.calls)).toEqual({ upload: 1, save: 0 });
 });
 

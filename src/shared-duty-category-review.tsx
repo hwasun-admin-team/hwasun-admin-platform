@@ -1,3 +1,4 @@
+import { dutyPriority } from "./shared-duty-calendar-layout";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { SharedDuty } from "./shared-staff-duty-api";
@@ -82,7 +83,7 @@ function reviewQueue(tasks: Props["tasks"], canEdit: Props["canEdit"], categoryB
   }).sort((a, b) => Number(a.complete) - Number(b.complete)
     || a.railRank - b.railRank
     || deadlineRank(a.task.dueOn, today) - deadlineRank(b.task.dueOn, today)
-    || importanceRank[a.task.calendar?.importance ?? "normal"] - importanceRank[b.task.calendar?.importance ?? "normal"]
+    || importanceRank[dutyPriority(a.task.calendar)] - importanceRank[dutyPriority(b.task.calendar)]
     || (a.task.dueOn ?? "").localeCompare(b.task.dueOn ?? "")
     || Number(!!b.task.calendar?.recurring) - Number(!!a.task.calendar?.recurring)
     || a.task.assignedAt.localeCompare(b.task.assignedAt)
@@ -191,13 +192,13 @@ export function SharedDutyCategoryReview({ tasks, categories, categoryByDuty, qu
 
   return <section className="shared-duty-category-review" aria-labelledby={titleId} aria-busy={saving}>
     <header className="category-review-header">
-      <h3 id={titleId}>하위업무 카테고리 결정</h3>
+      <h3 id={titleId}>체크 항목 카테고리 결정</h3>
       {item && <span aria-live="polite">남은 업무 {unreviewed.length}건</span>}
     </header>
     {!item ? <div className="category-review-empty">
       <p ref={result} tabIndex={-1}>{items.length
         ? `검토를 마쳤습니다. 변경 ${counts.saved}건 · 유지 ${counts.kept}건 · 건너뜀 ${counts.skipped}건`
-        : "분류를 검토할 하위 업무가 없습니다."}</p>
+        : "분류를 검토할 체크 항목이 없습니다."}</p>
       {counts.skipped > 0 && <button type="button" disabled={locked} onClick={retrySkipped}>건너뛴 업무 다시 보기</button>}
     </div> : <div className="category-review-body" data-has-next={unreviewed.length > 1 || undefined}>
       <div className="category-review-main">
@@ -221,15 +222,15 @@ export function SharedDutyCategoryReview({ tasks, categories, categoryByDuty, qu
           <article className="category-review-card">
             <div className="category-review-badges">
               <span data-complete={item.complete}>{item.complete ? "완료" : "진행 중"}</span>
-              <span>중요도 {importanceLabels[item.task.calendar?.importance ?? "normal"]}</span>
+              <span>중요도 {importanceLabels[dutyPriority(item.task.calendar)]}</span>
               {item.task.visibility === "team" && <CalendarShareMark place="drawer" />}
             </div>
             <h4 id={itemId}>{item.title}</h4>
             <dl>
-              <div><dt>상위 업무</dt><dd>{item.task.title}</dd></div>
+              <div><dt>등록 업무</dt><dd>{item.task.title}</dd></div>
               <div><dt>담당자</dt><dd>{dutyAssigneeLabel(item.task)}</dd></div>
               <div><dt>마감일</dt><dd>{item.task.dueOn ? <time dateTime={item.task.dueOn}>{item.task.dueOn}</time> : "미정"}</dd></div>
-              <div><dt>현재 분류</dt><dd>{item.category}{item.inherited && <small>상위 업무 분류 사용</small>}</dd></div>
+              <div><dt>현재 분류</dt><dd>{item.category}{item.inherited && <small>등록 업무 분류 사용</small>}</dd></div>
             </dl>
             <p className="category-review-selection" aria-live="polite">
               {selection ? selection.category === item.category ? <>현재 분류 유지 · <strong>{item.category}</strong></>
@@ -255,7 +256,7 @@ export function SharedDutyCategoryReview({ tasks, categories, categoryByDuty, qu
         {!stale && failed && <p className="category-review-error" role="alert">{error || "분류를 저장하지 못했습니다. 다시 시도해 주세요."}</p>}
       </div>
       {unreviewed.length > 1 && <aside className="category-review-next" aria-labelledby={nextId}>
-        <h4 id={nextId}>다음 하위업무</h4>
+        <h4 id={nextId}>다음 체크 항목</h4>
         <ol>{unreviewed.slice(1, 4).map(next => <li key={next.key}>
           <strong>{next.title}</strong>
           <span>{next.task.title}</span>

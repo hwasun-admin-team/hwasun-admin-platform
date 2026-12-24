@@ -55,6 +55,21 @@ it("binds snapshot, resolution and acknowledgement actor/project/target/revision
   expect(() => parseInventoryResolve(itemResolution(), scope, { kind: "item", projectId, value: learnerId, legacy: false })).toThrow();
 });
 
+it("only accepts unique, timed trash entries for current shared shortage exclusions", () => {
+  const source = snapshot();
+  source.operations.items.push(itemRecord());
+  source.itemMetadata.push({ itemId, category: "소모품" });
+  const entry = { itemId, expiresAt: at };
+  const result = { ...source, shortageAlertExclusions: [itemId], shortageAlertTrash: [entry] };
+  expect(parseInventorySnapshot(result, scope)).toEqual(result);
+  expect(() => parseInventorySnapshot({ ...source, shortageAlertTrash: [] }, scope)).toThrow();
+  expect(() => parseInventorySnapshot({ ...result, shortageAlertExclusions: [] }, scope)).toThrow();
+  for (const invalid of [[entry, entry], [{ ...entry, expiresAt: null }], [{ ...entry, expiresAt: "tomorrow" }],
+    [{ ...entry, itemId: learnerId }], [{ ...entry, privateData: "extra" }]]) {
+    expect(() => parseInventorySnapshot({ ...result, shortageAlertTrash: invalid }, scope)).toThrow();
+  }
+});
+
 it("allows sanitized recipients-only data and rejects contact or unrelated program leaks", () => {
   const result = snapshot(); result.permissions.recipients = false;
   result.operations.learners.push({ id: learnerId, revision: 1, updatedAt: at, updatedBy: actor, data: { institutionNumber: "", name: "수령인", phone: "", guardianName: "", guardianPhone: "", status: "active", notes: "" } });

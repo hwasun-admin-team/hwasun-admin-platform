@@ -33,7 +33,7 @@ export const fixtureRoleDefaults: Record<FixturePageRole, string[]> = {
 
 /** Independent business fixtures can supply a configured menu matching the synthetic account's data rights. */
 export function eligibleFixturePages(account: AccessAccount): string[] {
-  return catalog.filter(screen => accessRouteAllowed({ mode: account.kind, permissions: account.permissions }, screen.page))
+  return catalog.filter(screen => accessRouteAllowed({ mode: account.kind, permissions: account.permissions, instructorId: account.instructorId }, screen.page))
     .map(screen => screen.view);
 }
 
@@ -58,12 +58,19 @@ export async function replyRolePageRead(route: Route, scope: RolePageFixtureOpti
 
 const stageHelpCountPath = "/rest/v1/rpc/portal_staff_workflow_help_count_v1";
 const stageHelpAlertsPath = "/rest/v1/rpc/portal_staff_workflow_help_alerts_v1";
+const staffResultsPath = "/rest/v1/rpc/portal_staff_results_v1";
+const staffRemindersPath = "/rest/v1/rpc/portal_staff_request_reminders_v1";
 
 export function isStageHelpSummaryPath(path: string) {
-  return path === stageHelpCountPath || path === stageHelpAlertsPath;
+  return path === stageHelpCountPath || path === stageHelpAlertsPath || path === staffResultsPath || path === staffRemindersPath;
 }
 
 export async function replyEmptyStageHelpSummary(route: Route, actorId: string, projectId: string) {
+  const path = new URL(route.request().url()).pathname;
+  if (path === staffResultsPath || path === staffRemindersPath) {
+    verifyScopedRead(route, { actorId, projectId }, path);
+    return route.fulfill({ json: { rows: [] } });
+  }
   const alerts = new URL(route.request().url()).pathname === stageHelpAlertsPath;
   verifyScopedRead(route, { actorId, projectId }, alerts ? stageHelpAlertsPath : stageHelpCountPath);
   await route.fulfill({ json: alerts ? { count: 0, alerts: [] } : 0 });
@@ -73,7 +80,8 @@ function verifyScopedRead(route: Route, scope: Pick<RolePageFixtureOptions, "act
   const request = route.request();
   expect(new URL(request.url()).pathname).toBe(path);
   expect(request.method()).toBe("POST");
-  expect(request.postDataJSON()).toEqual({ p_project_id: scope.projectId, p_expected_actor_id: scope.actorId });
+  expect(request.postDataJSON()).toEqual({ p_project_id: scope.projectId, p_expected_actor_id: scope.actorId,
+    ...(path === staffResultsPath ? { p_include_read: expect.any(Boolean) } : {}) });
   const token = request.headers().authorization?.replace(/^Bearer /i, "");
   expect(token).toBeTruthy();
   expect(JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub).toBe(scope.actorId);

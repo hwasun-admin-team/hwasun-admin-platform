@@ -1,9 +1,20 @@
 import { createHash } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { unzipSync } from "fflate";
 import { seoulToday } from "../../src/directory-presentation";
 import type { StaffWorkflowFile } from "../../src/staff-workflow-files-api";
 import { activeId, earlierId, openCalendarRecord, recordedAt, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
+
+async function checkStageCount(stage: Locator, title: string, count: number, shelfOpen = false) {
+  const more = stage.getByRole("button", { name: title + " 단계 더보기", exact: true });
+  const label = "첨부파일 " + count + "개" + (shelfOpen ? " · 자료함 닫기" : "");
+  const clip = stage.getByRole("button", { name: title + " " + label, exact: true });
+  await more.click();
+  await expect(clip).toBeVisible();
+  await expect(clip).toHaveText(label);
+  await more.click();
+  await expect(clip).toBeHidden();
+}
 
 test("stage materials deduplicate original files and recheck revoked links and moved files before download", async ({ page }) => {
   const current = seedCase(false);
@@ -35,6 +46,9 @@ test("stage materials deduplicate original files and recheck revoked links and m
       handoffs: [], recipients: [] } }); } });
   const drawer = await openCalendarRecord(page, current.title);
   const stage = drawer.locator('[data-workflow-step="work"]');
+  const finish = drawer.locator('[data-workflow-step="finish"]');
+  const more = stage.getByRole("button", { name: "진행 단계 더보기", exact: true });
+  await more.press("Enter");
   const clip = stage.getByRole("button", { name: "진행 첨부파일 3개" });
   await clip.focus();
   await clip.press("Enter");
@@ -52,19 +66,21 @@ test("stage materials deduplicate original files and recheck revoked links and m
   expect(requests).toHaveLength(0);
   linkedFiles.unshift(external);
   await shelf.getByRole("button",{name:"진행 자료함 닫기"}).press("Enter");
-  await expect(clip).toBeFocused();
+  await expect(more).toBeFocused();
+  await expect(clip).toBeHidden();
+  await more.press("Space");
   await clip.press("Space");
   await expect(shelf.getByRole("button", { name: selected.name + " 다운로드" })).toBeVisible();
 
   linkedFiles.pop();
   await shelf.getByRole("button",{name: selected.name+" 다운로드"}).click();
   await expect(shelf.getByRole("button",{name:selected.name+" 다운로드"})).toHaveCount(0);
-  await expect(stage.getByRole("button",{name:"진행 첨부파일 2개"})).toBeVisible();
+  await checkStageCount(stage, "진행", 2, true);
   direct.stepKey = "finish";
   await shelf.getByRole("button",{name:direct.name+" 다운로드"}).click();
-  await expect(stage.getByRole("button",{name:"진행 첨부파일 1개"})).toBeVisible();
+  await checkStageCount(stage, "진행", 1, true);
   await expect(shelf.getByRole("button",{name:direct.name+" 다운로드"})).toHaveCount(0);
-  await expect(drawer.locator('[data-workflow-step="finish"]').getByRole("button", {name:"결과 첨부파일 1개"})).toBeVisible();
+  await checkStageCount(finish, "결과", 1);
   expect(requests).toEqual([]);
 
   let downloads = 0;
@@ -77,7 +93,7 @@ test("stage materials deduplicate original files and recheck revoked links and m
   });
   await shelf.getByRole("button",{name:external.name+" 다운로드"}).click();
   await expect(shelf.getByRole("button",{name:/다운로드$/})).toHaveCount(0);
-  await expect(drawer.locator('[data-workflow-step="finish"]').getByRole("button", {name:"결과 첨부파일 2개"})).toBeVisible();
+  await checkStageCount(finish, "결과", 2);
   expect(requests).toHaveLength(1);
   expect(downloads).toBe(0);
 });
@@ -108,6 +124,7 @@ test("stage shelf selects visible originals and withholds the whole archive when
   });
   const drawer = await openCalendarRecord(page, current.title);
   const stage = drawer.locator('[data-workflow-step="work"]');
+  await stage.getByRole("button", { name: "진행 단계 더보기", exact: true }).click();
   await stage.getByRole("button", { name: "진행 첨부파일 3개" }).click();
   const shelf = stage.getByRole("region", { name: "진행 단계 자료함" });
   await expect(shelf.getByText("단계 공통 2 · 점 업무 1")).toBeVisible();
@@ -136,7 +153,7 @@ test("stage shelf selects visible originals and withholds the whole archive when
   page.on("download", item => additionalDownloads.push(item.suggestedFilename()));
   await receive.click();
   await expect(drawer.getByRole("alert").filter({ hasText: "현재 이 단계에서 열람할 수 없는 자료" })).toBeVisible();
-  await expect(stage.getByRole("button", { name: "진행 첨부파일 2개" })).toBeVisible();
+  await checkStageCount(stage, "진행", 2, true);
   expect(received).toEqual([files[0].id, files[1].id, files[0].id, files[1].id]);
   expect(additionalDownloads).toEqual([]);
 });

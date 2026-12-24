@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#e9efed" />
+    <title>화순 행정망 · 휴대전화 화면</title>
+    <style>
+      body {
+        margin: 0;
+        height: 100vh;
+        height: 100dvh;
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        place-items: center;
+        background: #e9efed;
+      }
+
+      /* Give the real app its own viewport so its fixed menu follows the visible bottom. */
+      iframe {
+        width: min(390px, 100%);
+        height: min(844px, 100%);
+        border: 0;
+        background: white;
+        box-shadow: 0 0 0 1px #143a331c, 0 10px 32px #143a3314;
+      }
+
+      @media (min-width: 430px) and (min-height: 876px) {
+        iframe { border-radius: 16px; }
+      }
+    </style>
+  </head>
+  <body>
+    <iframe title="화순 행정망 휴대전화 화면" src="/"></iframe>
+  </body>
+</html>

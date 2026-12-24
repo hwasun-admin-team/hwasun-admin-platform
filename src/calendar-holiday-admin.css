@@ -1,0 +1,105 @@
+#academic-schedule .calendar-holiday-admin {
+  margin: .5rem 0;
+  border: 1px solid var(--cal-line);
+  border-radius: 12px;
+  background: white;
+  line-height: 1.5;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#academic-schedule .calendar-holiday-admin summary {
+  padding: 11px 13px;
+  cursor: pointer;
+  color: var(--cal-green);
+  font-weight: 700;
+}
+#academic-schedule .calendar-holiday-admin summary small {
+  margin-inline-start: 6px;
+  color: var(--cal-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+#academic-schedule .calendar-holiday-admin.holiday-failed summary small,
+#academic-schedule .calendar-holiday-admin [role="alert"] { color: #a12030; font-weight: 650; }
+#academic-schedule .holiday-body { padding: 0 12px 12px; }
+#academic-schedule .holiday-body :is(.holiday-sync, .holiday-guide) { color: var(--cal-muted); font-size: 13px; }
+#academic-schedule .holiday-body :is(.holiday-corrections, p):empty,
+#academic-schedule .holiday-body [hidden] { display: none; }
+#academic-schedule .holiday-body fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+#academic-schedule .holiday-fields {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+#academic-schedule .holiday-fields > label { display: grid; gap: 4px; flex: 1 1 165px; font-size: 14px; font-weight: 650; }
+#academic-schedule .holiday-fields input:not([type=radio]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  background: white;
+  border: 1px solid #94b3a9;
+  padding: 8px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+#academic-schedule .holiday-fields [role=radiogroup] {
+  display: grid;
+  flex: 2 1 350px;
+  grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
+  gap: 5px;
+}
+#academic-schedule .holiday-fields [role=radiogroup] label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  min-height: 44px;
+  font-size: 13px;
+  gap: 4px;
+  padding: 0 4px;
+  border-radius: 10px;
+  border: 1px solid var(--cal-line);
+}
+#academic-schedule .holiday-fields [type=radio] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--cal-green);
+}
+#academic-schedule .holiday-fields label:has(:disabled) { color: var(--cal-muted); background: #f5f8f6; cursor: default; }
+#academic-schedule .holiday-fields label:has(:checked) { color: white; background: var(--cal-green); }
+#academic-schedule .holiday-fields label:has(:focus-visible) { outline: 2px solid #176fbd; outline-offset: 2px; }
+#academic-schedule .holiday-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%),1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  background: #f3f8f6;
+  color: var(--cal-muted);
+}
+#academic-schedule .holiday-preview strong { margin-left: 5px; color: var(--cal-ink); }
+#academic-schedule .holiday-preview > div:last-child strong { color: var(--cal-green); }
+#academic-schedule :is(.holiday-actions, .holiday-corrections) { display: flex; gap: 8px; flex-wrap: wrap; }
+#academic-schedule .holiday-actions { justify-content: end; }
+#academic-schedule .holiday-corrections { max-height: 148px; overflow: auto; padding: 4px; }
+#academic-schedule .holiday-corrections button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 440px) {
+  #academic-schedule .calendar-holiday-admin summary small { display: block; margin: 3px 0 0; }
+}
+@media print {
+  #academic-schedule .calendar-holiday-admin { display: none !important; }
+}

@@ -1,5 +1,5 @@
 /** Shared signup and self-service password policy. Password text is never trimmed. */
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 6;
 
 export function validateNewPassword(password: string, confirmation: string): string | null {
   if (typeof password !== "string" || Array.from(password).length < MIN_PASSWORD_LENGTH) {

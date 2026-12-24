@@ -50,14 +50,17 @@ test("native picker returns to the same stage and DOT after policy checks, retri
     await expect(hold).toHaveAttribute("inert", "");
     if (index === 0) await chooser.setFiles(file);
     release();
-    await expect(field.getByText(file.name, { exact: true })).toBeVisible();
+    const verifySelection = () => index === 0
+      ? expect(field.getByRole("textbox", { name: file.name + " 파일 이름" })).toHaveValue("교재 구매 증빙")
+      : expect(field.getByText(file.name, { exact: true })).toBeVisible();
+    await verifySelection();
     const bounds = await drawer.boundingBox();
     if (!bounds) throw Error("Calendar drawer not visible");
     await page.mouse.click(bounds.x - 4, bounds.y + 48);
     const leave = drawer.getByRole("alertdialog", { name: "작성 중인 변경" });
     await expect(leave.getByRole("button", { name: index === 0 ? "점 업무 자료 저장" : "진행 자료 저장" })).toBeEnabled();
     await leave.getByRole("button", { name: "계속 작성" }).click();
-    await expect(field.getByText(file.name, { exact: true })).toBeVisible();
+    await verifySelection();
     expect(stored.size).toBe(index);
     if (index === 0) await page.route("**/rest/v1/rpc/portal_staff_workflow_file_commit_v1",
       route => route.fulfill({ status: 503, json: { code: "PGRST000" } }), { times: 1 });
@@ -79,6 +82,7 @@ test("native picker returns to the same stage and DOT after policy checks, retri
   await page.reload();
   drawer = await openCalendarRecord(page, activeTitle);
   const savedStage = await expandCalendarStage(drawer, "prior-custom");
+  await savedStage.getByRole("button", { name: "합성 자료 확인 단계 더보기", exact: true }).click();
   await savedStage.getByRole("button", { name: "합성 자료 확인 첨부파일 2개", exact: true }).click();
   const shelf = savedStage.getByRole("region", { name: "합성 자료 확인 단계 자료함", exact: true });
   for (const file of originals) {
@@ -86,6 +90,70 @@ test("native picker returns to the same stage and DOT after policy checks, retri
     expect(download.suggestedFilename()).toBe(file.name);
     expect(await readFile((await download.path())!)).toEqual(file.buffer);
   }
+});
+
+test("DOT batches picked and dropped files, keeps extensions and retries only unfinished uploads", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 870 });
+  const entry = seedCase(false);
+  entry.dueOn = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date());
+  entry.steps[0].subtasks = [{ key: "document", title: "서류 확인", done: false, important: false }];
+  const pdf = { name: "스캔.원본.PDF", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") };
+  const renamed = { ...pdf, name: "교재 주문.PDF" };
+  const note = { ...originals[1], name: "교육청 집행.txt" };
+  const { files } = await scenario(page, "staff", [entry], { uploadFiles: [renamed, note, originals[0]] });
+  const attempts: { p_name: string; p_file_id: string }[] = [];
+  await page.route("**/rpc/portal_staff_workflow_dot_file_prepare_v1", async route => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 2) return route.fulfill({ status: 503, json: { code: "PGRST000" } });
+    return route.fallback();
+  });
+  const drawer = await openCalendarRecord(page, activeTitle);
+  const stage = await expandCalendarStage(drawer, "prior-custom");
+  const dot = stage.locator('[data-workflow-subtask="document"]');
+  await openDotMaterials(dot);
+  const picker = dot.getByLabel("서류 확인 제출 자료 파일", { exact: true });
+  await expect(picker).toHaveJSProperty("multiple", true);
+  await picker.setInputFiles([pdf, originals[0]]);
+  await dot.locator(".workflow-file-drop").evaluate((el, files) => {
+    const dataTransfer = new DataTransfer();
+    for (const file of files) dataTransfer.items.add(new File([new Uint8Array(file.bytes)], file.name, { type: file.mime }));
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  }, [originals[1], { ...originals[1], name: "제외.txt" }].map(file =>
+    ({ bytes: Array.from(file.buffer), name: file.name, mime: file.mimeType })));
+  const editors = dot.getByRole("textbox", { name: /파일 이름$/ });
+  await expect(editors).toHaveCount(4);
+  await dot.getByRole("button", { name: "제외.txt 선택 취소" }).click();
+  await expect(editors).toHaveCount(3);
+  const save = dot.getByRole("button", { name: "점 업무 자료 저장 · 3개" });
+  await expect(editors.first()).toHaveValue("스캔.원본");
+  await editors.first().fill("교재/주문");
+  await expect(save).toBeDisabled();
+  await editors.first().fill("교재 주문");
+  await editors.last().fill("교육청 집행");
+  await expect(dot.locator(".workflow-dot-pending").first()).toContainText(".PDF");
+  expect(await dot.locator(".workflow-dot-file-name").first().evaluate(label => {
+    const editor = label.querySelector("input")!.getBoundingClientRect();
+    const suffix = label.querySelector("span")!.getBoundingClientRect();
+    return suffix.left >= editor.right - 1 && Math.abs(suffix.top - editor.top) <= 1;
+  })).toBe(true);
+  expect(await dot.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(attempts).toHaveLength(0);
+  await save.click();
+  await expect(editors).toHaveCount(1);
+  await expect(dot.getByRole("button", { name: renamed.name + " 다운로드" })).toBeVisible();
+  await expect(dot.getByRole("button", { name: note.name + " 다운로드" })).toBeVisible();
+  await expect(editors).toBeDisabled();
+  await dot.getByRole("button", { name: originals[0].name + " 파일 저장 다시 시도" }).click();
+  await expect(editors).toHaveCount(0);
+  await expect(dot.getByRole("button", { name: originals[0].name + " 다운로드" })).toBeVisible();
+  expect(attempts.map(item => item.p_name)).toEqual([renamed.name, originals[0].name, note.name, originals[0].name]);
+  expect(attempts[1].p_file_id).toBe(attempts[3].p_file_id);
+  expect(files.map(item => item.name)).toEqual([renamed.name, note.name, originals[0].name]);
+  const summary = dot.locator(".workflow-dot-material-summary");
+  await summary.click();
+  await expect(summary).toContainText("첨부파일 3개");
+  for (const file of files) await expect(summary).toContainText(file.name);
+  expect(await dot.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test("a denied refocus clears the chosen original and closes the former staff drawer", async ({ page }) => {

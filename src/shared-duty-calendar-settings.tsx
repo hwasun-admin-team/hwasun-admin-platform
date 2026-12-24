@@ -1,4 +1,7 @@
 import { useId, useRef } from "react";
+import { dutyPriority } from "./shared-duty-calendar-layout";
+import { RepeatOptions } from "./shared-duty-repeat-options";
+import type { DutyRepeatRule } from "./shared-duty-repeat-rule";
 import { validSharedDutyColor, type SharedDutyCalendarSettings } from "./shared-staff-duty-api";
 import { dutyDefaultColor, nextDutyDefaultColor, normalizeRecentDutyColors } from "./shared-duty-calendar-colors";
 import "./shared-duty-calendar-settings.css";
@@ -12,18 +15,25 @@ export function dutyColorLabel(settings: SharedDutyCalendarSettings) {
 }
 export const dutyRepeatLabels = { daily: "매일", weekly: "매주", monthly: "매월" } as const;
 
-export function DutyRepeatField({ value, onChange }: {
+export function DutyRepeatField({ value, rule, anchor, onChange }: {
   value: SharedDutyCalendarSettings["repeat"];
-  onChange: (next: SharedDutyCalendarSettings["repeat"]) => void;
+  anchor: string;
+  rule?: DutyRepeatRule;
+  onChange: (next: SharedDutyCalendarSettings["repeat"], rule?:DutyRepeatRule) => void;
 }) {
   const hintId = useId();
   return <div className="shared-calendar-repeat-field">
     <label>반복 주기<select value={value ?? ""} aria-describedby={hintId}
-      onChange={event => onChange((event.currentTarget.value || undefined) as SharedDutyCalendarSettings["repeat"])}>
+      onChange={event => {
+        const next=(event.currentTarget.value || undefined) as SharedDutyCalendarSettings["repeat"];
+        onChange(next,next && rule?.until ? {until:rule.until} : undefined);
+      }}>
       <option value="">반복 표시만</option>
       {Object.entries(dutyRepeatLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
-    <small id={hintId}>마감일을 기준으로 이어집니다. 마감일이 없으면 시작일을 쓰고, 매월 같은 날짜가 없으면 월말에 표시합니다.</small>
+    <small id={hintId}>{value ? "마감일을 기준으로 하며, 마감일이 없으면 시작일을 사용합니다." : "필요한 날에 직접 추가하거나 자동 반복 주기를 선택하세요."}
+      {value === "monthly" && " 같은 날짜가 없는 달은 월말에 표시합니다."}</small>
+    {value && <RepeatOptions anchor={anchor} repeat={value} rule={rule} onChange={rule=>onChange(value,rule)}/>}
   </div>;
 }
 
@@ -33,7 +43,7 @@ type CalendarFields = {
   dueOn?: string | null;
 };
 
-export function DutyRecurrenceFields({ value, onChange, dueOn, showSchedule = true }: CalendarFields & { showSchedule?: boolean }) {
+export function DutyRecurrenceFields({ value, onChange, dueOn, showSchedule = true, singleDay = false }: CalendarFields & { showSchedule?: boolean; singleDay?: boolean }) {
   const repeatHelp = useId();
   const dated = !!(dueOn || value.startOn);
   const needsDate = showSchedule && value.recurring && !dated;
@@ -44,14 +54,15 @@ export function DutyRecurrenceFields({ value, onChange, dueOn, showSchedule = tr
         <input type="checkbox" role="switch" aria-label="반복 업무로 표시" aria-describedby={needsDate ? repeatHelp : undefined} checked={value.recurring}
           onChange={event => {
             const recurring = event.currentTarget.checked;
-            onChange({ ...value, recurring, repeat: recurring ? value.repeat : undefined });
+            onChange({ ...value, recurring, repeat: recurring ? value.repeat ?? (singleDay && dated && showSchedule ? "daily" : undefined) : undefined, repeatRule: recurring ? value.repeatRule : undefined });
           }} />
         <small aria-hidden="true">{value.recurring ? "ON" : "OFF"}</small>
       </span>
     </label>
     {needsDate && <small id={repeatHelp} className="shared-calendar-repeat-hint">시작일이나 마감일을 입력하면 반복 주기를 정할 수 있습니다.</small>}
     {showSchedule && value.recurring && dated &&
-      <DutyRepeatField value={value.repeat} onChange={repeat => onChange({ ...value, repeat })} />}
+      <DutyRepeatField value={value.repeat} rule={value.repeatRule} anchor={dueOn || value.startOn || ""}
+        onChange={(repeat,repeatRule) => onChange({ ...value, repeat, repeatRule })} />}
   </>;
 }
 
@@ -62,6 +73,7 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
   showRecurrence?: boolean;
   showStart?: boolean;
 }) {
+  const priorityId = useId();
   const colorHeading = useId();
   const hexHelp = useId();
   const nativePicker = useRef<HTMLInputElement>(null);
@@ -94,12 +106,19 @@ export function SharedDutyCalendarFields({ value, onChange, dueOn, disabled = fa
       {showStart && <label>시작일<input type="date" min="1900-01-01" max={dueOn || "2200-12-31"} value={value.startOn ?? ""}
         onChange={event => {
           const startOn = event.currentTarget.value || null;
-          onChange({ ...value, startOn, repeat: startOn || dueOn ? value.repeat : undefined });
+          onChange({ ...value, startOn, ...(!startOn && !dueOn ? { repeat:undefined, repeatRule:undefined } : {}) });
         }} /></label>}
-      <label>중요도<select aria-label="중요도" value={value.importance}
-        onChange={event => onChange({ ...value, importance: event.currentTarget.value as SharedDutyCalendarSettings["importance"] })}>
-        <option value="high">높음</option><option value="normal">보통</option><option value="low">낮음</option>
-      </select></label>
+      <fieldset className="duty-priority-field" aria-describedby={priorityId + "-help"}>
+        <legend>중요도</legend>
+        <div>{([["high","높음"],["normal","보통"],["low","낮음"]] as const).map(([priority, name]) =>
+          <label key={priority}>
+            <input type="radio" name={priorityId} value={priority} checked={dutyPriority(value) === priority}
+              onChange={() => onChange({...value, priority})} />
+            {priority === "high" && <span aria-hidden="true">★</span>}{name}
+          </label>)}
+        </div>
+        <small id={priorityId + "-help"}>높음으로 설정하면 업무 상세에서 대분류 옆에 ‘중요’가 표시됩니다.</small>
+      </fieldset>
     </div>
     {showRecurrence && <DutyRecurrenceFields value={value} onChange={onChange} dueOn={dueOn} showSchedule={!dutyId} />}
     <div className="shared-calendar-colors" role="group" aria-labelledby={colorHeading}>

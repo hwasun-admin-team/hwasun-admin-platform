@@ -1,0 +1,73 @@
+/* Both the calendar and the pinned Today window use these category colors.
+   Keep text darker than the top rule and preserve individual task colors. */
+:root {
+  --duty-today-ink: #b23518;
+  --duty-due-ink: #154d8e;
+  --duty-due-soft: #e1efff;
+  --duty-late-ink: #942044;
+  --duty-late-soft: #ffe1ea;
+  --duty-late-surface: #fff5f8;
+  --duty-late-edge: #edc1cf;
+}
+.shared-calendar-overdue-list, .today-late-preview, .today-timeline [data-view="late"], .to-exclude {
+  --lane: var(--duty-late-ink);
+  --stripe: #c23562;
+  --soft: var(--duty-late-soft);
+  --surface: var(--duty-late-surface);
+  --edge: var(--duty-late-edge);
+}
+.duty-late-category[data-category="cooperation"],
+.calendar-cooperation-inbox, .today-cooperation, .today-timeline [data-view="inbox"] {
+  --lane: #793b08;
+  --stripe: #b77525;
+  --soft: #ffe5c6;
+  --surface: #fff9f1;
+  --edge: #eed0ad;
+}
+.duty-late-category[data-category="shared"],
+.calendar-shared-summary, .today-shared, .today-timeline [data-view="shared"] {
+  --lane: #195740;
+  --stripe: #3b8872;
+  --soft: #d8f0e4;
+  --surface: #f1faf6;
+  --edge: #bddfd1;
+}
+.today-personal {
+  --lane: #3d4b5b;
+  --stripe: #677483;
+  --soft: #e7ebef;
+  --surface: #f8fafb;
+  --edge: #d4dce4;
+}
+.duty-due-badge[data-deadline][data-days-left],
+.duty-late-badge[data-deadline], .duty-late-category[data-category] {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: var(--soft);
+  color: var(--lane);
+}
+.duty-late-badge[data-deadline="overdue"] {
+  background: var(--duty-late-soft);
+  color: var(--duty-late-ink);
+}
+.duty-due-badge[data-deadline][data-days-left] {
+  background: var(--duty-due-soft);
+  color: var(--duty-due-ink);
+}
+.duty-due-badge[data-deadline][data-days-left="0"] {
+  background: var(--duty-today-ink);
+  color: white;
+}
+.duty-due-badge > svg, .duty-late-badge > svg { flex: none; width: 13px; height: 13px; stroke-width: 2.2; }
+@media (forced-colors: active) {
+  .duty-due-badge[data-deadline], .duty-late-badge[data-deadline] { outline: 1px solid CanvasText; }
+}

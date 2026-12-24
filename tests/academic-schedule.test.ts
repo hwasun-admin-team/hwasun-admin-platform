@@ -1,18 +1,25 @@
 import { expect, it } from 'vitest';
 import { academicScheduleSeed } from '../src/academic-schedule-seed';
+import { academicPreview } from '../src/institution-calendar-data';
 import { calendarDays, eventsOn, eventsInMonth, LocalScheduleRepository, validateSchedule, validDate, scheduleStorageKey } from '../src/academic-schedule';
 import { pageFromUrl, pageUrl } from '../src/workspace-route';
 import { workspaceNavigation, workspacePages } from '../src/workspace-navigation';
 import { areaTabs, isWorkflowPage } from '../src/practical-workspace';
 
-it('shows both calendar routes in desktop, mobile and subnavigation without treating them as design guides', () => {
-  for (const page of ['학사일정', '월중행사표']) {
-    expect(workspacePages).toContain(page);
-    expect(pageFromUrl(pageUrl('http://localhost/', page))).toBe(page);
-    expect(workspaceNavigation(page)).toContain(`value="${page}" selected`);
-    expect(areaTabs(page)).toContain(`data-go="${page}" aria-current="page"`);
-    expect(isWorkflowPage(page)).toBe(false);
+it('opens both former monthly addresses in the single academic workspace', () => {
+  const page = '학사일정';
+  expect(workspacePages).toContain(page);
+  expect(workspacePages).not.toContain('월중행사표');
+  for (const view of ['monthly-plan','monthly-planner','academic-schedule']) {
+    const href = 'http://localhost/?view=' + view + '&date=2026-12-25';
+    expect(pageFromUrl(href)).toBe(page);
+    expect(new URL(pageUrl(href,'월중행사표')).search).toBe('?view=academic-schedule&date=2026-12-25');
+    expect(new URL(pageUrl(href,'안내')).searchParams.has('date')).toBe(false);
   }
+  expect(workspaceNavigation(page)).toContain('value="학사일정" selected');
+  expect(workspaceNavigation(page)).not.toContain('value="월중행사표"');
+  expect(areaTabs(page)).toBe('');
+  expect(isWorkflowPage(page)).toBe(false);
 });
 it('uses real weekdays, leap years, and six-week months', () => {
   expect(calendarDays(2026, 8)[6]).toBe('2026-08-01');
@@ -23,7 +30,16 @@ it('uses real weekdays, leap years, and six-week months', () => {
   expect(() => calendarDays(2026, 13)).toThrow();
 });
 it('keeps the original source records and explicit teaching-day figures without inventing holidays', () => {
-  expect(validateSchedule(academicScheduleSeed).events).toHaveLength(55);
+  const {events} = validateSchedule(academicScheduleSeed);
+  expect(events).toHaveLength(61);
+  expect(events.every(e => e.start.startsWith('2026-') && e.end.startsWith('2026-'))).toBe(true);
+  expect(eventsOn(events, '2026-10-16')).toHaveLength(0);
+  expect(eventsOn(events, '2026-10-30')[0].text).toBe('교육원어플평가회');
+  expect(eventsInMonth(events, 2026, 11).map(e => e.text)).toEqual([
+    '2학기 모니터링', '현장체험학습', '2학기 만족도 조사', '학습경험나눔(필락동행전)', '운영위원회'
+  ]);
+  expect(eventsOn(events, '2026-12-18')[0].text).toBe('종강식(급간식 종료)');
+  expect(eventsOn(events, '2026-12-24')[0]).toMatchObject({text:'보강 기간', start:'2026-12-21', end:'2026-12-24'});
   expect(academicScheduleSeed.teachingDays['2026-12']).toBe('18일(190일)');
   expect(eventsOn(academicScheduleSeed.events, '2026-08-17').some(e => e.text === '대체휴일')).toBe(true);
   expect(eventsOn(academicScheduleSeed.events, '2026-08-18').some(e => e.text === '대체휴일')).toBe(false);
@@ -49,6 +65,47 @@ it('roundtrips text and selected color without interpreting HTML', () => {
   expect(validateSchedule(JSON.parse(JSON.stringify(d)))).toEqual(d);
 });
 const locks = { request: async (_: string, callback: () => unknown) => callback() } as Pick<LockManager, 'request'>;
+function julySchedule() {
+  const old = structuredClone(academicScheduleSeed);
+  delete old.seedVersion;
+  old.events = old.events.filter(e => Number(e.id.split('-').pop()) <= 55);
+  const trip = old.events.find(e => e.id === 'source-2026-51')!;
+  trip.start = trip.end = '2026-10-16';
+  return old;
+}
+it('upgrades earlier calendars on read without writing, restoring deletions, or adding duplicate drafts', async () => {
+  const old = julySchedule();
+  old.events.shift();
+  old.notes['2026-12'] = '수정한 메모';
+  const draft = { ...academicScheduleSeed.events.find(e => e.text === '보강 기간')!, id: 'manual', color: '#abc123' };
+  old.events.push(draft);
+  let raw = JSON.stringify(old);
+  const storage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; } };
+  const repo = new LocalScheduleRepository(storage);
+  const data = repo.load(academicScheduleSeed);
+  expect(raw).toBe(JSON.stringify(old));
+  expect(data.notes).toEqual(old.notes);
+  expect(eventsOn(data.events, '2026-01-01')).toEqual([]);
+  expect(eventsOn(data.events, '2026-11-06')[0].text).toBe('현장체험학습');
+  expect(eventsOn(data.events, '2026-12-22')).toEqual([draft]);
+  expect(academicPreview(storage).map(e => e.title)).toEqual(data.events.map(e => e.text));
+  data.events = data.events.filter(e => e.start !== '2026-12-18');
+  await repo.save(data, locks);
+  expect(repo.load(academicScheduleSeed).events).toEqual(data.events);
+  expect(academicPreview(storage).some(e => e.start === '2026-12-18')).toBe(false);
+});
+it('keeps edited, manually rescheduled and deleted field trips intact', () => {
+  const old = julySchedule();
+  const trip = old.events.find(e => e.id === 'source-2026-51')!;
+  const preview = () => academicPreview({ getItem: () => JSON.stringify(old) }).filter(e => e.title === trip.text);
+  trip.color = '#be185d';
+  expect(preview()).toMatchObject([{ start:'2026-10-16' }]);
+  trip.color = '#213b36';
+  old.events.push({ ...trip, id:'custom', start:'2026-11-06', end:'2026-11-06' });
+  expect(preview()).toMatchObject([{ id:'draft:custom', start:'2026-11-06' }]);
+  old.events = old.events.filter(e => e.text !== trip.text);
+  expect(preview()).toEqual([]);
+});
 it('persists reloads and rejects a stale tab without overwriting the newer revision', async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); } };

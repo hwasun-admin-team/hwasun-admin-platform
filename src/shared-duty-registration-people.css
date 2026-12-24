@@ -6,6 +6,9 @@
   gap: 10px;
 }
 .duty-registration-owner > label { margin: .125rem .75rem .75rem; }
+.duty-registration-people > label { display:grid; gap:4px; min-width:0; }
+.duty-registration-people > label select { min-width:0; max-width:100%; }
+.duty-registration-candidates label > span { min-width:0; overflow-wrap:anywhere; }
 .duty-registration-sharing[open] { grid-column: 1 / -1; }
 .duty-registration-participant { margin: .25rem .75rem .5rem; overflow-wrap: anywhere; }
 .duty-registration-participant strong { margin-inline-end: .35rem; }

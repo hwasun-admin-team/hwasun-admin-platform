@@ -1,25 +1,68 @@
-import "./signup-onboarding.css";
-import { institutionLogoUrl } from "./institution-brand";
+import { signupSite } from "./signup-confirmation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** This mode depends only on verified connectivity, never a signup category. */
-export const requiresObserver = (cloudMode: boolean, actorId: string, connected: boolean, initializing = false) => cloudMode && !connected && (!!actorId || initializing);
 export const isAccountEntryPage = (page: string) => ["내 계정", "계정 생성"].includes(page);
 
-export function pendingObserverView(checking: boolean): string {
-  return `<section id="pending-observer-page" class="pending-observer" aria-labelledby="observer-title">
-    <header><p class="eyebrow">승인 전 안내</p><h1 id="observer-title">업무 권한을 기다리는 동안 둘러보세요</h1><p>관리자 승인 후 이용 가능합니다. 승인까지 시간이 소요될 수 있습니다.</p></header>
-    <p class="observer-state" role="status">${checking ? "계정의 연결 상태를 확인하고 있습니다." : "현재 이용 가능한 업무 권한이 확인되지 않았습니다. 승인 여부와 연결 상태는 내 계정에서 확인해 주세요."}</p>
-    <div class="observer-steps"><h2>업무 시작 순서</h2><ol><li>계정 만들기</li><li>가장 최근 가입 메일에서 이메일 확인하기</li><li>로그인 후 내 계정에서 기관 신청 상태 확인</li><li>관리자 승인 후 배정된 업무 공간 이용</li></ol></div>
-    <div class="observer-area-list" aria-label="기능 안내"><article><h2>교육운영</h2><p>승인받은 담당자가 교육과정·시간표·교육일지를 관리합니다.</p></article><article><h2>행정·기관운영</h2><p>배정된 담당자가 인사·물품관리 등의 업무를 확인합니다.</p></article><article><h2>내 계정</h2><p>본인의 가입 정보와 기관 연결 상태를 확인하고 비밀번호를 변경할 수 있습니다.</p></article></div>
-    <p>이 페이지는 기능 안내입니다. 교육생·직원 명부, 실제 일정, 문서와 재고 자료는 표시하지 않습니다. 가입 구분을 선택한 것만으로는 업무 권한이 부여되지 않습니다.</p>
-    <button type="button" class="primary" data-go="내 계정">내 계정 · 연결 상태 확인</button>
-  </section>`;
-}
-
-export function pendingObserverNavigation(): string {
-  return `<aside id="admin-sidebar" class="admin-sidebar observer-sidebar"><nav aria-label="승인 전 메뉴"><button type="button" data-go="안내">관찰 페이지</button><button type="button" data-go="내 계정">내 계정 · 연결 상태</button></nav><p>업무 메뉴는 관리자 승인 후 열립니다.</p></aside>`;
-}
-
-export function pendingObserverTopbar(accountHtml: string): string {
-  return `<header class="site-header admin-topbar"><a class="brand admin-brand" data-go="안내" href="?view=overview"><img class="admin-institution-logo" src="${institutionLogoUrl}" width="1134" height="227" alt="화순장애인평생교육원"></a><div class="admin-topbar-actions">${accountHtml}</div></header>`;
+/** The server gets the verified actor from the session and selects the application and recipient. */
+export class AccessAlert {
+  private state: "ready" | "sending" | "registered" | "unavailable" = "ready";
+  private checked = false;
+  private generation = 0;
+  private requestId = "";
+  select(id: string) { if (id !== this.requestId) { this.clear(); this.requestId = id; } }
+  clear() { this.requestId = ""; this.generation++; this.state = "ready"; this.checked = false; }
+  async restore(client: SupabaseClient, actor: string) {
+    if (this.checked || this.state !== "ready") return;
+    this.checked = true;
+    const generation = this.generation;
+    try {
+      const { data, error } = await client.rpc("portal_access_request_registered", { p_expected_actor_id: actor });
+      if (!error && data === true && generation === this.generation && this.state === "ready") {
+        this.state = "registered";
+        this.bind();
+      }
+    } catch { if (generation === this.generation) this.checked = false; }
+  }
+  bind() {
+    const result = document.querySelector<HTMLElement>("#access-alert-result");
+    if (!result) return;
+    result.textContent = {
+      ready: "", sending: "교육원에 권한을 요청하고 있습니다.",
+      registered: "권한 요청이 접수됐습니다. 다시 신청하지 않아도 됩니다.",
+      unavailable: "요청을 확인할 수 없습니다. 승인 상태를 확인하거나 교육원에 전화해 주세요.",
+    }[this.state];
+    const button = document.querySelector<HTMLButtonElement>("#request-access");
+    if (button) {
+      button.disabled = button.dataset.locked === "true" || this.state === "sending" || this.state === "registered";
+      button.textContent = this.state === "registered" ? "승인 대기 중" : "관리자 승인 기다리기";
+    }
+  }
+  async send(client: SupabaseClient, actor: string) {
+    if (this.state === "sending" || this.state === "registered") return;
+    const generation = this.generation;
+    this.state = "sending";
+    this.bind();
+    try {
+      const result = await client.rpc("portal_record_access_request", { p_expected_actor_id: actor });
+      if (generation !== this.generation) return;
+      if (result.error || result.data !== "registered") {
+        this.state = "unavailable";
+        this.bind();
+        return;
+      }
+      this.state = "registered";
+      this.bind();
+      // The configured site keeps its notification path across rebuilds. Previews
+      // stay local unless explicitly enabled, and the server verifies the origin.
+      const enabled = import.meta.env.VITE_ACCESS_ALERT_EMAIL;
+      if (enabled !== "true" && !(enabled == null && import.meta.env.PROD && location.origin === new URL(signupSite).origin) &&
+          !(import.meta.env.DEV && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY === "sb_publishable_test-only")) {
+        return;
+      }
+      await client.functions.invoke("access-alert", { body: { expectedActor: actor } });
+    } catch {
+      if (generation === this.generation && this.state !== "registered") this.state = "unavailable";
+    }
+    if (generation === this.generation) this.bind();
+  }
 }

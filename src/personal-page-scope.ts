@@ -21,6 +21,7 @@ export function personalSettingsPage(screen: AdministrationScreen, policy: RoleP
 
 /** Explains the real data boundary for a page granted outside the account’s normal scope. */
 export function pageDataRequirement(screen: AdministrationScreen): string {
+  if (screen.view === "education-journal") return "프로그램과 교육자료 조회 권한이 필요합니다. 외부강사는 내 계정에서 명부 연결을 확인하고 교육원에 수업 배정을 요청하세요. 직원은 프로그램 또는 문서 수정 권한도 필요합니다.";
   switch (screen.menu) {
     case "approval": return "결재 문서는 작성자·결재선·문서 열람 권한에 따라 표시됩니다. 결재 처리는 해당 결재자에게 제공됩니다.";
     case "hr": return "개인 인사 기록은 해당 기관의 직원 명부·계정 연결과 인사 업무 권한으로 확인할 수 있습니다.";

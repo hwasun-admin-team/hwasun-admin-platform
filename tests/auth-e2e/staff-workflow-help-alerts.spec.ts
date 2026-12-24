@@ -107,7 +107,7 @@ for (const width of [598, 360]) {
 
     await page.locator("[data-stage-notification-list]").getByRole("link", { name: new RegExp(quiet.caseTitle) }).click();
     const originalRequest = page.getByRole("dialog", { name: "단계 자료 요청" });
-    const draft = originalRequest.getByRole("textbox", { name: "답변 내용" });
+    const draft = originalRequest.getByRole("textbox", { name: "메시지 내용", exact: true });
     await draft.fill("확인 중인 답변 초안");
     rows = [quiet, afterEnable];
     await refresh();
@@ -124,7 +124,7 @@ for (const width of [598, 360]) {
   });
 }
 
-test("an employee without the general notification page controls popups from the personal request inbox", async ({ page }) => {
+test("an employee without the general notification page controls popups from sidebar settings", async ({ page }) => {
   const projectPrefix = "hwasun.stage-help.popups:";
   await page.addInitScript(({ otherActor, otherProject }) => {
     localStorage.setItem(otherActor, "off");
@@ -144,13 +144,15 @@ test("an employee without the general notification page controls popups from the
   const badge = page.getByRole("link", { name: "단계 자료 요청 알림 1건" });
   await badge.click();
   const mailbox = page.getByRole("group", { name: "협조함", exact: true });
-  const mute = mailbox.getByRole("button", { name: "팝업 알림 끄기", exact: true });
-  await expect(mute).toBeVisible();
+  await expect(mailbox.getByRole("button", { name: /팝업 알림/ })).toHaveCount(0);
+  const settings = page.locator(".shared-calendar-sidebar-settings");
+  await settings.locator("summary").click();
+  const popups = settings.getByRole("switch", { name: "팝업 알림", exact: true });
+  await expect(popups).toBeChecked();
   await expect(mailbox).toContainText(request.caseTitle);
-  await mute.click();
-  const unmute = mailbox.getByRole("button", { name: "팝업 알림 켜기", exact: true });
-  await expect(unmute).toBeVisible();
+  await popups.press("Space");
+  await expect(popups).not.toBeChecked();
   await expect(mailbox).toContainText(request.caseTitle);
-  await unmute.click();
-  await expect(mute).toBeVisible();
+  await popups.click();
+  await expect(popups).toBeChecked();
 });

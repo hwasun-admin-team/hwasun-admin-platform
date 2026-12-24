@@ -163,10 +163,16 @@ export class SupabaseFoundationRepository {
     const c = await this.context({ ...scope }); const result = exact(await this.command(c, { type: "assignTeacher", userId, programId }), ["assigned"]); if (result.assigned !== true) fail();
   }
   async history(scope: FoundationScope, itemId: string): Promise<FoundationVersion[]> { if (!uuid(itemId)) fail(); const c = await this.context({ ...scope }); return (await this.read(c, itemId)).versions; }
-  async download(scope: FoundationScope, itemId: string, versionId?: string): Promise<{ item: FoundationItem; version: FoundationVersion; bytes: Uint8Array }> {
+  async download(scope: FoundationScope, itemId: string, versionId?: string,
+    requireVersion?: (item: FoundationItem, version: FoundationVersion, role: FoundationSnapshot["role"]) => boolean,
+  ): Promise<{ item: FoundationItem; version: FoundationVersion; bytes: Uint8Array }> {
     if (!uuid(itemId) || versionId !== undefined && !uuid(versionId)) fail();
     const c = await this.context({ ...scope }), snapshot = await this.read(c, itemId), item = snapshot.items[0], version = snapshot.versions.find(v => v.id === (versionId ?? item.currentVersionId));
     if (!version) throw new FoundationCloudError("access", "열람 가능한 자료 버전을 확인해 주세요.", false, "denied");
+    // Additional use-specific checks can only reject a file. Preserve every
+    // membership, storage and hash check for original and revision downloads.
+    if (requireVersion && !requireVersion(structuredClone(item), structuredClone(version), snapshot.role))
+      throw new FoundationCloudError("conflict", "자료의 승인 상태와 버전을 다시 확인해 주세요.");
     await this.context(c, c);
     let result;
     try { result = await this.client.storage.from(foundationBucket).download(version.path); } catch { this.error(null); }
@@ -177,7 +183,10 @@ export class SupabaseFoundationRepository {
     if (bytes.byteLength !== version.size || await hash(bytes) !== version.sha256 || inspectFoundationFile(version.filename, bytes).mime !== version.mime) fail("저장된 원본의 무결성을 확인하지 못했습니다.");
     await this.context(c, c);
     const fresh = await this.read(c, itemId);
-    if (!fresh.versions.some(v => v.id === version.id && v.path === version.path && v.sha256 === version.sha256)) throw new FoundationCloudError("access", "자료 접근 범위가 바뀌었습니다. 보관함을 다시 확인해 주세요.", false, "denied");
+    const checked = fresh.versions.find(v => v.id === version.id && v.path === version.path && v.sha256 === version.sha256);
+    if (!checked) throw new FoundationCloudError("access", "자료 접근 범위가 바뀌었습니다. 보관함을 다시 확인해 주세요.", false, "denied");
+    if (requireVersion && !requireVersion(structuredClone(fresh.items[0]), structuredClone(checked), fresh.role))
+      throw new FoundationCloudError("conflict", "자료의 승인 상태와 버전을 다시 확인해 주세요.");
     return { item, version, bytes };
   }
   private async review(scope: FoundationScope, itemId: string, expectedRevision: number, type: "submit" | "approve") {

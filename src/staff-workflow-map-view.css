@@ -126,6 +126,25 @@
 .work-map-facts dd { font-weight: 600; }
 .work-map-actions { gap: 5px; }
 .work-map .work-map-actions button { font-size: .88rem; }
+.work-map-inspector .work-map-materials { margin:0; padding:9px; gap:8px; }
+.work-map-materials .swr-line > strong { font-size:.92rem; }
+.work-map-materials [role="alert"] { color:#913a26; }
+.work-map-material-stages {
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  max-height:9rem;
+  overflow:auto;
+  padding:2px;
+  scrollbar-width:thin;
+}
+.work-map-material-stages button { flex:1 1 auto; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.work-map .work-map-material-stages button[aria-pressed="true"] {
+  color:var(--map-accent);
+  border-color:var(--map-accent);
+  background:var(--map-ground);
+  box-shadow:inset 0 0 0 1px var(--map-accent);
+}
 .work-map-neighbours summary, .work-map-evidence summary { padding: 7px 0; cursor: pointer; font-weight: 650; }
 .work-map-neighbours ul, .work-map-evidence ul { padding: 0; margin: 0; display: flex; gap: 4px; flex-wrap: wrap; list-style: none; }
 .work-map-neighbours button span { color: var(--map-muted); font-size: .81rem; }

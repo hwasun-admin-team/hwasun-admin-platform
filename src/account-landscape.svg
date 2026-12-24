@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 210" fill="none">
+ <defs>
+  <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".4" stop-color="white"/></linearGradient>
+  <mask id="edge"><path fill="url(#fade)" d="M0 0h420v210H0z"/></mask>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#47ad88"/><stop offset="1" stop-color="#a3d6a0"/></linearGradient>
+  <linearGradient id="page" x2=".9" y2=".9"><stop stop-color="#fffaca"/><stop offset="1" stop-color="#b2e4ca"/></linearGradient>
+ </defs>
+ <g mask="url(#edge)">
+  <circle cx="314" cy="143" r="113" fill="url(#sky)" opacity=".33"/>
+  <circle cx="322" cy="83" r="30" fill="#ffeeac"/>
+  <path d="M268 91h93M285 96h48m39-5h14" stroke="#effbd1" opacity=".65" stroke-width="2" stroke-linecap="round"/>
+  <path d="M20 178Q80 150 143 122T254 119Q273 126 303 120T403 79L420 74V210H0" fill="#409579"/>
+  <path d="M65 205C175 174 197 99 296 145Q356 162 420 118V210H0" fill="#75b885"/>
+  <path d="M2 200Q55 152 157 161T311 172Q363 145 420 153V210H0" fill="#287a60"/>
+  <path d="M30 178Q119 212 226 189C305 170 372 179 420 204V210H0" fill="#0c5949"/>
+  <path d="M358 210Q346 191 301 184T260 170Q287 188 340 180L420 192V210" fill="#a2d1a0" opacity=".66"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+   <path d="M182 74q10-2 15 6 3-10 13-11m11-17q7-1 10 4 2-6 9-8" stroke="#e3f4d2" stroke-width="2"/>
+   <path d="M173 173q-28-12-29-54 29 13 29 54m8-10q-9-39 11-55 15 23-11 55" fill="#a7d98b"/>
+   <path d="m173 173-20-38m28 28 9-38" stroke="#398564" stroke-width="2"/>
+   <path d="M338 174q0-58 28-71 8 43-28 71m16 0q15-33 43-32-9 29-43 32" fill="#c1dc85"/>
+   <path d="m341 167 18-44m-2 48 27-21" stroke="#49865d" stroke-width="2"/>
+   <path d="m177 161 8-45 76 14 77-14 9 45q-56-1-85 20-32-21-85-20Z" fill="#0b5045" stroke="#0b5045" stroke-width="5"/>
+   <path d="M185 156v-44q43 0 77 19v45q-33-20-77-20ZM339 156v-44q-43 0-77 19v45q34-20 77-20Z" fill="#81bca0"/>
+   <path d="M193 149V99q40-1 69 24v48q-33-21-69-22" fill="url(#page)"/>
+   <path d="M331 149V99q-40-1-69 24v48q33-21 69-22" fill="#fff5d0"/>
+   <path d="M207 114q23 3 41 15m-41-3q22 3 36 12m74-24q-23 3-41 15m41-3q-22 3-36 12" stroke="#67a782" stroke-width="2.6"/>
+  </g>
+ </g>
+</svg>

@@ -1,35 +1,55 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authCallbackContext } from "../src/auth-callback";
 import { secondsBeforeResend, signupRedirect, signupSite, waitBeforeResend } from "../src/signup-confirmation";
+import { signupLinkHash } from "../src/signup-link";
 import { logoutInterrupted, markLogoutInterrupted } from "../src/logout-screen";
 
 const site = "https://hwasun-admin-review-20261103.parkjuha.chatgpt.site/";
 describe("institution confirmation email", () => {
   const subject = readFileSync("supabase/templates/confirmation.subject.txt", "utf8").trim();
   const html = readFileSync("supabase/templates/confirmation.html", "utf8");
-  it("keeps the standard link, a real CTA and instructions without requiring images", () => {
-    expect(subject).toBe("[화순장애인평생교육원] 행정망 가입 이메일을 확인해 주세요");
+  it("offers a single fixed-site confirmation action without tracking or external resources", () => {
+    expect(subject).toBe("화순장애인평생교육원 행정망 가입 확인");
     expect(html).toContain("<title>" + subject + "</title>");
-    expect(html.match(/{{[^}]+}}/g)).toEqual(["{{ .ConfirmationURL }}"]);
-    expect(html.match(/href="[^"]+"/g)).toEqual(['href="{{ .ConfirmationURL }}"', 'href="tel:0613728396"']);
-    expect(html).toMatch(/<a href="{{ \.ConfirmationURL }}"[^>]*>이메일 확인하기<\/a>/);
-    expect(html).not.toMatch(/verify|<script|<form|<iframe|url\(|tracking|@/i);
-    const visible = html.replace(/<[^>]+>/g, " ");
-    for (const phrase of ["화순장애인평생교육원 행정망", "이메일 확인하기", "업무 권한 승인", "내 계정", "확인 메일 다시 받기", "061-372-8396"]) {
+    expect(html.match(/{{[^}]+}}/g)).toEqual(["{{ .TokenHash }}"]);
+    expect(html.match(/href="[^"]+"/g)).toEqual(['href="' + site + '#confirm_signup={{ .TokenHash }}"']);
+    expect(html).toMatch(/<a href="[^"]+"[^>]*>계정인증<\/a>/);
+    expect(html).toContain("max-width: 420px");
+    expect(html).not.toMatch(/verify|<script|<form|<iframe|src=|url\(|tracking/i);
+    const visible = html.replace(/<head>[\s\S]*?<\/head>|<div style="display:none[^>]*>[\s\S]*?<\/div>|<[^>]+>/g, " ");
+    expect(visible).toContain("가입한 기기와 달라도 괜찮습니다.");
+    expect(visible).toContain("가장 최근 메일");
+    expect(visible).toContain("먼저 로그인해 보세요");
+    expect(visible).not.toMatch(/[a-z@]/i);
+    for (const phrase of ["화순장애인평생교육원 행정망", "로그인하려면 이메일 인증이 필요합니다", "계정인증", "가입한 이메일과 비밀번호로 로그인", "권한 연결 신청", "교육원에서 승인한 뒤", "인증 메일 다시받기", "061-372-8396"]) {
       expect(visible).toContain(phrase);
     }
-  });
-  it("ties the only image to the checked institution asset on the live HTTPS site", () => {
-    expect(html.match(/src="[^"]+"/g)).toEqual(['src="' + site + 'assets/hwasun-logo-DNC6YmRW.png"']);
-    expect(createHash("sha256").update(readFileSync("src/assets/hwasun-logo.png")).digest("hex"))
-      .toBe("479f53f951ec05e3098a7d2db60492fb6677995a6be1d771fcb9d8a381ab5042");
   });
   it("never derives a public callback from a preview URL, path, fragment or query", () => {
     expect(signupSite).toBe(site);
     for (const input of [new URL(site).origin, "http://localhost:4181", "https://example.invalid", site + "?next=elsewhere#profile", new URL(site).origin + ".invalid", "http://127.0.0.1:4182"]) {
       expect(signupRedirect(input)).toBe(site);
+    }
+  });
+});
+
+describe("cross-device signup links", () => {
+  const hash = "pkce_" + "a".repeat(56);
+  const fragment = "#confirm_signup=" + hash;
+  it("accepts one token hash and leaves previous PKCE and other flows alone", () => {
+    expect(signupLinkHash(site + fragment)).toBe(hash);
+    for (const tail of ["", "?code=old", "#section=help", "?error_code=otp_expired", "#type=recovery&access_token=old"]) {
+      expect(signupLinkHash(site + tail)).toBeNull();
+    }
+  });
+  it("rejects and scrubs malformed, mixed, duplicate and untrusted links", () => {
+    for (const href of [
+      "https://example.invalid/" + fragment, site + "other" + fragment, site + "?code=old" + fragment,
+      site + "?confirm_signup=" + hash, site + fragment + "&confirm_signup=" + hash,
+      site + fragment + "&type=recovery", site + "#confirm_signup=short", site + fragment + "%2F",
+    ]) {
+      expect(signupLinkHash(href)).toBe("");
     }
   });
 });

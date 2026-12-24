@@ -139,18 +139,19 @@
 @media print { .duty-sticker, .duty-note-list { display: none !important; } }
 .shared-calendar-sidebar-settings:not([open]) ~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) > .duty-sticker:first-child > h4 {
   margin-inline-end: 0;
+  padding-inline-end: 42px;
   min-height: 44px;
-}
-/* When the memo is first, its own gear opens the same settings panel. */
-.shared-calendar-sidebar-settings:not([open]):has(~ :nth-child(1 of .shared-calendar-sidebar-slot:not([hidden], :empty)) > .duty-sticker .duty-sticker-settings) {
-  display: none;
 }
 .shared-duty-calendar .duty-sticker h4 {
   display: grid;
-  grid-template-columns: minmax(24px, 32px) minmax(max-content, 1fr) repeat(3, minmax(24px, 32px));
+  grid-template-columns: minmax(24px, 32px) minmax(min(90px, 100% - 48px), 1fr) minmax(24px, 32px);
+  column-gap: 0;
   box-sizing: border-box;
   min-height: 44px;
   text-align: center;
+}
+.shared-duty-calendar .duty-sticker h4:has(.duty-sticker-close) {
+  grid-template-columns: minmax(24px, 32px) minmax(min(90px, 100% - 72px), 1fr) repeat(2, minmax(24px, 32px));
 }
 .shared-duty-calendar .duty-sticker h4 button {
   min-width: 0;
@@ -159,10 +160,16 @@
   white-space: nowrap;
   font-weight: inherit;
 }
+.shared-duty-calendar .duty-sticker h4 .duty-sticker-heading {
+  gap: 2px;
+  letter-spacing: -.02em;
+  white-space: normal;
+  word-break: keep-all;
+  line-height: 1.25;
+}
+.shared-duty-calendar .duty-sticker h4 .duty-sticker-heading::after { margin-inline: 1px; }
 .shared-duty-calendar .duty-sticker h4 button:nth-last-child(-n + 3) svg { color: #444; }
-.shared-duty-calendar .duty-sticker h4 .duty-sticker-settings svg { width: 18px; height: 18px; }
 .shared-duty-calendar .duty-sticker h4 button:disabled { cursor: default; }
-.shared-duty-calendar .duty-sticker h4 .duty-sticker-close:disabled { opacity: 1; }
 .duty-note-pinned { display: grid; min-width: 0; gap: 8px; }
 .duty-note-pinned .duty-note-card { border: 1px solid #4438151c; }
 .duty-note-card .duty-note-top { display: flex; align-items: center; justify-content: flex-start; gap: 4px; position: relative; }

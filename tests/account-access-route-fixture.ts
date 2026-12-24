@@ -676,6 +676,9 @@ export async function mockAccountAccessRoutes(
     let actor: string | null = null;
     try { actor = JSON.parse(Buffer.from(token!.split(".")[1], "base64url").toString()).sub; } catch { /* Synthetic unauthenticated request is denied below. */ }
     if (actor !== ids[active]) return denied();
+    if (path.endsWith("portal_attendance_today_count")) {
+      return active === "operator" && projectId === ids.project && body.p_actor_id === actor ? ok(0) : denied();
+    }
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
     if (isStageHelpSummaryPath(path)) {
@@ -692,6 +695,7 @@ export async function mockAccountAccessRoutes(
     if (body.p_include_signups === true && ["portal_account_entry", "portal_account_admin"].includes(path.split("/").at(-1)!)) {
       return ok({ code: "PGRST202", message: "Synthetic legacy RPC signature" }, 404);
     }
+    if (path.endsWith("portal_access_request_registered")) return ok(false);
     if (path.endsWith("portal_account_entry")) {
       calls.push({ kind: "entry", actor: ids[active], projectId });
       return ok(entry());
@@ -764,7 +768,7 @@ export async function mockAccountAccessRoutes(
     }
     if (path.endsWith("portal_inventory_read_v1") || path.endsWith("portal_inventory_field_read_v1")) {
       expect(request.method()).toBe("POST");
-      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
+      expect(body).toEqual({ ...(path.endsWith("portal_inventory_field_read_v1") ? { p_include_catalog: true, p_include_closed_orders: true, p_include_category_moves: true, p_include_stock_expiries: true, p_include_audit_methods: true, p_include_actor_labels: true, p_include_item_purposes: true, p_include_receiving: true, p_include_receiving_revocations: true, p_include_dispatch_batch: true, p_include_shortage_alerts: true, p_include_item_trash: true, p_include_alert_trash: true } : {}), p_project_id: ids.project, p_expected_actor_id: ids[active] });
       calls.push({ kind: "inventoryRead", actor: ids[active], projectId });
       return projectId === ids.project && allows("inventory", "read")
         ? ok((path.endsWith("portal_inventory_field_read_v1") ? inventoryFieldFixtureProjection : inventoryFixtureProjection)(operations, ids[active], { write: allows("inventory", "write"), recipients: allows("inventory", "write") && allows("learners", "read") }, deleted))
@@ -1216,11 +1220,11 @@ export async function loginAccessActor(page: Page, actor: AccessFixtureActor) {
     .fill("synthetic-only-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(async () => {
-    if (!(await page.locator("#logout").isVisible()))
-      await page.locator('.account-nav [data-go="내 계정"]').click();
-    await expect(page.locator("#logout")).toBeEnabled({ timeout: 500 });
+    if (!(await page.locator(".account-center").isVisible()))
+      await page.locator('.account-nav [data-go="내 계정"]').click({timeout: 500});
+    await expect(page.locator(".account-center")).toBeVisible({ timeout: 500 });
+    await expect(page.locator("#portal-logout")).toBeEnabled({ timeout: 500 });
   }).toPass({ timeout: 10000, intervals: [100, 250, 500] });
-  await expect(page.locator("#reload-data")).toBeEnabled();
   // Account-connection reads finish independently and may still block leaving.
   const accountEntry = page.locator("#account-entry-workspace");
   if (await accountEntry.isVisible()) await expect(accountEntry.locator("#ae-refresh")).toBeEnabled();

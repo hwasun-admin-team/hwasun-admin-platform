@@ -25,6 +25,12 @@ function record(value: unknown): Record<string, unknown> | null {
   }
 }
 
+/** Keep unsupported characters intact so invalid input still fails validation. */
+export function normalizeSignupPhone(value: string): string {
+  const digits = value.replace(/[ .()-]/g, "");
+  return /^\+82\d+$/.test(digits) ? digits.replace(/^\+820?/, "0") : digits;
+}
+
 /** Validate contact details only; password policy is shared separately. */
 export function validateSignupProfile(input: unknown): SignupProfileValidation {
   const value = record(input);
@@ -33,8 +39,7 @@ export function validateSignupProfile(input: unknown): SignupProfileValidation {
     return { ok: false, field: "name", message: "이름을 1~120자로 입력해 주세요." };
   }
   const rawPhone = typeof value?.phone === "string" ? value.phone.trim() : "";
-  let phone = rawPhone.replace(/[ .()-]/g, "");
-  if (/^\+82\d+$/.test(phone)) phone = "0" + phone.slice(3);
+  const phone = normalizeSignupPhone(rawPhone);
   if (!rawPhone || rawPhone.length > 80 || !/^[0-9+ .()-]+$/.test(rawPhone) || !/^0\d{8,10}$/.test(phone)) {
     return { ok: false, field: "phone", message: "전화번호 전체를 입력해 주세요. 공백·하이픈·+82 표기를 사용할 수 있습니다." };
   }

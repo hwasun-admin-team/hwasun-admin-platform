@@ -48,7 +48,7 @@ async function openArchive(page: Page, actor: "staff" | "applicant") {
       usedAt: recordedAt, isDefault: false, canSetDefault: false,
     }] : [] } });
   });
-  await page.getByRole("button", { name: "공유 업무 보관함", exact: true }).click();
+  await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
   await page.locator('[data-archive-case="' + activeId + '"]').click();
   const detail = page.getByRole("region", { name: "업무 진행과 증빙", exact: true });
   await expect(detail.getByRole("heading", { name: activeTitle, exact: true })).toBeVisible();

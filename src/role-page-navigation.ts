@@ -9,6 +9,8 @@ import type { RolePageAccessSnapshot } from "./role-page-access-types";
 const knownPages = new Set(Object.values(viewRoutes));
 
 export function rolePageView(page: string): string | null {
+  // Preliminary enrollment combines three permissions. A single personal grant cannot open it.
+  if (page === "예비수강신청") return null;
   if (page === "안내") return "home";
   if (page === "계정 생성") return "account";
   if (page === "프로젝트 권한 안내") return "settings-access";
@@ -31,6 +33,10 @@ export function pageAccessException(snapshot: RolePageAccessSnapshot | null | un
 
 /** No signed-in project uses an unsigned preview role to resolve these settings. */
 export function policyShowsPage(snapshot: RolePageAccessSnapshot | null | undefined, page: string): boolean {
+  // The legacy document editor shares the journal's catalog entry, but is
+  // outside an external instructor's assigned lesson workspace.
+  if (page === "공동 교육일지 DEV" && snapshot?.role === "instructor") return false;
+  if (page === "예비수강신청") return ["수강배정", "교육생", "교육과정"].every(required => policyShowsPage(snapshot, required));
   if (findScreen(page)?.accessPolicy === "application") return false;
   if (snapshot === undefined) return true;
   const view = rolePageView(page);

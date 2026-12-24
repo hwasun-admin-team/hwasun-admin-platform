@@ -23,7 +23,7 @@ test("both map indexes reach bands omitted by pagination and disambiguate equal 
     for (let i = 0; i < 8; i++) ids.push(await createCase(title));
     const map = await connect(page, "staff", workflowSqlService());
     await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
-    const index = map.getByRole("navigation", {name:"띠업무 바로가기"});
+    const index = map.getByRole("navigation", {name:"띠 업무 바로가기"});
     const buttons = index.getByRole("button", {name:/회의 자료 준비/});
     await expect(buttons).toHaveCount(8);
     const labels = await buttons.evaluateAll(elements => elements.map(el => el.getAttribute("aria-label")));
@@ -90,14 +90,14 @@ test("inspector saves the stage plan and DOT evidence hint in place while preser
     await expect(stage).toHaveAttribute("data-title","서류 준비");
     await dot.press("Enter");
     await inspector.getByLabel("필요한 증빙").fill("서명한 지급 명세서");
-    await inspector.getByLabel("중요 DOT").check();
+    await inspector.getByLabel("중요 점 업무").check();
     await inspector.getByLabel("점 업무 구분").selectOption("repeat");
     await inspector.getByLabel("점 업무 표시 색상").fill("#3f67ab");
     await inspector.getByRole("button", {name:"변경 저장"}).click();
     await expect(inspector.getByRole("button", {name:"변경 저장"})).toHaveCount(0);
     await page.reload();
     await expect(inspector.getByLabel("필요한 증빙")).toHaveValue("서명한 지급 명세서");
-    await expect(inspector.getByLabel("중요 DOT")).toBeChecked();
+    await expect(inspector.getByLabel("중요 점 업무")).toBeChecked();
     await expect(inspector.getByLabel("점 업무 구분")).toHaveValue("repeat");
     await expect(inspector.getByLabel("점 업무 표시 색상")).toHaveValue("#3f67ab");
     await expect(dot.locator(".work-map-mark")).toHaveCSS("background-color","rgb(63, 103, 171)");
@@ -120,7 +120,7 @@ test.describe("touch band shortcuts", () => {
     try {
       const {extra} = await seedMap();
       const map = await connect(page, "staff", workflowSqlService());
-      const index = map.getByRole("navigation", {name:"띠업무 바로가기"});
+      const index = map.getByRole("navigation", {name:"띠 업무 바로가기"});
       const shortcut = index.locator('[data-band-id="duty:' + extra + '"]');
       await shortcut.scrollIntoViewIfNeeded();
       const box = (await shortcut.boundingBox())!;

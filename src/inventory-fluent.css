@@ -1,0 +1,151 @@
+/* Inventory theme. Nothing outside the inventory workspace inherits its type or surfaces. */
+@font-face {
+  font-family: "Inventory Jua";
+  src: url("./assets/inventory/Jua-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+.smart-inventory {
+  --si-ink: #183d37;
+  --si-muted: #506e66;
+  --si-green: #087662;
+  --si-pale: #e4f6ef;
+  --si-line: #d5e6df;
+  --si-fluent-surface: #f2f8f5;
+  --si-fluent-radius: 24px;
+  --si-fluent-shadow: 0 3px 4px #1e4a4006, 0 8px 22px -10px #1f554728;
+  --si-raised: 0 2px 0 #28594719, 0 4px 8px #2859470b, inset 0 1px 0 #ffffff85;
+  --si-control-radius: 14px;
+  --si-control-line: #839e95;
+  --si-focus: #0d6098;
+  --si-display: "Inventory Jua", "Entry Sans", sans-serif;
+  font-family: "Entry Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  letter-spacing: -.02em;
+}
+.smart-inventory .si-header, .smart-inventory .si-header-actions, .smart-inventory .si-brand {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: .75rem;
+  margin: 0;
+}
+.smart-inventory .si-header { margin-bottom: 1rem; }
+.smart-inventory .si-brand { gap: .5rem; }
+.smart-inventory .si-header h1 {
+  margin: 0;
+  font: 400 clamp(2rem, 3.4vw, 2.4rem)/1.15 var(--si-display);
+  letter-spacing: -.025em;
+  white-space: nowrap;
+}
+.si-art { display: block; flex: none; filter: drop-shadow(0 3px 2px #273d451a); }
+.smart-inventory .si-header-actions { flex: 1; justify-content: flex-end; flex-wrap: wrap; }
+.smart-inventory .si-header-actions > button {
+  flex: none;
+  padding-inline: .9rem;
+  background: white;
+  color: var(--si-ink);
+  border-radius: 999px;
+  border-color: #c7ddd5;
+  box-shadow: var(--si-raised);
+  font-size: .875rem;
+}
+.smart-inventory .si-header-actions #oi-refresh { color: var(--si-green); }
+.smart-inventory .si-header-actions > button:hover:enabled { color: #075b49; background: #e2f6ed; }
+.smart-inventory .si-header-actions svg { flex-shrink: 0; }
+.smart-inventory .si-checked-at { font-size: .8125rem; }
+.smart-inventory .si-work-area > [role=tabpanel] { min-width: 0; }
+.smart-inventory .si-panel-heading h2 { margin-block: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 700; }
+.smart-inventory .si-panel-heading { gap: .625rem 1rem; flex-wrap: wrap; margin-bottom: .875rem; }
+.smart-inventory .si-panel-heading > button { max-inline-size: 100%; }
+.smart-inventory .si-dialog { border-radius: var(--si-fluent-radius); box-shadow: 0 20px 72px #133e3845; }
+.smart-inventory .si-dialog::backdrop { background: #11352f6e; backdrop-filter: blur(3px); }
+.smart-inventory .si-dialog-head { padding-block: .75rem; padding-inline-end: .825rem; background: var(--si-fluent-surface); }
+.smart-inventory .si-dialog-head h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.smart-inventory .si-dialog-close {
+  padding: 0;
+  border-radius: 50%;
+  background: white;
+  border-color: var(--si-line);
+  color: var(--si-ink);
+}
+.smart-inventory .si-dialog-close svg { height: 1.25rem; width: 1.25rem; }
+.smart-inventory .si-dialog-close:hover:enabled { background: var(--si-pale); }
+.smart-inventory .si-dialog-content > .si-actions:last-child { justify-content: flex-end; }
+.smart-inventory :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: 3px solid var(--si-focus);
+  outline-offset: 2px;
+}
+@media screen {
+  .smart-inventory button { letter-spacing: -.025em; }
+  .smart-inventory :is(.si-actions, .si-panel-heading, .si-confirm-block) > button:not(.si-text-button),
+  .smart-inventory button.si-primary {
+    border-radius: 999px;
+    box-shadow: var(--si-raised);
+    padding-inline: 1rem;
+    font-weight: 700;
+  }
+  .smart-inventory button.si-primary:enabled {
+    box-shadow: 0 3px 0 #045849, 0 5px 10px #044d421f, inset 0 1px 0 #ffffff2e;
+  }
+  .smart-inventory button:disabled { box-shadow: none; }
+  .smart-inventory :is(.si-notice, .si-progress, .si-saved-label, .si-permission, .si-pending) {
+    border-radius: 1.125rem;
+    border-inline-start-width: 4px;
+  }
+  .smart-inventory :is(input:not([type=checkbox],[type=radio]),textarea,select):focus {
+    border-color: var(--si-green);
+  }
+  .smart-inventory input[type=file]::file-selector-button { border-radius: 999px; padding: .4rem .75rem; }
+  .smart-inventory :is(.si-receive > h2, .si-stock-heading h2, .si-dispatch .si-scan-card > h2, .si-panel-heading h2, #si-quarterly-title, #si-order-title) {
+    font: 400 1.45rem/1.35 var(--si-display);
+    letter-spacing: -.012em;
+  }
+}
+@container inventory-desk (max-width: 40rem) {
+  .smart-inventory .si-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: .15rem .5rem;
+    margin-bottom: .65rem;
+  }
+  .smart-inventory .si-brand { grid-row: 1; gap: .3rem; }
+  .smart-inventory .si-brand .si-art { width: 2.5rem; height: 2.5rem; }
+  .smart-inventory .si-header h1 { font-size: 1.85rem; }
+  .smart-inventory .si-header-actions { display: contents; }
+  .smart-inventory .si-header-actions .si-checked-at { grid-column: 1/-1; grid-row: 2; justify-self: end; }
+  .smart-inventory .si-header-actions > button { grid-row: 1; padding-inline: .65rem; gap: .3rem; }
+  .smart-inventory .si-header-actions #oi-refresh { grid-column: 3; width: 44px; padding: 0; }
+  .smart-inventory #oi-refresh span { display: none; }
+}
+@container inventory-desk (max-width: 19rem) {
+  .smart-inventory .si-header { gap: 0 .3rem; }
+  .smart-inventory .si-brand .si-art { width: 2rem; height: 2rem; }
+  .smart-inventory .si-header h1 { font-size: 1.6rem; }
+  .smart-inventory .si-header-actions .si-alert-trash { font-size: .8125rem; padding-inline: .5rem; }
+}
+@container inventory-desk (max-width: 28rem) {
+  .smart-inventory .si-header { margin-bottom: .45rem; }
+  .smart-inventory .si-brand { align-self: start; }
+  .smart-inventory .si-header-actions .si-checked-at { grid-column: 1; justify-self: start; font-size: .75rem; }
+  .smart-inventory .si-header-actions > button { grid-row: 1/3; }
+}
+@container inventory-desk (max-width: 17rem) {
+  .smart-inventory .si-alert-trash span { display: none; }
+}
+@media (forced-colors: active) {
+  .smart-inventory { --si-focus: Highlight; }
+  .smart-inventory .si-desk-layout [role=tab][aria-selected=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .smart-inventory :is(button.si-primary, .si-header-actions > button, .si-workbench-shortcut, .si-voucher-open, .si-workbench-row) {
+    transition: background-color .15s, border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .smart-inventory :is(button.si-primary, .si-header-actions > button, .si-workbench-shortcut):enabled:active {
+    transform: translateY(2px);
+    box-shadow: inset 0 2px 4px #12342b20;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .smart-inventory button { transition: none; }
+}

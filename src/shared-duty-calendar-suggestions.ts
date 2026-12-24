@@ -22,16 +22,40 @@ export type CalendarQuickTask = Usage & {
   boardKey?: string;
   own?: boolean;
   personal?: boolean;
+  favoriteSource?: "mine" | "shared";
+  sharedBy?: string;
+  placementDays?: string[];
   completed?: boolean;
   activityAt?: string;
   repeat?: "daily" | "weekly" | "monthly";
 };
 export type CalendarQuickCategory = Usage & { key: string; category: string; tasks: CalendarQuickTask[] };
 
+// One ribbon is one registration, irrespective of its length. Only explicitly added
+// dates are additional uses. A repeating rule must not count as 90 separate clicks.
+function placementDays(task: SharedDuty, childIndex: number | undefined, shape: CalendarQuickTask["shape"], assignedOn: string, today: string) {
+  const { startOn, dueOn } = dutyDatePlan(task, childIndex);
+  const overrides = task.datePresence?.filter(row => row.childIndex === (childIndex ?? null)) ?? [];
+  const hidden = new Set(overrides.filter(row => !row.visible).map(row => row.date));
+  const start = startOn ?? dueOn;
+  const end = dueOn ?? startOn;
+  const alreadyShown = (day: string) => shape === "dot" ? day === start || day === end :
+    !!start && !!end && start <= day && day <= end;
+  const extra = new Set(overrides.filter(row => row.visible && row.date <= today && !alreadyShown(row.date)).map(row => row.date));
+  // Undated registrations are reusable, but must not double-count their first placement.
+  if (!start || !end) return overrides.length ? [...extra] : [assignedOn];
+  // A DOT with a range is shown only at the endpoints. A ribbon spans the days in between.
+  let last = end;
+  while (last > start && hidden.has(last)) last = shape === "dot" ? start : dutyDateAdd(last, -1);
+  if (hidden.has(last)) return [...extra];
+  const recent = last <= today ? last : start;
+  return [recent <= today && recent > assignedOn && !hidden.has(recent) ? recent : assignedOn, ...extra];
+}
+
 /** Rank actual assignments from the 90 Seoul dates ending today, using only the caller's visible list. */
 export function calendarQuickCategories(templates: readonly (SharedDutyTemplate & Partial<RailBoardTemplate>)[], visibleTasks: readonly SharedDuty[],
   categoryByDuty: ReadonlyMap<string, string> | undefined, today: string,
-  canPlace?: (task: SharedDuty, childIndex?: number) => boolean, actorId?: string): CalendarQuickCategory[] {
+  canPlace?: (task: SharedDuty, childIndex?: number) => boolean, actorId?: string, actorName?: string): CalendarQuickCategory[] {
   const sections = new Map<string, CalendarQuickCategory>();
   const patternUsage = new Map<string, Usage>();
   const lastAssignment = new Map<Usage, number>();
@@ -78,6 +102,11 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
     const recent = time >= earliest && time < until;
     const personal = !!actorId && isDutyAssignedTo(task, actorId);
     if (!personal && !recent && task.completedAt) continue;
+    // A manager may see other employees' private work. Visibility alone is not sharing.
+    const authored = task.assignedByMe ?? (!actorName || task.assignedByName === actorName);
+    const mine = actorId === task.assigneeId && authored;
+    const shared = !!actorId && !mine && (personal || task.visibility === "team" || task.sharedByStageHelp);
+    const assignedOn = mine && Number.isFinite(time) && time < until ? seoulToday(new Date(time)) : undefined;
     const parentCategory = categoryByDuty?.get(task.id) || task.structure?.section ||
       workflowProcedures[workflowCategoryForTitle(task.title)].section;
     const countedSections = new Set<CalendarQuickCategory>();
@@ -98,6 +127,9 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
         id: quickId ?? ("task:" + task.id + (childIndex === undefined ? "" : ":" + childIndex)), kind: "existing", parentId: task.id,
         boardKey, assigned: ownSource?.assigned, recurring: schedule.repeat ? true : (quickId ? ownSource?.recurring : undefined) ?? schedule.recurring,
         own: task.assigneeId === actorId,
+        favoriteSource: mine ? "mine" : shared ? "shared" : undefined,
+        sharedBy: shared ? task.assignedByName || task.assigneeName : undefined,
+        placementDays: assignedOn ? placementDays(task, childIndex, shape, assignedOn, today) : undefined,
         personal, completed: !!completedAt || !!task.completedAt,
         activityAt: Number.isFinite(usedAt) && usedAt < until ? new Date(usedAt).toISOString() : undefined, repeat: schedule.repeat,
         title, category, workType, shape, color:resolveDutyCalendarColor(calendar,task.id) ?? undefined, canPlace: canPlace?.(task, childIndex) ?? false,
@@ -136,32 +168,47 @@ export function calendarQuickCategories(templates: readonly (SharedDutyTemplate 
 /** Collapse repeat registrations into one selectable example, retaining its real source identity for copying. */
 export function calendarFavoriteGroups(groups: readonly CalendarQuickCategory[], today: string,
   matches: (task: CalendarQuickTask) => boolean, includeBoardTemplates = false): CalendarQuickCategory[] {
-  const personal = new Map<string, CalendarQuickTask>();
+  const examples = new Map<string, CalendarQuickTask>();
+  const personalUsage = new Map<string, Usage>();
   const represented = new Set<string>();
   const fallback: CalendarQuickTask[] = [];
   const recentSince = dutyDateAdd(today, -89);
-  const keyOf = (task: CalendarQuickTask) => JSON.stringify([workflowSectionKey(task.category),
-    task.boardKey ?? "", workflowSectionKey(task.parentTitle ?? ""), workflowSectionKey(task.title), task.shape, task.repeat ?? ""]);
+  // A copy becomes a new, standalone duty. Match its use back to the shared
+  // example without merging their identities, permissions, pin or trash state.
+  const patternOf = (task: CalendarQuickTask) => JSON.stringify([
+    workflowSectionKey(task.category), workflowSectionKey(task.title), task.shape,
+  ]);
+  const keyOf = (task: CalendarQuickTask) => JSON.stringify([task.favoriteSource ?? "mine", patternOf(task),
+    task.boardKey ?? "", workflowSectionKey(task.parentTitle ?? ""), task.repeat ?? ""]);
   for (const group of groups) for (const task of group.tasks) {
     if (!matches(task)) continue;
-    if (includeBoardTemplates && task.kind === "template" && task.assigned && !task.recurring) fallback.push(task);
-    if (!task.personal || (!task.activityAt && !task.recurring)) continue;
+    if (includeBoardTemplates && task.kind === "template" && task.assigned && !task.recurring) {
+      fallback.push({ ...task, favoriteSource: "mine" });
+    }
+    if (!task.favoriteSource || (!task.activityAt && !task.recurring)) continue;
     const key = keyOf(task);
+    const previous = examples.get(key);
+    if (!previous || (task.activityAt ?? "") > (previous.activityAt ?? "")) examples.set(key, task);
+    if (task.favoriteSource !== "mine") continue;
     if (task.boardKey) represented.add(task.boardKey);
-    const previous = personal.get(key);
-    const latest = !previous || (task.activityAt ?? "") > (previous.activityAt ?? "") ? task : previous;
-    const usedOn = task.activityAt ? seoulToday(new Date(task.activityAt)) : "";
-    personal.set(key, { ...latest, recentCount: (previous?.recentCount ?? 0) + Number(usedOn >= recentSince),
-      lastUsedOn: latest.activityAt ? seoulToday(new Date(latest.activityAt)) : null });
+    const pattern = patternOf(task);
+    const usage = personalUsage.get(pattern) ?? { recentCount: 0, lastUsedOn: null };
+    for (const day of task.placementDays ?? []) {
+      if (day >= recentSince && day <= today) usage.recentCount++;
+      if (day > (usage.lastUsedOn ?? "")) usage.lastUsedOn = day;
+    }
+    personalUsage.set(pattern, usage);
   }
-  const activeSince = dutyDateAdd(today, -29);
-  const ranked = [...personal.values()].sort((a, b) =>
-    Number((b.lastUsedOn ?? "") >= activeSince) - Number((a.lastUsedOn ?? "") >= activeSince) ||
-    b.recentCount - a.recentCount || (b.activityAt ?? "").localeCompare(a.activityAt ?? "") ||
+  const ranked = [...examples.values()].map(task => ({
+    ...task, ...(personalUsage.get(patternOf(task)) ?? { recentCount: 0, lastUsedOn: null }),
+  })).sort((a, b) =>
+    b.recentCount - a.recentCount || (b.lastUsedOn ?? "").localeCompare(a.lastUsedOn ?? "") ||
+    (b.activityAt ?? "").localeCompare(a.activityAt ?? "") ||
     a.title.localeCompare(b.title,"ko") || a.id.localeCompare(b.id));
   return [
-    { key: "history", category: "내 사용 이력", tasks: ranked, recentCount: 0, lastUsedOn: null },
-    { key: "board", category: "분장표에서 등록", tasks: fallback.filter(task => !represented.has(task.id) && !personal.has(keyOf(task))), recentCount: 0, lastUsedOn: null },
+    { key: "history", category: "내 사용 빈도순", tasks: ranked.filter(task => task.favoriteSource === "mine"), recentCount: 0, lastUsedOn: null },
+    { key: "board", category: "분장표에서 등록", tasks: fallback.filter(task => !represented.has(task.id) && !examples.has(keyOf(task))), recentCount: 0, lastUsedOn: null },
+    { key: "shared", category: "내 사용 빈도순", tasks: ranked.filter(task => task.favoriteSource === "shared"), recentCount: 0, lastUsedOn: null },
   ].filter(group => group.tasks.length);
 }
 

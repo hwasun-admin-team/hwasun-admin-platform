@@ -8,13 +8,13 @@ import { opsDate, opsUUID } from "./operations-model";
 import { placeCalendarPanel } from "./shared-duty-calendar-actions";
 import "./shared-duty-calendar-memos.css";
 
-export type CalendarMemoScope = { client: SupabaseClient; projectId: string };
+export type CalendarMemoScope = { client: SupabaseClient; projectId: string; revision?: number };
 
 type Note = { date: string; text: string | null };
 type MemoScope = CalendarMemoScope & { userId: string };
 export const stickerColors = { yellow: "노랑", green: "초록", blue: "파랑", pink: "분홍" };
 export type Sticker = { content?: StickerContent | null; id: string; text: string; color: keyof typeof stickerColors; createdAt: string; revision: number };
-type MemoState = { scope: MemoScope; attempt: number; notes: ReadonlyMap<string, string>; stickers?: Sticker[]; error?: string };
+type MemoState = { scope: MemoScope; attempt: number; revision: number; notes: ReadonlyMap<string, string>; stickers?: Sticker[]; error?: string };
 
 function isSticker(value: unknown): value is Sticker {
   if (!value || typeof value !== "object") return false;
@@ -39,8 +39,10 @@ function readNote(input: unknown): Note | null {
 export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId: string, blocked: boolean) {
   const client = settings?.client;
   const projectId = settings?.projectId;
-  const scope = useMemo(() => client && projectId && userId && !blocked ? { client, projectId, userId } : null,
-    [client, projectId, userId, blocked]);
+  // A temporary duty save lock must not tear down the sticker editor or
+  // invalidate its private notes. External changes have an explicit revision.
+  const scope = useMemo(() => client && projectId && userId ? { client, projectId, userId } : null,
+    [client, projectId, userId]);
   const liveScope = useRef(scope);
   useLayoutEffect(() => {
     liveScope.current = scope;
@@ -49,17 +51,21 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
 
   const [state, setState] = useState<MemoState | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [editingSticker, setEditingSticker] = useState(false);
+  const revision = settings?.revision ?? 0;
   const retry = () => setAttempt(value => value + 1);
   const current = scope && state?.scope === scope ? state : null;
   const latest = current?.attempt === attempt;
   const ready = latest && !current.error;
+  const needsRead = !latest || current.revision !== revision;
   useEffect(() => {
-    if (!scope) return;
+    // Hold only the memo refresh while editing. Assignments can still update.
+    if (!scope || !needsRead || editingSticker) return;
     const target = scope;
     const cancel = new AbortController();
     function reportError() {
       if (cancel.signal.aborted) return;
-      setState({ scope: target, attempt, notes: noMemos, error: "메모를 불러오지 못했습니다. 다시 시도해 주세요." });
+      setState({ scope: target, attempt, revision, notes: noMemos, error: "메모를 불러오지 못했습니다. 다시 시도해 주세요." });
     }
     async function load() {
       const { data, error } = await target.client.rpc("portal_staff_duty_memo_read_v1", {
@@ -74,15 +80,15 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
         notes.set(note.date, note.text);
       }
       const stickers = data.stickers;
-      setState({ scope: target, attempt, notes,
+      setState({ scope: target, attempt, revision, notes,
         stickers: Array.isArray(stickers) && stickers.every(isSticker) ? stickers : undefined });
     }
     void load().catch(reportError);
     return () => cancel.abort();
-  }, [scope, attempt]);
+  }, [scope, attempt, revision, needsRead, editingSticker]);
 
   async function save(date: string, text: string | null, expected: string | null) {
-    if (!scope || liveScope.current !== scope || !ready) {
+    if (blocked || !scope || liveScope.current !== scope || !ready) {
       throw new Error("메모를 다시 연 후 저장해 주세요.");
     }
     const result = await scope.client.rpc("portal_staff_duty_memo_set_v1", {
@@ -111,7 +117,7 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
     });
   }
   async function saveSticker(draft: Sticker, remove = false) {
-    if (!scope || scope !== liveScope.current || !ready || !current.stickers) throw new Error("메모를 다시 열어 주세요.");
+    if (blocked || !scope || scope !== liveScope.current || !ready || !current.stickers) throw new Error("메모를 다시 열어 주세요.");
     const { data, error } = await scope.client.rpc("portal_staff_duty_sticker_set_v1", {
       p_project_id: scope.projectId, p_expected_actor_id: scope.userId, p_id: draft.id,
       p_content: remove ? null : draft.content ?? null, p_color: draft.color, p_text: remove ? null : draft.text, p_revision: draft.revision,
@@ -132,7 +138,7 @@ export function useCalendarMemos(settings: CalendarMemoScope | undefined, userId
     notifyCalendarSaved(scope);
     return saved;
   }
-  return { enabled: !!settings, ready, notes: latest ? current.notes : noMemos,
+  return { enabled: !!settings, ready, blocked, setEditingSticker, stickerRevision: current?.revision, notes: latest ? current.notes : noMemos,
     stickers: latest ? current.stickers : undefined, saveSticker,
     error: latest ? current.error : undefined, scope, retry, save };
 }

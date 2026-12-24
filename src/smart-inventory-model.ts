@@ -238,6 +238,10 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   if (auditPolicy && (!withCatalog || typeof auditPolicy.manualApproval !== "boolean")) fail();
   const withPurposes = object(value) && ["purposeGroups", "itemPurposes"].some(key => Object.hasOwn(value, key));
   const withExpiries = object(value) && Object.hasOwn(value, "stockExpiries");
+  const withTrash = object(value) && (Object.hasOwn(value, "itemTrash") || Object.hasOwn(value, "canTrashItems"));
+  const withShortageAlerts = object(value) && Object.hasOwn(value, "shortageAlertExclusions");
+  const withAlertTrash = object(value) && Object.hasOwn(value, "shortageAlertTrash");
+  if (withAlertTrash && !withShortageAlerts) fail();
   const withDispatchBatch = object(value) && Object.hasOwn(value, "dispatchBatch");
   if (withDispatchBatch && value.dispatchBatch !== true) fail();
   const withCorrections = object(value) && Object.hasOwn(value, "lineCorrections");
@@ -245,7 +249,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
   const withCategoryMoves = object(value) && Object.hasOwn(value, "canMoveCategoryGroup");
   if (withCategoryMoves && (!withClosures || !withCatalog || value.canMoveCategoryGroup !== true)) fail();
   if (withClosures && !withNumbers) fail("발주 종결 이력과 재주문 원장을 함께 확인하세요.");
-  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withActorLabels ? ["actorLabels"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withDispatchBatch ? ["dispatchBatch"] : []), ...(withExpiries ? ["stockExpiries"] : []), ...(withPurposes ? ["purposeGroups", "itemPurposes"] : [])]);
+  const row = exact(value, ["contractVersion", "projectId", "actorId", "revision", "permissions", "operations", "itemMetadata", "recipients", "transactions", "events", ...(withAuditMethods ? ["auditPolicy"] : []), ...(withActorLabels ? ["actorLabels"] : []), ...(withFields ? ["labels", "inspections"] : []), ...(withCatalog ? ["groups", "quarterlyAudits", "itemRegistrations"] : []), ...(withNumbers ? ["itemNumbers", "reorderIntents"] : []), ...(withClosures ? ["closedOrders"] : []), ...(withCategoryMoves ? ["canMoveCategoryGroup"] : []), ...(withCorrections ? ["lineCorrections"] : []), ...(withTrash ? ["itemTrash", "canTrashItems"] : []), ...(withShortageAlerts ? ["shortageAlertExclusions"] : []), ...(withAlertTrash ? ["shortageAlertTrash"] : []), ...(withDispatchBatch ? ["dispatchBatch"] : []), ...(withExpiries ? ["stockExpiries"] : []), ...(withPurposes ? ["purposeGroups", "itemPurposes"] : [])]);
   bound(row, scope);
   if (!integer(row.revision)) fail();
   const hasReceive = object(row.permissions) && Object.hasOwn(row.permissions, "receive");
@@ -259,6 +263,31 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
         Object.hasOwn(row, key) && array(row[key], 100000).length > 0) ||
       withNumbers || withClosures || withCorrections || withActorLabels || withAuditMethods || withPurposes)) fail("입고 업무 범위를 벗어난 원장 응답입니다.");
   const itemIds = new Set(operations.items.map(item => item.id));
+  const itemTrash = withTrash ? array(row.itemTrash, 100000).map(input => {
+    const entry = exact(input, ["itemId", "expiresAt"]);
+    const itemId = uuid(entry.itemId);
+    if (!permissions.read || !itemIds.has(itemId) || (entry.expiresAt !== null && !stamp(entry.expiresAt))) fail();
+    return { itemId, expiresAt: entry.expiresAt };
+  }) : undefined;
+  if (itemTrash) {
+    unique(itemTrash.map(entry => entry.itemId));
+    if (typeof row.canTrashItems !== "boolean" || row.canTrashItems && !permissions.write) fail();
+    const deleted = new Set(itemTrash.map(entry => entry.itemId));
+    if (operations.items.some(item => deleted.has(item.id) && item.data.active)) fail();
+  }
+  const shortageAlertExclusions = withShortageAlerts ? array(row.shortageAlertExclusions, 100000).map(uuid) : undefined;
+  if (shortageAlertExclusions) {
+    unique(shortageAlertExclusions);
+    if (shortageAlertExclusions.some(id => !permissions.read || !itemIds.has(id))) fail();
+  }
+  const excluded = new Set(shortageAlertExclusions);
+  const shortageAlertTrash = withAlertTrash ? array(row.shortageAlertTrash, 100000).map(input => {
+    const entry = exact(input, ["itemId", "expiresAt"]);
+    const itemId = uuid(entry.itemId);
+    if (!excluded.has(itemId) || !stamp(entry.expiresAt)) fail();
+    return { itemId, expiresAt: entry.expiresAt };
+  }) : undefined;
+  if (shortageAlertTrash) unique(shortageAlertTrash.map(entry => entry.itemId));
   const closedOrders = withClosures ? array(row.closedOrders, 100000).map((value): InventoryClosedOrder => {
     const entry = exact(value, ["orderId", "itemId", "orderNote", "reason", "closedAt", "actorId", "receivedQuantity"]);
     const itemId = uuid(entry.itemId), orderId = uuid(entry.orderId);
@@ -336,7 +365,7 @@ export function parseInventorySnapshot(value: unknown, scope: InventoryScope): I
     });
     unique(actorLabels.map(label => label.actorId));
   }
-  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: permissions.read, write: permissions.write, recipients: permissions.recipients, ...(receive !== undefined ? { receive } : {}) }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withPurposes ? parseItemPurposes(row, itemIds, transactions) : {}), ...(actorLabels ? { actorLabels } : {}), ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...catalog, ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(withDispatchBatch ? { dispatchBatch: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
+  return { contractVersion: inventoryContractVersion, projectId: scope.projectId.toLowerCase(), actorId: scope.userId.toLowerCase(), revision: row.revision, permissions: { read: permissions.read, write: permissions.write, recipients: permissions.recipients, ...(receive !== undefined ? { receive } : {}) }, operations, itemMetadata, recipients, transactions, events, ...fields, ...(withPurposes ? parseItemPurposes(row, itemIds, transactions) : {}), ...(actorLabels ? { actorLabels } : {}), ...(auditPolicy ? { auditPolicy: { manualApproval: auditPolicy.manualApproval === true } } : {}), ...catalog, ...(withNumbers ? parseItemNumbersAndReorders(row, itemIds) : {}), ...(closedOrders ? { closedOrders } : {}), ...(withCategoryMoves ? { canMoveCategoryGroup: true } : {}), ...(withCorrections ? { lineCorrections: true } : {}), ...(itemTrash ? { itemTrash, canTrashItems: row.canTrashItems === true } : {}), ...(shortageAlertExclusions ? { shortageAlertExclusions } : {}), ...(shortageAlertTrash ? { shortageAlertTrash } : {}), ...(withDispatchBatch ? { dispatchBatch: true } : {}), ...(withExpiries ? { stockExpiries: parseStockExpiries(row.stockExpiries, itemIds, operations.purchases) } : {}) };
 }
 
 export function isInventoryRegistration(command: InventoryCommand) {
@@ -353,6 +382,12 @@ function parseCatalogCommand(input: ObjectValue): InventoryCatalogCommand {
   const common = ["type", "id", "expectedInventoryRevision"];
   if (!integer(input.expectedInventoryRevision)) fail("원장을 새로 고친 뒤 다시 확인하세요.");
   const guard = { id: uuid(input.id), expectedInventoryRevision: input.expectedInventoryRevision };
+  if (input.type === "trashItems" || input.type === "restoreItems") {
+    const row = exact(input, [...common, "itemIds"]), itemIds = array(row.itemIds, 500).map(uuid);
+    if (itemIds[0] !== guard.id) fail("대상 물품을 다시 선택하세요.");
+    unique(itemIds);
+    return { type: input.type, ...guard, itemIds };
+  }
   if (input.type === "createPurposeGroup") {
     const row = exact(input, [...common, "name"]);
     return { type: "createPurposeGroup", ...guard, name: purposeName(row.name) };
@@ -426,8 +461,12 @@ export function parseInventoryCommand(input: unknown): InventoryCommand {
   if (!object(input) || new TextEncoder().encode(JSON.stringify(input)).byteLength > 524288) fail("입고 요청의 크기를 확인하세요.");
   let value: ObjectValue;
   switch (input.type) {
-    case "createPurposeGroup": case "assignItemPurpose": case "formalizeQuickItem":
+    case "trashItems": case "restoreItems": case "createPurposeGroup": case "assignItemPurpose": case "formalizeQuickItem":
     case "createGroup": case "renameGroup": case "moveCategoryGroup": case "moveItems": case "quarterAudit": return parseCatalogCommand(input);
+    case "setShortageAlert":
+      value = exact(input, ["type", "id", "expectedInventoryRevision", "excluded"]);
+      if (!integer(value.expectedInventoryRevision) || typeof value.excluded !== "boolean") fail();
+      return { type: "setShortageAlert", id: uuid(value.id), excluded: value.excluded, expectedInventoryRevision: value.expectedInventoryRevision };
     case "saveStockExpiry":
       value = exact(input, ["type", "id", "expectedInventoryRevision", "purchaseId", "lineIndex", "expiresOn"]);
       if (!integer(value.expectedInventoryRevision)) fail();
@@ -544,14 +583,14 @@ export function parseInventoryReceipt(value: unknown, scope: InventoryScope, req
   const row = exact(value, ["contractVersion", "projectId", "actorId", "requestId", "entity", "id", "revision", "qrToken", ...(command.type === "dispatchBatch" ? ["movementIds"] : [])]);
   bound(row, scope);
   const entities = {
-    saveItem: "item", saveStockExpiry: "item", receive: "purchase", quickReceive: "purchase", saveLabel: "label", revokeLabel: "label",
+    trashItems: "itemTrash", restoreItems: "itemTrash", setShortageAlert: "shortageAlert", saveItem: "item", saveStockExpiry: "item", receive: "purchase", quickReceive: "purchase", saveLabel: "label", revokeLabel: "label",
     inspect: "inspection", issueRecipientQr: "recipient", revokeRecipientQr: "recipient", dispatch: "movement", dispatchBatch: "dispatchBatch", saveMovement: "movement",
     createPurposeGroup: "group", assignItemPurpose: "bulkMove", formalizeQuickItem: "item",
     createGroup: "group", renameGroup: "group", moveCategoryGroup: "group", moveItems: "bulkMove", quarterAudit: "quarterlyAudit", saveReorderIntent: "reorderIntent",
   } as const;
   const expectedEntity = command.type === "cancel" || command.type === "correctQuantity" || command.type === "correctTransactionLine" ? command.entity : entities[command.type];
   const expectedId = "id" in command ? command.id : command.learnerId;
-  const expectedRevision = command.type === "saveStockExpiry" || isPurposeCommand(command) ? command.expectedInventoryRevision + 1 : "expectedRevision" in command ? command.expectedRevision + 1 : 1;
+  const expectedRevision = command.type === "setShortageAlert" || command.type === "saveStockExpiry" || isPurposeCommand(command) ? command.expectedInventoryRevision + 1 : "expectedRevision" in command ? command.expectedRevision + 1 : 1;
   if (row.requestId !== requestId || row.entity !== expectedEntity || row.id !== expectedId || row.revision !== expectedRevision || (command.type === "issueRecipientQr" ? !opsUUID(row.qrToken) : row.qrToken !== null)) fail("저장 결과와 요청의 연결을 확인하지 못했습니다.");
   const movementIds = command.type === "dispatchBatch" ? array(row.movementIds, 100).map(uuid) : undefined;
   if (command.type === "dispatchBatch" && (!movementIds || movementIds.length !== command.lines.length ||

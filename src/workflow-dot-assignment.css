@@ -1,5 +1,44 @@
 .workflow-dot-assignment { display: grid; gap: .7rem; padding: .85rem; color: #203447; overflow-wrap: anywhere; }
+.workflow-dot-assignment .dot-transfer-preview {
+  display: grid; min-width: 0; gap: .5rem; padding: .8rem; border: 1px solid #b6ddd0;
+  border-radius: .75rem; background: #f2faf7; color: #17493e; line-height: 1.55;
+}
+.dot-transfer-preview ul { margin: 0; padding-inline-start: 1.25rem; }
 .workflow-dot-assignment :is(h3,h4,p,dl,dd) { margin: 0; }
+.workflow-dot-assignment .workflow-dot-assignment-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem;
+  padding: .65rem .8rem;
+  border-inline-start: 3px solid #236553;
+  border-radius: .35rem;
+  background: #edf6f1;
+  color: #204d40;
+  font-size: .9rem;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.workflow-dot-assignment-hint p { flex-basis: 100%; }
+.workflow-dot-assignment .workflow-dot-assignment-hint button.workflow-primary {
+  min-height: 44px;
+  min-width: min(8.5rem, 100%);
+  padding-inline: .5rem;
+  border-color: #236553;
+  color: white;
+  background: #236553;
+}
+.workflow-dot-assignment .workflow-dot-assignment-hint[data-done=true] button.workflow-primary {
+  color: #205a4a;
+  background: white;
+}
+.workflow-dot-assignment .workflow-dot-assignment-hint button.workflow-primary:is(:disabled, [aria-disabled=true]) {
+  color: #536863;
+  background: #e1e9e6;
+  border-color: #99aba6;
+  cursor: not-allowed;
+}
 .workflow-dot-assignment dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: .35rem .75rem; }
 .workflow-dot-assignment dd { white-space: pre-wrap; }
 .workflow-dot-assignment dt { color: #526575; }
@@ -12,3 +51,229 @@
 .workflow-dot-file-check input { width: 1rem; }
 
 .workflow-dot-dates:has(> label:nth-child(3)) > label:first-child { grid-column: 1 / -1; }
+
+.shared-duty-calendar-drawer:has(> .shared-duty-calendar-drawer-body > .workflow-dot-detail) {
+  width: min(45rem, 100%);
+}
+.workflow-dot-detail {
+  --dot-blue: #22598b;
+  --dot-green: #076553;
+  --dot-ink: #193b42;
+  --dot-muted: #506675;
+  container: dot-detail / inline-size;
+  padding: 4px 0 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  line-height: 1.5;
+  color: var(--dot-ink);
+  word-break: keep-all;
+}
+.workflow-dot-detail :is(div,section,span,button,header,dd,label) { min-width: 0; }
+.workflow-dot-detail > header {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 14px;
+  background: linear-gradient(105deg,#edf8f4,#f6fafc);
+  border: 1px solid #d2e8e1;
+  border-radius: 14px;
+}
+.workflow-dot-detail > header p { width: 100%; font-size: .9rem; color: var(--dot-muted); }
+.workflow-dot-detail .dot-direction {
+  display: inline-block;
+  padding: 3px 8px;
+  margin-inline-end: 8px;
+  color: white;
+  background: var(--dot-green);
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: .82rem;
+}
+.workflow-dot-detail > header h3 { flex: 1 1 14rem; font-size: 1.35rem; line-height: 1.38; color: #133931; }
+.workflow-dot-detail > header strong {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px;
+  border-radius: 18px;
+  font-size: .85rem;
+  color: #764006;
+  background: #ffedcc;
+}
+.workflow-dot-detail > header [data-submitted=true] { background: #e3efff; color: #214d82; }
+.workflow-dot-detail > header [data-done=true] { background: #d6f1e6; color: #10583f; }
+.workflow-dot-detail .workflow-dot-facts {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 4px 6px;
+  font-size: .83rem;
+}
+.workflow-dot-facts > div {
+  display: flex; flex-wrap: wrap; gap: 0 6px;
+  align-items: center;
+  padding: 4px 7px;
+  border: 1px solid #d7e6e5;
+  border-radius: 7px;
+  background: white;
+}
+.workflow-dot-facts dt { display: inline-flex; align-items: center; gap: 4px; }
+.workflow-dot-facts dt svg { color: var(--dot-green); width: 15px; height: 15px; }
+.workflow-dot-facts > div:first-child dt svg { color: var(--dot-blue); }
+.workflow-dot-facts .dot-offer-state { background:#e8f3ff; border-color:#bdd4ee; color:var(--dot-blue); }
+.workflow-dot-facts .dot-offer-state dt { color:inherit; }
+.workflow-dot-detail .dot-summary h3 { font-family: var(--font-display, inherit); font-weight: 800; }
+.workflow-dot-detail .dot-process { border-top: 1px solid #d9e7e5; padding-top: 10px; }
+.workflow-dot-detail .dot-process button,
+.workflow-dot-assignment-hint .workflow-primary { border-radius:9px; min-height:44px; box-shadow:0 2px 3px #193b4210; }
+.workflow-dot-facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.dot-people {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 36px minmax(0,1fr);
+  align-items: stretch;
+  border: 1px solid #cfdfe2;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 2px 4px #112d3409;
+  padding: 6px;
+}
+.dot-person {
+  --person: var(--dot-blue);
+  --pale: #eef5fd;
+  --tint: #d5e8ff;
+  padding: 8px 12px;
+  border-radius: 10px;
+  display: flex; align-items: center; gap: 12px;
+  color: var(--person);
+}
+.dot-person[data-role=assignee] { --person: var(--dot-green); --pale:#eaf8f3; --tint:#c4ecde; }
+.dot-person[data-self=true] { background: var(--pale); }
+.dot-portrait {
+  position:relative; flex: none; display:grid; place-items:center;
+  width:42px; height:42px; border-radius:50%;
+  background:linear-gradient(150deg,var(--pale),var(--tint)); box-shadow:inset 0 -2px 3px #1d455310;
+}
+.dot-portrait svg:last-child {
+  position:absolute; bottom:-1px; right:-3px;
+  box-sizing:content-box; width:13px; height:13px;
+  background:var(--person); color:white; border:2px solid white; padding:3px; border-radius:50%;
+}
+.dot-identity { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }
+.dot-identity > span {
+  display:flex; flex-wrap:wrap; gap:3px 6px; align-items:center;
+  font-size:.84rem; font-weight:650;
+}
+.dot-identity b { padding:1px 7px; border-radius:12px; background:var(--person); color:white; font-size:.75rem; }
+.dot-identity strong { color:var(--dot-ink); font-size:1.06rem; }
+.dot-people-arrow { display:grid; place-items:center; color:#536d7d; }
+.dot-people-arrow svg { transform:rotate(180deg); width:22px; height:22px; }
+.dot-lead { grid-column:1/-1; font-size:.85rem; color:var(--dot-muted); padding:7px 12px 3px; border-top:1px solid #e3ecec; margin-top:6px; }
+.dot-lead strong { color:var(--dot-ink); margin-left:6px; }
+
+.workflow-dot-comparison {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch; gap:12px;
+}
+.workflow-dot-comparison > section {
+  --tone: var(--dot-blue);
+  --light: #f2f7fd;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  gap:8px;
+  padding:14px;
+  border-radius:12px;
+  border:1px solid #cbddeb;
+  border-top:3px solid var(--tone);
+  background:white;
+}
+.workflow-dot-comparison > [data-result] { --tone:var(--dot-green); --light:#eff8f5; border-color:#bbdcd2; border-top-color:var(--tone); }
+.workflow-dot-comparison > section:only-child { grid-column:1/-1; }
+.workflow-dot-comparison > section:only-child .dot-route { grid-column:2; }
+.workflow-dot-comparison > section:only-child > :is(p,strong,ul) { grid-column:1/-1; }
+.workflow-dot-comparison > section:only-child { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
+.workflow-dot-comparison h4 { display:flex; align-items:center; gap:7px; color:var(--tone); font-size:1.04rem; }
+.workflow-dot-comparison .dot-route {
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 6px;
+  color:var(--tone); font-size:.86rem; font-weight:600;
+}
+.dot-route .dot-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.workflow-dot-comparison > section > span,
+.workflow-dot-comparison > section > strong,
+.workflow-dot-documents small { font-size:.85rem; color:var(--dot-muted); }
+.workflow-dot-comparison > section > p {
+  white-space:pre-wrap; line-height:1.6; padding:10px 12px; border-radius:8px;
+  background:var(--light); color:#203c49;
+}
+.workflow-dot-comparison p[data-empty=true] { font-size:.9rem; color:var(--dot-muted); }
+.workflow-dot-detail .workflow-dot-assignment-hint { border-radius:10px; padding:12px; gap:10px; }
+.workflow-dot-detail .workflow-dot-assignment-hint > div { flex:1 1 17rem; }
+.workflow-dot-detail .workflow-dot-assignment-hint p, .workflow-dot-detail .dot-review { font-size:.86rem; }
+.workflow-dot-detail .dot-review { color:var(--dot-muted); }
+.workflow-dot-detail .dot-material-rule {
+  margin:0; padding:9px 12px; border:1px solid #c8deda; border-radius:10px;
+  background:#f2f8f7; color:#225449; line-height:1.55; font-size:.92rem; overflow-wrap:anywhere;
+}
+.workflow-dot-detail .dot-material-rule[data-mine=true] {
+  background:#fff7ea; color:#883b07; border-color:#ebcda2;
+}
+.workflow-dot-detail :is(.dot-actions, .workflow-dot-assignment-hint) button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px;
+  height:auto; padding:8px 12px; border-radius:9px;
+}
+.workflow-dot-detail .dot-actions {
+  display:flex; gap:8px; flex-wrap:wrap;
+  padding-top:12px; border-top:1px solid #dce6e6;
+}
+.workflow-dot-detail .dot-actions .dot-revoke { margin-inline-start:auto; color:#a73626; border-color:#e5c7bf; }
+.workflow-dot-detail .dot-submit {
+  display:grid; gap:10px; align-items:end;
+  grid-template-columns:minmax(0,1fr) auto;
+}
+.workflow-dot-detail .dot-submit label { color:var(--dot-ink); font-weight:650; font-size:.94rem; }
+.workflow-dot-detail .dot-submit textarea { font-weight:400; line-height:1.55; min-height:76px; resize:vertical; }
+.workflow-dot-detail .dot-submit > [role=alert] { grid-column:1/-1; }
+.workflow-dot-detail .dot-upload { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+.workflow-dot-detail .dot-upload > button { justify-self:end; }
+.workflow-dot-detail .dot-submit > button:last-child { grid-column:2; }
+.workflow-dot-detail .dot-submit .workflow-upload-picker { flex-wrap:wrap; }
+.workflow-dot-detail .dot-submit .workflow-upload-picker > span { flex:1 1 8rem; white-space:normal; overflow-wrap:anywhere; }
+.workflow-dot-detail :is(button,textarea,input):focus-visible { outline:3px solid #1e65a8; outline-offset:2px; }
+@container dot-detail (max-width: 540px) {
+  .workflow-dot-comparison > section:only-child { grid-template-columns:minmax(0,1fr); }
+  .workflow-dot-comparison > section:only-child .dot-route { grid-column:1; }
+  .workflow-dot-comparison { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .workflow-dot-comparison > section { gap:6px; padding:12px; }
+  .workflow-dot-detail .dot-actions button { flex:1 1 8rem; }
+  .workflow-dot-detail .workflow-dot-assignment-hint button.workflow-primary { flex:auto; }
+  .dot-person { padding:7px; gap:8px; }
+  .dot-people { grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr); }
+  .dot-portrait { width:34px; height:34px; }
+  .dot-portrait svg:last-child { display:none; }
+}
+@container dot-detail (max-width: 410px) {
+  .dot-portrait { display:none; }
+  .workflow-dot-detail > header { padding:10px; }
+  .workflow-dot-detail > header h3 { font-size:1.15rem; }
+  .workflow-dot-facts > div { font-size:.8rem; padding:3px 6px; }
+  .dot-identity strong { font-size:1rem; }
+  .dot-person { padding-inline:6px; }
+  .dot-identity > span { font-size:.8rem; gap:3px; }
+  .dot-lead { padding-inline:6px; }
+  .workflow-dot-detail .dot-submit { grid-template-columns:minmax(0,1fr); }
+  .workflow-dot-detail .dot-submit > button:last-child { grid-column:1; }
+}
+.workflow-dot-documents, .workflow-dot-documents li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-dot-documents li + li { border-top: 1px solid #d7e2e6; margin-top: 6px; padding-top: 10px; }
+.workflow-dot-documents .workflow-dot-download { color: #194d76; text-align: start; font-size: .9rem; }
+.workflow-dot-download span { text-decoration: underline; text-underline-offset: 3px; }
+.workflow-dot-detail :is(button, input, textarea, select) { min-width: 0; max-width: 100%; white-space: normal; }
+.workflow-dot-detail textarea { white-space: pre-wrap; }

@@ -15,6 +15,7 @@ export type StaffWorkflowFile = EvidencePermissions & {
   id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
   canRecallSubmission?: boolean;
+  canRename?: boolean;
   stageHelpShareable?: boolean;
   originalCaseId?: string; originalFileId?: string; originalCaseTitle?: string; canShareOriginal?: boolean; relatedBandId?: string;
 };
@@ -52,6 +53,7 @@ export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWor
       r.visibilityMode !== undefined && !isEvidenceVisibility(r.visibilityMode) ||
       r.canManageAccess !== undefined && typeof r.canManageAccess !== "boolean") throw retry();
   if (r.canRecallSubmission !== undefined && typeof r.canRecallSubmission !== "boolean") throw retry();
+  if (r.canRename !== undefined && typeof r.canRename !== "boolean") throw retry();
   if (r.stageHelpShareable !== undefined && typeof r.stageHelpShareable !== "boolean") throw retry();
   if (r.relatedBandId !== undefined && (!opsUUID(r.relatedBandId) || r.kind !== "material" || r.stepKey !== null ||
       r.dotKey != null || r.canShareOriginal !== false)) throw retry();
@@ -117,6 +119,8 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
         throw new SharedDutyError("invalid", "선택한 원본의 열람 권한이 바뀌었습니다. 자료를 다시 선택해 주세요.", "referenceFiles");
       if (name === "portal_staff_duty_add_reference_files_v1" && result.error.message === "staff_workflow_case_closed")
         throw invalid("완료된 업무에는 참고 자료를 추가할 수 없습니다.");
+      if (name === "portal_staff_workflow_dot_file_rename_v1" && result.error.code === "40001")
+        throw invalid("이미 파일명이 변경되었습니다. 업무를 다시 열어 확인해 주세요.");
       if (["22023","23514","23505","40001"].includes(result.error.code)) throw invalid("업무 상태, 선택한 단계와 원본 파일을 다시 확인해 주세요.");
       throw retry();
     }
@@ -175,6 +179,19 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
   }
   return {
     access: createEvidenceAccessApi(client,scope,active),
+    async renameDotFile(file: StaffWorkflowFile, newName: string): Promise<void> {
+      if (!opsUUID(file.id) || !file.canRename || file.kind !== "material" || !file.stepKey || !file.dotKey || file.originalFileId)
+        throw invalid("이름을 변경할 수 있는 점 업무 원본 파일을 선택해 주세요.");
+      const name = newName.trim();
+      const dot = name.lastIndexOf(".");
+      if (name.length > 200 || badName.test(name) || dot < 1 || !/[^.\s]/.test(name.slice(0,dot)) ||
+          !allowedName(name) || name.slice(dot).toLowerCase() !== file.name.slice(file.name.lastIndexOf(".")).toLowerCase())
+        throw invalid("파일명은 확장자를 유지하고 200자 이내로 입력해 주세요.");
+      const result = await rpc("portal_staff_workflow_dot_file_rename_v1", file.caseId, {
+        p_file_id: file.id, p_step_key: file.stepKey, p_dot_key: file.dotKey, p_expected_name: file.name, p_name: name,
+      });
+      if (result !== true) throw retry();
+    },
     async stageProvider(file:StaffWorkflowFile):Promise<{id:string;name:string}|null> {
       if (!opsUUID(file.id) || file.originalFileId) throw invalid("원본 자료를 확인해 주세요.");
       const result = await rpc("portal_staff_workflow_stage_references_v1",file.caseId,{
