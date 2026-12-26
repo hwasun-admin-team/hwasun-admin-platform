@@ -139,15 +139,12 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, `CHROMIUM_PATH=${chromium.executablePath()}\n`);
           NODE
       # Collect all suite failures after browser setup; any failed step still fails the job.
-      - name: Timetable B4 and A4 print preflight
-        if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
-        run: npm run test:e2e -- tests/e2e/operations-education.spec.ts --grep 'prints as one'
       - name: Isolated collaboration preview browser tests
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npm run test:collaboration-ui
       - name: Demo browser regression tests
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
-        run: npm run test:e2e
+        run: npm run test:e2e -- --reporter=list
       - name: Staff duty planner and access isolation regressions
         if: ${{ !cancelled() && steps.browser_runtime.outcome == 'success' }}
         run: npx playwright test --config playwright.duty.config.ts
