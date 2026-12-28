@@ -55,18 +55,26 @@ create policy staff_help_reviews_write on portal_private.staff_help_reviews for 
       (staff_help_reviews.project_id,help_id,reviewer,version,'answered')));
 
 set local role portal_foundation_executor;
--- Mirrors the sender authority on creation. Use the same predicate after
--- reassignment for the drawer, answer, message and file reservation paths.
-create function portal_private.staff_help_sender_active(p uuid,work uuid,sender uuid)
+-- Recheck both participants and each explicitly shared original for every
+-- pending action. This predicate grants no file access. Its reads pass through
+-- the existing restrictive policies, including recall and evidence visibility.
+create function portal_private.staff_help_request_active(h portal_private.staff_workflow_stage_help)
 returns boolean language sql stable security invoker set search_path='' set row_security=on as $active$
   select exists(select from portal_private.staff_duty_tasks t
-    join lateral portal_private.staff_duty_people(p,sender) person_ on person_.id=sender
-    where (t.project_id,t.id)=(p,work) and t.deleted_at is null and t.completed_at is null
-      and (t.assignee_id=sender or exists(select from public.portal_memberships m
+    join lateral portal_private.staff_duty_people(h.project_id,h.sender_id) s on s.id=h.sender_id
+    join lateral portal_private.staff_duty_people(h.project_id,h.recipient_id) r on r.id=h.recipient_id
+    where (t.project_id,t.id)=(h.project_id,h.case_id) and t.deleted_at is null and t.completed_at is null
+      and (t.assignee_id=h.sender_id or exists(select from public.portal_memberships m
         join public.portal_foundation_operators a using(project_id,user_id)
-        where (m.project_id,m.user_id)=(p,sender) and m.role='coordinator' and a.can_approve)));
+        where (m.project_id,m.user_id)=(h.project_id,h.sender_id) and m.role='coordinator' and a.can_approve)))
+    and (cardinality(h.shared_file_ids)=0 or cardinality(h.shared_file_ids)=(
+      select count(*) from portal_private.staff_help_shared_originals g
+        join portal_private.staff_workflow_files f on (f.project_id,f.case_id,f.id)=(g.project_id,g.case_id,g.file_id)
+        where (g.project_id,g.help_id)=(h.project_id,h.id) and
+          (f.evidence_visibility='project' or (f.evidence_visibility='selected' and h.recipient_id=any(f.evidence_recipients)))));
 $active$;
-revoke all on function portal_private.staff_help_sender_active(uuid,uuid,uuid) from public,anon,authenticated,service_role;
+revoke all on function portal_private.staff_help_request_active(portal_private.staff_workflow_stage_help)
+  from public,anon,authenticated,service_role;
 
 do $patch$
 declare
@@ -77,6 +85,12 @@ declare
   recall_ text:=pg_get_functiondef('portal_private.staff_recall_submission(uuid,uuid,uuid,jsonb)'::regprocedure);
   file_ text:=pg_get_functiondef('portal_private.staff_workflow_file_json(portal_private.staff_workflow_files)'::regprocedure);
   prepare_ text:=pg_get_functiondef('portal_private.staff_stage_help_prepare(uuid,uuid,uuid,uuid,uuid,text,text,text,text,integer,text)'::regprocedure);
+  allowed_ text:=pg_get_functiondef('portal_private.staff_help_file_allowed(portal_private.staff_workflow_files,uuid)'::regprocedure);
+  storage_ text:=pg_get_functiondef('portal_private.staff_workflow_object_allowed(text,text,boolean)'::regprocedure);
+  allowed_anchor text:=$a$f.uploader=p_actor and h.state='requested' and c.status='open'$a$;
+  storage_anchor text:='if portal_private.staff_help_file_allowed(f,actor) then return true; end if;';
+  signal_anchor text:=$a$h.recipient_id=p_actor and h.state='requested' and c.status='open'$a$;
+  receipt_anchor text:='(h.sender_id=t.assignee_id or u=h.recipient_id or manager)';
   file_anchor text:='''canRecallSubmission'',';
   prepare_anchor text:='if f.committed_at is null and (h.state';
   permission_anchor text:='''canAnswer'',h.recipient_id=p_actor';
@@ -128,7 +142,7 @@ begin
         raise exception using errcode='22023',message='staff_help_invalid';
       end if;
       perform portal_private.staff_workflow_scope(p_project,p_actor,h.case_id,true);
-      if h.state<>'answered' or not exists(select from portal_private.staff_duty_people(p_project,h.recipient_id))
+      if h.state<>'answered' or not portal_private.staff_help_request_active(h)
         or not exists(select from portal_private.staff_workflow_steps s
           join portal_private.staff_duty_tasks t on (t.project_id,t.id)=(s.project_id,s.case_id)
           where (s.project_id,s.case_id,s.step_key)=(p_project,h.case_id,h.step_key)
@@ -147,7 +161,7 @@ begin
     elsif op='answer' then
       -- A change of duty lead invalidates the former lead's pending requests.
       -- Authorized coordinators keep the same exception as on initial send.
-      if not portal_private.staff_help_sender_active(p_project,h.case_id,h.sender_id) then
+      if not portal_private.staff_help_request_active(h) then
         raise exception using errcode='42501',message='staff_help_unavailable';
       end if;$b$),
     ($a$cmd ? 'expectedRevision' or h.last_recalled_at$a$,
@@ -185,15 +199,27 @@ begin
     or cardinality(string_to_array(scope_,old_turn))<>2 or cardinality(string_to_array(scope_,deadline))<>2
     or cardinality(string_to_array(file_,file_anchor))<>2 or cardinality(string_to_array(prepare_,prepare_anchor))<>2
     or cardinality(string_to_array(list_,permission_anchor))<>2 or cardinality(string_to_array(list_,discuss_anchor))<>2
+    or cardinality(string_to_array(allowed_,allowed_anchor))<>2 or cardinality(string_to_array(storage_,storage_anchor))<>2
+    or cardinality(string_to_array(signals,signal_anchor))<>2 or cardinality(string_to_array(scope_,receipt_anchor))<>2
     or cardinality(string_to_array(recall_,reopen_guard))<>2 then
     raise exception 'Unexpected help projection or receipt dependency';
   end if;
+  -- The original gate is used by Storage and file commit. A reservation
+  -- alone must never let either step outlive the permission to answer.
+  execute replace(allowed_,allowed_anchor,allowed_anchor||' and portal_private.staff_help_request_active(h)');
+  execute replace(storage_,storage_anchor,$gate$if f.committed_at is null then
+      perform portal_private.access_lock(f.project_id,true);
+      select * into f from portal_private.staff_workflow_files where object_path=p_path and uploader=actor
+        and committed_at is null and help_request_id is not null;
+      if not found then return false; end if;
+    end if;
+    $gate$||storage_anchor);
   execute replace(prepare_,prepare_anchor,
-    'if f.committed_at is null and (not portal_private.staff_help_sender_active(p_project,h.case_id,h.sender_id) or h.state');
+    'if f.committed_at is null and (not portal_private.staff_help_request_active(h) or h.state');
   list_:=replace(list_,permission_anchor,
-    '''canAnswer'',h.recipient_id=p_actor and portal_private.staff_help_sender_active(p_project,h.case_id,h.sender_id)');
+    '''canAnswer'',h.recipient_id=p_actor and portal_private.staff_help_request_active(h)');
   list_:=replace(list_,discuss_anchor,
-    '''canPostMessage'',portal_private.staff_help_sender_active(p_project,h.case_id,h.sender_id) and p_actor in');
+    '''canPostMessage'',portal_private.staff_help_request_active(h) and p_actor in');
   -- Never project a hidden file ID or a private request ID. Add only a marker
   -- to an already-visible original, and only for the two parties or a manager.
   execute replace(file_,file_anchor,$marker$'acceptedForOutcome',case when f.help_request_id is null then false else exists(
@@ -206,9 +232,12 @@ begin
   execute replace(list_,projection,projection||$extra$
     'dueOn',h.request_due_on,'format',h.request_format,'reviewedAt',h.reviewed_at,'reviewNote',h.review_note,
     'canRevise',h.state='answered' and p_actor=h.sender_id and (p_actor=t.assignee_id or actor.can_manage)
-      and c.status='open' and t.completed_at is null,$extra$);
+      and c.status='open' and portal_private.staff_help_request_active(h),$extra$);
   -- A new submission round invalidates previous reads and decisions. Reuse
   -- the single existing signal and inbox key instead of adding a new alert.
+  signals:=replace(signals,signal_anchor,signal_anchor||' and portal_private.staff_help_request_active(h)');
+  scope_:=replace(scope_,receipt_anchor,receipt_anchor||
+    ' and (h.state<>''requested'' or portal_private.staff_help_request_active(h))');
   execute replace(signals,old_turn,new_turn);
   execute replace(replace(scope_,old_turn,new_turn),deadline,'h.step_title,h.case_title,null,h.request_due_on,');
   -- A supplier may still withdraw a private draft, but doing that after a

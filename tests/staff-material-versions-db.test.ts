@@ -16,9 +16,24 @@ beforeAll(async () => {
     has_schema_privilege('portal_foundation_executor','portal_private','create') private_create,
     has_schema_privilege('portal_foundation_executor','public','create') public_create
     from pg_auth_members where roleid='portal_foundation_executor'::regrole and member=current_user::regrole`)).rows;
+  // Measure the same private file with the original and upgraded search implementations.
+  const sample=await createDotCase(), key=randomUUID();
+  await prepare(sample,key,hash,"통합견적서.txt");
+  await asActor(owner,"select public.portal_staff_workflow_file_commit_v1($1,$2,$3,$4) result",[project,owner,sample,key]);
+  async function findSample(actor:string) {
+    const hits:boolean[]=[];
+    for (const query of ["통합견적서.txt","ㅌㅎㄱㅈㅅ","통ㅎ견ㅈ서","통합 견적"]) {
+      hits.push((await catalog(actor,query)).items.some(item=>item.file.id===key));
+    }
+    return hits;
+  }
+  expect(await findSample(owner)).toEqual([true,false,false,false]);
+  expect(await findSample(colleague)).toEqual([false,false,false,false]);
   const before=await grants();
   await db.exec(readFileSync("supabase/migrations/20261228020100_staff_material_versions.sql","utf8").replace(/\r\n/g,"\n"));
   expect(await grants()).toEqual(before);
+  expect(await findSample(owner)).toEqual([true,true,true,true]);
+  expect(await findSample(colleague)).toEqual([false,false,false,false]);
 },90_000);
 afterAll(() => db.close());
 type Material = { id:string; caseId:string; sha256:string; ancestry?: {parentFileId:string; parentCaseId:string;edition:number;reason:string} };

@@ -4,6 +4,50 @@ import { seoulToday } from "../../src/directory-presentation";
 import type { SharedDuty } from "../../src/shared-staff-duty-api";
 import { activeTitle, openCalendarRecord, scenario, seedCase } from "./staff-workflow-fixture";
 
+test("빈 날짜와 날짜 키보드 진입, 시간 미지정과 기본 시간 복원",async({page})=>{
+  const value="2026-12-28";
+  await page.clock.setFixedTime(new Date(value+"T00:00:00Z"));
+  const state=await scenario(page,"staff",[]);
+  const cell=page.locator('[data-calendar-cell="'+value+'"]');
+  const button=cell.locator("[data-shared-calendar-date]");
+  const dot=page.getByRole("button",{name:"점 일정 등록",exact:true});
+  await cell.scrollIntoViewIfNeeded();
+  const position=await cell.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    for(let y=rect.height-5;y>=2;y-=4) for(let x=5;x<rect.width-3;x+=6)
+      if(document.elementFromPoint(rect.x+x,rect.y+y)===el)return {x,y};
+    throw Error("No clickable empty area");
+  });
+  await cell.click({position});
+  await expect(dot).toBeVisible();
+  await dot.press("Escape");
+  await expect(button).toBeFocused();
+  await button.press("Enter");
+  await dot.click();
+  const form=page.getByRole("dialog",{name:"새 업무",exact:true});
+  await expect(form.getByText("아직 저장되지 않음",{exact:true})).toBeVisible();
+  await form.getByLabel("업무 명",{exact:true}).fill("합성 점검 회의");
+  await enterSetting(form,"schedule");
+  await expect(form.getByLabel("마감일",{exact:true})).toHaveValue(value);
+  await form.getByRole("button",{name:"시간 없음",exact:true}).click();
+  await expect(form.locator(".duty-draft-time")).toContainText("시간 미지정");
+  await form.getByRole("button",{name:"09:00–17:00",exact:true}).press("Enter");
+  await expect(form.locator(".duty-draft-time")).toContainText("기본 업무 시간");
+  expect(state.commands).toEqual([]);
+  await page.route("**/rest/v1/rpc/portal_staff_duty_command_v1",async route=>{
+    const cmd=route.request().postDataJSON().p_command;
+    if (cmd.op!=="create") return route.fallback();
+    state.commands.push(cmd);
+    await route.fulfill({json:{id:"98000000-0000-4000-8000-000000000085",revision:1}});
+  });
+  await form.getByRole("button",{name:"이 일정으로 저장",exact:true}).press("Enter");
+  await expect(form).toHaveCount(0);
+  expect(state.commands).toHaveLength(1);
+  expect(state.commands[0]).toMatchObject({title:"합성 점검 회의",dueOn:value,calendar:{
+    startTime:"09:00",endTime:"17:00"
+  }});
+});
+
 async function registration(page: Page, shape: "띠" | "점") {
   await page.locator(`[data-shared-calendar-date="${seoulToday()}"]`).click();
   await page.getByRole("button", { name: shape + " 일정 등록", exact: true }).click();

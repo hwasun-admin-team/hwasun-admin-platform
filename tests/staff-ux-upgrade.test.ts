@@ -24,7 +24,7 @@ beforeAll(async()=>{
     "20261224020000_staff_material_roles","20261224030000_staff_material_review",
     "20261224040000_staff_material_deadlines",
   ]) await db.exec(sql(name));
-  if(process.env.CHECK_SCHEMA) console.log("FUNCTIONS",JSON.stringify((await db.query(`select proname, md5(replace(prosrc, chr(13),'')) digest from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='portal_private' and proname in ('staff_duty_actor','staff_workflow_file_json','staff_material_library','staff_calendar_copy','staff_stage_help_command','staff_stage_help_list','staff_help_signals','staff_receipt_scope','staff_recall_submission') order by proname`)).rows));
+  if(process.env.CHECK_SCHEMA) console.log("FUNCTIONS",JSON.stringify((await db.query(`select proname, md5(replace(prosrc, chr(13),'')) digest from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='portal_private' and proname in ('staff_duty_actor','staff_workflow_file_json','staff_material_library','staff_calendar_copy','staff_stage_help_command','staff_stage_help_list','staff_help_signals','staff_receipt_scope','staff_recall_submission','staff_help_file_allowed','staff_workflow_object_allowed','staff_stage_help_prepare') order by proname, digest`)).rows));
 },180000);
 afterAll(()=>db.close());
 

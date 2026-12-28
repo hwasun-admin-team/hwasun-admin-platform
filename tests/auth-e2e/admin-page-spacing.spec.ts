@@ -10,18 +10,22 @@ test("the inventory shell keeps tabs compact and the footer clear of mobile navi
     const metrics = await page.evaluate(() => {
       const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
       const header = bounds(".admin-topbar"), tabs = bounds("#main > .admin-tabs");
+      const forms = bounds("#main .work-forms-bridge > a");
       const title = bounds(".si-header"), footer = bounds(".portal-public-footer");
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
         tabHeight: tabs.height,
-        above: (tabs.height ? tabs.top : title.top) - header.bottom,
-        below: title.top - (tabs.height ? tabs.bottom : header.bottom),
+        formsHeight: forms.height,
+        above: (tabs.height ? tabs.top : forms.top) - header.bottom,
+        beforeForms: forms.top - (tabs.height ? tabs.bottom : header.bottom),
+        below: title.top - forms.bottom,
         afterContent: footer.top - bounds(".si-app").bottom,
       };
     });
     expect(metrics.overflow).toBeLessThanOrEqual(1);
     if (width > 650) expect(metrics.tabHeight).toBeGreaterThanOrEqual(44);
-    for (const gap of [metrics.above, metrics.below, metrics.afterContent]) {
+    expect(metrics.formsHeight).toBeGreaterThanOrEqual(40);
+    for (const gap of [metrics.above, metrics.beforeForms, metrics.below, metrics.afterContent]) {
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThanOrEqual(24);
     }

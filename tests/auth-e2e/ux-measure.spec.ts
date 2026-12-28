@@ -2,7 +2,7 @@ import { test,expect } from '@playwright/test';
 import { scenario } from './staff-workflow-fixture';
 import { enterSetting } from './staff-duty-editor-helper';
 const day = '2026-12-28';
-for(const width of [1280,320,360,390]) test('합성 회의 기간과 저장 '+width, async({page},info)=>{
+for(const width of [1280,320,360,390]) test('합성 회의 기간과 저장 '+width, async({page})=>{
   await page.clock.setFixedTime(new Date(day+'T00:00:00Z'));
   await page.setViewportSize({width,height:840});
   const state = await scenario(page,'staff',[]);
@@ -14,7 +14,7 @@ for(const width of [1280,320,360,390]) test('합성 회의 기간과 저장 '+wi
   });
   const open=page.locator('[data-shared-calendar-date="'+day+'"]');
   await expect(open).toBeVisible();
-  await page.evaluate(()=>{document.body.dataset.clicks='0'; document.addEventListener('click',()=>document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1),true)});
+  await page.evaluate(()=>{document.body.dataset.clicks='0'; document.addEventListener('pointerdown',()=>document.body.dataset.clicks=String(Number(document.body.dataset.clicks)+1),true)});
   const start=Date.now();
   await open.click();
   await page.getByRole('button',{name:'띠 일정 등록',exact:true}).click();
@@ -28,13 +28,17 @@ for(const width of [1280,320,360,390]) test('합성 회의 기간과 저장 '+wi
   await expect(picker).toHaveCount(0);
   await expect(form.getByLabel('시작일',{exact:true})).toHaveValue(day);
   await expect(form.getByLabel('마감일',{exact:true})).toHaveValue('2026-12-30');
+  await expect(form.locator('.duty-draft-time')).toContainText('시간 미지정');
   expect(await form.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
   expect(state.commands).toHaveLength(0);
   await form.getByRole('button',{name:'이 일정으로 저장',exact:true}).click();
   await expect.poll(()=>state.commands.length).toBe(1);
   console.log('MEASURE',width,await page.locator('body').getAttribute('data-clicks'),Date.now()-start);
   const cmd:any=state.commands[0];
-  expect(cmd.task??cmd).toMatchObject({dueOn:'2026-12-30',calendar:{startOn:day}});
+  const saved=cmd.task??cmd;
+  expect(saved).toMatchObject({dueOn:'2026-12-30',calendar:{startOn:day}});
+  expect(saved.calendar.startTime??null).toBeNull();
+  expect(saved.calendar.endTime??null).toBeNull();
   await expect(form).toHaveCount(0);
   expect(state.commands).toHaveLength(1);
 });

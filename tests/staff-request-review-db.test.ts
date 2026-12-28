@@ -157,3 +157,63 @@ it("대표 담당 변경 뒤 기존 요청의 늦은 응답·대화·업로드�
     "select public.portal_staff_workflow_help_file_prepare_v1($1,$2,$3,$4,$5,'material',$6,'예전.txt','text/plain',3,$7) result",
     [project,colleague,caseId,id,randomUUID(),sourceStep,"c".repeat(64)])).rejects.toMatchObject(closed);
 });
+
+const storeFile = (actor:string,path:string) => asActor(actor,
+  "insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-workflow',$1,$2,$3) returning name result",
+  [path,actor,{size:3,mimetype:"text/plain"}]);
+const commitFile = (actor:string,caseId:string,file:string) => asActor(actor,
+  "select public.portal_staff_workflow_file_commit_v1($1,$2,$3,$4) result",[project,actor,caseId,file]);
+
+it.each(["대표 담당 변경","요청자 계정 정지","공유 원본 권한 회수"])("%s 후 기존 파일 예약도 업로드·확정할 수 없고 미응답 알림과 접수가 사라진다", async reason=>{
+  const caseId=await createDotCase(), source=randomUUID();
+  const {path:sourcePath}=await asActor<{path:string}>(owner,
+    "select public.portal_staff_workflow_dot_file_prepare_v1($1,$2,$3,$4,'material',$5,'inspect','요청자료.txt','text/plain',3,$6) result",
+    [project,owner,caseId,source,sourceStep,"d".repeat(64)]);
+  await storeFile(owner,sourcePath);
+  await commitFile(owner,caseId,source);
+  const acl = (selected:boolean,revision:number)=>asActor(owner,
+    "select public.portal_staff_evidence_access_v1($1,$2,'workflow',$3,$4,'set',$5,$6,$7) result",
+    [project,owner,caseId,source,selected?"selected":"private",selected?[colleague]:[],revision]);
+  await acl(true,0);
+  const {id}=await command(owner,{...request(caseId),sharedFileIds:[source]});
+  const reserve=async()=>{
+    const file=randomUUID();
+    const {path}=await asActor<{path:string}>(colleague,
+      "select public.portal_staff_workflow_help_file_prepare_v1($1,$2,$3,$4,$5,'material',$6,'미확정.txt','text/plain',3,$7) result",
+      [project,colleague,caseId,id,file,sourceStep,file.replaceAll("-","").repeat(2)]);
+    return {file,path};
+  };
+  const beforeUpload=await reserve(), beforeCommit=await reserve();
+  await storeFile(colleague,beforeCommit.path);
+  expect(await alerts(colleague,id)).toHaveLength(1);
+  expect(await receipt(colleague,id)).toBeDefined();
+  expect(await get(colleague,id)).toMatchObject({canAnswer:true,sharedFiles:[{id:source}]});
+  try {
+    if(reason==="대표 담당 변경") await db.query("update portal_private.staff_duty_tasks set assignee_id=$1 where id=$2",[dotHelperC,caseId]);
+    if(reason==="요청자 계정 정지") await db.query("update public.portal_access_accounts set status='revoked' where user_id=$1",[owner]);
+    if(reason==="공유 원본 권한 회수") {
+      await acl(false,1);
+      expect((await get(colleague,id)).sharedFiles).toEqual([]);
+      expect(await asActor(colleague,"select exists(select from storage.objects where name=$1) result",[sourcePath])).toBe(false);
+    }
+    expect(await get(colleague,id)).toMatchObject({canAnswer:false,canPostMessage:false});
+    expect(await alerts(colleague,id)).toHaveLength(0);
+    expect(await receipt(colleague,id)).toBeUndefined();
+    await expect(reserve()).rejects.toMatchObject(closed);
+    await expect(storeFile(colleague,beforeUpload.path)).rejects.toMatchObject(denied);
+    await expect(commitFile(colleague,caseId,beforeCommit.file)).rejects.toMatchObject(denied);
+    await expect(command(colleague,{op:"answer",id,note:"늦은 답변",expectedRevision:0})).rejects.toMatchObject(denied);
+    expect((await db.query("select committed_at from portal_private.staff_workflow_files where help_request_id=$1",[id])).rows)
+      .toEqual([{committed_at:null},{committed_at:null}]);
+  } finally {
+    if(reason==="요청자 계정 정지") await db.query("update public.portal_access_accounts set status='active' where user_id=$1",[owner]);
+  }
+  if(reason==="공유 원본 권한 회수") {
+    await acl(true,2);
+    expect(await alerts(colleague,id)).toHaveLength(1);
+    expect(await receipt(colleague,id)).toBeDefined();
+    await commitFile(colleague,caseId,beforeCommit.file);
+    await command(colleague,{op:"answer",id,note:"다시 확인",expectedRevision:0});
+    expect((await get(owner,id)).files.map(file=>file.id)).toEqual([beforeCommit.file]);
+  }
+});

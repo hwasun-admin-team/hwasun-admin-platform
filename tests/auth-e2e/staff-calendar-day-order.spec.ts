@@ -75,6 +75,11 @@ test("개인 처리 순서 · 5건, 같은 이름, 추가, 두 창 충돌, 재�
     await expect.poll(()=>ordered(later)).toEqual(order(4,0,1,5,2,3));
     await agenda(later).getByText("자동 정렬 복원").click();
     await expect.poll(()=>ordered(later)).toEqual(order(0,1,2,3,4,5));
+    await edit(later).click();
+    await move(later,1).locator(".day-grip").dragTo(move(later,0).locator(".day-grip"));
+    await expect.poll(()=>ordered(later)).toEqual(order(1,0,2,3,4,5));
+    await later.reload();
+    await expect.poll(()=>ordered(later)).toEqual(order(1,0,2,3,4,5));
     for(const p of [page,other,later]) expect(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
     expect([...main.commands,...stale.commands,...extra.commands]).toEqual([]);
   } finally { await other.close(); await later.close(); await db.close(); }

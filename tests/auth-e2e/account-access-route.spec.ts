@@ -43,8 +43,9 @@ for (const mobile of [false, true]) {
     const api = await mockAccountAccessRoutes(page);
     await loginAccessActor(page, "applicant");
     await expect(page.locator("#ae-link-form")).toBeVisible();
+    await expect(page.locator(".ac-role")).toHaveText("권한 미연결");
     await expect(page.locator("#account-entry-workspace")).toContainText(
-      "연결 승인 전",
+      "명부 연결과 수업 배정 후 교육일지를 작성할 수 있습니다.",
     );
     await page.locator("#ae-institution").selectOption("synthetic-hwasun");
     await page.locator("#ae-name").fill("SYNTHETIC_NEW_INSTRUCTOR");
