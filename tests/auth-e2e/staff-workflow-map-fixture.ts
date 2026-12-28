@@ -18,11 +18,11 @@ export const call = <T,>(fn: string, ...args: unknown[]) => asActor<T>(ids.staff
   [ids.project, ids.staff, ...args]);
 const changeCase = (action: object) => call<{ id: string; revision: number }>("portal_staff_workflow_command_v1", randomUUID(), action);
 
-export async function createCase(title: string, recurring = false, visibility: "private" | "team" = "private") {
+export async function createCase(title: string, recurring = false, visibility: "private" | "team" = "private", section = "예산·회계") {
   const standard = workflowProcedures.general;
   return (await changeCase({ op: "create", mode: "new", category: "general", year, basisVersion: standard.version, sourceCaseId: null,
     task: { op: "create", title, assigneeId: ids.staff, dueOn: day, visibility,
-      structure: { section: "예산·회계", workType: "primary", checklist: [] },
+      structure: { section, workType: "primary", checklist: [] },
       calendar: { startOn: day, importance: recurring ? "low" : "high", recurring, ...(recurring ? { repeat: "daily" } : {}), color: null } },
     steps: standard.steps.map(s => s.key === step && recurring ? { ...s, subtasks: [
       { key: "served", title: names.dot, done: false, important: false, evidenceHint: "당일 서명부" },
@@ -53,7 +53,7 @@ export async function installMapRegistration() {
   }
 }
 
-export async function seedMap() {
+export async function seedMap(ledgerSection = "예산·회계") {
   await openWorkflowMapDatabase();
   for (const migration of ["20261203060500_staff_duty_coassignees", "20261203071000_staff_workflow_whiteboard", "20261203071001_staff_workflow_related_bands",
     "20261204002505_staff_map_layout_projection", "20261204002542_staff_map_personal_presets",
@@ -66,7 +66,7 @@ export async function seedMap() {
   await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false),($1,$3,'다른 직원','staff','active',false)",
     [ids.project, ids.staff, ids.applicant]);
   const expense = await createCase(names.expense);
-  const ledger = await createCase(names.ledger);
+  const ledger = await createCase(names.ledger, false, "private", ledgerSection);
   const daily = await createCase(names.daily, true);
   const extra = await createCase(names.extra);
   await changeCase({ op: "setExpenditure", id: expense, expectedRevision: 1, expenditure: true });

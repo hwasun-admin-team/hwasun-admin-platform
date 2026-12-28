@@ -8,13 +8,15 @@ import { openAdditionalTools, openCalendarTools } from "./staff-workflow-fixture
 import { call, connect, createCase, day, names, node, seedMap, seedOriginal, step } from "./staff-workflow-map-fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 
-async function openRelations(page: Page, title: string) {
+async function openRelations(page: Page, title: string, centerTrigger = false) {
   await page.locator(".shared-duty-calendar-agenda").getByRole("button", { name: "업무 상세 보기 · " + title, exact: true }).click();
   const drawer = page.getByRole("dialog", { name: title, exact: true });
   await openCalendarTools(drawer);
   await openAdditionalTools(drawer);
   const trigger = drawer.getByRole("button", { name: "상세정보 연동", exact: true });
-  await trigger.scrollIntoViewIfNeeded();
+  // Nearest-edge scrolling can clip the starting position by a fractional pixel.
+  if (centerTrigger) await trigger.evaluate(button => button.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
+  else await trigger.scrollIntoViewIfNeeded();
   const scrollBefore = await drawer.evaluate(node => node.scrollTop);
   const anchor = () => trigger.evaluate(button => {
     const body = button.closest(".shared-duty-calendar-drawer-body")!;
@@ -46,9 +48,10 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     const table = () => db.query("select case_id,step_key,occurrence_on::text,whole_case from portal_private.staff_workflow_dot_links where duty_id=$1 and occurrence_on=$2", [id,day]);
     const service = workflowSqlService();
     await connect(page, "staff", service);
-    await service.attachRpcs(page, ids.staff, ["portal_staff_duty_relation_history_v1"]);
+    await service.attachRpcs(page, ids.staff, ["portal_staff_duty_relation_history_v1", "portal_staff_workflow_procedure_list_v1"]);
     await page.goto("/?view=common-staff-duties");
-    const { drawer, panel, scrollBefore, position, anchor } = await openRelations(page, title);
+    const { drawer, panel, scrollBefore, position, anchor } = await openRelations(page, title, true);
+    expect(position.visible).toBe(true);
     const editor = panel.getByRole("region", { name: "업무 연결 관리" });
     await expect(panel.getByRole("button", { name: "업무 보관함 만들고 자료 추가" })).toBeVisible();
     await editor.getByRole("button", {name: "목표에 연결"}).click();
@@ -74,6 +77,10 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await expect(history).toContainText("이동");
     await expect(history).not.toContainText(otherDay);
     await panel.getByRole("button", {name:"업무 보관함 만들고 자료 추가"}).click();
+    const preview = page.getByRole("dialog", {name:"진행 단계 미리보기", exact:true});
+    await expect(preview).toContainText("아직 저장되지 않음");
+    expect((await db.query("select id from portal_private.staff_workflow_cases where id=$1", [id])).rows).toEqual([]);
+    await preview.getByRole("button", {name:"단계 연결 저장", exact:true}).click();
     const evidence = page.getByRole("dialog",{name:"단계별 자료 추가",exact:true});
     await expect(evidence).toBeVisible();
     await evidence.getByRole("button",{name:"닫기",exact:true}).first().click();

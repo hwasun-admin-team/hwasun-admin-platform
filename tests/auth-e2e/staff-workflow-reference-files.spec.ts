@@ -39,7 +39,7 @@ test("a stage file archive can be retried and immediately clears an original aft
 
 test("calendar file choices cover all pages, follow updated defaults, and let a worker recover a revoked selection", async ({ page }) => {
   test.setTimeout(90_000);
-  const data = await seedMap();
+  const data = await seedMap("교육운영");
   try {
     const [file] = await call<StaffWorkflowFile[]>("portal_staff_workflow_file_list_v1", data.daily);
     const map = await connect(page, "staff", workflowSqlService());
@@ -52,7 +52,14 @@ test("calendar file choices cover all pages, follow updated defaults, and let a 
       const { p_offset: offset } = route.request().postDataJSON();
       return route.fulfill({ json: { items: rows.slice(offset, offset + 30), hasMore: offset + 30 < rows.length } });
     });
-    await node(map, data.ledger).click();
+    // This account can read assigned finance tasks, but cannot register new ones there.
+    await node(map, data.expense).click();
+    await focusPanel(map).getByRole("button", { name: "이 분류에 업무 등록" }).click();
+    await expect(page.getByText(/이 분류에는 새 업무를 등록할 수 없습니다/)).toBeVisible();
+    await expect(page.getByRole("dialog", {name:"새 업무"})).toHaveCount(0);
+    await map.getByRole("button",{name:names.ledger+" 위치로 이동",exact:true}).click();
+    await expect(node(map,data.ledger)).toHaveAttribute("aria-pressed","true");
+    await node(map,data.ledger).click();
     await focusPanel(map).getByRole("button", { name: "이 분류에 업무 등록" }).click();
     const drawer = page.getByRole("dialog", { name: "새 업무" });
     await enterSetting(drawer,"notes");
