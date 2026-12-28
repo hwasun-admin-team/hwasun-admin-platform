@@ -83,10 +83,17 @@ export function SharedDutyEditor(props: Props) {
     setActive(undefined);
   }
   function backToDraft() {
-    if (registration && row?.key === "schedule" && unapplied) {
-      if (!applyCurrent()) return;
-      setActive(undefined);
-    } else finish(false);
+    if (!saveFromSchedule || !unapplied) return finish(false);
+    if (props.busy || props.confirmation || composing.current) return;
+    // An invalid interval can stay in the local draft. It must never count as applied or be saved.
+    if (row.error) {
+      setApplied(current => {
+        const next = new Set(current);
+        next.delete("schedule");
+        return next;
+      });
+    } else if (!applyCurrent()) return;
+    setActive(undefined);
   }
   // A timeline jump applies just the open setting to the local draft. The new
   // setting gets its own restore point, so Cancel cannot undo previous steps.
@@ -132,13 +139,13 @@ export function SharedDutyEditor(props: Props) {
         applied={applied} label={label} move={move} start={start} />}
       <div hidden={!!row} className="duty-editor-main">
         {props.nameField}
-        {registration && <div className="duty-draft-status"><strong>아직 저장되지 않음</strong></div>}
         {schedule && <button type="button" className="duty-editor-date"
           aria-label={`일정 변경 · ${props.dates}`} aria-description={registration ? schedule.summary : undefined}
           onClick={e => open("schedule",e.currentTarget)}>
           <WorkflowActionIcon icon="calendar" /><span>{props.dates}
             {registration && props.dates !== "날짜 미정" && <small>{schedule.summary}</small>}
           </span></button>}
+        {registration && !row && schedule?.error && <p role="alert" className="duty-setting-error">일정을 확인하세요. {schedule.error}</p>}
         {props.dateNotice && <strong className="shared-calendar-holiday-name">{props.dateNotice}</strong>}
         {typeof props.shapeField === "function" ? props.shapeField(open) : props.shapeField}
         {registration && !row && props.review}
@@ -153,7 +160,7 @@ export function SharedDutyEditor(props: Props) {
           dot={props.rows.some(item => item.key === "parent")} /> : <h3 tabIndex={-1} ref={heading}>{label(row.key)}</h3>}
         {row.key === "schedule" && props.dateNotice && <strong className="shared-calendar-holiday-name" aria-live="polite">{props.dateNotice}</strong>}
         {registration && row.key === "schedule" && <div className="duty-draft-status" aria-live="polite">
-          <strong>아직 저장되지 않음</strong><span>{props.dates} · 뒤로 가면 초안 유지 · 취소 또는 Esc로 되돌리기</span>
+          <strong>{props.dates}</strong><span>뒤로 가면 초안 유지 · 취소 또는 Esc로 되돌리기</span>
         </div>}
         {row.fields}
         {registration && props.review}

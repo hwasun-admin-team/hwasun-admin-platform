@@ -93,6 +93,14 @@ test("back cancels only the current setting and close protects the whole registr
   await expect(apply).toBeDisabled();
   await back.click();
   await expect(date).toBeFocused();
+  await expect(editor.getByRole("alert")).toContainText("종료 시간은 시작 시간과 같거나 늦어야 합니다.");
+  await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeDisabled();
+  await date.press("Enter");
+  await expect(editor.getByLabel("시작 시간", {exact: true})).toHaveValue("22:00");
+  await expect(editor.getByLabel("종료 시간", {exact: true})).toHaveValue("08:00");
+  await expect(apply).toBeDisabled();
+  await back.click();
+  await expect(date).toBeFocused();
   await expect(budget).toContainText("지출 있음");
   await close.click();
   await prompt.getByRole("button", {name: "저장 없이 닫기"}).click();
