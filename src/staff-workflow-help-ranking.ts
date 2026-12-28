@@ -29,7 +29,10 @@ function vector(request: StageHelpRequest) {
 // Fit IDF only on the caller's authorized exchange history. No request text or
 // file names leave the portal, and rankings do not persist after access changes.
 export function rankHelpHistory(current: StageHelpRequest, candidates: StageHelpHistoryItem[]) {
-  const history = candidates.filter(({request}) => request.id !== current.id);
+  // A structural match cannot make a nonparticipant's exchange eligible.
+  if (!current.recipientId) return [];
+  const history = candidates.filter(({request}) => request.id !== current.id &&
+    (request.senderId === current.recipientId || request.recipientId === current.recipientId));
   const vectors = history.map(({request}) => vector(request));
   const frequency = new Map<string,number>();
   for (const document of vectors) for (const term of document.keys()) frequency.set(term,(frequency.get(term) ?? 0) + 1);
@@ -53,7 +56,7 @@ export function rankHelpHistory(current: StageHelpRequest, candidates: StageHelp
     const labels = structural.map(reason => reasonLabels[reason]);
     if (similarity >= 0.12) labels.push("요청 내용·파일명의 표현이 비슷함");
     return {request, reasons:labels, score};
-  }).filter(item => item.reasons.length)
+  }).filter(item => item.reasons.some(reason => reason !== reasonLabels.partner))
     .sort((a,b) => b.score - a.score ||
       (b.request.answeredAt ?? b.request.requestedAt).localeCompare(a.request.answeredAt ?? a.request.requestedAt) ||
       a.request.id.localeCompare(b.request.id))

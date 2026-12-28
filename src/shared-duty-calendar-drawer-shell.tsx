@@ -13,7 +13,7 @@ type ShellProps = {
   taskDetail?: boolean; stableBody?: boolean; besideTask?: boolean; editorAction?: ReactNode; children: ReactNode; draft?: CalendarDrawerDraft;
   protectPending?: boolean; navigation?: RefObject<DrawerNavigation | null>;
   companion?: ReactNode;
-  editorBack?: () => void;
+  editorBack?: () => void; backKeepsDraft?: boolean;
   dutyEditor?: { isNew: boolean; original?: boolean; title?: string; setting?: string; focusTitle?: () => void };
 };
 
@@ -77,7 +77,7 @@ function EditorLeaveDialog({ editor, issue, saving, error, onResume, onSave, onD
 }
 
 export function CalendarDrawerShell({ title, dialogClass, onClose, onEscape, blocked = false, centered = false, taskDetail = false, stableBody = false, besideTask = false,
-  editorAction, editorBack, dutyEditor, children, draft, protectPending, navigation, companion }: ShellProps) {
+  editorAction, editorBack, backKeepsDraft, dutyEditor, children, draft, protectPending, navigation, companion }: ShellProps) {
   const titleId = useId();
   const leaveDescriptionId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -225,7 +225,7 @@ export function CalendarDrawerShell({ title, dialogClass, onClose, onEscape, blo
     }}>
     <header inert={!!leave} className={"shared-duty-calendar-drawer-heading" + (editorAction !== undefined ? " duty-editor-heading" : "")}>
       {editorBack
-        ? <WorkflowActionButton icon="back" label="뒤로가기" tooltip="현재 설정을 적용하지 않고 뒤로가기" disabled={locked} onClick={editorBack} />
+        ? <WorkflowActionButton icon="back" label="뒤로가기" tooltip={backKeepsDraft ? "일정을 초안에 유지하고 뒤로가기" : "현재 설정을 적용하지 않고 뒤로가기"} disabled={locked} onClick={editorBack} />
         : editorAction !== undefined && closeButton}
       <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
       {editorBack || editorAction === undefined ? closeButton : editorAction}

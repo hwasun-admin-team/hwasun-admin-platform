@@ -11,9 +11,13 @@ import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 export const staffWorkflowFileAccept = foundationFileAccept + ",.txt";
 export const staffWorkflowFileMaxBytes = foundationFileLimit;
 export type StaffWorkflowFileKind = "material" | "final";
+export type MaterialParent = { parentCaseId: string; parentFileId: string; reason: string };
+export type MaterialRevision = MaterialParent & { parentHash: string };
 export type StaffWorkflowFile = EvidencePermissions & {
+  ancestry?: MaterialParent & { edition: number; parentName: string };
   id: string; caseId: string; kind: StaffWorkflowFileKind; stepKey: string | null; dotKey?: string | null;
   name: string; mime: string; size: number; sha256: string; uploadedAt: string; uploaderName: string;
+  acceptedForOutcome?: boolean;
   canRecallSubmission?: boolean;
   canRename?: boolean;
   stageHelpShareable?: boolean;
@@ -22,6 +26,7 @@ export type StaffWorkflowFile = EvidencePermissions & {
 export const workflowMaterialPageSize = 30;
 export type WorkflowMaterialQuery = { query?: string; section?: string; dotTitle?: string; dotKey?: string; offset?: number };
 export type WorkflowMaterialItem = {
+  contextCaseId?: string; locationCount?: number; canRevise?: boolean; hasNewer?: boolean;
   file: StaffWorkflowFile; caseTitle: string; originalCaseTitle: string; section: string; stepTitle: string | null; dotTitle: string | null; sameDot: boolean;
 };
 export type WorkflowMaterialPage = { sections: string[]; items: WorkflowMaterialItem[]; hasMore: boolean };
@@ -49,9 +54,16 @@ export function parseStaffWorkflowFile(input: unknown, caseId: string): StaffWor
       typeof r.mime !== "string" || typeof r.size !== "number" || !Number.isInteger(r.size) || r.size < 1 || r.size > staffWorkflowFileMaxBytes ||
       typeof r.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(r.sha256) ||
       typeof r.uploaderName !== "string" || !r.uploaderName || typeof r.uploadedAt !== "string" || !Number.isFinite(Date.parse(r.uploadedAt))) throw retry();
+  if (r.ancestry !== undefined) {
+    const a = r.ancestry;
+    if (!a || !opsUUID(a.parentCaseId) || !opsUUID(a.parentFileId) || a.parentFileId === (r.originalFileId ?? r.id) ||
+      !Number.isSafeInteger(a.edition) || a.edition < 2 || typeof a.parentName !== "string" || !a.parentName ||
+      typeof a.reason !== "string" || !a.reason.trim() || a.reason.length > 300) throw retry();
+  }
   if (r.isResponseOriginal !== undefined && typeof r.isResponseOriginal !== "boolean" ||
       r.visibilityMode !== undefined && !isEvidenceVisibility(r.visibilityMode) ||
       r.canManageAccess !== undefined && typeof r.canManageAccess !== "boolean") throw retry();
+  if (r.acceptedForOutcome !== undefined && typeof r.acceptedForOutcome !== "boolean") throw retry();
   if (r.canRecallSubmission !== undefined && typeof r.canRecallSubmission !== "boolean") throw retry();
   if (r.canRename !== undefined && typeof r.canRename !== "boolean") throw retry();
   if (r.stageHelpShareable !== undefined && typeof r.stageHelpShareable !== "boolean") throw retry();
@@ -72,7 +84,10 @@ function parseLibraryPage(data: unknown): WorkflowMaterialPage {
   const items = page.items.map(row => {
     if (!row || !row.file || typeof row.caseTitle !== "string" || typeof row.originalCaseTitle !== "string" || typeof row.section !== "string" ||
         !(row.stepTitle === null || typeof row.stepTitle === "string") || !(row.dotTitle === null || typeof row.dotTitle === "string") ||
-        typeof row.sameDot !== "boolean") throw retry();
+        typeof row.sameDot !== "boolean" || row.contextCaseId !== undefined && !opsUUID(row.contextCaseId) ||
+        row.locationCount !== undefined && (!Number.isSafeInteger(row.locationCount) || row.locationCount < 1) ||
+        row.canRevise !== undefined && typeof row.canRevise !== "boolean" ||
+        row.hasNewer !== undefined && typeof row.hasNewer !== "boolean") throw retry();
     const file = parseStaffWorkflowFile(row.file, row.file.caseId);
     if (file.kind !== "material" || file.originalFileId) throw retry();
     return { ...row, file };
@@ -110,6 +125,8 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
     catch { current(); throw retry(); }
     current();
     if (result.error) {
+      if (name === "portal_staff_material_revision_v1" && (result.status === 404 || ["PGRST202","42883"].includes(result.error.code)))
+        throw invalid("수정본을 등록할 수 없는 서버입니다. 원본을 그대로 유지했습니다.");
       if (name === "portal_staff_workflow_stage_references_v1" &&
           (result.status === 404 || ["PGRST202","42883"].includes(result.error.code))) {
         throw new SharedDutyError("unavailable", "단계별 자료 연결 기능을 사용할 수 없습니다. 서버 적용 상태를 확인해 주세요.");
@@ -280,7 +297,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       return bytes;
     },
     async upload(caseId: string, kind: StaffWorkflowFileKind, file: File, requestId: string, stepKey: string | null = null,
-      dotKey: string | null = null, helpRequestId: string | null = null, dotPlanId: string | null = null) {
+      dotKey: string | null = null, helpRequestId: string | null = null, dotPlanId: string | null = null, revision?: MaterialRevision) {
       current();
       if (dotPlanId !== null && (!opsUUID(dotPlanId) || helpRequestId || !stepKey || !dotKey || kind !== "material"))
         throw invalid("점 업무와 제출할 단계를 다시 선택해 주세요.");
@@ -292,11 +309,22 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       const mime = workflowFileContentType(file.name, new Uint8Array(bytes));
       const sha256 = await workflowFileDigest(bytes);
       current();
+      if (revision && (!opsUUID(revision.parentCaseId) || !opsUUID(revision.parentFileId) || !stepKey || !dotKey ||
+        kind !== "material" || helpRequestId || dotPlanId || !revision.reason.trim() || revision.reason.length > 300 ||
+        !/^[a-f0-9]{64}$/.test(revision.parentHash))) throw invalid("수정할 원본·점 업무와 수정 이유를 확인해 주세요.");
+      if (revision?.parentHash === sha256) throw invalid("원본과 내용이 같습니다. 원본 참조를 선택하거나 수정한 파일을 골라 주세요.");
       const reservation = await reserveScopedDutyRequest(scope, "hwasun.staff-workflow-file.v1.",
-        [caseId, kind, stepKey, ...(dotKey ? [dotKey] : []), ...(helpRequestId ? [{ helpRequestId }] : []), ...(dotPlanId ? [{dotPlanId}] : []), file.name, mime, file.size, sha256], requestId);
+        [caseId, kind, stepKey, ...(dotKey ? [dotKey] : []), ...(helpRequestId ? [{ helpRequestId }] : []), ...(dotPlanId ? [{dotPlanId}] : []), file.name, mime, file.size, sha256, ...(revision ? [revision] : [])], requestId);
       const fileId = reservation.id;
+      const commitRevision = (checkOnly: boolean) => rpc("portal_staff_material_revision_v1", caseId, {
+        p_file_id: fileId, p_source_case_id: revision!.parentCaseId, p_parent_file_id: revision!.parentFileId,
+        p_parent_hash: revision!.parentHash, p_reason: revision!.reason.trim(), p_check_only: checkOnly,
+      });
+      if (revision && (await commitRevision(true))?.ready !== true) throw retry();
       function verified(input: unknown) {
         const saved = parseStaffWorkflowFile(input, caseId);
+        if (revision && (saved.originalFileId || saved.ancestry?.parentCaseId !== revision.parentCaseId ||
+          saved.ancestry.parentFileId !== revision.parentFileId || saved.ancestry.reason !== revision.reason.trim())) throw retry();
         if (saved.id !== fileId || dotPlanId && saved.originalFileId || saved.kind !== kind || saved.stepKey !== stepKey || (saved.dotKey ?? null) !== dotKey ||
             saved.name !== file.name || saved.size !== file.size || saved.mime !== mime || saved.sha256 !== sha256) throw retry();
         reservation.release();
@@ -313,7 +341,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
       });
       const path = [scope.projectId, caseId, fileId].join("/");
       if (record?.path !== path) throw retry();
-      if (record.file !== null) return verified(record.file);
+      if (record.file !== null) return verified(revision ? await commitRevision(false) : record.file);
       current();
       let result;
       try { result = await client.storage.from(bucket).upload(path, new Blob([bytes], { type: mime }), { upsert: false, contentType: mime, cacheControl: "0" }); }
@@ -330,7 +358,7 @@ export function createStaffWorkflowFilesApi(client: SupabaseClient, scope: Share
         // Never overwrite them. Only resume if the authenticated copy is identical.
         await readBytes(path, file.size, sha256);
       }
-      return verified(await rpc("portal_staff_workflow_file_commit_v1", caseId, { p_file_id: fileId }));
+      return verified(revision ? await commitRevision(false) : await rpc("portal_staff_workflow_file_commit_v1", caseId, { p_file_id: fileId }));
     },
 
   };

@@ -111,7 +111,7 @@ export type WorkflowStart = {
   sourceCaseId: string | null; steps: WorkflowStepDefinition[];
   templateId?: string; templateRevision?: number;
 };
-export type WorkflowCreate = WorkflowStart & { calendarCopy?: { sourceId: string; revision: number }; op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
+export type WorkflowCreate = WorkflowStart & { copySelection?: { materials?: import("./calendar-reuse-plan").ReuseSelection["materials"]; dutyRevision?: number; dates?: WorkflowStart["dotPlans"] }; calendarCopy?: { sourceId: string; revision: number }; op: "create"; task: Extract<SharedDutyCommand, { op: "create" }> };
 export type WorkflowAttach = { op: "attach"; dutyId: string; category: WorkflowCategory; year: number;
   calendarReuse?: {sourceId:string; revision:number; dutyRevision:number;
     plan:WorkflowStart & {selection?: import("./calendar-reuse-plan").ReuseSelection}} };

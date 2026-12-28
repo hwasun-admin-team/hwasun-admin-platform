@@ -5,7 +5,7 @@ import {
   mapNodeHeight,
   mapNodeWidth,
   matchesMapSearch,
-  mapSearchText,
+  mapSearchRank,
   type MapPosition,
 } from "./staff-workflow-map-layout";
 import { moveBoard, placeBoard, type BoardPoint, type BoardPositions } from "./staff-workflow-map-geometry";
@@ -120,7 +120,7 @@ export function mapMiddleOptions(choices: Map<string, MapClassification> | undef
 export function matchesClassifiedNode(node: WorkflowMapNode, query: string, classification: MapClassifications) {
   if (matchesMapSearch(node, query)) return true;
   const item = classification.get(node.id);
-  return !!item && mapSearchText([item.section, item.middle].filter(Boolean).join(" ")).includes(query);
+  return !!item && Number.isFinite(mapSearchRank(query)(node.title,node.assigneeName,node.date,item.section,item.middle));
 }
 
 // Keep the original board anchor even when the chosen section contains only a

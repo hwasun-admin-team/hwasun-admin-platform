@@ -85,7 +85,7 @@ async function copyWithHistory(page: Page, eligible = true, multiple = false, va
     expect(command.op).toBe("create");
     writes.push(command.op);
     expect(command.task).toMatchObject({ assigneeId: ids.staff, title: copyTitle, dueOn: targetDay, visibility: "private",
-      calendar: { importance: "low", bandScope: "personal", recurring: false }, structure: { checklist: [] } });
+      metadata:{leadTeam:"교육팀"}, calendar: { importance: "low", bandScope: "education", color:"#fff8aa", recurring: false }, structure: { checklist: [] } });
     for (const key of ["coAssigneeIds", "referenceFiles", "linkToStage", "boardSource"]) expect(command.task).not.toHaveProperty(key);
     expect(command.steps[0]).toMatchObject({key:seedStep.key,title:variant==="direct"?seedStep.title:"바꾼 준비 단계",subtasks:[{...completedDot,
       ...(variant!=="direct" && {title:"바꾼 정산서",evidenceHint:"새 정산 자료"}),done:false}]});
@@ -132,6 +132,7 @@ async function copyWithHistory(page: Page, eligible = true, multiple = false, va
   await expect(review.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
   if (variant!=="direct") {
     if (variant==="inline") await page.setViewportSize({width:320,height:720});
+    await review.getByRole("button",{name:"새 사본 구성 변경",exact:true}).press("Enter");
     await review.getByLabel("1단계 이름",{exact:true}).fill("바꾼 준비 단계");
     await review.getByLabel("1단계 점 업무 1 이름",{exact:true}).fill("바꾼 정산서");
     await review.getByRole("button",{name:"1단계 점 업무 1 자료",exact:true}).press("Enter");
@@ -139,10 +140,10 @@ async function copyWithHistory(page: Page, eligible = true, multiple = false, va
     expect(await review.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
   }
   if (variant==="form") {
-    await review.getByRole("button",{name:"수정 후 등록"}).click();
+    await review.getByRole("button",{name:"상세 설정 후 새 업무 등록"}).click();
     const form = page.getByRole("dialog",{name:"새 업무",exact:true});
     await form.getByRole("button",{name:"저장",exact:true}).click();
-  } else await review.getByRole("button", { name: "내 업무로 복사" }).click();
+  } else await review.getByRole("button", { name: "새 업무 바로 등록" }).click();
   const drawer = page.getByRole("dialog", { name: "이전 협조 요청" });
   const banner=page.getByRole("region",{name:"복사한 업무"});
   await expect(banner).toBeVisible();

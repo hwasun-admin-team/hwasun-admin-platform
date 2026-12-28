@@ -1,0 +1,40 @@
+.admin-app .jn-dialog { width: min(32rem, 94vw); }
+.admin-app .jn-dialog .stage-notification-page { margin: 0; }
+.admin-app .jn-dialog h2 { font-size: 1.1rem; }
+.admin-app .jn-dialog .stage-help-popup-settings { justify-self: start; }
+.admin-app .admin-topbar [data-journal-bell] { display: inline-flex; }
+[data-journal-notices]:not([hidden]) { min-width: 0; display: grid; gap: .55rem; }
+[data-journal-notices] h2 { font-size: 1.05rem; }
+[data-journal-notices] .jn-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .7rem; align-items: center;
+  background: var(--admin-paper, white); color: var(--admin-body); border: 1px solid var(--stage-notification-border);
+  box-shadow: var(--stage-notification-shadow); border-inline-start: .28rem solid #087565;
+  border-radius: .8rem; padding: .7rem .9rem; text-decoration: none; overflow-wrap: anywhere;
+}
+[data-journal-notices] .jn-item:is(:hover,:focus-visible) { background: #f1faf7; }
+.jn-item span, .jn-item b { color: #086854; font-size: .88rem; font-weight: 700; }
+.jn-item b { text-align: end; }
+.jn-item strong { grid-column: 1; line-height: 1.5; }
+.jn-item time, .jn-popup time { color: #465d5b; font-size: .8rem; text-align: end; }
+[data-journal-notices] .jn-item[data-status=returned] { border-inline-start-color: #ae4a08; }
+.jn-item[data-status=returned] span { color: #94400a; }
+.jn-popup {
+  position: fixed; z-index: 45; top: max(5rem, env(safe-area-inset-top)); right: max(.75rem, env(safe-area-inset-right));
+  display: flex; align-items: start; width: min(24rem, calc(100vw - 1.5rem)); padding: .35rem;
+  background: #fff; border: 1px solid #bed8cf; border-inline-start: .28rem solid #087565;
+  border-radius: .9rem; box-shadow: 0 .5rem 1.6rem #10382e24;
+}
+.jn-popup a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; flex: 1; min-width: 0; padding: .5rem; color: #154037; text-decoration: none; overflow-wrap: anywhere; }
+.jn-popup a:is(:hover,:focus-visible) span { text-decoration: underline; }
+.jn-popup strong { font-size: .86rem; color: #086854; }
+.jn-popup time { padding-inline-start: .3rem; font-size: .75rem; }
+.jn-popup span { display: -webkit-box; grid-column: 1 / -1; padding-top: .25rem; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.jn-popup button { min-width: 44px; min-height: 44px; font-size: 1.3rem; color: #315248; background: transparent; border: 0; padding: 0; }
+.jn-popup :focus-visible { outline: 3px solid #195b84; outline-offset: 1px; }
+@container notification-page (max-width: 23rem) {
+  .jn-item time { font-size: .75rem; }
+  [data-journal-notices] .jn-item { gap: .35rem; padding: .65rem; }
+  .jn-item strong { grid-column: 1 / -1; }
+  .jn-item b { grid-column: 1 / -1; text-align: start; }
+}
+@media print { .jn-popup { display: none !important; } }

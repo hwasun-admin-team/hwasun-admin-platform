@@ -380,3 +380,9 @@
   .work-map[data-full-view] .work-map-chart-tools > small { position: absolute; clip-path: inset(50%); }
   .work-map[data-full-view] .work-map-board-tools button { min-height: 38px; padding: 4px 8px; }
 }
+
+.work-map-neighbours li, .work-map-facts > div { min-width: 0; max-width: 100%; }
+.work-map .work-map-neighbours button, .work-map-facts dd {
+  white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; height: auto;
+}
+.work-map .work-map-neighbours button { min-height: 2.75rem; text-align: start; }

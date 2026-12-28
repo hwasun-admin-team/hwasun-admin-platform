@@ -58,9 +58,9 @@ for (const width of [1149,320,768]) test("최근 빈 사본·분장표와 구분
     const detail=page.getByRole("dialog",{name:title,exact:true});
     await detail.getByRole("button",{name:"새 업무로 등록",exact:true}).click();
     const selected=page.getByRole("dialog",{name:"업무 등록 확인", exact:true});
-    await expect(selected.getByRole("button",{name:"수정 후 등록",exact:true})).toBeEnabled();
+    await expect(selected.getByRole("button",{name:"상세 설정 후 새 업무 등록",exact:true})).toBeEnabled();
     await expect(selected.getByRole("textbox",{name:"1단계 점 업무 1 이름"})).toHaveCount(0);
-    await selected.getByRole("button",{name:"수정 후 등록",exact:true}).click();
+    await selected.getByRole("button",{name:"상세 설정 후 새 업무 등록",exact:true}).click();
     const editor=page.getByRole("dialog",{name:"새 업무",exact:true});
     await expect(editor.getByRole("textbox",{name:"업무 명",exact:true})).toHaveValue(title+" (1)");
     await expect(editor.getByText(/원본 자료 연결/)).toHaveCount(0);
@@ -73,8 +73,8 @@ for (const width of [1149,320,768]) test("최근 빈 사본·분장표와 구분
   await row.getByRole("button",{name:/에 복사$/}).click();
   const review=page.getByRole("dialog",{name:"업무 등록 확인"});
   if (multiple) {
-    await expect(review.getByRole("button",{name:"내 업무로 복사",exact:true})).toBeDisabled();
-    await expect(review.getByRole("button",{name:"수정 후 등록",exact:true})).toBeDisabled();
+    await expect(review.getByRole("button",{name:"새 업무 바로 등록",exact:true})).toBeDisabled();
+    await expect(review.getByRole("button",{name:"상세 설정 후 새 업무 등록",exact:true})).toBeDisabled();
     await review.getByRole("button",{name:new RegExp(month+"02.*진행 단계 포함")}).press("Enter");
   }
   await expect(review.getByRole("button",{name:new RegExp(month+"02.*진행 단계 포함")})).toHaveAttribute("aria-pressed","true");
@@ -86,7 +86,7 @@ for (const width of [1149,320,768]) test("최근 빈 사본·분장표와 구분
   await expect(review).toContainText("단계 4개");
   await page.screenshot({path:info.outputPath("review-"+width+".png")});
   expect(writes).toHaveLength(0);
-  await review.getByRole("button",{name:"내 업무로 복사",exact:true}).click();
+  await review.getByRole("button",{name:"새 업무 바로 등록",exact:true}).click();
   await expect.poll(()=>writes.length).toBe(1);
   expect(writes[0].task).toMatchObject({title:title+" (1)",dueOn:target,visibility:"private",assigneeId:ids.staff});
   expect(writes[0].steps.map(step=>step.key)).toEqual(["prepare","run","evidence","custom"]);

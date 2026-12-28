@@ -1,0 +1,31 @@
+.shared-duty-calendar .day-order {
+  padding: .65rem .85rem;
+  border-block-end: 1px solid var(--shared-duty-line);
+  font-size: .9rem;
+  line-height: 1.55;
+}
+.day-order > div, .day-move { display:flex; flex-wrap:wrap; gap:.35rem; }
+.day-order p { margin:.4rem 0 0; overflow-wrap:anywhere; }
+.day-order [role=status]:not(:empty) { display:block; margin-top:.35rem; }
+.shared-duty-calendar :is(.day-order,.day-move) button {
+  color:var(--shared-duty-ink);
+  background:var(--shared-duty-card, Canvas);
+  font:inherit;
+  font-size:.9rem;
+  min-height:2.75rem;
+  min-width:2.75rem;
+  padding:.35rem .65rem;
+  border:1px solid var(--shared-duty-line);
+  border-radius:.75rem;
+  box-shadow:0 2px 3px #143d2c12;
+}
+.shared-duty-calendar :is(.day-order,.day-move) button:is([aria-expanded=true],.day-grip) {
+  color:white;
+  background:#155943;
+}
+.shared-duty-calendar :is(.day-order,.day-move) button:focus-visible { outline:3px solid #3389c9; outline-offset:2px; }
+.shared-duty-calendar :is(.day-order,.day-move) button:disabled { opacity:.55; }
+.day-move { margin-block-start:.55rem; }
+.day-grip { cursor:grab; touch-action:none; user-select:none; }
+.day-grip:active { cursor:grabbing; }
+.day-grip span { font-size:1.15rem; }

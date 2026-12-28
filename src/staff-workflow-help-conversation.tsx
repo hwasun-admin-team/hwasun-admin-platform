@@ -23,10 +23,12 @@ function conversation(row: StageHelpRequest, api: StaffStageHelpApi, messages: S
     items.push({ id: message.id, at: message.createdAt, body: message.body, sender: message.senderName, file,
       mine: (api.isRequester(row) && message.senderId === row.senderId) || (api.isSupplier(row) && message.senderId === row.recipientId) });
   }
+  if (row.reviewedAt && row.reviewNote) items.push({ id: "review", at: row.reviewedAt, body: row.reviewNote,
+    sender: row.senderName, mine: api.isRequester(row), event: "보완 요청" });
   if (row.answeredAt) items.push({ id: "answer", at: row.answeredAt, body: row.response || "자료 제출",
     sender: row.recipientName, mine: api.isSupplier(row), event: "답변" });
   if (row.lastRecalledAt) items.push({ id: "recall", at: row.lastRecalledAt, body: "최근 회수", sender: row.recipientName });
-  if (row.resolvedAt) items.push({ id: "resolve", at: row.resolvedAt, body: "확인 완료", sender: row.resolverName ?? undefined });
+  if (row.resolvedAt) items.push({ id: "resolve", at: row.resolvedAt, body: row.answeredAt ? "확인 완료" : "답변 없이 종료", sender: row.resolverName ?? undefined });
   return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
@@ -95,6 +97,7 @@ export function StageHelpAttachments({ api, row, locked, download, comment, reca
       onClick={() => download(file)}><WorkflowActionIcon icon="attach" />{file.name}</button>
       {comment && <WorkflowActionButton icon="memo" label={file.name + " 메모 작성"} disabled={locked} onClick={() => comment(file)} />}</div>
       {submitted ? <>
+        {file.acceptedForOutcome && <strong>협조 결과로 확인한 원본</strong>}
         <small>{file.uploaderName} · <Time at={file.uploadedAt} /></small>
         <div className="stage-help-file-actions"><EvidenceAccessControl api={api.access} source="workflow" parentId={file.caseId} fileId={file.id}
           fileName={file.name} file={file} disabled={locked} responseOriginal />

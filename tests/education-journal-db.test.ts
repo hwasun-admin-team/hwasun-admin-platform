@@ -42,6 +42,7 @@ beforeAll(async () => {
   await db.exec("create function storage.allow_only_operation(op text) returns boolean language sql stable as " +
     "$$ select coalesce(current_setting('fixture.storage_operation',true)=op,false) $$");
   await db.exec(readFileSync("supabase/migrations/20261224012000_education_journal_workflow.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261224031600_journal_photo_authenticated_info.sql", "utf8"));
   await db.exec("set session authorization postgres");
   for (const id of [teacher, peer, worker, lead, outsider]) {
     await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [id, id + "@example.invalid"]);
@@ -209,6 +210,7 @@ it("protects the bucket, validates ownership and JPEG metadata, and shares only 
   await upload(teacher, anotherLesson);
   await upload(admin, hidden);
   expect(await readable(teacher, path)).toBe(false);
+  expect(await readable(teacher, path, "get_authenticated_info")).toBe(false);
   const tooLarge = pathFor(teacher), wrongMime = pathFor(teacher);
   await upload(teacher, tooLarge, teacher, 2097153);
   await upload(teacher, wrongMime, teacher, 128, "text/html");
@@ -220,11 +222,14 @@ it("protects the bucket, validates ownership and JPEG metadata, and shares only 
   expect(lesson(await snapshot(teacher))?.photos).toEqual(photos);
   expect(await readable(teacher, path)).toBe(true);
   expect(await readable(admin, path)).toBe(true);
+  for (const actor of [teacher, admin]) expect(await readable(actor, path, "get_authenticated_info")).toBe(true);
+  for (const actor of [outsider, peer]) expect(await readable(actor, path, "get_authenticated_info")).toBe(false);
   for (const actor of [outsider, peer]) expect(await readable(actor, path)).toBe(false);
   for (const op of ["list", "sign", "copy"]) expect(await readable(teacher, path, op)).toBe(false);
   await command(worker, save(1, { photos }));
   await command(teacher, save(2));
   expect(await readable(teacher, path)).toBe(false);
+  expect(await readable(teacher, path, "get_authenticated_info")).toBe(false);
   await command(teacher, step("submit", 3));
   await expect(upload(teacher, pathFor(teacher))).rejects.toMatchObject(denied);
 });

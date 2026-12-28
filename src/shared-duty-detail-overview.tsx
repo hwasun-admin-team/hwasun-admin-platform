@@ -164,7 +164,7 @@ function pendingStages(
       const target = dot.linked ? { stepKey: stage.key, linkId: key } : { stepKey: stage.key, dotKey: key };
       dots.push({
         key: dot.key, title: dot.title, target, done, color: dot.color, important: dot.important,
-        evidenceHint: dot.materialPending && !completionUnknown ? ["자료 등록 필요", dot.materialCaption, dot.evidenceHint].filter(Boolean).join(" · ") : dot.evidenceHint, date: dot.date,
+        evidenceHint: (dot.materialPending || dot.materialCaption) && !completionUnknown ? [dot.materialPending && "자료 등록 필요", dot.materialCaption, dot.evidenceHint].filter(Boolean).join(" · ") : dot.evidenceHint, date: dot.date,
         materialCount: (dot.linked || (occurrence ? !!relevantPlans : materials?.files != null)) ? dot.files.length : null,
         completionUnknown,
       });

@@ -514,3 +514,36 @@ test("staff search keeps the chosen recipients and exposes a changed permission 
   expect(commands.map(row => row.recipientId)).toEqual([recipient.id, additional.id]);
   await expect(share).toHaveCount(0);
 });
+
+test("공유 전 역할, 팀 공개 범위와 제출 조건을 확인한다",async({page})=>{
+  const {share,choice,employees,recipient,cooperation,stage,requests,commands}=await openShare(page,{others:[existing]});
+  await page.setViewportSize({width:320,height:750});
+  await employees.getByRole("checkbox",{name:new RegExp(recipient.name)}).check();
+  const preview=share.getByRole("region",{name:"전달 내용 확인"});
+  await expect(preview).toContainText("공동 담당으로 추가");
+  await expect(preview).toContainText("팀 비공개 유지");
+  await cooperation.click();
+  await choice("답변·자료 요청").click();
+  await share.getByLabel("요청 단계").selectOption(stage.key);
+  await choice("담당자 추가").click();
+  await share.getByRole("checkbox",{name:new RegExp(provider.name)}).check();
+  await share.getByRole("checkbox",{name:"단계 전체"}).check();
+  await share.getByLabel("요청할 자료").fill("이번 회차 출석 확인서");
+  await share.getByLabel("제출 형식").fill("서명한 PDF");
+  await share.getByLabel("제출 기한").fill("2099-12-30");
+  await expect(share.locator(".help-delivery-count")).toContainText("서명한 PDF");
+  await expect(share.locator(".help-delivery-count")).toContainText("교육팀");
+  await expect(share.locator(".workflow-help-compose")).toBeVisible();
+  expect(await share.locator(".workflow-help-compose").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await choice("요청 보내기").press("Enter");
+  await expect(share).toBeHidden();
+  expect(requests).toMatchObject([{format:"서명한 PDF",dueOn:"2099-12-30",recipientId:provider.id,stepKey:stage.key}]);
+  expect(commands).toHaveLength(0);
+});
+test("공유를 해제하기 전에 담당·공유 편집 화면으로 연결한다",async({page})=>{
+  const {choice,share,commands}=await openShare(page,{others:[existing]});
+  await choice("공동 담당·팀 공유 변경 또는 해제").press("Enter");
+  await expect(share).toBeHidden();
+  await expect(page.getByRole("checkbox",{name:new RegExp(existing.name)})).toBeChecked();
+  expect(commands).toHaveLength(0);
+});

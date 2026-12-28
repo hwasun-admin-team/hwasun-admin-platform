@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { copyCommand, copyDateError, dotSlot, projectFavorite } from "../src/calendar-favorite-plan";
+import { expenseDraftFor } from "../src/workflow-dot-expense-fields";
+import { stageExpenseTotals } from "../src/staff-workflow-dot-expense";
 import { copyOutline } from "../src/calendar-copy-outline";
 import { chooseDot, chooseStage, reuseStages, selectedReuse } from "../src/calendar-reuse-plan";
 import type { StaffWorkflowFile } from "../src/staff-workflow-files-api";
@@ -24,7 +27,7 @@ beforeAll(async () => {
     "20261210103300_staff_duty_band_scope","20261214034413_staff_workflow_stage_references",
     "20261218012604_staff_workflow_dot_amount", "20261218012746_staff_workflow_dot_amount_check",
     "20261218030625_staff_duty_calendar_priority","20261221064648_staff_calendar_copy","20261221073712_staff_calendar_reuse",
-    "20261222044455_staff_calendar_reuse_selection",
+    "20261222044455_staff_calendar_reuse_selection", "20261228020300_staff_copy_selection",
   ]) await db.exec(readFileSync("supabase/migrations/" + name + ".sql", "utf8").replace(/\r\n/g, "\n"));
 }, 90000);
 afterAll(() => db.close());
@@ -556,4 +559,96 @@ it("rolls back the whole attachment on file placement failure and keeps the orig
   expect(await reuse(source,target,outline(),request)).toEqual({id:target,revision:1});
   expect(await files(target)).toHaveLength(1);
   expect(await placements(target)).toHaveLength(1);
+});
+
+it("새 회차의 날짜·원본 참조를 함께 확정하며 선택 변경, 철회와 계정 위조를 전부 롤백한다", async () => {
+  const source=await createDotCase(), command=dotWorkflowCommand();
+  const fileId=await put(source,"inspect"), excluded=await put(source,"inspect"), common=await put(source,null);
+  const request=randomUUID();
+  const slot={stepKey:sourceStep,dotKey:"inspect",sourceCaseId:source,fileId};
+  const date={stepKey:sourceStep,dotKey:"inspect",startOn:"2026-12-28",dueOn:"2026-12-28",occurrenceOn:null,assigneeId:null,note:""};
+  const selection={materials:[slot],dates:[date],dutyRevision:1};
+  const run=(patch:object={})=>copy(source,{...command,copySelection:{...selection,...patch}},request);
+  for (const materials of [[slot,slot],[{...slot,fileId:common}],[{...slot,stepKey:nextStep}],[{...slot,fileId:randomUUID()}]]) {
+    await expect(run({materials})).rejects.toThrow("staff_duty_reference_selection_changed");
+  }
+  for (const dates of [[date,date],[{...date,startOn:"2026-12-27"}],[{...date,assigneeId:colleague}],[{...date,done:true}]]) {
+    await expect(run({dates})).rejects.toThrow("staff_dot_plan_invalid");
+  }
+  await expect(run({dutyRevision:2})).rejects.toThrow("staff_workflow_revision_conflict");
+  expect((await db.query("select 1 from portal_private.staff_workflow_events where request_id=$1",[request])).rows).toEqual([]);
+  const target=await run();
+  expect(await run()).toEqual(target);
+  await expect(run({materials:[]})).rejects.toThrow("staff_workflow_request_conflict");
+  expect(await files(target.id)).toMatchObject([{originalCaseId:source,originalFileId:fileId}]);
+  expect(await placements(target.id)).toEqual([]);
+  expect((await db.query("select assignee_id, due_on::text from portal_private.staff_workflow_dot_plans where case_id=$1",[target.id])).rows)
+    .toEqual([{assignee_id:null,due_on:"2026-12-28"}]);
+  expect((await db.query("select id from portal_private.staff_workflow_files where case_id=$1",[source])).rows)
+    .toEqual(expect.arrayContaining([fileId,excluded,common].map(id=>({id}))));
+  await expect(files(target.id,colleague)).rejects.toMatchObject({code:"42501"});
+});
+
+it("합성 이체 3건 60,000원에서 4건 105,000원으로 복사해도 완료·원본·파일은 변하지 않는다", async () => {
+  const base=dotWorkflowCommand();
+  const expense=(amount:number)=>({amount,budgetSource:"교육청" as const,paymentMethod:"계좌이체" as const});
+  const subtasks=[10000,20000,30000].map((amount,i)=>({key:"transfer-"+i,title:"정기 이체",expense:expense(amount),done:false,important:false}));
+  const run=(body:object)=>asActor<Receipt>(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),body]);
+  const get=(id:string)=>asActor<WorkflowDetails>(owner,"select public.portal_staff_workflow_get_v1($1,$2,$3) result",
+    [project,owner,id]).then(data=>data.case);
+  const {id}=await run({...base,steps:base.steps.map((step,i)=>({...step,subtasks:i ? [] : subtasks}))});
+  await run({op:"setDotDone",id,stepKey:sourceStep,dotKey:"transfer-0",expectedRevision:1,done:true});
+  const fileId=await put(id,"transfer-1");
+  const placement={sourceCaseId:id,fileId,stepKey:sourceStep,dotKey:"transfer-1"};
+  const before=await get(id), outline=copyOutline(before,[],"2026-12-28");
+  const added="copy-"+randomUUID(), key=dotSlot(sourceStep,"transfer-1");
+  const draft={
+    [dotSlot(sourceStep)]:{additions:[{key:added,title:"새 이체",done:false,important:false}]},
+    [key]:{expense:expenseDraftFor(expense(25000))},
+    [dotSlot(sourceStep,added)]:{expense:expenseDraftFor(expense(40000)),date:"2026-12-28"},
+  };
+  const placements=new Map([[key,[placement]]]);
+  const skipped=projectFavorite(outline,{...draft,[key]:{...draft[key],excluded:true,required:true}},placements);
+  expect(skipped).toMatchObject({included:3,excluded:new Set([key]),outstanding:0,outline:{selectedMaterials:[]}});
+  expect(stageExpenseTotals(skipped.outline!.plan.steps[0].subtasks!).total).toBe(80000n);
+  const projection=projectFavorite(outline,draft,placements);
+  expect(projection).toMatchObject({included:4,error:"",outline:{selectedMaterials:[placement]}});
+  const {plan,revision,selectedMaterials}=projection.outline!;
+  expect(copyDateError(plan.dotPlans,null,"2026-12-28")).toBe("");
+  expect(copyDateError(plan.dotPlans,null,"2026-12-30")).toBeTruthy();
+  const command=copyCommand({...plan,op:"create",task:{op:"create",title:"이체 다음 회차",visibility:"private",dueOn:"2026-12-28",
+    assigneeId:owner,calendar:{startOn:null,recurring:false,importance:"high",color:"#fff8aa",bandScope:"education"},
+    metadata:{leadTeam:"교육팀",expenditure:true,budgetSource:"교육청",paymentMethod:"계좌이체",amount:105000,memo:""}}},1,selectedMaterials);
+  const request=randomUUID();
+  const target=await copy(id,command,request,revision);
+  expect(await copy(id,command,request,revision)).toEqual(target);
+  expect(target.id).not.toBe(id);
+  const dots=(await get(target.id)).steps[0].subtasks!;
+  expect(dots.map(dot=>dot.expense?.amount)).toEqual([10000,25000,30000,40000]);
+  expect(new Set(dots.map(dot=>dot.key)).size).toBe(4);
+  expect(dots.every(dot=>!dot.done)).toBe(true);
+  expect(stageExpenseTotals(dots).total).toBe(105000n);
+  expect(stageExpenseTotals(before.steps[0].subtasks!).total).toBe(60000n);
+  expect(before.steps[0].subtasks![0].done).toBe(true);
+  expect(await get(id)).toEqual(before);
+  expect(await files(target.id)).toMatchObject([{originalCaseId:id,originalFileId:fileId,sha256:"a".repeat(64)}]);
+  await expect(files(target.id,colleague)).rejects.toMatchObject({code:"42501"});
+  await expect(getUnauthorized()).rejects.toMatchObject({code:"42501"});
+  function getUnauthorized() {
+    return asActor(colleague,"select public.portal_staff_workflow_get_v1($1,$2,$3) result",[project,colleague,target.id]);
+  }
+});
+
+it("자료 선택과 날짜는 독립적이며 날짜를 정하지 않은 사본도 저장한다",async()=>{
+  const source=await createDotCase(), cmd=dotWorkflowCommand();
+  const id=await put(source,"inspect");
+  const materials=[{stepKey:sourceStep,dotKey:"inspect",sourceCaseId:source,fileId:id}];
+  for(const copySelection of [{materials},{dutyRevision:1},{materials,dutyRevision:1}]) {
+    const target=await copy(source,{...cmd,copySelection});
+    expect(await files(target.id)).toMatchObject([{originalCaseId:source,originalFileId:id}]);
+  }
+  const empty=await copy(source,{...cmd,copySelection:{materials:[]}});
+  expect(await files(empty.id)).toEqual([]);
+  await expect(copy(source,{...cmd,copySelection:{materials,recipients:[]}})).rejects.toThrow("staff_workflow_invalid_command");
 });

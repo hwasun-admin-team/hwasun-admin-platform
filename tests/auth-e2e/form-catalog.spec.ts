@@ -129,6 +129,8 @@ test("열람 권한 직원은 현재판과 이전판을 내려받고 추가·수
   });
   state.catalog.push({ id: randomUUID(), title, group: category, description: "", rank: 1, revision: 2, versions });
   await page.reload();
+  // Custom categories appear after the built-in categories and can be on a later page.
+  await app(page).getByRole("searchbox", { name: "서식 검색" }).fill(title);
   await expect(card(page)).toBeVisible();
   await expect(button(app(page), "서식 추가")).toHaveCount(0);
   await expect(button(app(page), "수정")).toHaveCount(0);

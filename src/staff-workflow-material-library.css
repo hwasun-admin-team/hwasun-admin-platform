@@ -45,6 +45,21 @@
 .workflow-material-info span, .workflow-material-info small { color: var(--workflow-muted); font-size: .86rem; }
 .workflow-material-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 .workflow-material-more { justify-self: start; }
+.workflow-version-draft {
+  flex: 1 1 100%;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .6rem;
+  padding: .75rem;
+  border-radius: var(--workflow-radius);
+  background: var(--workflow-tint);
+  overflow-wrap: anywhere;
+}
+.workflow-version-draft :is(input, button), .workflow-material-actions { min-width: 0; max-width: 100%; }
+.workflow-version-draft :is(input, button) { min-height: 2.75rem; }
+.workflow-version-draft input { box-sizing: border-box; width: 100%; }
+.workflow-version-draft button { white-space: normal; }
 @container (max-width: 23rem) {
   .workflow-material-filters { grid-template-columns: 1fr; }
 }

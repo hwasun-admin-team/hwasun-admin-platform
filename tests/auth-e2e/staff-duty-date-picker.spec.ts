@@ -23,7 +23,7 @@ test("registration range accepts cross-month endpoints, reverse drag and keyboar
   await day(picker, "2028-02-29").click();
   await picker.getByRole("button", { name: "다음 달" }).click();
   await day(picker, "2028-03-04").click();
-  await picker.getByRole("button", { name: "적용" }).click();
+  await expect(picker).toHaveCount(0);
   await expect(form.getByLabel("시작일", { exact: true })).toHaveValue("2028-02-29");
   await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-03-04");
   await expect(trigger).toBeFocused();
@@ -45,11 +45,14 @@ test("registration range accepts cross-month endpoints, reverse drag and keyboar
   await page.keyboard.press("PageDown");
   await expect(day(picker, "2028-03-18")).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-03-18");
+  await trigger.press("Enter");
+  await day(picker, "2028-02-19").press("Space");
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(form).toBeVisible();
   await expect(trigger).toBeFocused();
-  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-02-21");
+  await expect(form.getByLabel("마감일", { exact: true })).toHaveValue("2028-03-18");
   expect(state.commands).toHaveLength(0);
 });
 

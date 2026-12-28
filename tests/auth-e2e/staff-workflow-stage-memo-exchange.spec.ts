@@ -299,7 +299,7 @@ test("the material recipient can reuse a matching earlier exchange while another
     await expect(message).toHaveValue(response);
     const useFile = recommendation.getByRole("button",{name:/이 파일 제출/});
     await useFile.click();
-    await expect(useFile).toHaveText("제출됨");
+    await expect(useFile).toHaveText("첨부됨");
     await expect(useFile).toBeDisabled();
     expect(objects.size).toBe(3);
     const [submittedPath] = [...objects.keys()].filter(path => path !== historical.path && path !== sharedPath);

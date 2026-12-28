@@ -51,21 +51,6 @@ function pdfAssets(): Plugin {
   };
 }
 
-/** Pass the URL only. The label dialog can preload the chunk without executing it. */
-function printEngineUrl(): Plugin {
-  return {
-    name: "pdf-engine-url",
-    apply: "build",
-    transformIndexHtml(_html, ctx) {
-      if (!ctx.bundle || ctx.path !== "/index.html") return;
-      const entry = Object.values(ctx.bundle).find(part => part.type === "chunk" && part.isDynamicEntry &&
-        part.facadeModuleId?.replaceAll("\\", "/").endsWith("/@pdf-lib/fontkit/dist/fontkit.es.js"));
-      if (!entry) return;
-      return [{ tag: "meta", attrs: { name: "print-engine", content: "/" + entry.fileName }, injectTo: "head" }];
-    },
-  };
-}
-
 export default defineConfig({
   build: {
     rollupOptions: {
@@ -75,7 +60,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [pdfAssets(), printEngineUrl(), localPreviewBundle(), {
+  plugins: [pdfAssets(), localPreviewBundle(), {
     name: "local-office-assets",
     configureServer(server) {
       if (server.config.server.host !== "127.0.0.1") return;

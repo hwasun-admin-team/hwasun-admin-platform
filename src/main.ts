@@ -138,6 +138,7 @@ import { administrationNavigation, administrationTopbar, administrationTabs,
 import { navigationArt } from "./admin-navigation-art";
 import type { BusinessRole, StaffFocus } from "./business-access";
 import { approvalDemoView, bindApprovalDemo } from "./approval-ui";
+import { journalNotifications } from "./journal-notifications";
 import { JournalWorkspace } from "./journal-workspace";
 import { DocumentWorkroom, isDocumentPage } from "./document-workroom";
 import { SupabaseDocumentCloudRepository } from "./document-cloud-repository";
@@ -441,6 +442,9 @@ const accountPasswordWorkspace = new AccountPasswordWorkspace(
 );
 const commonStaffDuty = new CommonStaffDutyWorkspace(cloud?.client ?? null);
 const stageNotifications = staffHelpNotifications();
+const journalNotices = journalNotifications(stageNotifications.setJournalCount, href => {
+  void navigateWorkspace(journalPage, "", false, false, false, undefined, undefined, href);
+});
 const isStaffDutyPage = (page = tab) => page === staffDutyPage;
 const isStaffDirectoryPage = (page = tab) => page === "직원·업무분장";
 const isHrPage = (page = tab) => ["출장·복무", "출장·여비"].includes(page);
@@ -494,7 +498,55 @@ function currentStaffDutyWorkspaceScope(status = rolePages.state()) {
     group.pages.some(page => canOpenPage(page) && withinBusinessScope(page))).map(group => group.key);
   return { ...scope, allowedMenuKeys };
 }
+// An oversight role may read the status projection without gaining access
+// to the full editor, storage or the staff journal notification feed.
+function journalOverviewOnly() {
+  const policy = currentPagePolicy(), account = cloud?.accountAccess;
+  if (!cloud || !policy || !connected || authUserId !== cloud.userId || policy.workScope ||
+      cloud.approvedVolunteer || policy.blockedPages.includes("education-journal")) return false;
+  const director = policy.role === "operator" && policy.canManage;
+  const deputy = policy.role === "deputy" && account?.mode === "staff";
+  if (!director && !deputy) return false;
+  if (!policyShowsPage(policy, journalPage)) return director || !!currentStaffDutyScope();
+  return !!account && !accessRouteAllowed(account, journalPage);
+}
+// People with an allowed journal menu and no regular course scope only see
+// their own ad hoc records. There is no route to program or document reads.
+function journalFlexOnly() {
+  const policy = currentPagePolicy(), account = cloud?.accountAccess;
+  if (!cloud || !account || !policy || !connected || authUserId !== cloud.userId || policy.workScope ||
+      !policyShowsPage(policy,journalPage) || policy.blockedPages.includes("education-journal") ||
+      !["staff","education","education-lead","admin","volunteer","instructor"].includes(policy.role) ||
+      !["staff","instructor"].includes(account.mode)) return false;
+  return !accessRouteAllowed(account,journalPage,cloud.approvedVolunteer || policy.role==="volunteer");
+}
+function journalNoticeScope() {
+  const policy = currentPagePolicy();
+  if (!cloud || !policy || !cloud.projectId || policy.workScope || collaborationPreview ||
+      !journalAllowed(journalPage) || journalFlexOnly() || cloud.approvedVolunteer) return null;
+  const teacher = policy.role === "instructor";
+  // A verified full operator may also hold a journal duty. Only the server
+  // resolves that designation and the latest per-instructor assignments.
+  const operator = policy.role === "operator" && policy.canManage && !journalOverviewOnly() &&
+    (cloud.accountAccess?.mode === "operator" || (!cloud.accountAccess && cloud.role === "coordinator"));
+  const staff = cloud.accountAccess?.mode === "staff" && ["education-lead","education","admin","staff"].includes(policy.role);
+  if (teacher ? !isTeacherAccount() || !cloud.accountAccess?.instructorId : !operator && !staff) return null;
+  return {
+    client: cloud.client, userId: cloud.userId, projectId: cloud.projectId, revision: policy.revision,
+    instructorId: teacher ? cloud.accountAccess!.instructorId : undefined,
+    operator,
+    combined: !!currentStaffDutyScope() && canOpenPage("알림"),
+  };
+}
 function syncStageNotifications() {
+  const journalScope = journalNoticeScope();
+  if (journalScope) journalNotices.bind(journalScope, () => {
+    const latest = journalNoticeScope();
+    return latest?.userId === journalScope.userId && latest.projectId === journalScope.projectId &&
+      latest.revision === journalScope.revision && latest.instructorId === journalScope.instructorId &&
+      latest.operator === journalScope.operator && latest.combined === journalScope.combined;
+  });
+  else journalNotices.clear();
   const scope = currentStaffDutyScope();
   if (!scope || !cloud) { stageNotifications.clear(); return; }
   const revision = currentPagePolicy()?.revision ?? 0;
@@ -504,11 +556,13 @@ function syncStageNotifications() {
   }, revision);
 }
 function canOpenPage(page: string) {
+  if (page === journalPage && journalOverviewOnly()) return true;
   const inventory = cloud?.accountAccess?.permissions.inventory;
   if (page === libraryPage && inventory?.receive && !inventory.read) return false;
   return isStaffDutyPage(page) ? !!currentStaffDutyScope() : policyShowsPage(currentPagePolicy(), page);
 }
 function withinBusinessScope(page: string): boolean {
+  if (page === journalPage && (journalOverviewOnly() || journalFlexOnly())) return true;
   if (isStaffDutyPage(page)) return !!currentStaffDutyScope();
   if (page === "학사일정" && currentStaffDutyScope() && canOpenPage(page)) return true;
   if (page === "알림" && currentStaffDutyScope() && canOpenPage(page)) return true;
@@ -1182,6 +1236,7 @@ rolePages.subscribe(syncVerifiedPagePolicy);
 function clearPrivateView(preserveFoundationDraft = false) {
   clearStatusToast();
   mobileBackStack.clear();
+  journalNotices.clear();
   stageNotifications.clear();
   accessAlert.clear();
   closeAuthGuidance();
@@ -1257,6 +1312,7 @@ function administrationContext(): AdministrationContext {
     verified: !!access,
     localPreview: !cloudMode,
     staffDutyAccess: !!currentStaffDutyScope(),
+    journalOverviewOnly: journalOverviewOnly(), journalFlexOnly: journalFlexOnly(),
     shortcutAllowed: page => canOpenPage(page) && withinBusinessScope(page),
     pagePolicy: currentPagePolicy(),
     developmentAccess: !cloudMode || connected && !cloud?.accountAccess,
@@ -1295,6 +1351,7 @@ function administrationPageView(context: AdministrationContext): string | null {
       <h1 id="stage-notification-title">${navigationArt("notifications")}업무 단계 알림</h1>
       <div class="stage-notification-heading-actions"><button type="button" class="stage-help-popup-settings" data-stage-help-popup-preference hidden></button></div>
     </header>
+    <div data-journal-notices hidden></div>
     <div data-stage-notification-list></div>
   </section>`;
   if (policy && pageOnlyGrant(tab)) return limitedPageContent(tab, policy, context);
@@ -1539,6 +1596,7 @@ function render() {
     state = emptyState();
     writable = false;
   }
+  if (tab === journalPage && journal.mounted && (journal.overviewOnly !== journalOverviewOnly() || journal.flexOnly !== journalFlexOnly())) journal.clear();
   const canPreserveWorkspace = !blockedPage && withinBusinessScope(tab) && renderedAccountMode === accountMode && (!authUserId || connected || loadingData);
   const notificationScope = tab === "알림" ? currentStaffDutyScope() : null;
   // Keep focused controls mounted while the same verified notification view refreshes.
@@ -1924,7 +1982,7 @@ async function reloadProject(verified: RolePageAccessSnapshot | null | undefined
       appliedPageSettings = policySignature(currentPagePolicy());
       projectWorkspacesReady = !!currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab);
       if (projectWorkspacesReady) {
-        if (!cloud.accountAccess && canOpenPage("교육일지 작업실")) documents.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role);
+        if (!cloud.accountAccess && !journalOverviewOnly() && canOpenPage("교육일지 작업실")) documents.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role);
         else documents.disconnect();
         if ((canOpenPage(foundationPage) || isManagedDocumentPage()) && (!cloud.accountAccess || cloud.accountAccess.permissions.documents.read)) foundationLibrary.connect({ userId: cloud.userId, projectId: cloud.projectId }, cloud.role === "coordinator");
         else foundationLibrary.disconnect();
@@ -2022,7 +2080,7 @@ function navigateFromButton(event: MouseEvent, button: HTMLElement) {
   event.preventDefault();
   void navigateWorkspace(button.dataset.go || "안내", "", false, false, false, undefined, button.dataset.term);
 }
-async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false, openReview = false, shortcut = false, academicDate?: string, timetableTerm?: string) {
+async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan = false, openReview = false, shortcut = false, academicDate?: string, timetableTerm?: string, journalLink?: string) {
   if (sessionShielded() || confirmationScreen) return;
   if (page === "기관·기준정보") page = "기관·조직";
   if (!workspacePages.includes(page)) return;
@@ -2053,7 +2111,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   if (page !== tab && isOrganizationPage() && !organizationWorkspace.leave()) return;
   if (page !== tab && tab === "구매·물품" && !inventoryOperations.leave()) return;
   if (page !== tab && isSchedulePage(tab) && !academicSchedule.leave()) return;
-  if (page !== tab && isDocumentPage(tab) && (!journal.canLeave() || !await documents.leave())) return;
+  if ((page !== tab || journalLink) && isDocumentPage(tab) && (!journal.canLeave() || !await documents.leave())) return;
   if (page !== tab && tab === leavePage && !await leaveWorkspace.leave()) return;
   if (page !== tab && isHrPage() && !hrWorkspace.leave()) return;
   if (page !== tab && isStaffDirectoryPage() && !staffDirectoryWorkspace.leave()) return;
@@ -2066,8 +2124,9 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
   if (entry !== navigationSequence || verify && !await verifyNavigation(entry)) return;
   const verified = verify ? currentPagePolicy() : null;
   if (shortcut && (!canOpenPage(page) || !withinBusinessScope(page))) { render(); return; }
-  if (page !== tab || isLegacyPlanning() || switchTerm) {
-    const destination = new URL(pageUrl(window.location.href, page));
+  if (journalLink && !journalAllowed(journalPage)) { render(); return; }
+  if (page !== tab || isLegacyPlanning() || switchTerm || journalLink) {
+    const destination = journalLink ? new URL(journalLink, window.location.href) : new URL(pageUrl(window.location.href, page));
     destination.searchParams.delete("tool");
     if (page === "시간표") {
       if (timetableTerm === "2027-1") destination.searchParams.set("term", "2027-1");
@@ -2086,7 +2145,7 @@ async function navigateWorkspace(page: string, sampleTarget = "", inventoryScan 
     document.querySelector<HTMLButtonElement>("#shared-duty-view-calendar")?.click();
   }
   legacyPlanningTool = false;
-  if (page !== journalPage) journal.clear();
+  if (page !== journalPage || journalLink) journal.clear();
   tab = page;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(page)) && currentPagePolicy() && canOpenPage(page) && withinBusinessScope(page)) {
     await reload(verified);
@@ -2158,7 +2217,7 @@ window.addEventListener("popstate", async () => {
   if (destinationHref !== requestedHref && window.location.href === requestedHref)
     history.replaceState(history.state, "", destinationHref);
   legacyPlanningTool = new URL(window.location.href).searchParams.get("tool") === "browser";
-  if (destination !== journalPage) journal.clear();
+  if (destination !== journalPage || tab === journalPage) journal.clear();
   tab = destination;
   if (connected && (!projectWorkspacesReady || needsSharedPageRead(tab)) && currentPagePolicy() && canOpenPage(tab) && withinBusinessScope(tab)) { await reload(verified); return; }
   if (tab === leavePage && canOpenPage(tab) && withinBusinessScope(tab) && connected && !loadingData && !authBusy && cloud) void leaveWorkspace.connect({ userId: cloud.userId, projectId: cloud.projectId });
@@ -2406,8 +2465,9 @@ function bind() {
     else if (host && cloud && !collaborationPreview && journalAllowed(journalPage)) {
       host.innerHTML = '<section id="structured-journal"></section>';
       journal.mount(host.firstElementChild as HTMLElement, { client: cloud.client, userId: cloud.userId, projectId: cloud.projectId,
-        instructorId: cloud.accountAccess?.mode === "instructor" ? cloud.accountAccess.instructorId : undefined },
-        !cloud.accountAccess ? preview : undefined);
+        instructorId: cloud.accountAccess?.mode === "instructor" ? cloud.accountAccess.instructorId : undefined,
+        overviewOnly: journalOverviewOnly(), flexOnly: journalFlexOnly() },
+        !cloud.accountAccess && !journalOverviewOnly() ? preview : undefined);
     } else if (host && (!cloudMode || collaborationPreview && !cloud?.accountAccess)) preview();
   }
   if (tab === leavePage) { const host = document.querySelector<HTMLElement>("#leave-workspace"); if (host) leaveWorkspace.mount(host); }

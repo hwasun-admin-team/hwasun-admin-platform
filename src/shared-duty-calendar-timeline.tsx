@@ -25,7 +25,7 @@ export function projectCalendarTimeline(work: WorkflowDetails["case"], files: re
         ...(needsNewMaterial(dot.evidenceHint) && {
           evidenceHint: materialHint(dot.evidenceHint) || undefined,
           materialPending: files !== null && step.status !== "skipped" && step.status !== "not_applicable" && missingDotMaterial(dot, relevant, gaps),
-          ...(gaps?.length && { materialCaption: pendingCaption(gaps) }),
+          ...(gaps?.length && (files !== null || gaps.every(row=>row.status)) && { materialCaption: pendingCaption(gaps) }),
         }),
       };
     });
@@ -114,7 +114,8 @@ export function CalendarTimelinePreview({ source, dutyId }: { source: CalendarTi
             <div><span className="calendar-timeline-dot-symbol" style={dot.done ? undefined : { color: dot.color ?? workflowDotDefaultColor }} aria-label={dot.done ? "완료" : "진행 전"} role="img">{dot.done ? "✓" : "●"}</span>
               <span>{dot.important && <span role="img" aria-label="중요">★ </span>}{dot.title}</span>
               {dot.recurrence === "repeat" && <small>{workflowDotRecurrenceLabels.repeat}</small>}
-              {dot.materialPending && <small>자료 등록 필요{dot.materialCaption && " · " + dot.materialCaption}</small>}
+              {dot.materialPending ? <small>자료 등록 필요{dot.materialCaption && " · " + dot.materialCaption}</small>
+                : dot.materialCaption && <small>{dot.materialCaption}</small>}
               {dot.linked && <small>연결{dot.date ? " · " + dot.date : ""}</small>}
             </div>
             {dot.evidenceHint?.trim() && <p className="workflow-dot-preparation"><strong>[자료]</strong> {dot.evidenceHint.trim()}</p>}

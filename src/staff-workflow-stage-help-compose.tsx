@@ -1,3 +1,5 @@
+import { shareDirectory } from "./share-directory-search";
+import { HelpTerms, helpTermsError } from "./staff-workflow-help-terms";
 import { useRecipientRequestEvidence } from "./use-request-evidence";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -30,6 +32,7 @@ type Props = HelpStageFiles & {
   api: StaffStageHelpApi;
   caseId: string;
   stepKey: string;
+  stepTitle: string;
   actorId: string;
   initial: HelpDraft;
   suggestedRecipientId?: string;
@@ -43,9 +46,12 @@ type Props = HelpStageFiles & {
 };
 const describeError = (error: unknown) => error instanceof Error ? error.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
 
-export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, suggestedRecipientId, stageFiles, filesReady, dots, locked,
+export function StageHelpCompose({ api, caseId, stepKey, stepTitle, actorId, initial, suggestedRecipientId, stageFiles, filesReady, dots, locked,
   loadRecipients, onPending, shareDialog, onSent, existingRequests, onTargetsChange }: Props) {
   const [recipientIds, setRecipientIds] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [terms, setTerms] = useState({format: "", dueOn: ""});
+  const termsError = helpTermsError(terms);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const peopleButton = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -83,12 +89,13 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
     return { ...person, originals, selected, sharedFileIds, ready: selected.length === sharedFileIds.length };
   });
 
-  const plan = planHelpRequests({caseId, stepKey, actorId, material, note, targets, recipients, existing: existingRequests});
+  const matches = shareDirectory(people ?? [], query);
+  const plan = planHelpRequests({caseId, stepKey, actorId, material, note, ...terms, targets, recipients, existing: existingRequests});
   const pending = plan.filter(request => !request.duplicate);
   const duplicates = plan.length - pending.length;
   const retryBatch = batch?.some(delivery => delivery.outcome !== "rejected") ? batch : undefined;
   const canSend = !locked && !sending && (retryBatch ? retryBatch.some(delivery => delivery.outcome !== "sent") :
-    hasTarget && pending.length > 0 && recipients.length === recipientIds.length && recipients.every(person => person.ready) &&
+    !termsError && hasTarget && pending.length > 0 && recipients.length === recipientIds.length && recipients.every(person => person.ready) &&
     !!(note.trim() || material.trim()));
 
   function changeTargets(next: HelpSelection) {
@@ -195,7 +202,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
   const initialFields = useRef([selection, note, material]);
   const defaultRecipients = suggestedRecipientId && people?.some(person => person.id === suggestedRecipientId)
     ? [suggestedRecipientId] : [];
-  const dirty = signature !== JSON.stringify([defaultRecipients, ...initialFields.current]) ||
+  const dirty = !!terms.format || !!terms.dueOn || signature !== JSON.stringify([defaultRecipients, ...initialFields.current]) ||
     Object.values(included).some(files => files.length > 0) || !!retryBatch;
   const onDirtyChange = shareDialog?.onDirtyChange;
   useLayoutEffect(() => {
@@ -203,7 +210,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
   const saveHint = !hasTarget ? "요청 대상을 선택해 주세요." : !recipientIds.length ? "받는 담당자를 선택해 주세요."
-    : !material.trim() && !note.trim() ? "자료명이나 요청 내용을 적어 주세요."
+    : termsError ? termsError : !material.trim() && !note.trim() ? "자료명이나 요청 내용을 적어 주세요."
     : pending.length === 0 && duplicates ? "같은 내용으로 보낸 요청이 있습니다." : undefined;
   useCalendarDrawerDraft({dirty, busy: sending, saveHint: !retryBatch ? saveHint : undefined,
     label: (shareDialog ? "답변·자료 요청" : "자료·도움 요청") + (retryBatch ? " 다시 보내기" : " 보내기"),
@@ -250,8 +257,15 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
               {person.name} <span aria-hidden="true">×</span>
             </button>)}
           </div>}
+          {peopleOpen && people.length > 6 && <label>담당자 검색
+            <input type="search" value={query} placeholder="이름 또는 팀 · 초성 가능"
+              onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault(); }}
+              onChange={event => setQuery(event.currentTarget.value)} />
+            <small role="status">검색 결과 {matches.length}명</small>
+            {query && <button type="button" onClick={()=>setQuery("")}>검색어 지우기</button>}
+          </label>}
           {peopleOpen && <div id={listId} className="workflow-help-recipient-list">
-            {people.map(person => <label className="workflow-help-check" key={person.id}>
+            {matches.map(person => <label className="workflow-help-check" key={person.id}>
               <input type="checkbox" name="help-recipients" value={person.id} checked={recipientIds.includes(person.id)}
                 onChange={event => recipientChange(person.id,event.currentTarget.checked)} />
               <span>{person.name}{person.team && <> <small>{person.team}</small></>}</span>
@@ -261,6 +275,7 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
           : <p role="status">{people ? "같은 기관에서 요청을 받을 담당자가 없습니다." : "담당자 조회 중…"}</p>}
       </fieldset>
       <label>요청할 자료<input maxLength={160} value={material} placeholder="예: 거래명세서" onChange={e => setMaterial(e.currentTarget.value)} /></label>
+      <HelpTerms value={terms} change={setTerms} />
       <label>요청 내용<textarea required={!material.trim()} maxLength={2000} rows={3} value={note}
         placeholder="필요한 자료나 도움을 적어 주세요." onChange={e => setNote(e.currentTarget.value)} /></label>
       <section className="workflow-help-scope" aria-label="수신자 접근 범위">
@@ -292,6 +307,11 @@ export function StageHelpCompose({ api, caseId, stepKey, actorId, initial, sugge
     </fieldset>
     {error && <p role="alert">{error}</p>}
     {!retryBatch && hasTarget && recipients.length > 0 && <p className="help-delivery-count" aria-live="polite">
+      <strong>보내기 전 확인 · 회차 {caseId.slice(-8)} · {stepTitle}</strong>
+      <span>요청 대상 · {targets.map(target => target.label).join(", ")}</span>
+      <span>{material.trim() || "답변 요청"} · {terms.format.trim() || "형식 자유"} · {terms.dueOn || "기한 미지정"}</span>
+      {recipients.map(person => <span key={person.id}>{[person.team,person.name].filter(Boolean).join(" · ")} · 자료 제공 · 첨부 {person.sharedFileIds.length}개</span>)}
+      <span>받는 직원별로 선택한 자료만 제공합니다. 담당자와 팀 공개 설정은 유지됩니다.</span>
       {selection.stage ? "단계 전체" : `점 업무 ${targets.length}개`} × 담당자 {recipients.length}명 · 총 {pending.length}건
       {duplicates > 0 && <small>같은 내용으로 보낸 요청 {duplicates}건은 제외했습니다.</small>}
     </p>}

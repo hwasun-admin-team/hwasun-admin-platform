@@ -1,3 +1,4 @@
+import { directShareMatches } from "./share-directory-search";
 import { useEffect, useState } from "react";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import { workflowCaseSection, workflowStatusLabels, type WorkflowCaseSummary, type WorkflowDetails } from "./staff-workflow-model";
@@ -63,9 +64,7 @@ function CaseSelection({ workflow, row, cases }: {
   const [selected, setSelected] = useState("");
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ id: string; row: StageHelpRequest; detail?: WorkflowDetails; error?: string }>();
-  const search = query.trim().normalize("NFKC").toLocaleLowerCase("ko");
-  const matches = cases.filter(item => [item.title, item.year, workflowCaseSection(item)].join(" ")
-    .normalize("NFKC").toLocaleLowerCase("ko").includes(search));
+  const matches = directShareMatches(cases, query, item => [item.title, String(item.year), workflowCaseSection(item)]);
   const id = matches.some(item => item.id === selected) ? selected : "";
   useEffect(() => {
     if (!id) return;
@@ -77,7 +76,7 @@ function CaseSelection({ workflow, row, cases }: {
     });
     return () => { active = false; };
   }, [workflow, row, id, retry]);
-  const current = id && result?.id === id && result.row.id === row.id ? result : undefined;
+  const current = id && result?.id === id && result.row === row ? result : undefined;
   if (!cases.length) return <p>열람할 수 있는 지난 업무가 없습니다.</p>;
   return <>
     <label>업무명·분류 검색<input type="search" value={query} onChange={event => {
@@ -85,13 +84,15 @@ function CaseSelection({ workflow, row, cases }: {
       setSelected("");
       setResult(undefined);
     }} /></label>
+    {!!query && <span role="status">검색 결과 {matches.length}건 <button type="button"
+      onClick={()=>{setQuery("");setSelected("");setResult(undefined);}}>검색어 지우기</button></span>}
     <label>지난 업무<select value={id} onChange={event => {
       setSelected(event.currentTarget.value);
       setResult(undefined);
     }}>
       <option value="">{matches.length ? "업무 선택" : "검색 결과 없음"}</option>
       {matches.map(item => <option key={item.id} value={item.id}>
-        {item.title} · {item.year}년 · {item.status === "closed" ? "완료" : "진행 중"}
+        {item.title} · {item.year}년 · 회차 {item.id.slice(-8)} · {item.status === "closed" ? "완료" : "진행 중"}
       </option>)}
     </select></label>
     {id && (!current ? <p role="status">업무를 확인하고 있습니다.</p> : current.error ?
@@ -115,7 +116,7 @@ export function WorkflowHelpExamples({ workflow, row }: { workflow: WorkflowHelp
     });
     return () => { active = false; };
   }, [workflow, row, retry]);
-  const current = result?.workflow === workflow && result.row.id === row.id ? result : undefined;
+  const current = result?.workflow === workflow && result.row === row ? result : undefined;
   return <section className="workflow-help-past-case" aria-label="지난 업무 처리 사례">
     {!current ? <p role="status">지난 업무를 조회하고 있습니다.</p> : current.error ?
       <p role="alert">{current.error} <button type="button" onClick={() => {

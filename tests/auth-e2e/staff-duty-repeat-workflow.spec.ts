@@ -48,7 +48,7 @@ for (const path of ["add", "edit", "alternate", "again", "suggestion"] as const)
       await rail.locator(".shared-calendar-quick-item").filter({hasText:work.title}).press("Enter");
       await rail.getByRole("button",{name:path==="again"?"새 업무로 다시 등록":/일에 복사$/}).click();
       if (path==="again") await page.getByRole("dialog",{name:"업무 등록 확인",exact:true})
-        .getByRole("button",{name:"수정 후 등록",exact:true}).press("Enter");
+        .getByRole("button",{name:"상세 설정 후 새 업무 등록",exact:true}).press("Enter");
     }
     if (path==="edit" || path==="again" || path==="suggestion") {
       const editor=page.getByRole("dialog",{name:"새 업무",exact:true});
@@ -64,7 +64,7 @@ for (const path of ["add", "edit", "alternate", "again", "suggestion"] as const)
       }
       await expect(review).toContainText("점 업무 1개");
       expect(writes).toHaveLength(0);
-      await review.getByRole("button",{name:path==="add"?"그대로 등록":"내 업무로 복사",exact:true}).click();
+      await review.getByRole("button",{name:path==="add"?"그대로 등록":"새 업무 바로 등록",exact:true}).click();
     }
     await expect.poll(()=>writes.length).toBe(1);
     const title = path==="again" || path==="alternate" ? work.title+" (1)" : work.title;

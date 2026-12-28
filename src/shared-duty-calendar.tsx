@@ -16,7 +16,7 @@ import { defaultDutyTimes, defaultSharedDutyCalendar, type DutyBandScope, type S
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
 import { FavoriteReview } from "./calendar-favorite-review";
 import type { FavoriteUpload } from "./staff-workflow-received-plan";
-import { calendarCopyIndex } from "./calendar-personal-copy";
+import { calendarCopyIndex, copyOwner } from "./calendar-personal-copy";
 import { copyNumber } from "./calendar-favorite-title";
 import { CalendarCopyReview, type useCopyOutline, type CopyOutline } from "./calendar-copy-outline";
 import { dutyRepeatLabels } from "./shared-duty-calendar-settings";
@@ -62,6 +62,7 @@ import { dutyBandPalette, dutyBandScope, dutyBandScopeForTeam, dutyOwnerLabel, r
 import type { WorkflowDotExpense } from "./staff-workflow-dot-expense";
 import { openDotAssignment } from "./workflow-dot-assignment-events";
 import "./shared-duty-calendar.css";
+import { DayOrderButtons, dayKey, rankDay, useDayOrder } from "./calendar-day-order";
 
 export type { CalendarQuickTask } from "./shared-duty-calendar-suggestions";
 
@@ -120,18 +121,19 @@ type Props = {
   onOpenWorkflow?: (id: string, mode: WorkflowIntent, childIndex?: number, opener?: HTMLButtonElement) => void;
   quickCategories?: readonly CalendarQuickCategory[];
   favoriteById?: ReadonlyMap<string, SharedDuty>;
+  canManageCopies?: boolean;
   favoriteTitle?: (source: string, input?: string) => string;
   onFavoriteDetail?: (task: CalendarQuickTask, opener: HTMLButtonElement, day: string, start: () => void) => void;
   copySources?: readonly CalendarQuickCategory[];
   copyApi?: Parameters<typeof useCopyOutline>[0];
   onRetryCopy?: () => void;
-  onCopyFavorite?: (task: CalendarQuickTask, day: string, outline?: CopyOutline, favorite?: boolean, input?: string, uploads?: FavoriteUpload[]) => void;
+  onCopyFavorite?: (task: CalendarQuickTask, day: string, outline?: CopyOutline, favorite?: boolean, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) => void;
   favoriteShape?: FavoriteDutyShape;
   recurringQuickCategories?: readonly CalendarQuickCategory[];
   repeatReveal?: { id: string };
   canEditQuick?: (task: CalendarQuickTask) => boolean;
   canReuseQuick?: (task: CalendarQuickTask) => boolean;
-  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize?: boolean, favorite?: boolean, outline?: CopyOutline, input?: string, uploads?: FavoriteUpload[]) => void;
+  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize?: boolean, favorite?: boolean, outline?: CopyOutline, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) => void;
   onEditQuick?: (task: CalendarQuickTask, opener: HTMLElement) => void;
   canToggleQuickDate?: (task: CalendarQuickTask) => boolean;
   onToggleQuickDate?: (task: CalendarQuickTask, date: string, present: boolean) => void;
@@ -416,7 +418,8 @@ function OverflowTaskRow({ entry, summary, deadline, middle, shape, bandLabel, s
   </li>;
 }
 
-function DutyAgendaRow({ entry, shape, actorId, today, category, middle, triggerProps, menuProps, canEdit, onEdit, busy, memos, time, now, date, onRecordDay }: {
+function DutyAgendaRow({ orderButtons, entry, shape, actorId, today, category, middle, triggerProps, menuProps, canEdit, onEdit, busy, memos, time, now, date, onRecordDay }: {
+  orderButtons?: ReactNode;
   date:string;
   onRecordDay?:RecordDutyDay;
   shape: CalendarInterval["shape"];
@@ -512,6 +515,7 @@ function DutyAgendaRow({ entry, shape, actorId, today, category, middle, trigger
       onClick={event => onEdit?.(task.id, undefined, event.currentTarget)}>
       등록 업무 수정
     </button>}
+    {orderButtons}
   </li>;
 }
 
@@ -598,7 +602,7 @@ function CalendarSources({ originals, official, corrected, onOpen }: {
 
 export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, onInstitutionEvent, onPeriodChange, focusToggle, scopeControls, onFindMaterials, sharedTasks, sharedStageHelpTasks, onShowShared, loadStageHelp, loadOverdueProgress, loadDotPlans, dotRevision = 0, actorTeam, assignees, tasks, today, actorId, busy, saving = false, actionError, categoryHistory, onComplete, recentColors,
   categoryByDuty, middleTitles, categoryFilter, filterTask, quickFilters, cooperationInbox, pinStorageKey, selectionStorageKey, windowRange, windowFilters, personalFilterActive = false, requestedDay, memoScope, onRemoveTaskMemo, canEditTask, canDeleteTask,
-  onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteById, favoriteTitle, onFavoriteDetail, copySources, copyApi, onRetryCopy, onCopyFavorite, favoriteShape, favoriteTrash, repeatTrash, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
+  onEditCalendar, onDeleteTask, trashAvailable, timeline, onOpenWorkflow, onRegisterDate, quickCategories, favoriteById, favoriteTitle, canManageCopies, onFavoriteDetail, copySources, copyApi, onRetryCopy, onCopyFavorite, favoriteShape, favoriteTrash, repeatTrash, recurringQuickCategories, canEditQuick, onEditQuick, onReuseQuick, canReuseQuick,
   canToggleQuickDate, onToggleQuickDate, canToggleQuickRecurring, onToggleQuickRecurring, onCreateRecurring, repeatReveal, onRecordDay,
   onOpenTask, onPlaceExisting, canEditDetails, onEditDetails }: Props) {
   const [initialView] = useState(() => readCalendarView(window.location.href));
@@ -992,10 +996,17 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
   const pickerTasks = pendingOnly ? pendingTasks : activeTasks;
   // The selected-day agenda has its own order. Date previews and quick actions
   // continue to use the calendar's existing priority order.
-  const agendaTasks = useMemo(() => activeTasks.filter(item => !pendingOnly || !item.done)
-    .map(({ entry, interval }) => ({ entry, shape: interval.shape, time: agendaTime(entry, date) }))
+  const personalOrder = useDayOrder(memoScope,actorId,date,busy);
+  const timedTasks = useMemo(() => activeTasks.filter(item => !pendingOnly || !item.done)
+    .map(({ entry, interval }) => ({
+      entry, shape: interval.shape, time: agendaTime(entry, date), title:entry.title, done:isCalendarDone(entry),
+      key:dayKey(memoScope?.projectId??"",actorId,date,
+        (entry.plan ? "plan:" : entry.help ? "help:" : "duty:")+entryKey(entry))
+    }))
     .sort((a, b) => Number(isCalendarDone(a.entry)) - Number(isCalendarDone(b.entry)) || compareTimes(a.time, b.time)),
-  [activeTasks, pendingOnly, date]);
+  [activeTasks, pendingOnly, date, actorId, memoScope?.projectId]);
+  const agendaTasks = rankDay(timedTasks,personalOrder.keys);
+  const movableCount = agendaTasks.filter(item=>!item.done).length;
   const now = useAgendaClock(date === today && agendaTasks.some(({ entry, time }) => !isCalendarDone(entry) && time?.start && time.end));
   const dayTotals = useMemo(() => {
     let completed = 0, personal = 0, cooperation = 0, open = 0;
@@ -1239,7 +1250,7 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
     const { day, task: original, favorite, opener: origin } = pendingDrop;
     const dayHoliday = holidayName(day, holidays, true);
     const task = selectedCopy;
-    const label = favorite && original.kind === "existing" ? "내 업무로 복사" : "그대로 등록";
+    const label = favorite && original.kind === "existing" ? "새 업무 바로 등록" : "그대로 등록";
     const needsSelection = alternatives.length > 0 && !copyEntry && alternate === undefined;
     const copyBlocked = checkingCopy || !outline.ready || needsSelection;
     const close = () => {
@@ -1265,13 +1276,13 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
     const canAdd = !!onCopyFavorite && reusable;
     const canEditCopy = !!onReuseQuick && reusable;
     const newTitle = favorite && task.kind === "existing" && favoriteTitle ? favoriteTitle(task.title) : task.title;
-    function choose(action: "copy" | "edit" | "open", plan = outline.data, input?: string, uploads?: FavoriteUpload[]) {
+    function choose(action: "copy" | "edit" | "open", plan = outline.data, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) {
       const opener = favorite && origin?.isConnected ? origin : dateButton(day);
       if (busy || !opener || !task || (action !== "open" && copyBlocked)) return;
       setPendingDrop(null);
       selectDate(day);
-      if (action === "edit") onReuseQuick?.(task, day, opener, true, favorite, plan, input, uploads);
-      else if (action === "copy") onCopyFavorite?.(task, day, plan, favorite, input, uploads);
+      if (action === "edit") onReuseQuick?.(task, day, opener, true, favorite, plan, input, uploads, scope);
+      else if (action === "copy") onCopyFavorite?.(task, day, plan, favorite, input, uploads, scope);
       else if (target?.parentId && onOpenTask && !multiple) onOpenTask(target.parentId, target.childIndex, opener, day);
       else openDayAgenda(day);
     }
@@ -1292,6 +1303,7 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
         <button type="button" onClick={onRetryCopy}>단계 다시 확인</button></p>
         : checkingCopy ? <p role="status">원본 확인 중…</p> : outline.preview;
     if (compareFavorite) return <FavoriteReview key={task.parentId} task={task} source={source}
+      ownership={copyOwner(source,actorTeam,canManageCopies)}
       day={day} dayLabel={fullDate.format(new Date(day))} holiday={dayHoliday} time={time || undefined}
       owner={owner} outline={outline} status={checkingCopy || !outline.data ? status : null}
       choices={sourceChoices} pending={needsSelection || checkingCopy || !outline.ready}
@@ -1324,8 +1336,8 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
             ? "열람 가능한 자료를 연결하고 미완료로 시작합니다. 이전 배정과 대화는 이어지지 않습니다."
             : "선택한 날에 나만의 새 업무를 만듭니다. 기존 담당자에게 알림을 보내지 않습니다."}</small>
         </button>}
-        {canEditCopy && <button type="button" disabled={busy || copyBlocked} aria-label="수정 후 등록" aria-describedby={dropHelp + "-edit"}
-          onClick={() => choose("edit")}>수정 후 등록
+        {canEditCopy && <button type="button" disabled={busy || copyBlocked} aria-label="상세 설정 후 새 업무 등록" aria-describedby={dropHelp + "-edit"}
+          onClick={() => choose("edit")}>상세 설정 후 새 업무 등록
           <small id={dropHelp + "-edit"}>{source && task.childIndex === undefined
             ? copyEntry ? "업무명·날짜·예산·첨부를 조정합니다." : "제목과 날짜를 수정하고 필요한 원본 메모와 자료만 선택합니다."
             : "원본은 유지하고 새 업무로 편집합니다."}</small>
@@ -1364,6 +1376,11 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
 
   function changePeriod(direction: number) {
     selectDate(mode === "month" ? dateAtMonthOffset(date, direction) : dutyDateAdd(date, 7 * direction));
+  }
+
+  function showDayActions(value: string) {
+    selectDate(value);
+    if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
   }
 
   function selectDate(value: string | null) {
@@ -1845,7 +1862,10 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
             {week.dates.map(({ value, label, count, hidden, extraDots, visibleDots, holiday, caption, shared, markers, countdown }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
               onClick={event => {
-                if (event.target === event.currentTarget) selectDate(value);
+                if (event.target === event.currentTarget) {
+                  if (onRegisterDate && !dragSource.current) showDayActions(value);
+                  else selectDate(value);
+                }
               }}>
               <div className="shared-duty-calendar-date-head" ref={pickerDate === value ? pickerHost : undefined}
                 onKeyDown={event => {
@@ -1858,14 +1878,11 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
                 }}>
                 <button type="button" className="shared-duty-calendar-day" data-holiday={!!holiday || undefined} title={holiday || undefined}
                   data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
-                  aria-description={countdown || undefined} aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
+                  aria-description={[countdown, onRegisterDate && "날짜를 누르면 점·띠 업무를 등록할 수 있습니다."].filter(Boolean).join(" ") || undefined} aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
                   aria-label={label + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (holiday ? ", " + holiday : "") + (markers.length ? ", 학사·복무 일정 " + markers.length + "건" : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
                   aria-expanded={showPicker ? pickerDate === value : undefined}
                   aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
-                  onClick={() => {
-                    selectDate(value);
-                    if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
-                  }} onKeyDown={event => handleDateKey(event, value)}>
+                  onClick={() => showDayActions(value)} onKeyDown={event => handleDateKey(event, value)}>
                   <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
                   {countdown && <span className="calendar-day-countdown" aria-hidden="true">{countdown}</span>}
                   {holiday && <span className="shared-duty-calendar-holiday" aria-hidden="true">
@@ -2055,8 +2072,11 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
           data-inbox-identity={"followup:" + plan.id} data-inbox-day={date} disabled={busy}
           onClick={() => openDotAssignment(plan.id)}>{plan.dotTitle}</button></li>)}</ul>
       </section>}
+      {personalOrder.controls(movableCount)}
       {agendaTasks.length ? <ul className="shared-duty-calendar-task-list">
-        {agendaTasks.map(({ entry, shape, time }) => <DutyAgendaRow key={entryKey(entry)} entry={entry} shape={shape} time={time} now={now} actorId={actorId} today={today} memos={memosFor(entry)} triggerProps={taskTrigger(entry, date, "agenda")}
+        {agendaTasks.map(({ entry, shape, time, key, done },index) => <DutyAgendaRow key={key}
+          orderButtons={personalOrder.open && !done && movableCount>1 && <DayOrderButtons index={index} count={movableCount}
+            title={entry.title} enabled={personalOrder.enabled} move={(from,to)=>personalOrder.move(agendaTasks,from,to)} />} entry={entry} shape={shape} time={time} now={now} actorId={actorId} today={today} memos={memosFor(entry)} triggerProps={taskTrigger(entry, date, "agenda")}
           menuProps={!entry.help && !entry.plan && onOpenTask ? taskTrigger(entry, date, "agenda-menu") : undefined}
           category={entryCategory(entry, categoryByDuty)} middle={middleTitles?.get(entry.task.id)} busy={busy} canEdit={canEditDetails}
           date={date} onRecordDay={onRecordDay} onEdit={onEditDetails ? editFromAgenda : undefined} />)}

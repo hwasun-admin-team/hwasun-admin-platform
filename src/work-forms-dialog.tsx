@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { foundationFileAccept, foundationFileLimit } from "./foundation-file-import";
+import { foundationFileAccept, foundationFileLimit, inspectFoundationFile } from "./foundation-file-import";
 import { WorkFormsError, type WorkFile, type WorkFolder, type WorkFormsApi } from "./work-forms-api";
 import { FormsModal } from "./work-forms-modal";
 import { SelectedFilePreview } from "./work-form-preview";
@@ -9,8 +9,9 @@ import { formRoutes, type FormDestination } from "./work-forms-links";
 
 export type FormAction =
   | { op:"create"; scope:WorkFolder["scope"] }
-  | { op:"copy"; template:{title:string;filename?:string};original:()=>Promise<File> }
-  | { op:"rename" | "remove" | "upload"; folder:WorkFolder }
+  | { op:"copy"; template:{title:string;filename?:string};original:()=>Promise<File>;stored?:boolean }
+  | { op:"upload"; candidate?:File } & ({folder:WorkFolder}|{scope:WorkFolder["scope"]})
+  | { op:"rename" | "remove"; folder:WorkFolder }
   | { op:"retitle" | "archive"; folder:WorkFolder; file:WorkFile };
 
 export function Preview({item,links,close,download,copy,excel,error,busy}:{item:WorkTemplate;links:FormDestination[];close:()=>void;download:()=>void;copy?:()=>void;excel:()=>void;error:string;busy:boolean}) {
@@ -53,14 +54,16 @@ export function FileActionDialog({action,api,folders,onClose,saved,denied}:{
   saved:(message:string,folder?:WorkFolder)=>void;
 }) {
   const folder="folder" in action?action.folder:undefined;
-  const scope=action.op==="create"?action.scope:folder?.scope??"private";
+  const scope="scope" in action?action.scope:folder?.scope??"private";
   const shared=scope==="shared";
-  const personal=folders.filter(f=>f.scope==="private");
-  const [target,setTarget]=useState(personal[0]?.id??"");
+  const choices=folders.filter(f=>f.scope===scope);
+  const pickTarget=action.op==="copy"||action.op==="upload"&&!folder;
+  const dropped=action.op==="upload"?action.candidate:undefined;
+  const [target,setTarget]=useState(choices[0]?.id??"");
   const [name,setName]=useState(action.op==="rename"?action.folder.name:action.op==="retitle"?action.file.title:
-    action.op==="copy"?action.template.title:"");
-  const [newFolder,setNewFolder]=useState("내 업무 서식");
-  const [candidate,setCandidate]=useState<File>();
+    action.op==="copy"?action.template.title:dropped?.name.replace(/\.[^.]+$/,"").slice(0,120)??"");
+  const [newFolder,setNewFolder]=useState(shared?"기관 공용 서식":"내 업무 서식");
+  const [candidate,setCandidate]=useState<File|undefined>(dropped);
   const [ok,setOk]=useState(false);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -101,10 +104,16 @@ export function FileActionDialog({action,api,folders,onClose,saved,denied}:{
           if(shared&&!ok) return;
           const file=action.op==="copy"?await action.original():candidate;
           if(!file||!file.size||file.size>foundationFileLimit) {setError("내용이 있는 20 MB 이하 파일을 선택해 주세요.");return;}
-          let dest=folder??personal.find(f=>f.id===target);
-          if(!dest && action.op==="copy"&&!target){
-            if(!newFolder.trim()) {setError("개인 폴더 이름을 입력해 주세요.");return;}
-            dest=created.current??=await api.createFolder(newFolder.trim(),"private",folderId);
+          let dest=folder??choices.find(f=>f.id===target);
+          if(!dest&&pickTarget&&!target){
+            if(!newFolder.trim()){setError("새 폴더 이름을 입력해 주세요.");return;}
+            // A bad drop must not create an empty folder. The API revalidates
+            // the final file again under the current account before uploading.
+            if(action.op==="upload"&&!created.current){
+              try{inspectFoundationFile(file.name,new Uint8Array(await file.arrayBuffer()));}
+              catch{setError("파일 형식과 내용을 확인한 뒤 다시 선택해 주세요.");return;}
+            }
+            dest=created.current??=await api.createFolder(newFolder.trim(),scope,folderId);
           }
           if(!dest) throw new WorkFormsError("stale");
           attempted=true;
@@ -123,18 +132,29 @@ export function FileActionDialog({action,api,folders,onClose,saved,denied}:{
       <div className="wf-body">
         <p className={"wf-scope"+(shared?" is-shared":"")}>{shared?"👥":"🔒"} {destination}{folder?" / "+folder.name:""} · {shared?"권한이 있는 내부 직원이 볼 수 있습니다.":"나만 볼 수 있습니다."}</p>
         <fieldset disabled={busy||pending}>
-          {action.op==="copy" && <>
-            {action.template.filename&&<p className="wf-hint">{action.template.filename}</p>}
-            <label>저장할 폴더<select data-wf-focus value={target} onChange={e=>setTarget(e.target.value)} disabled={!!created.current}>
-            {personal.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}<option value="">새 개인 폴더 만들기</option>
-          </select></label>{!target && <label>새 폴더 이름<input required maxLength={60} value={newFolder} disabled={!!created.current} onChange={e=>setNewFolder(e.target.value)}/></label>}</>}
-          {action.op==="upload" && <><label>파일 선택<input data-wf-focus type="file" required accept={foundationFileAccept} onChange={e=>{
-            const file=e.currentTarget.files?.[0];setCandidate(file);setName(file?.name.replace(/\.[^.]+$/,"").slice(0,120)??"");setError("");setOk(false);
-          }}/></label><small>한글, PDF, 엑셀, CSV, 사진 · 파일당 20 MB 이하</small></>}
+          {action.op==="copy"&&action.template.filename&&<p className="wf-hint">{action.template.filename}</p>}
+          {pickTarget&&<>
+            <label>저장할 폴더<select data-wf-focus value={target} disabled={!!created.current}
+              onChange={e=>{setTarget(e.target.value);setOk(false);setError("");}}>
+              {choices.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
+              <option value="">{shared?"새 공유 폴더 만들기":"새 개인 폴더 만들기"}</option>
+            </select></label>
+            {!target&&<label>새 폴더 이름<input required maxLength={60} value={newFolder} disabled={!!created.current}
+              onChange={e=>{setNewFolder(e.target.value);setOk(false);}}/></label>}
+          </>}
+          {action.op==="upload"&&<>
+            <label className={candidate?"wf-change-file":undefined}>{candidate?"다른 파일 선택":"파일 선택"}<input data-wf-focus={candidate?undefined:""} type="file"
+              required={!candidate} accept={foundationFileAccept} onChange={e=>{
+                const file=e.currentTarget.files?.[0];
+                if(!file)return;
+                setCandidate(file);setName(file.name.replace(/\.[^.]+$/,"").slice(0,120));setError("");setOk(false);
+              }}/></label>
+            <small>한글, PDF, 엑셀, CSV, 사진 · 파일당 20 MB 이하</small>
+          </>}
           {action.op==="upload" && candidate && <SelectedFilePreview file={candidate} title={name} denied={denied}/>}
-          {!destructive && <label>{folderName?"폴더 이름":"파일 제목"}<input type="text" required autoComplete="off"
-            data-wf-focus={!fileOp?"":undefined} value={name} maxLength={folderName?60:120}
-            onChange={e=>{setName(e.target.value);setError("")}}/></label>}
+          {!destructive && <label>{folderName?"폴더 이름":"파일 제목 (간단한 설명)"}<input type="text" required autoComplete="off"
+            data-wf-focus={!fileOp||dropped?"":undefined} value={name} maxLength={folderName?60:120}
+            onChange={e=>{setName(e.target.value);setError("");setOk(false);}}/></label>}
           {action.op==="upload"&&shared&&<label className="wf-check"><input required type="checkbox" checked={ok} onChange={e=>setOk(e.target.checked)}/>
             파일명과 모든 시트·쪽을 확인했습니다. 작성값, 개인정보, 서명, 증빙 사진이 없는 빈 서식만 기관에 공유합니다.</label>}
         </fieldset>

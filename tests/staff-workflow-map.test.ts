@@ -1,3 +1,6 @@
+import { dotOrigins, rankOrigins } from "../src/workflow-dot-origins";
+import { boardImpact } from "../src/staff-workflow-map-geometry";
+import { workMapGroups } from "../src/staff-workflow-map-layout";
 import { expect, it } from "vitest";
 import type { SharedDuty } from "../src/shared-staff-duty-api";
 import { projectWorkflowMap, type WorkflowMapCase, type WorkflowMapLink, type WorkflowMapSnapshot } from "../src/staff-workflow-map";
@@ -123,4 +126,41 @@ it("renders an explicit neutral relation between visible bands without expanding
   const scoped = projectWorkflowMap(snapshot, [], { ...span, rootDutyIds: new Set(["source"]) });
   expect(scoped.nodes.some(node => node.dutyId === "goal")).toBe(false);
   expect(scoped.edges.some(edge => edge.kind === "related")).toBe(false);
+});
+
+it("counts distinct direct, downstream and dated map identities and finds authorized Korean dot origins",()=>{
+  const target=work("target",{materialCount:0,rollupMaterialCount:0});
+  const source=work("allowed"), hidden=work("hidden");
+  const task=daily("daily");
+  const twin={...task,id:"twin"};
+  task.completedOccurrences={"2026-12-03":"2026-12-03T02:00:00Z","2026-12-05":"2026-12-05T02:00:00Z"};
+  const snap:WorkflowMapSnapshot={cases:[target,source,hidden],links:[
+    link("by-day","target","daily",{occurrenceOn:"2026-12-03",recurring:true,hasWorkflow:false,wholeCase:false}),
+  ]};
+  const graph=projectWorkflowMap(snap,[task,twin],span);
+  const nodes=new Map(graph.nodes.map(n=>[n.id,n]));
+  const group=workMapGroups(graph).find(g=>g.nodes.some(n=>n.id==="duty:target"))!;
+  const impact=boardImpact(group,"duty:target");
+  expect(group.edges.filter(e=>e.parentId==="duty:target" || e.childId==="duty:target")).toHaveLength(1);
+  expect(impact).toMatchObject({dots:1,occurrences:1,downstream:3});
+  expect(nodes.get("duty:target")?.rollupMaterialCount).toBe(0);
+  const scope=new Set(["allowed","target"]);
+  const all=dotOrigins("target","gather",nodes,snap,[task,twin],scope,"");
+  expect(rankOrigins(all,"timeline","서ㄹ ㅎ인").map(row=>row.node.dutyId)).toEqual(["allowed"]);
+  expect(rankOrigins(all,"timeline","ᄉᄅ ᄒᄋ").map(row=>row.node.dutyId)).toEqual(["allowed"]);
+  const day=dotOrigins("target","gather",nodes,snap,[task,twin],scope,"2026-12-03");
+  expect(nodes.get("duty:daily/date:2026-12-03")?.done).toBe(true);
+  expect(nodes.get("duty:daily/date:2026-12-04")?.done).toBe(false);
+  expect(nodes.get("duty:daily/date:2026-12-05")?.done).toBe(true);
+  expect(nodes.get("duty:daily")?.done).toBe(false);
+  expect(day.find(r=>r.node.dutyId==="daily")?.node.done).toBe(true);
+  expect(day.find(r=>r.node.dutyId==="twin")?.node.done).toBe(false);
+  expect(rankOrigins(day,"occurrence","같은 이름").map(row=>[row.node.id,row.linked])).toEqual([
+    ["duty:daily/date:2026-12-03",true],["duty:twin/date:2026-12-03",false],
+  ]);
+  const exact={...task,id:"single",title:"서류 확인",calendar:{...task.calendar!,recurring:false,repeat:undefined}};
+  const fuzzy={...exact,id:"contains",title:"가 서류 확인"};
+  const g=projectWorkflowMap(snap,[fuzzy,exact],span);
+  const choices=dotOrigins("target","gather",new Map(g.nodes.map(n=>[n.id,n])),snap,[fuzzy,exact],new Set(),"");
+  expect(rankOrigins(choices,"calendar","서류 확인").map(row=>row.node.dutyId)).toEqual(["single","contains"]);
 });

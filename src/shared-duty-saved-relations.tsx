@@ -25,7 +25,7 @@ type Props = Pick<RelationProps, "tasks" | "cases" | "api" | "fileApi" | "canMan
   reloadToken: number;
   locked: boolean;
   canStartArchive: boolean;
-  onStartArchive: () => void;
+  onStartArchive: (cancel:()=>void) => void;
   error?: string;
   retrySave?: () => Promise<boolean>;
   onClose: () => void;
@@ -80,7 +80,7 @@ export function SharedDutySavedRelations(props: Props) {
     if (id) setArchive({ id, mode });
     else {
       setWantEvidence(true);
-      props.onStartArchive();
+      props.onStartArchive(closeArchive);
     }
   }
   function closeArchive() {

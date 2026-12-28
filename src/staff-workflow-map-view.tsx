@@ -1,3 +1,4 @@
+import { workflowIdLabel } from "./workflow-id-label";
 import { useWorkMapDotPreview } from "./use-work-map-dot-preview";
 import { useResultNotice } from "./status-toast-view";
 import { isDutyAssignedTo } from "./shared-duty-assignees";
@@ -9,11 +10,12 @@ import type { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { WorkMapProcedureDefault, type MapRegistrationContext, type SaveMapProcedure } from "./work-map-procedure-default";
 import type { WorkflowCaseSummary, WorkflowProcedureTemplate } from "./staff-workflow-model";
 import { projectWorkflowMap, workflowArchiveClassLabels, type WorkflowMapEdge, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
-import { mapCategoryChoices, mapClassifications, mapMiddleOptions, matchesClassifiedNode, scopeMapBoard } from "./staff-workflow-map-categories";
+import { mapCategoryChoices, mapClassifications, mapMiddleOptions, scopeMapBoard } from "./staff-workflow-map-categories";
 import type { RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindName, mapNodeState } from "./staff-workflow-map-canvas";
-import { matchesMapGroup, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
+import { boardImpact } from "./staff-workflow-map-geometry";
+import { matchesMapGroup, mapSearchRank, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
 import { WorkMapMeeting } from "./staff-workflow-map-meeting";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
 import { WorkMapMaterials } from "./staff-workflow-map-materials";
@@ -215,11 +217,24 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     [boardGroups, classification, sectionScope, middleScope]);
   const choices = useMemo(() => scopedBoards.flatMap(({anchor, names}) =>
     names.length ? names.map(board => ({id:board.rootDutyId, title:board.title!})) : [{id:anchor.dutyId, title:anchor.title}]), [scopedBoards]);
-  const filtered = useMemo(() => scopedBoards.filter(({group, names, anchor}) => matchesMapGroup(group, filter)
-    && (!groupScope || anchor.dutyId === groupScope || names.some(name => name.rootDutyId === groupScope) || group.nodes.some(node => node.id === "duty:" + groupScope))
-    && (!searched || names.some(board => mapSearchText(board.title ?? "").includes(searched))
-      || group.nodes.some(node => matchesClassifiedNode(node, searched, classification)))),
-    [scopedBoards, filter, groupScope, searched, classification]);
+  const filtered = useMemo(() => {
+    const rank = mapSearchRank(searched);
+    return scopedBoards.flatMap(board => {
+      const {group, names, anchor} = board;
+      if (!matchesMapGroup(group, filter) || groupScope && anchor.dutyId !== groupScope &&
+        !names.some(name => name.rootDutyId === groupScope) && !group.nodes.some(node => node.id === "duty:" + groupScope)) return [];
+      let score = searched ? Infinity : 0;
+      if (searched) {
+        for (const name of names) score = Math.min(score,rank(name.title ?? ""));
+        for (const node of group.nodes) {
+          const category = classification.get(node.id);
+          score = Math.min(score,rank(node.title,node.section,node.assigneeName,node.date,node.startOn,node.dueOn,category?.section,category?.middle));
+          if (!score) break;
+        }
+      }
+      return Number.isFinite(score) ? [{board,score}] : [];
+    }).sort((a,b) => a.score-b.score).map(row=>row.board);
+  }, [scopedBoards, filter, groupScope, searched, classification]);
   const selectedBoard = selected && filtered.find(({group}) => group.nodes.some(node => node.id === selected.id));
   const visible = useMemo(() => {
     if (mode === "chart") return filtered;
@@ -281,7 +296,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   ]), [availableTasks, snapshot.cases, actorId]);
   const origin = inspected && availableTasks.find(row => row.id === inspected.dutyId)?.registrationSource;
   const originNode = origin && byId.get(origin.nodeId);
-  const edges = inspected ? graph.edges.filter(edge => edge.parentId === inspected.id || edge.childId === inspected.id) : [];
+  const inspectedGroup = inspected && boardByNode.get(inspected.id)?.group;
+  const impact = useMemo(() => inspected && inspectedGroup && boardImpact(inspectedGroup,inspected.id), [inspectedGroup,inspected]);
+  const edges = inspected && inspectedGroup ? inspectedGroup.edges.filter(edge => edge.parentId === inspected.id || edge.childId === inspected.id) : [];
   const relatedLink = inspected && choice?.nodeId === inspected.id && choice.linkId ?
     snapshot.links.find(link => link.id === choice.linkId) : undefined;
   const pending = useCallback((value: boolean) => { setWriting(value); onPendingChange(value); }, [onPendingChange]);
@@ -558,7 +575,15 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       {dotParent && dotParent.id !== inspected.id && !inspected.date && !inspected.startOn && !inspected.dueOn &&
         (dotParent.startOn || dotParent.dueOn) && <div><dt>소속 업무 일정</dt><dd>
           {[dotParent.startOn, dotParent.dueOn !== dotParent.startOn && dotParent.dueOn].filter(Boolean).join(" ~ ")}</dd></div>}
-      {inspected.kind === "dot" && <div><dt>제출 자료</dt><dd>{inspected.materialCount}건</dd></div>}
+      <div><dt>식별 번호</dt><dd title={inspected.id}>{workflowIdLabel(inspected.dutyId)}
+        {inspected.stepKey && " / " + workflowIdLabel(inspected.stepKey)}
+        {inspected.dotKey && " / " + workflowIdLabel(inspected.dotKey)}
+        {inspected.childIndex != null && " / 항목 " + (inspected.childIndex + 1)}</dd></div>
+      <div><dt>직접 연결</dt><dd>{edges.length}건</dd></div>
+      {impact && <div><dt>하위 전체</dt><dd>{impact.downstream}개 · 점 {impact.dots}개 · 날짜별 실행 {impact.occurrences}개</dd></div>}
+      <div><dt>{inspected.rollupMaterialCount == null ? "원본 자료" : "하위 포함 원본"}</dt>
+        <dd>{inspected.rollupMaterialCount ?? inspected.materialCount}건
+        {incomingAttachments.some(item=>item.materialCount) && " · 연결 증빙은 별도 표시"}</dd></div>
       {origin && <div><dt>등록한 계획</dt><dd>{workflowMapRegisterPeriods[origin.period]} · {origin.anchorOn}</dd></div>}
       {selectedCategory && <div><dt>대분류</dt><dd>{selectedCategory.section}</dd></div>}
       {selectedCategory?.middle && <div><dt>중분류</dt><dd>{selectedCategory.middle}</dd></div>}
@@ -633,14 +658,21 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         : <p>{inspected.kind === "occurrence" ? "이 회차" : inspected.childIndex != null ? "이 체크 항목" : "이 업무"}에 연결된 파일이 없습니다.</p>}
     </section>}
     </>}
-    {!!edges.length && <details className="work-map-neighbours"><summary>연결된 업무 {edges.length}건</summary>
+    {!!edges.length && <details className="work-map-neighbours"><summary>직접 연결된 업무 {edges.length}건</summary>
+      <p>직접 연결은 이 카드에 닿은 선입니다. 하위 전체는 단계·점·날짜별 실행을 한 번씩 세며 관련 띠 업무는 제외합니다.</p>
       <ul>{edges.map(edge => {
         const parent = edge.childId === inspected.id;
         const other = byId.get(parent ? edge.parentId : edge.childId);
-        return other && <li key={edge.id}><button type="button" disabled={lockedUi} onClick={() => select(other)}>
-          <span>{edge.kind === "related" ? "관련 띠 업무" : edge.link?.wholeCase
-            ? parent ? "상위 띠 업무" : "하위 띠 업무"
-            : mapKindName(other)}</span> {other.title}{other.date && " · " + other.date}</button></li>;
+        const direction = edge.kind === "related" ? "관련" : edge.dotReference ? parent ? "참조한 단계" : "원본 점" : parent ? "상위" : "하위";
+        const relationId = edge.link?.id ?? edge.dotReference?.id ?? edge.relatedBand?.id;
+        return other && <li key={edge.id}><button type="button" disabled={lockedUi} title={other.id} onClick={() => {
+          select(other, undefined, true);
+          canvas.current?.reveal(other.id);
+        }}>
+          <span>{direction} · {mapKindName(other)}</span> {other.title}{(other.date ?? other.dueOn) && " · " + (other.date ?? other.dueOn)}
+          {" · "}{workflowIdLabel(other.dutyId)}{other.dotKey && " / " + workflowIdLabel(other.dotKey)}</button>
+          {relationId && <button type="button" title={relationId} disabled={lockedUi} onClick={() => inspectEdge(edge)}>
+            관계 보기 · {workflowIdLabel(relationId)}</button>}</li>;
       })}</ul></details>}
     {!previewNode && editing && <WorkflowMapRelations key={"edit:" + inspected.id + (relatedLink?.id ?? "")}
       focus={{ dutyId: inspected.dutyId, caseId: inspected.caseId, stepKey: inspected.stepKey, childIndex: inspected.childIndex,

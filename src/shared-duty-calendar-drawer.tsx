@@ -39,7 +39,7 @@ type DetailProps = {
   middle?: string;
   sections: readonly string[];
   shareTeam?: string | null;
-  shareAction?: ReactNode;
+  shareAction?: (manage?: () => void) => ReactNode;
   favorite?: { day: string; start?: () => void };
   repeatAction?: { selected: boolean; toggle: () => void };
   initialAction?: "edit" | "schedule" | "delete" | "stage";
@@ -61,7 +61,7 @@ type DetailProps = {
   onRetry?: () => Promise<boolean>;
   skipRevisions?: () => void;
   renderEditor: (close: () => void, relations: (opener: HTMLButtonElement) => void,
-    stage?: DutyStageSnapshot, initialSection?: "budget" | "classification") => ReactNode;
+    stage?: DutyStageSnapshot, initialSection?: "budget" | "classification" | "people") => ReactNode;
   budgetEditable?: boolean;
   middleSettings?: ReactNode;
   onEditParent?: () => void;
@@ -89,7 +89,7 @@ type DetailProps = {
   savedRelations?: Omit<Parameters<typeof SharedDutySavedRelations>[0], "onClose">;
   workflow?: Omit<Parameters<typeof StaffWorkflowCalendarPanel>[0], "inputsLocked" | "toolbox">;
 };
-type Action = "edit" | "edit-budget" | "edit-color" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
+type Action = "edit" | "edit-people" | "edit-budget" | "edit-color" | "schedule" | "add-child" | "complete" | "reopen" | "delete";
 type Companion = { kind: "timeline"; selection: CalendarTimelineSelection };
 // One set of tiles keeps task permissions and keyboard handling consistent.
 const toolSymbols = {
@@ -533,10 +533,10 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     setRelationsOpen(false);
     requestAnimationFrame(() => relationsTrigger.current?.focus({ preventScroll: true }));
   }} />;
-  if (action === "edit" || action === "edit-budget" || action === "edit-color") return <>{renderEditor(endAction, opener => {
+  if (action === "edit" || action === "edit-people" || action === "edit-budget" || action === "edit-color") return <>{renderEditor(endAction, opener => {
     relationsTrigger.current = opener;
     setRelationsOpen(true);
-  }, stageSummary, action === "edit-budget" ? "budget" : action === "edit-color" ? "classification" : undefined)}{relationsPanel}</>;
+  }, stageSummary, action === "edit-budget" ? "budget" : action === "edit-color" ? "classification" : action === "edit-people" ? "people" : undefined)}{relationsPanel}</>;
 
   const dirty = action === "schedule" ? unknownDate !== (!schedule.startOn && !schedule.dueOn)
     || JSON.stringify(scheduleDraft) !== JSON.stringify(schedule)
@@ -658,7 +658,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           </>}
         </dl>
         <div className="shared-duty-drawer-statuses">
-          {!action && shareAction}
+          {!action && shareAction?.(canEdit && !toolsLocked
+            ? () => navigation.current?.(() => start("edit-people")) : undefined)}
           {task.visibility === "team" && <CalendarShareMark place="drawer" showLabel />}
           {canComplete || canReopen ? <button type="button" ref={statusBadge} className="shared-duty-status-button"
             data-completed={!!completedAt} aria-label={completedAt ? "업무 상태 · 완료" : "업무 상태 · 진행 중"}

@@ -260,15 +260,15 @@ test("공유 띠를 자주 쓰는 업무에서 복사하면 원래 날짜와 작
   const copyTitle = original.title + " (1)";
   await expect(review.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
   await expect(review).toContainText(originalDay);
-  await expect(review.getByRole("button", { name: "내 업무로 복사" })).toBeDisabled();
+  await expect(review.getByRole("button", { name: "새 업무 바로 등록" })).toBeDisabled();
   expect(fixture.commands).toHaveLength(0);
   await page.route("**/rpc/portal_staff_workflow_list_v1", route => route.fulfill({json:{cases:[]}}));
   await review.getByRole("button", {name:"단계 다시 확인"}).click();
-  await review.getByRole("button", { name: "내 업무로 복사" }).click();
+  await review.getByRole("button", { name: "새 업무 바로 등록" }).click();
   await expect.poll(() => fixture.tasks.length).toBe(2);
   expect(fixture.tasks[0]).toEqual(original);
   expect(fixture.tasks[1]).toMatchObject({ title: copyTitle, assignedByName: staffName, assigneeId: ids.staff,
-    visibility: "private", dueOn: targetDay, calendar: { importance: "high", startOn: null, bandScope: "personal", recurring: false } });
+    visibility: "private", dueOn: targetDay, calendar: { importance: "high", startOn: null, bandScope: "education", color:"#fff8aa", recurring: false } });
   expect(fixture.commands.map(command => command.op)).toEqual(["create"]);
   for (const day of [originalDay, targetDay]) {
     const band = board.locator('[data-segment-from="' + day + '"][data-segment-through="' + day + '"]');
@@ -280,7 +280,7 @@ test("공유 띠를 자주 쓰는 업무에서 복사하면 원래 날짜와 작
   await copied.press("Enter");
   await rail.getByRole("button", { name: /에 복사$/ }).click();
   await expect(review.getByRole("heading", { name: original.title + " (2)", exact: true })).toBeVisible();
-  await expect(review.getByRole("button", { name: "내 업무로 복사" })).toBeVisible();
+  await expect(review.getByRole("button", { name: "새 업무 바로 등록" })).toBeVisible();
   await review.getByRole("button", { name: "취소" }).click();
   expect(fixture.commands).toHaveLength(1);
 });
@@ -359,7 +359,7 @@ test("frequently used tasks mix both shapes by usage and the DOT registration pi
   await rail.getByRole("button", { name: "더보기", exact: true }).click();
   await rail.getByRole("button", { name: "새 업무로 다시 등록" }).click();
   await page.getByRole("dialog", { name: "업무 등록 확인", exact: true })
-    .getByRole("button", { name: "수정 후 등록", exact: true }).click();
+    .getByRole("button", { name: "상세 설정 후 새 업무 등록", exact: true }).click();
   const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
   const copyTitle = bandTitle + " (1)";
   const titleField = registration.getByRole("textbox", { name: "업무 명", exact: true });
@@ -816,7 +816,7 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
       await expect(review.locator("time")).toHaveAttribute("datetime", today);
       await expect(review.getByRole("button", { name: "그대로 등록" })).toHaveAccessibleDescription(/새 업무/);
       expect(fixture.commands).toHaveLength(2);
-      await review.getByRole("button", { name: "수정 후 등록" }).click();
+      await review.getByRole("button", { name: "상세 설정 후 새 업무 등록" }).click();
       const registration = page.getByRole("dialog", { name: "새 업무", exact: true });
       await expect(registration).toBeVisible();
       await enterSetting(registration,"classification");
@@ -840,7 +840,7 @@ for (const mobile of [false, true]) test(`scheduled children stay in their paren
       const confirmCopy = page.getByRole("dialog", { name: "업무 등록 확인" });
       const copyTitle = original + " (1)";
       await expect(confirmCopy.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
-      await confirmCopy.getByRole("button", { name: "내 업무로 복사", exact: true }).click();
+      await confirmCopy.getByRole("button", { name: "새 업무 바로 등록", exact: true }).click();
       await expect(agenda.getByRole("button", { name: "업무 상세 보기 · " + copyTitle, exact: true })).toBeVisible();
       await expect(scheduled).toHaveCount(2);
       await expect(agenda.getByText(otherParent, { exact: true })).toBeVisible();
@@ -1448,7 +1448,7 @@ test("the repeat rail removes one occurrence but adds a private copy, as do boar
   await rail.getByRole("button", { name: /일에 복사$/ }).press("Enter");
   const copyTitle = source + " (1)";
   await expect(review.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
-  await review.getByRole("button", { name: "내 업무로 복사" }).press("Enter");
+  await review.getByRole("button", { name: "새 업무 바로 등록" }).press("Enter");
   await expect(agenda.getByText(copyTitle, { exact: true })).toBeVisible();
   await expect(agenda.getByText(source, { exact: true })).toHaveCount(1);
   const copies = fixture.tasks.filter(task => task.title === source || task.title === copyTitle);
@@ -1740,8 +1740,8 @@ for (const importance of ["low","high"] as const) {
     expect(fixture.commands[1]).toMatchObject({ op:"create", title:title + " 사본", dueOn:selected, visibility:"private",
       structure:{section:"행정", workType:"primary"},
       calendar:{ importance, startOn:startOn ? dutyDateAdd(selected,-2) : null, recurring:false, startTime:"08:15", endTime:"15:30", color:"#314d9b" } });
-    // #510 preserves the author's note, but no expense data or original files.
-    expect(fixture.commands[1]).toHaveProperty("metadata",{leadTeam:null,memo:"합성 메모",amount:null,budgetSource:null,expenditure:null,paymentMethod:null});
+    // Preserve the planned amount separately from actual payments, attachments and completion.
+    expect(fixture.commands[1]).toHaveProperty("metadata",{leadTeam:null,memo:"합성 메모",amount:5000,budgetSource:"교육청",expenditure:true,paymentMethod:"카드"});
     expect(fixture.commands[1]).not.toHaveProperty("referenceFiles");
     expect(fixture.tasks.find(task => task.id === sourceId)).toMatchObject({title,dueOn:today,calendar:{startOn,recurring:true},metadata:{amount:5000}});
     await repeats.locator(".shared-calendar-quick-item").filter({hasText:title}).click();
@@ -1813,7 +1813,7 @@ test("repeat rail copies a ribbon as an independent duty without moving the week
   await originalDay.evaluate(node => node.scrollIntoView({ block:"center" }));
   await source.dragTo(originalDay);
   await expect(review.getByRole("button", { name: "그대로 등록" })).toBeVisible();
-  await expect(review.getByRole("button", { name: "수정 후 등록" })).toBeVisible();
+  await expect(review.getByRole("button", { name: "상세 설정 후 새 업무 등록" })).toBeVisible();
   await review.getByRole("button", { name: "기존 업무 열기" }).click();
   await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
   expect(fixture.commands).toHaveLength(2);
@@ -1873,7 +1873,7 @@ for (const recurring of [false, true]) test("drag confirmation cancels or edits 
     await expect(review.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
     await expect(review).toContainText("점 업무");
     await expect(review).toContainText("08:15 – 15:30");
-    await expect(review.getByRole("button", { name: recurring ? "그대로 등록" : "내 업무로 복사" })).toBeVisible();
+    await expect(review.getByRole("button", { name: recurring ? "그대로 등록" : "새 업무 바로 등록" })).toBeVisible();
     expect(fixture.commands).toHaveLength(0);
   };
   await drag();
@@ -1883,7 +1883,7 @@ for (const recurring of [false, true]) test("drag confirmation cancels or edits 
   await drag();
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await review.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-  await review.getByRole("button", { name: "수정 후 등록" }).click();
+  await review.getByRole("button", { name: "상세 설정 후 새 업무 등록" }).click();
   const form = page.getByRole("dialog", { name: "새 업무", exact: true });
   const name = form.getByRole("textbox", { name: "업무 명", exact: true });
   await expect(name).toHaveValue(copyTitle);
@@ -2147,7 +2147,7 @@ test("temporary trash accepts only its own ribbons and a completed favorite requ
   await ribbon(favorite).dragTo(target);
   const review = page.getByRole("dialog", { name: "업무 등록 확인" });
   await expect(review.locator("time")).toHaveAttribute("datetime", targetDay);
-  await expect(review.getByRole("button", { name: "내 업무로 복사" })).toBeVisible();
+  await expect(review.getByRole("button", { name: "새 업무 바로 등록" })).toBeVisible();
   await review.getByRole("button", { name: "취소", exact: true }).click();
   await expect(review).toBeHidden();
   for (const [rail, trash] of [[favorite, favoriteBin], [repeat, repeatBin]]) {

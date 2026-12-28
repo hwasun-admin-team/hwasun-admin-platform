@@ -19,7 +19,7 @@ type Props = {
   holidays?: InstitutionHolidays;
   task: SharedDuty; index?: number; section: string; sections: readonly string[]; shareTeam?: string | null; colors: readonly string[];
   assignees: SharedDutyList["assignees"]; actorName: string; manager: boolean;
-  initialSection?: "budget" | "classification"; stage?: DutyStageSnapshot; calendarCase?: string; summary?: WorkflowCaseSummary; loadCase:(id:string)=>Promise<WorkflowDetails>; filesApi: DutyAttachmentApi; actor:string;
+  initialSection?: "budget" | "classification" | "people"; stage?: DutyStageSnapshot; calendarCase?: string; summary?: WorkflowCaseSummary; loadCase:(id:string)=>Promise<WorkflowDetails>; filesApi: DutyAttachmentApi; actor:string;
   busy:boolean; error?: string; onRetry?:()=>Promise<boolean>; onSkipFiles?:()=>Promise<boolean>; onClose:()=>void;
   onRelations: (opener:HTMLButtonElement)=>void; onSave:(changes:Partial<DutyDetailsChanges>,files:File[])=>Promise<boolean>;
 };

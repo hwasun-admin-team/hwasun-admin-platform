@@ -15,10 +15,10 @@ import { pageFromUrl, pageUrl } from "../../src/workspace-route";
 
 describe("administration route catalogue", () => {
   it("covers the design, calendar, and foundation intake screens once with a reversible page and view mapping", () => {
-    expect(catalog).toHaveLength(57);
-    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(57);
-    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(57);
-    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(57);
+    expect(catalog).toHaveLength(58);
+    expect(new Set(catalog.map((screen) => screen.id)).size).toBe(58);
+    expect(new Set(catalog.map((screen) => screen.page)).size).toBe(58);
+    expect(new Set(catalog.map((screen) => screen.view)).size).toBe(58);
     expect(groups.flatMap((group) => group.screenIds).sort()).toEqual(catalog.map((screen) => screen.id).sort());
     for (const screen of catalog) {
       expect(administrationRoutes[screen.view]).toBe(screen.id === "EDU-09" ? "학사일정" : screen.page);
@@ -38,9 +38,7 @@ describe("administration route catalogue", () => {
     expect(history).toMatchObject({ id: "DEV-05", view: "update-history", policyView: "handoff" });
     expect(groupForPage("업데이트 이력")?.key).toBe("development");
     expect(pageFromUrl(pageUrl("https://example.invalid/", "업데이트 이력"))).toBe("업데이트 이력");
-    const preliminary = findScreen("예비수강신청");
-    expect(preliminary).toMatchObject({ id: "EDU-12", policyView: "education-enrollments" });
-    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty, preliminary, library, history]);
+    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty, library, history]);
     expect(groupForPage("도서관리")?.key).toBe("operations");
     expect(groups.flatMap(group => group.screenIds)).not.toContain(library!.id);
     expect(pageFromUrl(pageUrl("https://example.invalid/", "도서관리"))).toBe("도서관리");
@@ -94,8 +92,7 @@ describe("administration route catalogue", () => {
 });
 
 it("separates education-team learner and instructor menus from employee HR",()=>{
- expect(navigationGroups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-10","EDU-08","EDU-11"]);
- expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-10","EDU-08","EDU-09","EDU-11"]);
+ expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-10","EDU-08","EDU-09","EDU-11"]);
  expect(administrationRoutes["education-preliminary-enrollment"]).toBe("예비수강신청");
  expect(groupForPage("교육생")?.key).toBe("learners");expect(groupForPage("상담·지원")?.key).toBe("learners");
  expect(groupForPage("강사·계약")?.key).toBe("instructors");expect(groupForPage("출강·대체")?.key).toBe("instructors");expect(groupForPage("강사비")?.key).toBe("instructors");

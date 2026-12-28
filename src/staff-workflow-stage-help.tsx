@@ -124,7 +124,7 @@ export function StageHelpControl({ api, caseId, stepKey, stepTitle, actorId, edi
             onPending={onPending} onClose={close} onCancel={() => navigation.current?.(close)}
             onSaved={() => { assignment.onSaved(); showStatusToast("점 업무 일정과 협조 정보를 저장했습니다."); }} />}
         </>}
-        {!assigning && editable && <StageHelpCompose api={api} caseId={caseId} stepKey={stepKey} actorId={actorId} initial={draft} locked={locked}
+        {!assigning && editable && <StageHelpCompose api={api} caseId={caseId} stepKey={stepKey} stepTitle={stepTitle} actorId={actorId} initial={draft} locked={locked}
           existingRequests={rows} onTargetsChange={rememberTargets}
           stageFiles={stageFiles} filesReady={filesReady} dots={dots} loadRecipients={loadRecipients} onPending={onPending}
           onSent={(text, navigating) => { showStatusToast(text); if (!navigating) setDraft(null); }} />}
@@ -177,6 +177,7 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
   const [record, setRow] = useState<{api: StaffStageHelpApi; row: StageHelpRequest}>(), [readError, setReadError] = useState("");
   const row = record?.api === api && record.row.id === id ? record.row : undefined;
   const [revision, setRevision] = useState(0);
+  const [outcome, setOutcome] = useState<{revision: number; ids: string[]}>();
   const [error, setError] = useState("");
   const working = useRef(false), mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -222,6 +223,10 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
   const actorId = api.isSupplier(row) ? row.recipientId : api.isRequester(row) ? row.senderId : undefined;
   const presentation = stageHelpPresentation(row, actorId);
   const changedAt = new Date(stageHelpActivity(row));
+  const canSelect = row.canRevise && api.isRequester(row) && row.state === "answered" && row.replyRevision !== undefined;
+  const selected = outcome?.revision === row.replyRevision ? outcome?.ids ?? [] : [];
+  const missing = canSelect && ((!!outcome?.ids.length && outcome.revision !== row.replyRevision) ||
+    selected.some(id => !row.files.some(file => file.id === id)));
   const fileCount = (row.sharedFiles?.length ?? 0) + row.files.length;
   function jumpTo(target: HTMLElement | null | undefined) {
     target?.focus({ preventScroll: true });
@@ -235,6 +240,14 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
         <time dateTime={changedAt.toISOString()} aria-label={"마지막 변경 " + displayTime.format(changedAt)}>{displayTime.format(changedAt)}</time>
       </div>
       <RequestBrief row={row} />
+      <div className="stage-help-terms">
+        <span>회차 {row.caseId.slice(-8)} · 요청 {row.id.slice(-8)}</span>
+        {row.format && <span>제출 형식 · {row.format}</span>}
+        {row.dueOn && <span data-overdue={presentation.overdue || undefined}>{presentation.overdue ? "기한 지남" : "제출 기한"} · {row.dueOn}</span>}
+        {row.reviewedAt && row.state === "requested" && <strong>보완 요청 · {row.reviewNote}</strong>}
+        {row.canAnswer && row.reviewedAt && !!row.files.length &&
+          <span>기존 첨부도 함께 다시 제출합니다. 제외할 파일은 보내기 전에 회수하세요.</span>}
+      </div>
       <div className="workflow-help-participants">
         <span>{stageHelpParticipants.sender} <b>{row.senderName}</b></span>
         <span>{stageHelpParticipants.recipient} <b>{row.recipientName}</b></span>
@@ -259,14 +272,29 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
     <StageHelpReply row={row} locked={locked} reply={reply} />
     <StageHelpAttachments api={api} row={row} locked={locked} download={original => void act(() => download(row, original))}
       comment={reply.canDiscuss ? reply.chooseReference : undefined} recall={recall} />
-    {row.canResolve && <button type="button" disabled={locked} className="workflow-primary" onClick={() => void act(async () => {
-      await api.command({ op: "resolve", id, expectedRevision: row.replyRevision });
+    {canSelect && (row.files.length > 0 || missing) && <fieldset className="stage-help-results" disabled={locked || reply.dirty}>
+      <legend>협조 결과로 확인할 원본 (선택)</legend>
+      {row.files.map(file => <label key={file.id}>
+        <input type="checkbox" checked={selected.includes(file.id)}
+          onChange={event=>setOutcome({revision:row.replyRevision!,ids:event.currentTarget.checked ?
+            [...selected,file.id] : selected.filter(id=>id!==file.id)})} />
+        {file.name} · {displayTime.format(new Date(file.uploadedAt))}
+      </label>)}
+      <small>선택한 원본에만 결과 표시를 남깁니다. 파일과 열람 권한은 바뀌지 않습니다.</small>
+      {missing && <p role="alert">원본이 변경되었습니다. <button type="button" onClick={()=>setOutcome(undefined)}>다시 선택</button></p>}
+    </fieldset>}
+    {row.canResolve && row.state === "answered" && <p className="stage-help-review-hint">
+      답변과 자료를 확인한 뒤 요청을 마치세요. 점 업무 완료는 기존 담당자가 처리합니다.
+    </p>}
+    {row.canResolve && <button type="button" disabled={locked || reply.dirty || missing} className="workflow-primary" onClick={() => void act(async () => {
+      await api.command({ op: "resolve", id, expectedRevision: row.replyRevision,
+        ...(canSelect && selected.length && {outcomeFileIds:selected}) });
     }, row.state === "requested" ? "답변 없이 요청을 종료했습니다." : "이 요청을 확인 완료했습니다.")}>
       {row.state === "requested" ? "답변 없이 요청 종료" : "확인 완료"}</button>}
     {error && <p role="alert">{error}</p>}
     <StageHelpHistory workflow={workflow} api={api} row={row} locked={locked} useAnswer={source => void act(async () => {
       const fresh = await api.get(source.id);
-      if (!fresh.answeredAt || fresh.answeredAt !== source.answeredAt || fresh.response !== source.response)
+      if (!api.isSupplier(fresh) || fresh.caseId !== source.caseId || !fresh.answeredAt || fresh.answeredAt !== source.answeredAt || fresh.response !== source.response)
         throw new Error("이전 답변이 변경되거나 회수됐습니다. 자료를 다시 조회해 주세요.");
       if (!mounted.current) return;
       const next = reply.text ? reply.text + "\n" + fresh.response : fresh.response;
@@ -276,7 +304,7 @@ function RequestDetail({ id, api, workflow, locked, setBusy, changed }: { id: st
       showStatusToast("이전 답변을 메시지에 넣었습니다.");
     })} download={(source, original) => void act(() => download(source, original))}
       submitFile={(source, original) => void act(async () => { await api.reuseFile(row.id, source.id, original.id); },
-        row.senderName + " 님에게 보낼 자료에 추가했습니다.")} />
+        "제출 전 자료에 추가했습니다. 보내기를 눌러야 전달됩니다.")} />
   </section>;
 }
 

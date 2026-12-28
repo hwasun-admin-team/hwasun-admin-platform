@@ -21,7 +21,7 @@ beforeAll(async () => {
     "20261223060322_staff_work_receipts", "20261223060346_staff_dot_reoffer",
     "20261223070400_staff_dot_questions", "20261223072100_staff_work_inbox",
     "20261223081000_staff_receipt_followups", "20261224012149_staff_pending_materials",
-    "20261224020000_staff_material_roles",
+    "20261224020000_staff_material_roles", "20261224030000_staff_material_review",
   ]) await db.exec(readFileSync("supabase/migrations/" + name + ".sql","utf8").replaceAll("\r\n","\n"));
 }, 120_000);
 afterAll(() => db.close());

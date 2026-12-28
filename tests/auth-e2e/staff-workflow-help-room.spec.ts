@@ -273,3 +273,53 @@ test("320px에서 첨부와 메시지를 함께 보내고 답변 처리 실패 �
     await db.close();
   }
 });
+
+test("서로 다른 팀은 하나의 요청에서 기한과 형식을 확인하고 보완 후 다시 제출한다", async ({page,browser})=>{
+  test.setTimeout(180000);
+  const peer=await browser.newContext({viewport:{width:320,height:760}});
+  try {
+    const {helpId,url}=await setupHelpRoom(true);
+    const recipient=await peer.newPage(), service=workflowSqlService(), objects=new Map<string,Buffer>();
+    await connectHelpRoom(page,"staff",service,objects);
+    await connectHelpRoom(recipient,"applicant",service,objects);
+    await page.goto(url);
+    await recipient.goto(url);
+    const requester=dialog(page), supplier=dialog(recipient);
+    for (const panel of [supplier,requester]) {
+      await expect(state(panel)).toContainText("서명한 PDF");
+      await expect(state(panel)).toContainText("2026-12-30");
+      await expect(state(panel)).toContainText(helpId.slice(-8));
+      await fits(panel);
+    }
+    await expect(supplier.getByRole("link",{name:"요청한 점 업무 열기"})).toHaveCount(0);
+    await textbox(supplier).fill("첫 제출");
+    await send(supplier).press("Enter");
+    await expect(state(supplier)).toHaveAttribute("data-state","answered");
+    await page.reload();
+    await page.setViewportSize({width:360,height:736});
+    await requester.getByRole("button",{name:"보완 요청",exact:true}).press("Enter");
+    const reason="확인표 둘째 쪽에 상세한 수량과 서명을 남겨 주세요.";
+    await requester.getByRole("textbox",{name:"보완 사유"}).fill(reason);
+    await fits(requester);
+    await requester.getByRole("button",{name:"보완 요청 보내기"}).click();
+    await expect(state(requester)).toContainText("보완 대기");
+    await recipient.setViewportSize({width:390,height:844});
+    await recipient.reload();
+    await expect(state(supplier)).toContainText(reason);
+    await fits(supplier);
+    await textbox(supplier).fill("보완 제출");
+    await send(supplier).click();
+    await expect(state(supplier)).toContainText("보완 답변 도착");
+    await page.reload();
+    await expect(conversation(requester)).toContainText("보완 제출");
+    await requester.getByRole("button",{name:"확인 완료",exact:true}).click();
+    await expect(state(requester)).toHaveAttribute("data-state","resolved");
+    await recipient.reload();
+    await expect(state(supplier)).toHaveAttribute("data-state","resolved");
+    await expect(conversation(supplier)).toContainText(reason);
+    await expect(send(supplier)).toHaveCount(0);
+  } finally {
+    await peer.close();
+    await db?.close();
+  }
+});

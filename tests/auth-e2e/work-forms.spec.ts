@@ -127,6 +127,7 @@ test("기관 공유 관리자만 빈 양식을 올리고 실패한 전송을 같
   expect(state.commands.filter(cmd => cmd.op === "prepare").map(cmd => cmd.id)).toEqual([state.files[0].id, state.files[0].id]);
   expect(state.storage.size).toBe(1);
 
+  await button(row(page), "더보기").click();
   await button(row(page), /파일 제목 변경/).click();
   const retitle = modal(page, "파일 제목 변경");
   await retitle.getByLabel("파일 제목").fill("검토한 교육 양식");
@@ -135,6 +136,7 @@ test("기관 공유 관리자만 빈 양식을 올리고 실패한 전송을 같
   const original = await download(page, button(row(page), /받기/));
   expect(await readFile(await original.path())).toEqual(sample.buffer);
 
+  await button(row(page), "더보기").click();
   await button(row(page), /목록에서 제외/).click();
   const archive = modal(page, "목록에서 제외");
   await expect(archive).toContainText("원본은 서버에 보존");
@@ -191,7 +193,10 @@ test("출장·여비에서 연 서식함은 해당 업무의 두 서식만 묶�
   await expect(root.getByRole("button",{name:/묶음 받기/})).toHaveCount(0);
   await expect(button(root,"다운로드 받기")).toHaveCount(2);
   await button(root, "전체 보기").click();
-  await expect(root.locator(".wf-card")).toHaveCount(39);
+  await expect(root.locator(".wf-source")).toHaveCount(0);
+  const all = root.getByRole("group", { name: "파일 등록 여부" }).getByRole("button", { name: /^전체\s*39$/ });
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(title(page)).toBeVisible();
   expect(state.commands.every(cmd => ["list","catalog"].includes(cmd.op))).toBe(true);
 });
 

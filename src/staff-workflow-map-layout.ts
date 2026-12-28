@@ -1,3 +1,4 @@
+import { createDutySearch } from "./shared-duty-search";
 import { routeBoard, mapNodeWidth, mapNodeHeight, type MapPosition } from "./staff-workflow-map-routing";
 export { mapNodeWidth, mapNodeHeight, type MapPosition, type MapLine } from "./staff-workflow-map-routing";
 import type { WorkflowMapEdge, WorkflowMapGraph, WorkflowMapNode } from "./staff-workflow-map";
@@ -45,8 +46,21 @@ export function workMapGroups(graph: WorkflowMapGraph) {
 }
 
 export function mapSearchText(value: string) { return value.normalize("NFKC").trim().toLocaleLowerCase("ko"); }
+export function mapSearchRank(query:string) {
+  const key = mapSearchText(query);
+  const match = createDutySearch(query);
+  return (title:string, ...other:(string|null|undefined)[]) => {
+    if (!match) return 0;
+    const name = mapSearchText(title);
+    if (name === key) return 0;
+    if (name.startsWith(key)) return 1;
+    if (name.includes(key)) return 2;
+    if (match(title)) return 3;
+    return match(title,...other) ? 4 : Infinity;
+  };
+}
 export function matchesMapSearch(node: WorkflowMapNode, query: string) {
-  return !query || mapSearchText([node.title, node.section, node.assigneeName, node.date].filter(Boolean).join(" ")).includes(query);
+  return !query || !!createDutySearch(query)?.(node.title, node.section, node.assigneeName, node.date, node.startOn, node.dueOn);
 }
 export function matchesMapGroup(group: WorkMapGroup, filter: MapFilter) {
   if (filter === "expense") return group.hasExpense;

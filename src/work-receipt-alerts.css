@@ -9,6 +9,11 @@
 .work-alerts .wa-actions>:first-child{background:#066b58;color:white}
 .work-alerts .wa-actions :focus-visible{outline:3px solid #1658bf;outline-offset:2px}
 .work-alert-toast{position:fixed;z-index:1005;bottom:max(16px,env(safe-area-inset-bottom));right:min(20px,3vw);margin:0;width:min(23rem,94vw);max-height:75dvh;overflow:auto;box-shadow:0 8px 32px #19353026;border-top:4px solid #07765b}
+.work-alert-toast .wa-caption{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.45rem}
+.work-alert-toast .wa-caption strong{justify-self:start;min-width:0;line-height:1.45;text-wrap:pretty}
+.work-alert-toast .wa-caption time{display:grid;justify-items:end;padding-top:.25rem;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:650;color:#345e55}
+.work-alert-toast .wa-clock-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.work-alert-toast .wa-clock-date{font-size:.8rem;font-weight:500}
 .work-alert-toast .wa-actions>*{flex:auto}
 @media(max-width:420px){.work-alerts article,.work-alert-toast{padding:12px}.work-alert-toast .wa-actions :is(a,button){padding-inline:8px}}
 .wa-workspace {min-width:0;display:grid;gap:1rem;grid-template-columns:minmax(0,1fr);container:wa-board/inline-size;}

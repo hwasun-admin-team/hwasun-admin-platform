@@ -50,9 +50,12 @@ test("a linked instructor opens the assigned journal from the dashboard and lose
   const journal = page.locator("#structured-journal");
   await expect(journal.getByRole("heading", { name: "교육일지", exact: true })).toBeVisible();
   await expect(journal).toContainText("SYNTHETIC_ASSIGNED_PROGRAM");
+  await expect(journal.locator("[data-jp-week]")).toBeVisible();
+  await journal.locator("[data-jp-suggest]").first().click();
   await expect(journal.locator('[data-sj-field="content"]').first()).toBeEditable();
   await expect(journal.locator('[data-photo="0"]')).toHaveCount(1);
-  await expect(journal.getByRole("button", { name: /제출 현황|강사 명부/ })).toHaveCount(0);
+  await expect(journal.locator('[data-admin-only], [data-mode="status"], [data-mode="report"], [data-mode="instructors"]')).toHaveCount(0);
+  await expect(journal.locator("[data-journal-guide]")).toHaveAccessibleName("교육일지 사용법");
   await expect(journal).not.toContainText(/SYNTHETIC_OTHER_PROGRAM|SYNTHETIC_ASSIGNED_LEARNER/);
   await expect(page.locator("#foundation-library, #document-upload, #teacher-programs-workspace")).toHaveCount(0);
   expect(requests.length).toBeGreaterThan(0);

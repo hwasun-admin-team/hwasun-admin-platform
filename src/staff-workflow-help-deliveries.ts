@@ -4,7 +4,7 @@ import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 export type HelpDot = { key: string; title: string };
 export type HelpSelection = { stage: boolean; keys: string[] };
 type Request = Extract<StageHelpCommand,{op:"request"}>;
-type PriorRequest = Pick<StageHelpRequest, "caseId" | "stepKey" | "senderId" | "recipientId" | "state" | "dotKey" | "note" | "material"> &
+type PriorRequest = Pick<StageHelpRequest, "caseId" | "stepKey" | "senderId" | "recipientId" | "state" | "dotKey" | "note" | "material" | "format" | "dueOn"> &
   { sharedFiles?: Pick<StaffWorkflowFile,"id">[] };
 type Recipient = { id: string; name: string; selected: string[]; originals: Pick<StaffWorkflowFile,"id"|"dotKey">[] };
 type RequestPlan = { command: Request; name: string; target: string; duplicate: boolean };
@@ -22,14 +22,16 @@ function identity(recipient: string, dot: string | null | undefined, files: stri
 // A standalone stage request can carry any authorized stage originals. DOT
 // requests are partitioned again by the file's DOT key after access checks.
 export function planHelpRequests(input: {
-  caseId: string; stepKey: string; actorId: string; material: string; note: string;
+  caseId: string; stepKey: string; actorId: string; material: string; note: string; format?: string; dueOn?: string;
   targets: ReturnType<typeof requestTargets>; recipients: Recipient[];
   existing?: readonly PriorRequest[];
 }): RequestPlan[] {
   const {caseId,stepKey,actorId} = input;
   const material = input.material.trim(), note = input.note.trim() || material;
+  const format = input.format?.trim(), dueOn = input.dueOn;
   const sent = new Set((input.existing ?? []).filter(row => row.caseId === caseId && row.stepKey === stepKey &&
     row.senderId === actorId && row.state !== "resolved" && row.note.trim() === note &&
+    (row.format ?? "") === (format ?? "") && (row.dueOn ?? "") === (dueOn ?? "") &&
     (row.material ?? "").trim() === material).map(row => identity(row.recipientId, row.dotKey, row.sharedFiles?.map(f => f.id) ?? [])));
   const planned = new Set<string>();
   const rows: RequestPlan[] = [];
@@ -44,7 +46,7 @@ export function planHelpRequests(input: {
       name, target: label, duplicate: sent.has(identity(recipientId,dot?.key,files)),
       command: {
         op:"request",caseId,stepKey,recipientId,note,
-        ...(material && {material}),
+        ...(material && {material}), ...(format && {format}), ...(dueOn && {dueOn}),
         ...(dot && {dotKey:dot.key,expectedDot:{title:dot.title,position:dot.position}}),
         ...(files.length > 0 && {sharedFileIds:files}),
       },

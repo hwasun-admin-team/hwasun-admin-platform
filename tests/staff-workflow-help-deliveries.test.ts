@@ -51,3 +51,13 @@ it("excludes exact ongoing duplicates only for their own combination, including 
   ]});
   expect(plan.every(row => !row.duplicate)).toBe(true);
 });
+
+it("공유 대상 검색에서 정확한 이름을 우선하고 초성과 혼합 입력을 허용한다",async()=>{
+  const {shareDirectory}=await import("../src/share-directory-search");
+  const values=[{name:"실습시간표",team:"교육팀"},{name:"시간표",team:"행정팀"},{name:"준비",team:"행정팀"}];
+  expect(shareDirectory(values,"시간표")).toEqual([values[1],values[0]]);
+  for(const query of ["ㅅㄱㅍ","시ㄱ표","ᄉᄀᄑ"]) expect(shareDirectory(values,query)).toEqual(values.slice(0,2));
+  expect(shareDirectory(values,"행ㅈ팀 시ㄱ표")).toEqual([values[1]]);
+  expect(shareDirectory(values,"ㄴㅇ")).toEqual([]);
+  expect(shareDirectory(values,"")).toEqual(values);
+});

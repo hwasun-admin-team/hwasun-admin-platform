@@ -22,6 +22,7 @@ import { DotAdjustmentPanel, openDotProposal } from "./workflow-dot-adjustment";
 import { WorkResponses } from "./work-response";
 import { dotTurnKey, matchesReceipt, refreshWorkReceipts, useWorkReceipts } from "./work-receipts";
 import { DotConversation } from "./dot-conversation";
+import { MaterialReviewDetail } from "./material-gaps";
 import { atDot, pendingCaption } from "./dot-material-status";
 import { gapKey, materialSnapshot, registerMaterial, watchMaterials } from "./pending-materials";
 import { WorkflowActionIcon } from "./workflow-action-button";
@@ -181,7 +182,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, remoteR
   // A draft stays attached to its original requirement, even if a concurrent
   // upload, change of responsibility or handoff arrives while choosing a file.
   const [fileTarget, setFileTarget] = useState<{key:string; requestId:string}>();
-  const requirement = row && materials.scope.endsWith(":" + actorId) && (row.assigneeId === actorId || row.requesterId === actorId)
+  const requirement = row && materials.scope.endsWith(":" + actorId)
     ? atDot(materials.rows, row.caseId, row.stepKey, row.dotKey, row.occurrenceOn)
       ?.find(item => !item.occurrenceOn || !item.planId || item.planId === row.id) : undefined;
   const requiredHere = requirement?.canUpload ? requirement : undefined;
@@ -193,7 +194,7 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, remoteR
     if (requiredHere) await registerMaterial(materials.scope, requiredHere, file, fileTarget.requestId);
     else await api.dotPlans.upload(row, file);
     setFile(null);
-  }, requiredHere ? "자료를 등록했습니다." : "점 업무 자료를 제출했습니다.") : Promise.resolve(false);
+  }, requiredHere?.status==="correction" ? "자료를 다시 제출했습니다. 요청자의 검토를 기다립니다." : requiredHere ? "자료를 등록했습니다." : "점 업무 자료를 제출했습니다.") : Promise.resolve(false);
   const responseChanged = response !== null && response !== row?.response;
   useCalendarDrawerDraft({ dirty: responseChanged, busy, canSave: canRespond, label: "수행 내용 제출", save: sendResponse });
   useCalendarDrawerDraft({ dirty: !!file, busy, canSave: canUpload, label: "파일 제출", save: upload });
@@ -311,7 +312,8 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, remoteR
     {!requirement && row.materialRule?.byOwner && recipient && <p className="dot-material-rule">
       <strong>자료 등록은 업무 담당자가 맡아요</strong> · {row.materialRule.perDay && row.occurrenceOn ? "날짜별" : "업무당 한 번"}
     </p>}
-    {requirement && <p className="dot-material-rule" data-mine={!!requiredHere}>
+    {requirement?.status && <MaterialReviewDetail key={gapKey(requirement)} row={requirement} scope={materials.scope} disabled={busy}/>}
+    {requirement && !requirement.status && <p className="dot-material-rule" data-mine={!!requiredHere}>
       <strong>자료 등록 필요</strong> · {pendingCaption([requirement])}
       {requirement.hint && <> · {requirement.hint}</>}
     </p>}
@@ -356,14 +358,14 @@ function DotAssignmentDetail({ id, api, fileApi, actorId, busy, setBusy, remoteR
             {workEntry}
           </DotConversation> : workEntry}
         {(requiredHere || optionalHere || !!file) && <fieldset className="dot-submit dot-files" aria-label="자료 제출" disabled={busy}>
-        <div className="dot-upload"><WorkflowFilePicker label={requiredHere ? "등록할 자료" : requirement ? "참고 파일" : "제출할 파일"}
+        <div className="dot-upload"><WorkflowFilePicker label={requiredHere?.status==="correction" ? "다시 제출할 자료" : requiredHere ? "등록할 자료" : requirement && !requirement.status ? "참고 파일" : "제출할 파일"}
           selected={file?.name ?? null} disabled={busy || !(requiredHere || optionalHere)}
           onChange={picked => {
             setFile(picked);
             setFileTarget(picked ? {key:targetKey, requestId:crypto.randomUUID()} : undefined);
           }} />
         {file && <button type="button" onClick={() => setFile(null)}>선택 취소</button>}</div>
-        <button type="button" disabled={!canUpload} onClick={() => void upload()}>{requiredHere ? "자료 등록" : requirement ? "참고 파일 제출" : "파일 제출"}</button>
+        <button type="button" disabled={!canUpload} onClick={() => void upload()}>{requiredHere?.status==="correction" ? "자료 재등록" : requiredHere ? "자료 등록" : requirement && !requirement.status ? "참고 파일 제출" : "파일 제출"}</button>
         {staleFile && <p role="alert">자료 등록 대상이 달라졌습니다. 선택을 취소한 뒤 다시 확인해 주세요.</p>}
         </fieldset>}
       </section>}

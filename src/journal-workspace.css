@@ -23,8 +23,45 @@
 .jw-frame :is(button,summary,textarea,select):focus-visible,.jw-photo:focus-within { outline:3px solid #147262; outline-offset:3px }
 .jw-top,.jw-title,.jw-tabs,.jw-step,.jw-actions,.jw-field>span,.jw-label { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem }
 .jw-top,.jw-title,.jw-field>span,.jw-label { justify-content:space-between }
-.jw-tabs { gap:.5rem }
-.jw-tabs button { flex:0 1 auto }
+.jw-top button,.jw-admin-label,.jw-writing,.jw-management { display:flex; align-items:center; justify-content:center; gap:.42rem }
+.jw-top button svg,.jw-admin-label svg { flex:none }
+.jw-tabs {
+  container: journal-tabs / inline-size;
+  gap:.65rem 1.2rem;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+}
+.jw-writing,.jw-management { flex-wrap:wrap; justify-content:flex-start; min-width:0; gap:.5rem }
+.jw-frame .jw-tabs button { line-height:1.35; word-break:keep-all; padding:.55rem .78rem }
+.jw-frame .jw-tabs button[data-admin-only] { border:2px solid #d36a1b; padding-inline:.72rem }
+.jw-frame .jw-tabs button[data-admin-only]:enabled:hover { background:#fff3e4; color:#743809; border-color:#b45108 }
+.jw-frame .jw-tabs button[aria-pressed="true"]:enabled { background:var(--jw-green); color:white }
+.jw-frame .jw-tabs button[data-admin-only][aria-pressed="true"]:enabled { border-color:#ff902e; background:var(--jw-green); color:white }
+.jw-admin-label { font-size:.84rem; font-weight:750; color:#984607; gap:.23rem }
+@container journal-tabs (max-width: 47rem) {
+  .jw-writing,.jw-management { width:100% }
+  .jw-writing button,.jw-management button { flex:1 1 auto }
+}
+@container journal-tabs (max-width: 30rem) {
+  .jw-management,.jw-writing { display:grid; grid-template-columns:repeat(auto-fit,minmax(6rem,1fr)); gap:.4rem }
+  .jw-management { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .jw-management:has(:nth-child(3):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .jw-writing:has(:nth-child(4)),.jw-writing:has(:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .jw-admin-label { grid-column:1/-1; justify-content:flex-start; font-size:.78rem }
+  .jw-frame .jw-tabs button,.jw-frame .jw-tabs button[data-admin-only] { padding:.42rem .18rem; font-size:.84rem; height:100% }
+}
+@container journal-tabs (max-width: 21rem) {
+  .jw-writing { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .jw-writing button:nth-child(3):last-child { grid-column:1/-1 }
+}
+.jw-real-date { display:grid; gap:.35rem; line-height:1.55; min-width:0 }
+.jw-real-date label { font-size:1rem; font-weight:700; min-width:0 }
+.jw-real-date input { display:block; width:100%; box-sizing:border-box; min-height:44px; min-width:0; font:inherit; padding:.5rem; margin-top:.3rem; border:1px solid var(--jw-green); border-radius:.65rem; color:inherit; background:transparent }
+.jw-real-date small,.jw-real-date span {font-size:.87rem; color:var(--jw-muted)}
+.jw-real-date [hidden] {display:none!important}
+.jw-frame .jw-edit-note {font-size:.86rem;line-height:1.5;color:var(--jw-green);margin:0;overflow-wrap:anywhere}
+.jw-tabs button { min-width:0 }
 .jw-selectors { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto; align-items:end; gap:.75rem; margin:0 0 1rem }
 .jw-selectors label,.jw-field,.jw-reason label { min-width:0; display:grid; gap:.4rem; font-size:.94rem; font-weight:700 }
 .jw-step button { min-width:44px; font-size:1.4rem; line-height:1 }
@@ -65,7 +102,6 @@
   .jw-selectors label:first-child { grid-column:1/-1 }
 }
 @media screen and (max-width:540px) {
-  .jw-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.3rem }
   .jw-frame .jw-tabs button { padding:.45rem .15rem; font-size:.83rem }
   .jw-selectors { gap:.55rem }
   .jw-step { gap:.25rem }
@@ -82,4 +118,25 @@
   .jw-step { justify-content:flex-end }
   .jw-step button { flex:1 }
   .jw-frame .jw-tabs button { font-size:.8rem }
+}
+.jw-title h2,.jw-tabs { scroll-margin-top:6.5rem }
+.jw-frame .jw-title h2:focus-visible { outline:3px solid #147262; outline-offset:4px; border-radius:6px }
+.jw-frame .jw-badge[data-state="draft"] { background:#eaf2fd; color:#234c77 }
+.jw-pair,.jw-correction {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:.45rem; padding:.45rem .7rem; color:var(--jw-muted); border-radius:12px;
+  background:#f3f6f5; font-size:.92rem; overflow-wrap:anywhere;
+}
+.jw-pair button,.jw-correction button { font-size:.91rem; white-space:normal; overflow-wrap:anywhere }
+.jw-pair.jw-pending { background:var(--jw-pale); color:var(--jw-green) }
+.jw-correction { background:#fff1df; color:#88430b; margin-bottom:1rem }
+.jw-footer [data-back-status] { width:100% }
+.jw-reason textarea,.jw-editor textarea { scroll-margin-block:6rem }
+.jw-frame [data-return][aria-expanded=true] { background:#fff1df; color:#88430b; border-color:#dbad78 }
+.jw-footer button,.jw-pair button,.jw-correction button { scroll-margin-block:6rem }
+@media screen and (max-width:420px) {
+  .jw-frame .jw-pair,.jw-frame .jw-correction { padding:.5rem; font-size:.86rem }
+  .jw-frame .jw-pair button,.jw-frame .jw-correction button { padding:.45rem .55rem; font-size:.86rem }
+  .jw-frame .jw-footer .jw-actions button { flex:1 1 6.6rem }
+  .jw-frame .jw-title h2 { font-size:1.12rem }
 }

@@ -158,3 +158,46 @@
   .favorite-review .fr-scroll {overflow:visible;}
   .favorite-review .fr-cols {position:static;}
 }
+
+.favorite-review :is(.fr-owner,.fr-budget,.fr-plan) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px;
+  font-size:.92rem; padding:10px 12px;
+}
+.favorite-review .fr-owner,.favorite-review .fr-budget {
+  margin-top:9px; border-radius:12px; background:#fff; border:1px solid #cbded6;
+}
+.favorite-review .fr-budget {background:#e5f5ed;color:#135346;}
+.favorite-review :is(.fr-owner,.fr-budget)>small {flex-basis:100%;font-size:.88rem;}
+.favorite-review .fr-swatch {width:20px;height:20px;border:1px solid #57756c;border-radius:50%;}
+.favorite-review :is(.fr-plan,.fr-owner) label,.favorite-review .fr-references label.fr-mark {
+  display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;color:#204f45;
+}
+.favorite-review .fr-references ul {padding-inline-start:16px;}
+.favorite-review .fr-plan {grid-column:1/-1;border-top:1px solid #e6eeeb;}
+.favorite-review .fr-plan>details[open] {width:100%;}
+.favorite-review .fr-plan>details>summary {color:#0d604e;}
+.favorite-review .fr-plan fieldset {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
+  padding:10px;gap:10px;background:#f0f8f5;border:0;border-radius:9px;
+}
+.favorite-review .fr-plan fieldset label {display:grid;align-content:start;}
+.favorite-review :is(.fr-plan,.fr-owner) :is(input,select) {
+  border:1px solid #98b8b1; border-radius:7px; font-size:1rem;
+  min-height:40px; max-width:100%; padding:6px 8px; background:white; color:#183e37;
+}
+.favorite-review .fr-scroll button.fr-add {margin:10px;border-style:dashed;}
+.favorite-review .fr-scroll button.fr-omit-button {color:#853d1a;border-color:#dfb79c;}
+.favorite-review .fr-out {flex-wrap:wrap;}
+.favorite-review .fr-out-body {flex:1 1 130px;}
+.favorite-review .fr-scroll textarea:disabled {opacity:1;}
+.favorite-review .fr-note {font-size:.92rem;color:#284d45;}
+.favorite-review .fr-switch button {min-width:0;min-height:44px;}
+@media(max-width:700px) {
+  .favorite-review .fr-switch button {font-size:.875rem; padding:6px; line-height:1.4;}
+  .favorite-review .fr-switch svg {display:none;}
+  .favorite-review .fr-buttons button {font-size:.875rem;overflow-wrap:anywhere;}
+  .favorite-review .fr-plan {padding:8px;}
+  .favorite-review .fr-scroll .fr-material-btn {padding:4px;}
+  .favorite-review .fr-feedback {max-height:17dvh; overflow:auto;}
+  .favorite-review .fr-footer .fr-buttons {grid-template-columns:auto 1.35fr 1fr;}
+}

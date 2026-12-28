@@ -1,4 +1,6 @@
+import { workflowIdLabel } from "./workflow-id-label";
 import { useState, type Ref } from "react";
+import { createDutySearch } from "./shared-duty-search";
 import { EvidenceAccessControl } from "./staff-evidence-access-control";
 import { DotFileRename } from "./workflow-dot-files";
 import { staffWorkflowOriginalKey, type createStaffWorkflowFilesApi, type StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -31,6 +33,8 @@ export function CaseFiles({ fileApi, files, busy, download, unlink, unlinkLocked
           disabled={busy || selection.disabled} onChange={() => selection.toggle(file)} /><strong>{file.name}</strong>
       </label> : <strong>{file.name}</strong>}
         {origin && <small>{origin}</small>}
+        {file.ancestry && <small className="workflow-file-origin">수정 {file.ancestry.edition}판 · 이전 파일 {file.ancestry.parentName}
+          {" · "}{workflowIdLabel(file.ancestry.parentCaseId)}/{workflowIdLabel(file.ancestry.parentFileId)} · {file.ancestry.reason}</small>}
         {file.isResponseOriginal && <small>요청 답변 자료</small>}
         {file.originalFileId && <small className="workflow-file-origin">연결 자료{file.originalCaseTitle && " · " + file.originalCaseTitle}</small>}
         <span>{file.uploaderName} · <time dateTime={file.uploadedAt}>{fileTime.format(new Date(file.uploadedAt))}</time></span>
@@ -63,7 +67,7 @@ export function StageMaterialShelf({ fileApi, materials, busy, keepDraft, linksK
   const [completed, setCompleted] = useState<number | null>(null);
   const sources = new Map(materials.flatMap(row => row.sources.map(item => [item.key, item.label] as const)));
 
-  const search = query.trim().toLocaleLowerCase("ko");
+  const search = createDutySearch(query);
   const groups = new Map<string, StageMaterial[]>();
   const visible: StaffWorkflowFile[] = [];
   const totals = { stage: 0, dot: 0, link: 0 };
@@ -74,7 +78,7 @@ export function StageMaterialShelf({ fileApi, materials, busy, keepDraft, linksK
       if (row.sources.some(item => item.key === type || item.key.startsWith(type + ":"))) totals[type]++;
     }
     const location = source ? row.sources.find(item => item.key === source) : row.sources[0];
-    if (!location || ![location.file.name, ...row.sources.map(item => item.label)].some(text => text.toLocaleLowerCase("ko").includes(search))) continue;
+    if (!location || search && !search(location.file.name, ...row.sources.map(item => item.label))) continue;
     const group = groups.get(location.key) ?? [];
     group.push({ ...row, file: location.file });
     groups.set(location.key, group);

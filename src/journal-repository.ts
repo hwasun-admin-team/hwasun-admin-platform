@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JournalCommand, JournalSnapshot } from "./journal-model";
 
-export type JournalScope = { client: SupabaseClient; userId: string; projectId: string; instructorId?: string | null };
+export type JournalScope = { client: SupabaseClient; userId: string; projectId: string; instructorId?: string | null; overviewOnly?: boolean; flexOnly?: boolean };
 export const journalBucket = "portal-journal-photos";
 export class JournalError extends Error {
   constructor(readonly kind: "denied" | "missing" | "conflict" | "input" | "offline", message: string) { super(message); }
@@ -15,6 +15,7 @@ function rejected(error: { code?: string; message?: string }): never {
     case "PGRST202": case "42883":
       throw new JournalError("missing", "교육일지 저장 기능을 준비 중입니다. 관리자에게 문의해 주세요.");
     case "22023":
+      if (error.message?.includes("duplicate_date")) throw new JournalError("input","같은 수업일의 다른 회차가 있습니다. 새로 불러와 날짜를 확인하세요.");
       throw new JournalError("input", error.message?.includes("date") ? "수업일이 된 강의부터 작성할 수 있습니다."
         : error.message?.includes("photo") ? "사진을 다시 선택하고 저장해 주세요." : "주제와 교육 내용의 길이, 줄 수를 확인해 주세요.");
     default: throw new JournalError("offline", "서버 응답을 확인할 수 없습니다. 연결 후 다시 시도해 주세요.");
@@ -29,16 +30,30 @@ export class JournalRepository {
         !Array.isArray(value.programs) || !Array.isArray(value.journals) || !Array.isArray(value.instructors)) {
       return rejected({code:"42501"});
     }
+    if (!!value.overviewOnly !== !!this.scope.overviewOnly) return rejected({code:"42501"});
+    if (value.overviewOnly) {
+      if (this.scope.instructorId !== undefined || value.canManage || value.canApprove || value.canReview ||
+          value.canAssignManagers || value.managers?.length || value.programs.some(p => p.canWrite) ||
+          value.journals.some(r => "photos" in r || "content" in r || "topic" in r || "reason" in r)) {
+        return rejected({code:"42501"});
+      }
+      return value;
+    }
     // Even within the same project, a stale roster link must never populate
     // another teacher's editor. The server checks the live assignment too.
     const instructor = this.scope.instructorId;
     if (instructor !== undefined && (!instructor || "instructorId" in value && value.instructorId !== instructor ||
-        value.canManage || value.canReview || value.canApprove ||
+        value.canManage || value.canReview || value.canApprove || value.canAssignManagers || value.managers?.length ||
+        value.instructors.some(i => i?.managerId || i?.managerName) ||
         value.programs.some(p => p?.instructorId !== instructor) || value.instructors.some(i => i?.id !== instructor))) {
       return rejected({code:"42501"});
     }
+    // Check each authorized course/instructor pair once, even for a full
+    // institution snapshot. Reject a malformed pair before using its photos.
+    const assignments = new Set(value.programs.filter(p => p.instructorId)
+      .map(p => JSON.stringify([p.id,p.instructorId])));
     for (const record of value.journals) {
-      if (!value.programs.some(p => p.id === record.programId && p.instructorId === record.instructorId) ||
+      if (!record.instructorId || !assignments.has(JSON.stringify([record.programId,record.instructorId])) ||
           !Array.isArray(record.photos) || record.photos.length !== 2 || record.photos.some(photo => photo !== null &&
             (!photo.startsWith(`${value.projectId}/${record.programId}/${record.instructorId}/${record.session}/`) ||
              !/^[a-f0-9-]+\/[a-f0-9-]+\/[a-f0-9-]+\/\d+\/[a-f0-9-]+\/[a-f0-9-]+\.jpg$/i.test(photo)))) {
@@ -48,11 +63,29 @@ export class JournalRepository {
     return value;
   }
   async read() {
-    const { data, error } = await this.scope.client.rpc("portal_journal_snapshot", this.params);
+    if (this.scope.flexOnly) return rejected({code:"42501"});
+    const { data, error } = await this.scope.client.rpc(
+      this.scope.overviewOnly ? "portal_journal_overview" : "portal_journal_snapshot", this.params);
     if (error) rejected(error);
     return this.checked(data);
   }
+  async assignManager(instructorId: string, managerId: string | null, revision: number) {
+    if (this.scope.flexOnly || this.scope.overviewOnly || this.scope.instructorId !== undefined) return rejected({code:"42501"});
+    const {data,error} = await this.scope.client.rpc("portal_journal_assign_manager", {
+      ...this.params, p_instructor_id: instructorId, p_manager_id: managerId, p_expected_revision: revision,
+    });
+    if (error?.code === "40001") throw new JournalError("conflict","담당자가 다른 곳에서 변경됐습니다. 창을 닫고 새로 불러온 뒤 확인해 주세요.");
+    if (error?.code === "42501") throw new JournalError("denied","강사 또는 담당자의 권한이 변경됐습니다. 명부를 다시 불러와 주세요.");
+    if (error) rejected(error);
+    const result = this.checked(data);
+    const teacher = result.instructors.find(i => i.id === instructorId);
+    if (!result.canAssignManagers || !teacher || teacher.managerId !== managerId ||
+        teacher.managerUnavailable || (teacher.managerRevision ?? 0) <= revision)
+      throw new JournalError("conflict","저장 결과를 확인할 수 없습니다. 명부를 다시 불러와 주세요.");
+    return result;
+  }
   async write(command: JournalCommand, requestId: string) {
+    if (this.scope.flexOnly || this.scope.overviewOnly) return rejected({code:"42501"});
     const { data, error } = await this.scope.client.rpc("portal_journal_command", {
       ...this.params, p_request_id: requestId, p_command: command,
     });
@@ -60,6 +93,7 @@ export class JournalRepository {
     return this.checked(data);
   }
   async upload(program: string, instructor: string, session: number, file: Blob) {
+    if (this.scope.flexOnly || this.scope.overviewOnly) return rejected({code:"42501"});
     const { projectId, userId, client } = this.scope;
     const path = `${projectId}/${program}/${instructor}/${session}/${userId}/${crypto.randomUUID()}.jpg`;
     const { error } = await client.storage.from(journalBucket).upload(path, file, {
@@ -69,6 +103,7 @@ export class JournalRepository {
     return path;
   }
   async download(path: string) {
+    if (this.scope.flexOnly || this.scope.overviewOnly) return rejected({code:"42501"});
     const { data, error } = await this.scope.client.storage.from(journalBucket).download(path);
     if (error || !data || data.type !== "image/jpeg") throw new JournalError("offline", "저장한 사진을 불러오지 못했습니다.");
     return data;

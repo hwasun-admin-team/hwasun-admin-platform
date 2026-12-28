@@ -1,3 +1,6 @@
+import { dutyBandPalette, dutyBandScopeForTeam, dutyLeadTeamForBandScope } from "./shared-duty-calendar-colors";
+import type { DutyBandScope } from "./shared-staff-duty-api";
+import { emptyDutyMetadata } from "./shared-duty-metadata";
 import { opsDate } from "./operations-model";
 import { dutyDateAdd } from "./staff-duty-progress";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
@@ -9,9 +12,24 @@ import type { WorkflowDotPlan } from "./staff-workflow-dot-plans-api";
 
 type Create = Extract<SharedDutyCommand, { op: "create" }>;
 
+// A band is a display choice, never a visibility grant. Recheck the actor
+// when submitting, even if the review has been open through a roster refresh.
+export function copyOwner(source: SharedDuty | undefined, actorTeam?:string | null, manager=false) {
+  const original = source?.calendar?.bandScope ?? dutyBandScopeForTeam(source?.metadata?.leadTeam) ?? "personal";
+  const allowed:DutyBandScope[] = ["personal"];
+  const own = dutyBandScopeForTeam(actorTeam);
+  if (manager) allowed.push("administration","education","institution");
+  else if (own) allowed.push(own);
+  const fallback = !allowed.includes(original);
+  return { allowed, fallback, scope: fallback ? "personal" as const : original };
+}
+
 // Copy only the schedule's presentation. Never spread a duty or a stored calendar into a new command.
-export function personalCopy(task: CalendarQuickTask, source: SharedDuty | undefined, actorId: string, date: string) {
+export function personalCopy(task: CalendarQuickTask, source: SharedDuty | undefined, actorId: string, date: string, scope: DutyBandScope = "personal") {
   const calendar = source?.calendar;
+  const original = calendar?.bandScope ?? dutyBandScopeForTeam(source?.metadata?.leadTeam);
+  const teamColor = original && original !== "personal" && calendar?.color === dutyBandPalette[original].color;
+  const bandScope = task.childIndex === undefined ? scope : "personal";
   const time = task.childIndex === undefined ? calendar : undefined;
   const plan = source && dutyDatePlan(source, task.childIndex);
   const days = task.shape === "bar" && plan?.startOn && plan.dueOn
@@ -22,8 +40,8 @@ export function personalCopy(task: CalendarQuickTask, source: SharedDuty | undef
     structure: { section: task.category, workType: task.workType ?? null, checklist: [] },
     calendar: {
       ...defaultSharedDutyCalendar, importance: task.shape === "bar" ? "high" : "low", priority: calendar?.priority ?? "normal",
-      bandScope: "personal", startOn: start && opsDate(start) ? start : null,
-      color: calendar?.color ?? null,
+      bandScope, startOn: start && opsDate(start) ? start : null,
+      color: bandScope !== "personal" ? dutyBandPalette[bandScope].color : teamColor ? null : calendar?.color ?? null,
       ...(time?.startTime || time?.endTime ? { startTime: time.startTime, endTime: time.endTime } : {}),
     },
   } satisfies Create;
@@ -46,10 +64,12 @@ export function favoriteChecklist(source: SharedDuty | undefined, date: string) 
   });
 }
 
-export function favoriteMetadata(source: SharedDuty | undefined, actor: string) {
-  if (!source?.metadata) return undefined;
+export function favoriteMetadata(source: SharedDuty | undefined, actor: string, scope: DutyBandScope = "personal", withMemo = true) {
+  const leadTeam = dutyLeadTeamForBandScope(scope);
+  if (!source?.metadata) return leadTeam ? {...emptyDutyMetadata,leadTeam} : undefined;
   const own = source.assigneeId === actor && source.assignedByMe !== false;
-  return {...source.metadata, leadTeam:null, memo:own ? source.metadata.memo : ""};
+  const {expenditure,budgetSource,paymentMethod,amount,memo} = source.metadata;
+  return {expenditure,budgetSource,paymentMethod,amount,leadTeam,memo:own && withMemo ? memo : ""};
 }
 
 // Group once for the rail. Keep board identities, repeats and owners separate

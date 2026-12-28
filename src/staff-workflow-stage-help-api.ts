@@ -1,7 +1,7 @@
 import { recallSubmission } from "./staff-workflow-recall";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { invalidateCalendarReads, sharedCalendarRead } from "./staff-calendar-reads";
-import { opsUUID } from "./operations-model";
+import { opsDate, opsUUID } from "./operations-model";
 import { reserveScopedDutyRequest } from "./shared-duty-request-key";
 import { SharedDutyError, type SharedDutyScope } from "./shared-staff-duty-api";
 import { createStaffWorkflowFilesApi, parseStaffWorkflowFile, type StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -14,6 +14,7 @@ type HelpCompletion = {
 export type StageHelpRequest = {
   unread?: boolean; alertAt?: string | null; completions?: HelpCompletion[];
   id: string; caseId: string; caseTitle: string; stepKey: string; stepTitle: string; dotKey?: string | null; dotTitle?: string | null;
+  format?: string; dueOn?: string; canRevise?: boolean; reviewNote?: string; reviewedAt?: string;
   requestedStepTitle?: string; requestedDotPosition?: number;
   senderId: string; senderName: string; recipientId: string; recipientName: string;
   material?: string | null; state: "requested" | "answered" | "resolved"; note: string; response: string; requestedAt: string;
@@ -34,9 +35,10 @@ export type StageHelpMessage = {
 export type StageHelpHistoryItem = { request: StageHelpRequest; reasons: HelpReason[] };
 
 export type StageHelpCommand =
-  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; expectedDot?: { title: string; position: number }; recipientId: string; material?: string; note: string; sharedFileIds?: string[] }
+  | { op: "request"; caseId: string; stepKey: string; dotKey?: string; expectedDot?: { title: string; position: number }; recipientId: string; material?: string; note: string; sharedFileIds?: string[]; format?: string; dueOn?: string }
+  | { op: "revise"; id: string; note: string; expectedRevision: number }
   | { op: "answer"; id: string; note: string; expectedRevision?: number }
-  | { op: "resolve"; id: string; expectedRevision?: number };
+  | { op: "resolve"; id: string; expectedRevision?: number; outcomeFileIds?: string[] };
 
 const denied = () => new SharedDutyError("access", "현재 계정에서 이 자료 요청을 열거나 처리할 권한이 없습니다.");
 const invalid = (message: string) => new SharedDutyError("invalid", message);
@@ -65,6 +67,7 @@ function parse(input: unknown): StageHelpRequest {
   const dotKey = r.dotKey == null ? null : text(r.dotKey);
   const dotTitle = r.dotTitle == null ? null : text(r.dotTitle);
   if ((dotKey === null) !== (dotTitle === null)) return malformed();
+  if (r.dueOn != null && !opsDate(r.dueOn) || (r.reviewedAt == null) !== (r.reviewNote == null)) return malformed();
   const version = r.replyRevision;
   if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)) return malformed();
   const position = r.requestedDotPosition;
@@ -82,6 +85,10 @@ function parse(input: unknown): StageHelpRequest {
   });
   return { id: uuid(r.id), caseId, caseTitle: text(r.caseTitle), stepKey, stepTitle: text(r.stepTitle), dotKey, dotTitle,
     ...notificationFields(r),
+    ...(opsDate(r.dueOn) ? { dueOn: r.dueOn } : {}),
+    ...(r.format == null ? {} : { format: text(r.format) }),
+    ...(r.canRevise == null ? {} : { canRevise: bool(r.canRevise) }),
+    ...(r.reviewedAt == null ? {} : { reviewedAt: time(r.reviewedAt), reviewNote: text(r.reviewNote) }),
     ...(typeof position === "number" ? { requestedDotPosition: position, requestedStepTitle: text(r.requestedStepTitle) } : {}),
     ...(r.canPostMessage === undefined ? {} : { canPostMessage: bool(r.canPostMessage) }),
     ...(typeof version === "number" ? { replyRevision: version, lastRecalledAt: r.lastRecalledAt == null ? null : time(r.lastRecalledAt) } : {}),
@@ -112,6 +119,8 @@ export function createStaffStageHelpApi(client: SupabaseClient, scope: SharedDut
       if (result.error.message === "staff_help_target_changed" || result.error.message === "staff_help_invalid_step")
         throw invalid("요청 대상의 이름, 순서 또는 단계가 변경되었습니다. 업무를 새로 고친 뒤 요청 대상을 다시 선택해 주세요.");
       if (result.error.code === "40001") throw new SharedDutyError("invalid", "자료 요청의 상태가 변경되었습니다. 최신 기록을 확인해 주세요.", "revision");
+      if (result.error.message === "staff_help_pending_match") throw invalid("같은 요청을 이미 보냈습니다. 보낸 요청에서 결과를 확인하세요.");
+      if (result.error.message === "staff_help_invalid_terms") throw invalid("제출 형식과 기한을 확인해 주세요.");
       if (result.error.message === "staff_help_invalid_recipient") throw invalid("같은 기관에서 현재 업무를 이용하는 다른 담당자를 선택해 주세요.");
       if (result.error.message === "staff_help_invalid_files") throw invalid("공유할 파일이 변경되었습니다. 창을 닫고 최신 제출 자료를 다시 선택해 주세요.");
       if (result.error.message === "staff_help_answer_required") throw invalid("답변 내용을 입력하거나 요청받은 파일을 첨부해 주세요.");

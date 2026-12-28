@@ -27,6 +27,8 @@ export function DutyShareHelp({ api, fileApi, caseId, actorId, steps, leaveHelp,
   const [retry, setRetry] = useState(0);
   const loadFiles = useCallback(() => fileApi.list(caseId), [fileApi, caseId]);
   const files = useRead(loadFiles, retry);
+  const loadRequests = useCallback(() => api.help.byCase(caseId), [api, caseId]);
+  const requests = useRead(loadRequests, retry);
   const loadRecipients = useCallback(async () => (await api.flow(caseId)).recipients, [api, caseId]);
 
   if (!steps.length) return <p role="status">협조를 요청할 수 있는 단계가 없습니다.</p>;
@@ -45,10 +47,12 @@ export function DutyShareHelp({ api, fileApi, caseId, actorId, steps, leaveHelp,
     {step && files?.error && <p role="alert">{files.error}{" "}
       <button type="button" disabled={locked} onClick={() => setRetry(value => value + 1)}>자료 다시 조회</button>
     </p>}
+    {step && requests?.error && <p role="alert">기존 요청을 확인할 수 없습니다. <button type="button" disabled={locked}
+      onClick={() => setRetry(value => value + 1)}>요청 다시 조회</button></p>}
     {/* Capture the initial file list on mount, but keep the draft mounted during a file retry. */}
     {step && (files || retry > 0) && <StageHelpCompose key={step.key}
-      api={api.help} caseId={caseId} actorId={actorId} stepKey={step.key} initial={{}} dots={step.subtasks ?? []}
+      api={api.help} caseId={caseId} actorId={actorId} stepKey={step.key} stepTitle={step.title} existingRequests={requests?.value} initial={{}} dots={step.subtasks ?? []}
       stageFiles={files?.value ?? []} filesReady={!!files?.value} loadRecipients={loadRecipients}
-      locked={locked} onPending={onPending} shareDialog={{ onDirtyChange, onCancel }} onSent={onSent} />}
+      locked={locked || !requests?.value} onPending={onPending} shareDialog={{ onDirtyChange, onCancel }} onSent={onSent} />}
   </div>;
 }

@@ -18,6 +18,8 @@ export type AdministrationContext = {
   verified: boolean;
   localPreview?: boolean;
   staffDutyAccess?: boolean;
+  journalOverviewOnly?: boolean;
+  journalFlexOnly?: boolean;
   /** Live route and workspace permissions, stricter than showing a page-only overview. */
   shortcutAllowed?: (page: string) => boolean;
   developmentAccess: boolean;
@@ -41,7 +43,9 @@ const instructorScreens = new Set(["AUTH-01", "DASH-03", "EDU-01", "EDU-03", "ED
 /** Presentation visibility only. This never grants database, file or mutation access. */
 export function administrationVisible(screen: AdministrationScreen, context: AdministrationContext): boolean {
   if (screen.page === staffDutyPage) return context.staffDutyAccess === true;
+  if (screen.page === "교육일지 작업실" && context.journalOverviewOnly) return true;
   if (!policyShowsPage(context.pagePolicy, screen.page)) return false;
+  if (screen.page === "교육일지 작업실" && context.journalFlexOnly) return true;
   if ((screen.page === "알림" || screen.page === "학사일정") && context.staffDutyAccess) return true;
   const inventory = context.accountPermissions?.inventory;
   if (screen.page === "도서관리" && inventory?.receive && !inventory.read) return false;
@@ -218,7 +222,8 @@ function mobileOptions(context: AdministrationContext, allPages: readonly string
   const screens = navigationCatalog.filter(screen => administrationVisible(screen, context));
   const legacy = context.developmentAccess ? allPages.filter(page => !findScreen(page) || page === "공동 교육일지 DEV") : [];
   return [...new Set(["안내", ...screens.map(screen => screen.page), "내 계정", "계정 생성", ...legacy])]
-    .filter(page => page !== "월중행사표" && (page === staffDutyPage ? context.staffDutyAccess : policyShowsPage(context.pagePolicy, page)))
+    .filter(page => page !== "월중행사표" && (page === staffDutyPage ? context.staffDutyAccess :
+      page === "교육일지 작업실" && context.journalOverviewOnly || policyShowsPage(context.pagePolicy, page)))
     .map(page => {
       const screen = findScreen(page);
       const title = page === "안내" ? (context.role === "instructor" ? "오늘 수업" : "업무 홈")

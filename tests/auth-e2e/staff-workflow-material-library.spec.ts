@@ -6,6 +6,7 @@ import { seoulToday } from "../../src/directory-presentation";
 import { workflowProcedures, type WorkflowDetails } from "../../src/staff-workflow-model";
 import { accessFixtureIds as ids } from "../account-access-route-fixture";
 import { asActor, db, openStaffWorkflowDatabase } from "../staff-workflow-db-fixture";
+import { setupDotPlanDatabase } from "../staff-workflow-dot-plans-db.fixture";
 import { workflowSqlService } from "./staff-workflow-sql-route";
 import { expandCalendarStage, openCalendarRecord, openCalendarTool, openDotMaterials, scenario } from "./staff-workflow-fixture";
 
@@ -37,7 +38,7 @@ async function createBand(title: string, dotKey: string, completedDot: boolean) 
 function evidenceService() {
   const objects = new Map<string, Buffer>();
   const { run, attachRpcs } = workflowSqlService();
-  const rpcNames = ["portal_staff_workflow_material_library_v1", "portal_staff_workflow_link_material_v1", "portal_staff_workflow_unlink_material_v1",
+  const rpcNames = ["portal_staff_material_revision_v1", "portal_staff_workflow_material_library_v1", "portal_staff_workflow_link_material_v1", "portal_staff_workflow_unlink_material_v1",
     "portal_staff_workflow_file_list_v1", "portal_staff_workflow_dot_file_prepare_v1", "portal_staff_workflow_file_commit_v1"];
   async function attach(page: Page, actor: string) {
     await attachRpcs(page, actor, rpcNames);
@@ -61,7 +62,7 @@ function evidenceService() {
       await route.fulfill({ json: { Id: path.split("/").pop(), Key: path } });
     });
   }
-  return { attach, objects };
+  return { attach, objects, run };
 }
 
 async function openLibrary(page: Page) {
@@ -212,4 +213,80 @@ test("a completed DOT can submit an original, another band can recall it, and pr
     await teammate.close();
     await db.close();
   }
+});
+
+test("이번 회차에만 수정본 확정, 초안 취소와 원본 해시 보존",async({page})=>{
+  test.setTimeout(130_000);
+  await setupDotPlanDatabase();
+  try {
+    for (const name of ["20261207111900_staff_duty_original_attachments","20261207112100_staff_workflow_dot_plan_files",
+      "20261207130000_staff_stage_help_targets","20261207130001_staff_stage_help_original_scope",
+      "20261208012029_staff_evidence_access","20261208012104_staff_submission_recall",
+      "20261224012149_staff_pending_materials","20261228020100_staff_material_versions"]) {
+      await db.exec((await readFile("supabase/migrations/"+name+".sql","utf8")).replace(/\r\n/g,"\n"));
+    }
+    await db.query("insert into public.portal_projects values ($1)", [ids.project]);
+    await db.query("insert into auth.users values ($1)", [ids.staff]);
+    await db.query("insert into public.portal_access_accounts values ($1,$2,'교육 담당','staff','active',false)", [ids.project,ids.staff]);
+    const source=await createBand("첫 회의","first",true);
+    const target=await createBand("다음 회의","second",false);
+    const list=(id:string)=>asActor<{id:string;sha256:string;ancestry?:{reason:string;parentFileId:string}}[]>(ids.staff,
+      "select public.portal_staff_workflow_file_list_v1($1,$2,$3) result",[ids.project,ids.staff,id]);
+    const service=evidenceService();
+    await scenario(page,"staff",[source,target]);
+    await service.attach(page,ids.staff);
+    let drawer=await openCalendarRecord(page,source.title);
+    await expandCalendarStage(drawer,source.steps[0].key);
+    const first=drawer.locator('[data-workflow-subtask="first"]');
+    await openDotMaterials(first);
+    await first.locator("input[type=file]").setInputFiles(proof);
+    await first.getByRole("button",{name:"점 업무 자료 저장",exact:true}).click();
+    await expect(first.getByRole("button",{name:proof.name+" 다운로드"})).toBeVisible();
+    const original=await list(source.id);
+    await drawer.getByRole("button",{name:"닫기",exact:true}).click();
+    drawer=await openCalendarRecord(page,target.title);
+    await expandCalendarStage(drawer,target.steps[0].key);
+    const second=drawer.locator('[data-workflow-subtask="second"]');
+    await openDotMaterials(second);
+    await second.getByText("이전 자료 불러오기",{exact:true}).click();
+    const library=second.getByRole("region",{name:"지난 제출 자료 찾기"});
+    await library.getByLabel("자료 검색").fill("ㄱ육ㅂ");
+    const revise=library.getByRole("button",{name:proof.name+" 수정본 사용"});
+    await revise.press("Enter");
+    await library.getByLabel("수정 이유").fill("날짜 수정");
+    await library.getByRole("button",{name:"수정본 선택 취소"}).press("Enter");
+    expect(service.objects.size).toBe(1);
+    await revise.press("Enter");
+    await library.getByLabel("수정 이유").fill("날짜 수정");
+    const changed={...proof,name:"회의기록 새판.txt",buffer:Buffer.from("합성 수정본")};
+    await library.locator('input[type=file]').setInputFiles(changed);
+    await page.setViewportSize({width:320,height:840});
+    await expect.poll(()=>library.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    // Let the database commit the exact object, then lose its HTTP reply.
+    let lost=false;
+    const idsPosted:string[]=[];
+    await page.route("**/rpc/portal_staff_material_revision_v1",async route=>{
+      const p=route.request().postDataJSON();
+      if (p.p_check_only) return route.fallback();
+      idsPosted.push(p.p_file_id);
+      if (lost) return route.fallback();
+      await service.run(ids.staff,"select public.portal_staff_material_revision_v1($1,$2,$3,$4,$5,$6,$7,$8,$9) result",
+        [p.p_project_id,p.p_expected_actor_id,p.p_case_id,p.p_file_id,p.p_source_case_id,p.p_parent_file_id,p.p_parent_hash,p.p_reason,false]);
+      lost=true;
+      return route.fulfill({status:503,json:{code:"unavailable",message:"lost response"}});
+    });
+    await library.getByRole("button",{name:"이번 회차에 수정본 확정"}).press("Enter");
+    await expect(library.getByRole("alert")).toContainText("결과를 확인하지 못했습니다");
+    await expect(library.getByLabel("수정 이유")).toHaveValue("날짜 수정");
+    await library.getByRole("button",{name:"같은 수정본 다시 확인"}).press("Enter");
+    await expect(second.getByRole("button",{name:changed.name+" 다운로드"})).toBeVisible();
+    expect(service.objects.size).toBe(2);
+    expect(await list(source.id)).toEqual(original);
+    const revised=await list(target.id);
+    expect(revised).toHaveLength(1);
+    expect(revised[0].id).not.toBe(original[0].id);
+    expect(idsPosted).toEqual([revised[0].id,revised[0].id]);
+    expect(revised[0].sha256).not.toBe(original[0].sha256);
+    expect(revised[0].ancestry).toMatchObject({reason:"날짜 수정",parentFileId:original[0].id});
+  } finally {await db.close();}
 });

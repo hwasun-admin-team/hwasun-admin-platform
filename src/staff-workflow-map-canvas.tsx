@@ -567,7 +567,7 @@ export function MapCanvas({ chartAccountKey, orientation, onOrientationChange, h
     {chartMode && <span className="work-map-chart-order-status" role="status" aria-label="조직도 순서">{orderNotice}</span>}
     <p className="work-map-impact-status" role="status">{relation && (
       relation.upstream || relation.downstream || relation.peers
-        ? `상위 연결 ${relation.upstream}개 · 하위 연결 ${relation.downstream}개${relation.peers ? ` · 관련 업무 ${relation.peers}개` : ""}` : "연결된 업무가 없습니다."
+        ? `상위 연결 ${relation.upstream}개 · 하위 연결 ${relation.downstream}개 (점 ${relation.dots}개 · 날짜별 실행 ${relation.occurrences}개)${relation.peers ? ` · 관련 업무 ${relation.peers}개` : ""}` : "연결된 업무가 없습니다."
     )}</p>
     {!!isolated.length && <MapIsolates nodes={isolated} disabled={disabled} selectedId={selectedId} onSelect={node => {
       root.current?.scrollIntoView({block:"nearest"});

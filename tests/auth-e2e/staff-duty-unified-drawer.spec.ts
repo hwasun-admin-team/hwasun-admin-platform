@@ -77,6 +77,41 @@ async function openBare(page:Page, width:number, shared=false, multiple=false, p
   const drawer=await openCalendarRecord(page,name);
   return {drawer,old,files,plans,writes:()=>plans.length,commands:state.commands};
 }
+test("진행 단계 미리보기와 빈 단계 되돌리기는 저장 전 원본을 변경하지 않는다",async({page})=>{
+  const {drawer,commands}=await openBare(page,320);
+  let reads=0;
+  await page.route("**/rpc/portal_staff_workflow_procedure_list_v1",route=>++reads===1
+    ? route.fulfill({status:503,json:{code:"unavailable"}}) : route.fulfill({json:{procedures:[]}}));
+  const start=drawer.getByRole("button",{name:"진행 단계 연결",exact:true});
+  await start.press("Enter");
+  const preview=page.getByRole("dialog",{name:"진행 단계 미리보기"});
+  await expect(preview.getByRole("button",{name:"단계 연결 저장"})).toBeDisabled();
+  await preview.getByRole("button",{name:"절차 다시 조회"}).press("Enter");
+  await expect(preview.getByRole("listitem")).toHaveText(["준비","진행","결과"]);
+  expect(await preview.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await preview.getByRole("button",{name:"빈 단계 되돌리기"}).press("Enter");
+  await expect(preview.getByRole("button",{name:"단계 연결 저장"})).toBeDisabled();
+  await preview.getByRole("button",{name:"절차 다시 적용"}).press("Enter");
+  await expect(preview.getByRole("button",{name:"단계 연결 저장"})).toBeEnabled();
+  await preview.getByRole("button",{name:"취소"}).press("Enter");
+  await expect(preview).toHaveCount(0);
+  await start.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  expect(commands).toEqual([]);
+  const writes:unknown[]=[];
+  await page.route("**/rpc/portal_staff_workflow_command_v1", route=>{
+    const data=route.request().postDataJSON();
+    writes.push(data.p_command);
+    return route.fulfill({json:{id:activeId,revision:1}});
+  });
+  await start.press("Enter");
+  await preview.getByRole("button",{name:"단계 연결 저장"}).press("Enter");
+  await expect.poll(()=>writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({op:"attach",dutyId:activeId,category:"general"});
+  await expect(preview).toHaveCount(0);
+});
+
 for(const width of [320,1149]) test("기존 개인 업무에서 같은 사이드바로 이전 단계와 자료를 적용한다 "+width,async({page},info)=>{
   const {drawer,old,plans,writes,commands}=await openBare(page,width);
   const tools=drawer.getByRole("button",{name:"업무 도구",exact:true});

@@ -6,7 +6,9 @@ import { WorkflowActionIcon } from "./workflow-action-button";
 import { DutyShareHelp } from "./shared-duty-share-help";
 import { ReadState, useRead } from "./staff-workflow-flow-panel";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
-import type { SharedDuty, SharedDutyList } from "./shared-staff-duty-api";
+import { shareDirectory } from "./share-directory-search";
+import { HelpTerms, helpTermsError } from "./staff-workflow-help-terms";
+import { SharedDutyError, type SharedDuty, type SharedDutyList } from "./shared-staff-duty-api";
 import type { DutyShareCommand } from "./shared-duty-share";
 import type { StageHelpCommand } from "./staff-workflow-stage-help-api";
 import { materialHandoffMessage } from "./staff-workflow-help-presentation";
@@ -23,6 +25,7 @@ type Props = {
   recipients: SharedDutyList["assignees"];
   occurrenceOn: string | null;
   repeats: boolean;
+  onManage?: () => void;
   onClose: () => void;
   onShared: (scope: DutyShareCommand["scope"] | "help", summary?: string) => void;
 };
@@ -34,7 +37,7 @@ type Delivery = {
   recipient: Recipient;
   command: ShareCommand;
   requestId: string;
-  state: "waiting" | "sent" | "failed";
+  state: "waiting" | "sent" | "failed" | "unconfirmed";
   error?: string;
 };
 
@@ -64,13 +67,13 @@ function ShareRecipients({ people, existing, selected, single, change }: {
 }) {
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase("ko");
-  const results = people.filter(person => (person.name + " " + (person.team ?? "")).toLocaleLowerCase("ko").includes(search));
+  const results = shareDirectory(people, query);
   const selectable = results.filter(person => !existing.has(person.id));
   const selectedPeople = people.filter(person => selected.includes(person.id));
   return <fieldset className="duty-share-people">
     <legend>{single ? "협조 담당자" : "받는 직원"}</legend>
     <div className="duty-share-toolbar">
-      <span role="status">{single ? "한 명만 선택" : selected.length + "명 선택 · 여러 명 선택 가능"}</span>
+      <span role="status">{single ? "한 명만 선택" : selected.length + "명 선택 · 여러 명 선택 가능"}{search && " · 검색 결과 " + results.length + "명"}</span>
       {!single && <button type="button" disabled={!selectable.some(person => !selected.includes(person.id))}
         onClick={() => change([...new Set([...selected, ...selectable.map(person => person.id)])])}>
         {search ? "검색 결과 선택" : "전체 선택"}
@@ -78,7 +81,8 @@ function ShareRecipients({ people, existing, selected, single, change }: {
       <button type="button" disabled={!selected.length} onClick={() => change([])}>선택 해제</button>
     </div>
     {people.length > 6 && <input type="search" aria-label="직원 검색" value={query} placeholder="이름 또는 팀 검색"
-      onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} onChange={event => setQuery(event.currentTarget.value)} />}
+      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault(); }} onChange={event => setQuery(event.currentTarget.value)} />}
+    {!!search && <button type="button" onClick={() => setQuery("")}>검색어 지우기</button>}
     {people.length > 6 && !!selectedPeople.length && <div className="duty-share-chips">
       {selectedPeople.map(person => <button type="button" key={person.id} aria-label={person.name + " 선택 해제"}
         onClick={() => change(selected.filter(id => id !== person.id))}>{person.name} <span aria-hidden>×</span></button>)}
@@ -193,13 +197,14 @@ function emptyDraft() {
   return { selected: [] as string[], stages: new Map<string, string[]>(), step: "", dot: "", note: "" };
 }
 
-export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, recipients, occurrenceOn, repeats, onClose, onShared }: Props) {
+export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, recipients, occurrenceOn, repeats, onManage, onClose, onShared }: Props) {
   const [mode, setMode] = useState<Mode>("whole");
   const memoId = useId();
   const [drafts, setDrafts] = useState(() => ({
     whole: emptyDraft(), stages: emptyDraft(), dot: emptyDraft(), batch: emptyDraft(),
   }));
   const [dotRole, setDotRole] = useState<DotRole | null>(null);
+  const [terms, setTerms] = useState({format:"",dueOn:""});
   const [materialDraft, setMaterialDraft] = useState<string>();
   const [confirmedTransfer, setConfirmedTransfer] = useState<string>();
   const [helpBusy, setHelpBusy] = useState(false);
@@ -214,7 +219,7 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
   function update(fields: Partial<ReturnType<typeof emptyDraft>>) {
     if (mode !== "help") setDrafts(previous => ({ ...previous, [mode]: { ...previous[mode], ...fields } }));
   }
-  const dirty = !!dotRole || Object.values(drafts).some(item => item.stages.size || item.selected.length || item.step || item.note.trim());
+  const dirty = !!terms.format || !!terms.dueOn || !!dotRole || Object.values(drafts).some(item => item.stages.size || item.selected.length || item.step || item.note.trim());
   const navigation = useRef<DrawerNavigation | null>(null);
   const [saving, setSaving] = useState(false);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
@@ -285,12 +290,13 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
     ? [current.id, current.revision, targets[0].id].join("/") : undefined;
   const validRecipient = targets.length > 0 && targets.length === selected.length && (!single || targets.length === 1);
   const sent = deliveries.filter(row => row.state === "sent").length;
-  const failed = deliveries.filter(row => row.state === "failed").length;
+  const unconfirmed = deliveries.filter(row => row.state === "unconfirmed").length;
+  const failed = deliveries.filter(row => row.state === "failed").length + unconfirmed;
   const action = requestOnly ? "자료 요청 보내기" : scope === "dot" ? "점 업무 맡기기" : assign ? "선택한 업무 맡기기" : "공유하기";
   const validStageSelection = stages.size > 0 && !stale && !tooLong && (!assign || dotCount > 0);
   const canSave = validRecipient && (scope === "whole" || canShareParts &&
     (scope === "stages" ? validStageSelection : scope === "dot" && !!selectedDot && !done && !!plans && !!dotRole &&
-      (requestOnly ? validMaterial : (!recurring || !!dotDay) && (!transferKey || confirmedTransfer === transferKey))));
+      (requestOnly ? validMaterial && !helpTermsError(terms) : (!recurring || !!dotDay) && (!transferKey || confirmedTransfer === transferKey))));
 
   function commandFor(recipientId: string): ShareCommand {
     const base = { dutyId: duty.id, expectedRevision: duty.revision ?? 1, recipientId, note: scope === "whole" ? "" : note.trim() };
@@ -302,6 +308,7 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
     if (requestOnly && caseId && selectedStep?.subtasks && selectedDot) return {
       op: "request", caseId, stepKey: selectedStep.key, dotKey: selectedDot.key, recipientId,
       expectedDot: { title: selectedDot.title, position: selectedStep.subtasks.indexOf(selectedDot) + 1 },
+      ...(terms.format.trim() && {format:terms.format.trim()}), ...(terms.dueOn && {dueOn:terms.dueOn}),
       material: material.trim(), note: [materialHandoffMessage, dotDay && (dotDay + " 회차"), note.trim()].filter(Boolean).join("\n"),
     };
     if (scope === "dot" && dotRole === "complete" && detail && selectedStep && selectedDot) return { ...base, scope, workflowRevision: detail.case.revision,
@@ -336,21 +343,21 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
           else await api.shareDuty(row.command, row.requestId);
           batch[index] = { ...row, state: "sent" };
         } catch (reason) {
-          batch[index] = { ...row, state: "failed", error: reason instanceof Error ? reason.message : "결과를 확인하지 못했습니다." };
+          batch[index] = { ...row, state: reason instanceof SharedDutyError && reason.code !== "unavailable" ? "failed" : "unconfirmed", error: reason instanceof Error ? reason.message : "결과를 확인하지 못했습니다." };
         }
         if (!active.current) return;
         setDeliveries([...batch]);
       }
-      if (batch.every(row => row.state === "sent")) onShared(scope, requestOnly ?
+      if (batch.every(row => row.state === "sent")) onShared(scope, (requestOnly ?
         batch[0].recipient.name + " 님에게 자료만 요청했습니다. 점 업무 담당자는 그대로입니다." : scope === "dot" ?
         batch[0].recipient.name + " 님에게 점 업무 완료까지 맡겼습니다." :
         batch.length + "명에게 " + (scope === "whole" ? "업무를 공유했습니다." : assign
           ? "점 업무 처리를 요청했습니다. 받는 직원은 공유 업무 보관함에서 목록을 확인할 수 있습니다."
-          : "선택한 내용을 보냈습니다. 받는 직원은 공유 업무 보관함에서 확인할 수 있습니다."));
+          : "선택한 내용을 보냈습니다. 받는 직원은 공유 업무 보관함에서 확인할 수 있습니다.")) + " 서버 저장 완료 · 수신 확인은 별도입니다.");
     } finally { savingRef.current = false; setSaving(false); }
   }
 
-  const title = caseId ? "업무 공유·협조" : "업무 공유";
+  const title = "업무 공유·협조";
   const pending = saving || helpBusy;
   const hint = !validRecipient ? single ? "협조 담당자를 선택하세요." : "받는 직원을 선택하세요."
     : scope === "stages" && !stages.size ? assign ? "맡길 점 업무를 선택하세요." : "보낼 단계를 선택하세요."
@@ -391,6 +398,7 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
     {requestOnly && selectedDot && !done && <>
       <label>요청 자료<input value={material} required maxLength={160} placeholder="필요한 자료 이름"
         onChange={event => setMaterialDraft(event.currentTarget.value)} /></label>
+      <HelpTerms value={terms} change={setTerms} />
       <p>기존 파일은 보내지 않습니다. 답변은 ‘보낸 요청’에서 확인하세요.</p>
     </>}
     {transferring && <div className="duty-share-transfer">
@@ -416,7 +424,7 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
         <ul className="duty-share-progress">
           {deliveries.map(row => <li key={row.recipient.id} data-result={row.state}>
             <span>{row.recipient.name}{row.recipient.team && " · " + row.recipient.team}</span>
-            <strong>{row.state === "sent" ? "완료" : row.state === "waiting" ? "처리 중" : "확인 필요"}</strong>
+            <strong>{row.state === "sent" ? "서버 저장 완료" : row.state === "waiting" ? "처리 중" : row.state === "failed" ? "발송 실패" : "결과 확인 필요"}</strong>
             {row.error && <small>{row.error}</small>}
           </li>)}
         </ul>
@@ -424,7 +432,7 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
           ? "완료된 공유는 유지됩니다. 확인이 필요한 직원에게만 다시 시도합니다."
           : "직원별 안내를 확인하거나 같은 내용으로 다시 시도하세요."}</p>}
         <div className="duty-share-actions">
-          {!sent && !saving && <button type="button" onClick={() => setDeliveries([])}>선택 수정</button>}
+          {!sent && !saving && !unconfirmed && <button type="button" onClick={() => setDeliveries([])}>선택 수정</button>}
           {sent > 0 && !saving && <button type="button" onClick={close}>완료한 공유 유지하고 닫기</button>}
           <button type="submit" className="shared-duty-primary" disabled={saving || !failed}>
             {saving ? "보내는 중" : failed + "명 다시 시도"}
@@ -433,6 +441,12 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
       </form> : <>
         {caseId && <ShareMode mode={mode} purpose={purpose} locked={pending} choose={choose} />}
         <p className="duty-share-description" role="status">{actions[mode].detail}</p>
+        {!caseId && <p>진행 단계를 연결하면 자료만 요청하거나 점 업무 처리를 맡길 수 있습니다.</p>}
+        {mode === "whole" && onManage && (!!duty.coAssignees?.length || duty.visibility === "team") &&
+          <div className="duty-share-manage">
+            <button type="button" onClick={() => navigation.current?.(() => { onClose(); onManage(); })}>공동 담당·팀 공유 변경 또는 해제</button>
+            <small>공개 범위와 자료 권한은 각각 관리합니다. 이미 내려받은 사본은 회수할 수 없습니다.</small>
+          </div>}
         {notice && <p role="status">{notice}</p>}
         {needsDetail && !detail ? <ReadState error={info?.error} retry={() => setRetry(value => value + 1)} />
           : needsDetail && !canShareParts ? <p role="alert">진행 중이고 관리 권한이 있는 업무에서만 사용할 수 있습니다.</p>
@@ -463,6 +477,15 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
                 : recurring && !materialPerDay(selectedDot.evidenceHint) ? "첫 협조 회차 담당자"
                 : targets[0].name} · {materialPerDay(selectedDot.evidenceHint) && recurring ? "해당 날짜" : "한 번"}</span>}
             </p>}
+            {targets.length > 0 && <section aria-label="전달 내용 확인" className="duty-share-preview">
+              <strong>{actions[mode].label} · {duty.visibility === "team" ? "팀 공개 유지" : "팀 비공개 유지"}</strong>
+              {targets.map(person => <span key={person.id}>{[person.team,person.name].filter(Boolean).join(" · ")} · {
+                mode === "whole" ? "공동 담당으로 추가" : mode === "stages" ? "선택한 이름과 메모만 열람" :
+                assign ? "선택한 점 업무 담당" : requestOnly ? "자료 제출 · 담당 유지" : dotRole ? "점 업무 담당으로 배정" : "역할 선택 필요"
+              }</span>)}
+              {requestOnly && <span>{terms.format.trim() || "형식 자유"} · {terms.dueOn || "기한 미지정"}</span>}
+              <span>새 첨부 없음 · 기존 자료는 열람 권한에 따릅니다.</span>
+            </section>}
             {targets.length !== selected.length && <p role="alert">직원 목록이 바뀌었습니다. 선택을 해제하고 다시 선택하세요.</p>}
             {tooLong && <p role="alert">‘{tooLong.stage.title}’의 점 업무 이름과 전달 메모가 2,000자를 넘습니다. 메모를 줄이거나 선택을 조정해 주세요.</p>}
             <div className="duty-share-actions">

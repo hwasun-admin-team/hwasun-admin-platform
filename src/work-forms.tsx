@@ -13,12 +13,16 @@ import { templateFile } from "./work-forms-export";
 import { FileActionDialog, Preview, type FormAction } from "./work-forms-dialog";
 import {FilePreview,type PreviewSource} from "./work-form-preview";
 import "./work-forms.css";
+import { WorkFormStorage, copySharedForm } from "./work-form-storage";
+import { searchCatalog, searchFiles, searchApproved } from "./work-forms-search";
+import { CardPages, FormsOverview, registrationDate, uploadStamp } from "./work-form-overview";
+import "./work-form-overview.css";
 
 type Props = {
   client: SupabaseClient; scope: FoundationScope; active: ()=>boolean; destinations: FormDestination[];
   foundationAllowed: boolean; onRefresh: (refresh:()=>void)=>void;
 };
-type View = "basic" | WorkFolder["scope"];
+type View = "basic" | "summary" | WorkFolder["scope"];
 type FileView=PreviewSource&({entry:CatalogForm}|{stored:WorkFile});
 type Registration="all"|"uploaded"|"missing";
 type FolderSelection={view:View;group:string;folderId:string;registration:Registration;onlyStars:boolean};
@@ -29,7 +33,8 @@ function initialSelection(key:string):Partial<FolderSelection> {
     const saved=JSON.parse(sessionStorage.getItem(key)??"null");
     if(saved?.view==="private"||saved?.view==="shared")
       return {view:saved.view,folderId:accessUUID(saved.folderId)?saved.folderId:""};
-    if(saved?.view==="basic")return {
+    if(saved?.view==="basic"||saved?.view==="summary")return {
+      view:saved.view,
       group:typeof saved.group==="string"&&saved.group.length<=60?saved.group:"",
       registration:saved.registration==="uploaded"||saved.registration==="missing"?saved.registration:"all",
       onlyStars:saved.onlyStars===true,
@@ -39,7 +44,6 @@ function initialSelection(key:string):Partial<FolderSelection> {
 }
 const PdfEditor=lazy(()=>import("./work-form-pdf").then(m=>({default:m.WorkFormPdf})));
 const icons = ["🗓️","📚","🧮","📦","📑","🗂️"];
-const normalize = (s:string) => s.normalize("NFC").toLowerCase().replace(/[\s·]/g,"");
 const today = () => seoulToday(new Date());
 function save(blob:Blob,name:string) {
   const url=URL.createObjectURL(blob);
@@ -54,10 +58,6 @@ function favorites(key:string):string[] {
     return Array.isArray(raw)?raw.filter(id=>typeof id==="string"&&id.length<=100):[];
   } catch {return [];}
 }
-function stamp(file:WorkFile) {
-  return seoulToday(new Date(file.uploadedAt))+" · "+(file.size<1048576?Math.ceil(file.size/1024)+" KB":(file.size/1048576).toFixed(1)+" MB");
-}
-
 export function WorkForms({client,scope,active,destinations,foundationAllowed,onRefresh}:Props) {
   const api=useMemo(()=>workFormsApi(client,scope,active),[client,scope,active]);
   const [changes,setChanges]=useState<FormEntry[]>([]);
@@ -71,12 +71,14 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
   const selectionKey="hwasun.blank-selection."+scope.projectId+"."+scope.userId;
   const [initial]=useState(()=>initialSelection(selectionKey));
   const [view,setView]=useState<View>(initial.view??"basic");
+  const catalogView=view==="basic"||view==="summary";
   const [folderId,setFolderId]=useState(initial.folderId??"");
   const [index,setIndex]=useState<WorkIndex>();
   const [failure,setFailure]=useState<WorkFormsError>();
   const [loading,setLoading]=useState(true);
   const [message,setMessage, toastMode] = useResultNotice();
   const [error,setError]=useState("");
+  const searchBox=useRef<HTMLInputElement>(null);
   const [query,setQuery]=useState("");
   const [source,setSource]=useState(()=>destinations.find(d=>d.id===new URLSearchParams(location.search).get("formSource")));
   const [group,setGroup]=useState(initial.group??"");
@@ -133,7 +135,7 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
   },[api]);
   const validGroup=!group||groups.includes(group);
   useEffect(()=>{
-    if(source||loading||!index||!active()||(view==="basic"&&catalogError))return;
+    if(source||loading||!index||!active()||(catalogView&&catalogError))return;
     // Wait for both the account's folder list and the edited catalog before
     // invalidating a saved selection. Never store queries or document data.
     if(!validGroup){setGroup("");return;}
@@ -153,7 +155,9 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
   function reset() {setRegistration("all");setQuery("");setOnlyStars(false);selectGroup("");setFolderId("");}
   function switchView(v:View) {
     if(v===view) return;
-    clearApproved();reset();setError("");setMessage("");setView(v);
+    clearApproved();
+    if(!catalogView||(v!=="basic"&&v!=="summary")) reset();
+    setError("");setMessage("");setView(v);
   }
   function saved(result:string,folder?:WorkFolder) {
     if(!active()) return;
@@ -203,7 +207,8 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
     if(!active())return;
     setEditing(undefined);setHistoryId("");setError("");setMessage(info, true);
     setChanges(prev=>[...prev.filter(p=>p.id!==item.id),item]);
-    reset();setGroup(item.group);
+    if(view!=="summary"){reset();setGroup(item.group);}
+    else if((group&&item.group!==group)||registration==="missing"&&item.versions.length||onlyStars&&!stars.includes(item.id)||query.trim()&&!searchCatalog([item],query).results.length||source&&!formRoutes[source.id].includes(item.id))reset();
     void refresh();
     requestAnimationFrame(()=>heading.current?.focus());
   }
@@ -252,6 +257,7 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
     }
   }
   function showStored(f:WorkFile){
+    previousFocus.current=document.activeElement as HTMLElement;
     setError("");
     setFileView({stored:f,title:f.title,name:f.name,load:async()=>new File([await api.download(f)],f.name,{type:f.mime})});
   }
@@ -262,48 +268,57 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
   const folders=(index?.folders??[]).filter(f=>f.scope===view);
   const folder=folders.find(f=>f.id===folderId);
   const byScope=(v:View)=>index?.files.filter(file=>index.folders.some(f=>f.id===file.folderId&&f.scope===v))??[];
-  const search=normalize(query);
-  const matches=(...values:string[])=>{
-    const key=normalize(values.join(" "));
-    return query.trim().split(/\s+/).every(part=>key.includes(normalize(part))||normalize(part)&&
-      key.replace(/[가-힣]/g,c=>"ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor((c.charCodeAt(0)-44032)/588)]).includes(normalize(part)));
-  };
-  const results=all.filter(t=>(!source||formRoutes[source.id].includes(t.id))&&
-    (!onlyStars||stars.includes(t.id))&&matches(t.title,t.group,t.description,t.versions[0]?.file.name??"",t.base?.keywords??"",...t.base?.fields??[],...t.base?.columns??[]));
+  const scopeRows=all.filter(t=>(!source||formRoutes[source.id].includes(t.id))&&(!onlyStars||stars.includes(t.id)));
+  if(view==="summary"&&!query.trim())scopeRows.sort((a,b)=>registrationDate(b)-registrationDate(a));
+  const {results,relatedIds,categoryIds}=searchCatalog(scopeRows,query);
+  const matchLabel=(item:CatalogForm)=>categoryIds.has(item.id)?"분류 일치":relatedIds.has(item.id)?"관련 항목":"";
   const inFolder=results.filter(t=>!group||t.group===group);
   const added=inFolder.filter(t=>t.versions.length).length;
   const fitsRegistration=(t:CatalogForm)=>registration==="all"||!!t.versions.length===(registration==="uploaded");
   const visible=inFolder.filter(fitsRegistration);
   const counted=results.filter(fitsRegistration);
   const options=[["all","전체",inFolder.length],["uploaded","등록됨",added],["missing","미등록",inFolder.length-added]] as const;
-  const visibleFiles=byScope(view).filter(file=>(!folder||file.folderId===folder.id)&&
-    matches(file.title,file.name,folders.find(f=>f.id===file.folderId)?.name??""));
+  const visibleFiles=searchFiles(byScope(view).filter(f=>!folder||f.folderId===folder.id),folders,query);
+  const approvedResults=searchApproved(approved??[],query);
+  const latestUpload=inFolder.reduce<string|undefined>((at,item)=>{
+    const file=item.versions[0]?.file;
+    return file&&(!at||registrationDate(item)>Date.parse(at))?file.uploadedAt:at;
+  },undefined);
+  const resultKey=JSON.stringify([query,registration,onlyStars,group,source?.id]);
+  const suggestions=query.trim()&&!visible.length?scopeRows.filter(t=>(!group||t.group===group)&&fitsRegistration(t)).slice(0,3):[];
   const shared=view==="shared";
   const write=!!index&&(!shared||index.canManage);
   const controlsDisabled=loading||busy;
+  const ledgerLinks=(t:CatalogForm)=>destinations.filter(link=>["DOC-02","OPS-04","OPS-05"].includes(link.id)&&formRoutes[link.id].includes(t.id)).map(link=>
+            <a className="wf-ledger-link" key={link.id} href={link.href} target="_blank" rel="noopener">{link.title} 대장 열기 ↗</a>);
   const retry=<button type="button" disabled={loading} onClick={()=>void refresh()}>다시 시도</button>;
-  const noResults=<div className="wf-empty"><strong>조건에 맞는 서식이 없습니다.</strong><button type="button" onClick={reset}>전체 보기</button></div>;
+  const noResults=<div className="wf-empty">
+    <strong>{catalogView?"조건에 맞는 서식이 없습니다.":"조건에 맞는 파일이 없습니다."}</strong>
+    <button type="button" onClick={reset}>전체 보기</button>
+    {catalogView&&!!suggestions.length&&<div className="wf-suggestions">이 범위의 서식
+      {suggestions.map(t=><button key={t.id} type="button" onClick={()=>{setQuery(t.title);searchBox.current?.focus();}}>{t.title}</button>)}
+    </div>}
+  </div>;
   if(failure?.code==="denied") return <div className="wf-app"><p role="alert">{failure.message}</p>{retry}</div>;
   if(!index&&!failure) return <div className="wf-app"><p role="status">접근 권한과 서식함을 확인하고 있습니다.</p></div>;
   return <div className="wf-app">
     <section className="wf-head">
       <div className="wf-heading"><span aria-hidden="true">🗂️</span>
         <div><h1 tabIndex={-1} ref={heading}>공유 업무 서식 보관함</h1>
-          <p>{view==="basic"?"등록된 최신 파일을 미리 보고 내 폴더에 복사하세요.":
-            shared?"권한이 있는 직원이 함께 쓰는 빈 서식입니다. 작성한 문서는 개인 폴더에 보관하세요.":"내 계정에서만 열 수 있습니다. 폴더명에는 개인정보를 넣지 마세요."}</p></div>
+          {view==="private"&&<p>내 계정에서만 열 수 있습니다.</p>}</div>
       </div>
       <div className="wf-tabs" role="group" aria-label="서식함 선택">
-        {([["basic","기본 서식"],["shared","기관 공유"],["private","내 폴더"]] as const).map(([v,title])=>
-          <button type="button" key={v} aria-pressed={v===view} onClick={()=>switchView(v)}>{title} <b>{v==="basic"?all.length:index?byScope(v).length:"–"}</b></button>)}
+        {([["basic","기본 서식"],["summary","요약"],["shared","기관 공유"],["private","내 폴더"]] as const).map(([v,title])=>
+          <button type="button" key={v} aria-pressed={v===view} onClick={()=>switchView(v)}>{v==="summary"&&<svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="1.6" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M2 12.5h16M8 8v9"/></svg>}{title} {v!=="summary"&&<b>{v==="basic"?catalogError||failure||loading?"–":all.length:index?byScope(v).length:"–"}</b>}</button>)}
       </div>
     </section>
     {failure&&<div className="wf-row" role="alert">보관함을 확인하지 못했습니다. {retry}</div>}
     {message&&<div role="status" data-status-toast={toastMode} className="wf-message">{message}</div>}
     {error&&<div role="alert">{error}</div>}
-    {(index||view==="basic")&&<div className="wf-toolbar">
-      <input type="search" aria-label="서식 검색" maxLength={120} placeholder={view==="basic"?"서식명, 업무 또는 항목 검색":"파일 제목, 파일명 또는 폴더 검색"} value={query} onChange={e=>setQuery(e.target.value)}/>
-      {view==="basic"?<>
-        <select className="wf-mobile-folder" aria-label="업무 분류" value={group} onChange={e=>selectGroup(e.target.value)}>
+    {(index||catalogView)&&<div className="wf-toolbar">
+      <input ref={searchBox} type="search" aria-label="서식 검색" maxLength={120} placeholder={catalogView?"서식명, 업무 또는 항목 검색":"파일 이름, 설명 또는 폴더 검색"} value={query} onChange={e=>setQuery(e.target.value)}/>
+      {catalogView?<>
+        <select className={view==="summary"?"wf-summary-filter":"wf-mobile-folder"} aria-label="업무 분류" value={group} onChange={e=>selectGroup(e.target.value)}>
           <option value="">📁 전체 폴더 ({counted.length})</option>{groups.map(g=><option key={g} value={g}>{g} ({counted.filter(t=>t.group===g).length})</option>)}
         </select>
         <button type="button" aria-pressed={onlyStars} onClick={()=>setOnlyStars(!onlyStars)}><span aria-hidden="true">★ </span>즐겨찾기 {all.filter(t=>stars.includes(t.id)).length}</button>
@@ -313,24 +328,32 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
         {write&&<button type="button" className="wf-primary" disabled={controlsDisabled} onClick={()=>setAction({op:"create",scope:view})}>새 폴더</button>}
       </>}
     </div>}
-    {view==="basic"?<>
+    {query.trim()&&<div className="wf-hits" role="status">
+      {catalogView?"서식 "+visible.length+"건":"파일 "+visibleFiles.length+"건"+(shared&&approved?" · 승인본 "+approvedResults.length+"건":"")}
+      <button type="button" className="wf-tiny" onClick={()=>{setQuery("");searchBox.current?.focus();}}>검색어 지우기</button>
+    </div>}
+    {catalogView?<>
       {source&&<div className="wf-source"><a href={source.href} target="_blank" rel="noopener">{source.title} ↗</a> 관련 서식 <button type="button" onClick={reset}>전체 보기</button></div>}
-      {catalogError||failure?(!failure&&<p role="alert">최신 서식을 확인하지 못했습니다. {retry}</p>):<>
+      {loading&&!changes.length?<p role="status">서식을 확인하고 있습니다.</p>:catalogError||failure?(!failure&&<p role="alert">최신 서식을 확인하지 못했습니다. {retry}</p>):<>
       <div className="wf-registration">
         <div role="group" aria-label="파일 등록 여부">
           {options.map(([id,label,n])=><button key={id} type="button" aria-pressed={registration===id}
             onClick={()=>setRegistration(id)}>{label} <b>{n}</b></button>)}
         </div>
-        <small>미등록 서식은 기본 한글 파일로 받을 수 있습니다.</small>
+        {view==="summary"?<small className="wf-latest">{latestUpload?
+          <>최근 등록 <time dateTime={latestUpload}>{uploadStamp(latestUpload)}</time></>:"등록된 파일 없음"}</small>
+          :<small>미등록 서식은 기본 한글 파일로 받을 수 있습니다.</small>}
       </div>
+      {view==="summary"?(visible.length?<FormsOverview key={resultKey} rows={visible} disabled={controlsDisabled}
+        canManage={!!index?.canManage} stars={stars} matchLabel={matchLabel} preview={showItem} history={setHistoryId}
+        edit={setEditing} receive={receive} copy={copyToPrivate} favorite={favorite} links={ledgerLinks}/>:noResults):
       <div className="wf-catalog">
         <nav className="wf-category" aria-label="서식 폴더">
           <button type="button" aria-pressed={!group} onClick={()=>selectGroup("")}><span>🗂️ 전체 서식</span><b>{counted.length}</b></button>
           {groups.map(g=><button key={g} type="button" aria-pressed={group===g} onClick={()=>selectGroup(g)}>
             <span>📁 {g}</span><b>{counted.filter(t=>t.group===g).length}</b></button>)}
         </nav>
-        {visible.length===0?noResults:<div className="wf-grid" aria-label={(group||"전체 서식")+" "+visible.length+"건"}>
-        {visible.map(t=>{
+        {visible.length===0?noResults:<CardPages key={resultKey} rows={visible} title={group||"전체 서식"} render={t=>{
           const latest=t.versions[0], isPdf=latest?.file.mime==="application/pdf";
           const format=latest?latest.file.name.split(".").pop()?.toUpperCase():"HWPX";
           return <article key={t.id} className="wf-card">
@@ -346,10 +369,10 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
               aria-pressed={stars.includes(t.id)} onClick={()=>favorite(t)}>{stars.includes(t.id)?"★":"☆"}</button>
           </div>
           <h3><button type="button" onClick={()=>showItem(t)}>{t.title}</button></h3>
+          {matchLabel(t)&&<small className="wf-relation">{matchLabel(t)}</small>}
           {latest&&<p className="wf-filename">{latest.file.name}</p>}
           {t.description&&<p>{t.description}</p>}
-          {destinations.filter(link=>["DOC-02","OPS-04","OPS-05"].includes(link.id)&&formRoutes[link.id].includes(t.id)).map(link=>
-            <a className="wf-ledger-link" key={link.id} href={link.href} target="_blank" rel="noopener">{link.title} 대장 열기 ↗</a>)}
+          {ledgerLinks(t)}
           <div className="wf-card-info">
             <small className={latest?"is-uploaded":""}>{latest?"등록됨 · "+format+" "+latest.version+"판":"미등록 · HWPX"}</small>
             {latest&&<button type="button" onClick={()=>setHistoryId(t.id)}>버전 기록</button>}
@@ -360,9 +383,8 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
             {isPdf&&<button type="button" disabled={controlsDisabled} onClick={()=>void receive(t,true)}>PDF 작성</button>}
             <button type="button" className="wf-soft" disabled={controlsDisabled} onClick={()=>void receive(t)}>다운로드 받기</button>
           </div>
-        </article>})}
-        </div>}
-      </div></>}
+        </article>}}/>}
+      </div>}</>}
     </>:index&&<>
       {shared&&foundationAllowed&&<div className="wf-approved">
         <div className="wf-row"><h2>보호자료실 승인본</h2>
@@ -371,51 +393,26 @@ export function WorkForms({client,scope,active,destinations,foundationAllowed,on
         {approvalError&&<p role="alert">원본의 권한이나 승인 상태를 확인하지 못했습니다. 보호자료실 접근 권한을 확인하고 다시 시도해 주세요.</p>}
         {approved&&<><p>현재 적용할 수 있는 승인된 빈 양식만 표시합니다.</p>
           {!approved.length&&<p>열람할 수 있는 승인본이 없습니다.</p>}
-          {!!approved.length&&!approved.some(f=>matches(f.title))&&<p>검색어와 일치하는 승인본이 없습니다.</p>}
-          {approved.filter(f=>matches(f.title)).map(f=><div key={f.id} className="wf-list-file"><div><strong>{f.title}</strong><p>{f.revision}판 · {templatePeriod(f)}</p></div>
+          {!!approved.length&&!approvedResults.length&&<p>검색어와 일치하는 승인본이 없습니다.</p>}
+          {approvedResults.map(f=><div key={f.id} className="wf-list-file"><div><strong>{f.title}</strong><p>{f.revision}판 · {templatePeriod(f)}</p></div>
             {f.extension==="pdf"&&<button type="button" disabled={reading} onClick={()=>void readApproved(f,true)}>PDF 작성</button>}
             <button type="button" disabled={reading} onClick={()=>void readApproved(f)}>작성용 사본 받기</button></div>)}</>}
       </div>}
-      <div className="wf-storage">
-        <div className="wf-folders" role="group" aria-label="폴더 선택">
-          <button type="button" aria-pressed={!folder} onClick={()=>setFolderId("")}>전체 파일 <b>{byScope(view).length}</b></button>
-          {folders.map(f=><button type="button" aria-pressed={folder===f} key={f.id} onClick={()=>setFolderId(f.id)}>
-            <span><span aria-hidden="true">📁 </span>{f.name}</span><b>{index.files.filter(file=>file.folderId===f.id).length}</b></button>)}
-        </div>
-        <section className="wf-files">
-          <div className="wf-row"><h2>{folder?.name??(shared?"기관 공유 파일":"내 파일")}</h2>
-            {folder&&write&&<div className="wf-actions">
-              <button type="button" disabled={controlsDisabled} onClick={()=>setAction({op:"rename",folder})}>폴더 이름 변경</button>
-              {!index.files.some(f=>f.folderId===folder.id)&&<button type="button" disabled={controlsDisabled} onClick={()=>setAction({op:"remove",folder})}>빈 폴더 삭제</button>}
-              <button type="button" className="wf-primary" disabled={controlsDisabled} onClick={()=>setAction({op:"upload",folder})}>파일 올리기</button>
-            </div>}
-          </div>
-          {!folder&&write&&folders.length>0&&<p className="wf-hint">폴더를 선택하면 파일을 올리거나 폴더 이름을 바꿀 수 있습니다.</p>}
-          {!visibleFiles.length&&(search?noResults:<div className="wf-empty"><span aria-hidden="true">{shared?"📂":"🔐"}</span>
-            <strong>{shared?"등록된 공유 파일이 없습니다.":"보관한 파일이 없습니다."}</strong>
-            {write&&!folders.length&&<p>{shared?"새 폴더에 검토한 빈 서식을 올리세요.":"새 폴더를 만들거나 서식의 ☆ 옆 폴더 버튼으로 복사하세요."}</p>}
-          </div>)}
-          {visibleFiles.map(file=>{
-            const dest=folders.find(f=>f.id===file.folderId)!;
-            return <article key={file.id} className="wf-list-file">
-              <div><h3>{file.title}</h3><p>{file.name} · {stamp(file)}</p>
-                {!folder&&<button type="button" className="wf-tiny" onClick={()=>setFolderId(dest.id)}>📁 {dest.name}</button>}</div>
-              <div className="wf-actions">
-                <button type="button" disabled={controlsDisabled} onClick={()=>showStored(file)}>미리보기</button>
-                {file.mime==="application/pdf"&&<button type="button" disabled={controlsDisabled} onClick={()=>void getStored(file,true)}>PDF 작성</button>}
-                <button type="button" disabled={controlsDisabled} className="wf-soft" onClick={()=>void getStored(file)}>다운로드 받기</button>
-                {write&&<><button type="button" disabled={controlsDisabled} onClick={()=>setAction({op:"retitle",folder:dest,file})}>파일 제목 변경</button>
-                  <button type="button" disabled={controlsDisabled} onClick={()=>setAction({op:"archive",folder:dest,file})}>목록에서 제외</button></>}
-              </div>
-            </article>;
-          })}
-        </section>
-      </div>
+      <WorkFormStorage key={view} scope={view} index={index} folder={folder} visibleFiles={visibleFiles}
+        search={!!query.trim()} reset={reset} disabled={controlsDisabled} selectFolder={setFolderId} onAction={next=>{
+          if(next.op==="copy")previousFocus.current=document.activeElement as HTMLElement;
+          setAction(next);
+        }}
+        showStored={showStored} getStored={getStored} api={api}/>
     </>}
     {fileView&&<FilePreview source={fileView} close={()=>setFileView(undefined)} denied={denied}
       busy={busy} error={error} download={()=>void receiveView(fileView)}
       edit={/\.pdf$/i.test(fileView.name)?()=>void receiveView(fileView,true):undefined}
-      copy={"entry" in fileView?()=>copyToPrivate(fileView.entry):undefined}
+      copy={"entry" in fileView?()=>copyToPrivate(fileView.entry):
+        shared&&index&&byScope("shared").some(f=>f.id===fileView.stored.id)?()=>{
+          if(controlsDisabled||!active())return;
+          setAction(copySharedForm(api,fileView.stored));setFileView(undefined);
+        }:undefined}
       stale={()=>{setMessage("원본이 변경되어 목록을 갱신했습니다. 최신 서식을 다시 선택하세요.");void refresh();}}/>}
     {pdf&&<Suspense fallback={<p role="status">PDF 편집기를 불러오고 있습니다.</p>}><PdfEditor key={pdf.name} file={pdf} active={active} onClose={()=>setPdf(undefined)}/></Suspense>}
     {editing&&index?.canManage&&<CatalogEditor entry={editing==="new"?undefined:editing} selected={group} all={all} api={api} active={active} denied={denied}

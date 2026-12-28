@@ -1,3 +1,4 @@
+import { workflowIdLabel } from "./workflow-id-label";
 import { useMemo, useState } from "react";
 import type { SharedDuty, SharedDutyScope } from "./shared-staff-duty-api";
 import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staff-workflow-api";
@@ -58,8 +59,10 @@ function SelectionPair({first,second,...props}: Props & {first:WorkflowMapNode; 
   const standaloneStage = !target.stepKey;
   return <>
     <div className="dot-link-path">
-      <p><b>원본</b><span>{source.title}</span></p>
-      <p><b>대상</b><span>{goal.title}{stage ? " › " + stage.title : ""}</span></p>
+      <p><b>원본</b><span title={source.id}>{source.title} · {workflowIdLabel(source.dutyId)}
+        {source.dotKey && " / " + workflowIdLabel(source.dotKey)}{source.childIndex!=null && " / 항목 " + (source.childIndex+1)}
+        {source.date && " · " + source.date}</span></p>
+      <p><b>대상</b><span title={target.id}>{goal.title}{stage ? " › " + stage.title : ""} · {workflowIdLabel(goal.id)}</span></p>
     </div>
     {standaloneStage && <StageSelect stages={goal.stages} value={stageKey} onChange={setStageKey} label="대상 진행 단계" />}
     {stage && (!goal.canEdit || goal.status !== "open" ? <p>이 단계의 연결은 진행 중인 업무의 편집 권한으로 변경할 수 있습니다.</p> :

@@ -26,3 +26,7 @@
 }
 .calendar-relation-map .calendar-relation-filters input { border-color: #beccd9; color: #21394d; }
 .calendar-relation-tree .calendar-relation-row button[data-node-id]:disabled { opacity: .76; }
+
+.dot-link-picker .calendar-relation-filters { grid-template-columns: repeat(auto-fit,minmax(min(11rem,100%),1fr)); }
+.dot-link-picker .calendar-relation-filters :is(select,input) { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; box-sizing: border-box; }
+.dot-link-picker li small { font-size: .875rem; overflow-wrap: anywhere; }

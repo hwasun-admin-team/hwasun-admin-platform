@@ -57,7 +57,14 @@ export function boardImpact(group: WorkMapGroup, id: string) {
       edges.set(edge.id, "related");
       if (!nodes.has(peer)) nodes.set(peer, "related");
     }
-  return { nodes, edges, upstream: up.nodes.size, downstream: down.nodes.size, peers: peers.size };
+  // Count the destination only once even if both its stage and its dated
+  // calendar link lead to it. A neutral link is not an execution dependency.
+  let dots = 0, occurrences = 0;
+  for (const node of group.nodes) if (down.nodes.has(node.id)) {
+    if (node.kind === "dot") dots++;
+    if (node.kind === "occurrence") occurrences++;
+  }
+  return { nodes, edges, upstream: up.nodes.size, downstream: down.nodes.size, peers: peers.size, dots, occurrences };
 }
 
 export function autoBoard(

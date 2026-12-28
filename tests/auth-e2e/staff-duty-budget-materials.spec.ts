@@ -87,6 +87,7 @@ async function seedBudget(withDotFile: boolean) {
     "20261218012746_staff_workflow_dot_amount_check",
     "20261218030625_staff_duty_calendar_priority",
     "20261221064648_staff_calendar_copy",
+    "20261228020300_staff_copy_selection",
   ])
     await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
@@ -200,12 +201,13 @@ for (const withDotFile of [false, true])
         if (withDotFile) await expect(review).toContainText("점 업무 자료 1건");
         else await expect(review).not.toContainText("점 업무 자료 1건");
         if (withDotFile) {
+          await review.getByRole("button",{name:"새 사본 구성 변경", exact:true}).press("Enter");
           await review.getByRole("button", { name: "1단계 점 업무 1 자료", exact: true }).click();
           await review.getByLabel("1단계 점 업무 1 자료 등록 필요", { exact: true }).check();
         }
         expect(writes).toEqual([]);
         await page.screenshot({ path: info.outputPath("review.png") });
-        await review.getByRole("button", { name: "내 업무로 복사" }).click();
+        await review.getByRole("button", { name: "새 업무 바로 등록" }).click();
         await page.getByRole("button", { name: "복사한 업무 열기" }).click();
         const drawer = page.getByRole("dialog", { name: copyTitle, exact: true });
         const guide = drawer.getByRole("group", { name: "다음 할 일" });

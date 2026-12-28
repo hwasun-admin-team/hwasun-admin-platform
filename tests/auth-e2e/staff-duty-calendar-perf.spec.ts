@@ -90,7 +90,7 @@ test("calendar RPC profile for entry, copy review, drawer and a single DOT", asy
     await item.click();
     await copyDate.click();
     await expect(review).toContainText("점 업무 2개");
-    await expect(review.getByRole("button", { name: "내 업무로 복사" })).toBeEnabled();
+    await expect(review.getByRole("button", { name: "새 업무 바로 등록" })).toBeEnabled();
   });
   expect(preview.portal_staff_workflow_get_v1).toBe(1);
   expect(preview.portal_staff_workflow_file_list_v1).toBe(1);
@@ -137,6 +137,7 @@ test("calendar RPC profile for entry, copy review, drawer and a single DOT", asy
   await expect(review.locator(".copy-material-summary")).toContainText("자료 없음");
   const input = review.getByRole("textbox", { name: "1단계 점 업무 1 이름", exact: true });
   const draft = "합성 계획표 수정 초안";
+  await review.getByRole("button",{name:"새 사본 구성 변경",exact:true}).press("Enter");
   await input.fill(draft);
   const refresh = await measure("draft-refresh", async () => {
     await page.evaluate(

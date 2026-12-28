@@ -14,7 +14,7 @@ import { helpPopupPreferenceLabel, helpPopupsMuted, setHelpPopupsMuted, watchHel
 import { staffHelpPopups } from "./staff-workflow-help-popups";
 import { bindWorkReceipts, receiptAlerts, refreshWorkReceipts } from "./work-receipts";
 import { receiptNoticeSurface } from "./work-receipt-alerts";
-import { bindPendingMaterials, materialAlertCount } from "./pending-materials";
+import { bindPendingMaterials, materialAlertCount, materialAlertSummary } from "./pending-materials";
 
 const bindingKey = (scope: HelpPopupScope, membershipRevision: number) => scope.projectId + ":" + scope.userId + ":" + membershipRevision;
 type NoticeSnapshot = {
@@ -151,28 +151,28 @@ export function staffHelpNotifications() {
     };
   }
 
-  function display() {
-    displayPreference();
-    const bell = document.querySelector<HTMLButtonElement>(".admin-notification");
+  let journalCount = 0;
+  function displayBell() {
+    const bell = document.querySelector<HTMLButtonElement>(".admin-notification:not([data-journal-bell])");
     const active = current();
     const ready = active && phase === "ready";
     const receiptRows = active ? receiptAlerts() : [];
     const mine = receiptRows.filter(r=>r.recipientId===actorId).length;
     const incoming = (ready ? received : 0)+mine, outgoing = (ready ? sent : 0)+receiptRows.length-mine;
     const gaps = active ? materialAlertCount() : 0;
-    const evidence = gaps ? "자료 등록 필요 "+gaps+"건" : "";
-    const visibleCount = incoming + outgoing + gaps;
+    const evidence = gaps ? materialAlertSummary() : "";
+    const visibleCount = incoming + outgoing + gaps + journalCount;
     const badge = document.querySelector<HTMLElement>("[data-stage-help-count-label]");
     if (badge) badge.textContent = visibleCount ? `${visibleCount}건` : "";
     if (bell) {
-      if (incoming + gaps) bell.dataset.stageHelpCount = String(incoming + gaps);
+      if (incoming + gaps + journalCount) bell.dataset.stageHelpCount = String(incoming + gaps + journalCount);
       else delete bell.dataset.stageHelpCount;
       if (outgoing) bell.dataset.stageSentCount = String(outgoing);
       else delete bell.dataset.stageSentCount;
       const priority = ready && reminders.length ? "재요청 " + reminders.length + "건" : "";
-      bell.setAttribute("aria-label", ["내 알림", evidence, priority, incoming && `${priority || resultCount ? "받은 요청" : "단계 요청"} ${incoming}건`, outgoing && `보낸 요청 처리 ${outgoing}건`].filter(Boolean).join(" · "));
+      bell.setAttribute("aria-label", ["내 알림", journalCount && `교육일지 ${journalCount}건`, evidence, priority, incoming && `${priority || resultCount ? "받은 요청" : "단계 요청"} ${incoming}건`, outgoing && `보낸 요청 처리 ${outgoing}건`].filter(Boolean).join(" · "));
       bell.title = visibleCount ? (priority ? priority + " · " : "") + `받은 요청 ${incoming}건 · 보낸 요청 처리 ${outgoing}건` : "내 알림";
-      if (gaps) bell.title = bell.getAttribute("aria-label")!;
+      if (gaps || journalCount) bell.title = bell.getAttribute("aria-label")!;
     }
     let calendarBell = document.querySelector<HTMLAnchorElement>("a.workflow-scope-notification");
     if (!bell && visibleCount) {
@@ -180,7 +180,8 @@ export function staffHelpNotifications() {
         calendarBell = document.createElement("a"); calendarBell.className = "workflow-scope-notification";
         document.querySelector(".admin-topbar-actions")?.prepend(calendarBell);
       }
-      calendarBell.href = "?view=common-staff-duties&stageInbox=1" + (incoming ? "" : "&stageDirection=sent");
+      calendarBell.href = gaps && !incoming && !outgoing ? "?view=common-staff-duties"
+        : "?view=common-staff-duties&stageInbox=1" + (incoming ? "" : "&stageDirection=sent");
       calendarBell.onclick = resultCount || receiptRows.length || gaps ? showScopedResults : null;
       calendarBell.textContent = [incoming && `${reminders.length ? "재요청 포함 " : "요청 "}${incoming}`, outgoing && `처리 ${outgoing}`].filter(Boolean).join(" · ");
       calendarBell.setAttribute("aria-label", reminders.length ? `재요청 ${reminders.length}건 포함 · 받은 요청 ${incoming}건 · 보낸 요청 처리 ${outgoing}건` : outgoing
@@ -191,6 +192,11 @@ export function staffHelpNotifications() {
         calendarBell.setAttribute("aria-label",[incoming||outgoing ? calendarBell.getAttribute("aria-label") : "", evidence].filter(Boolean).join(" · "));
       }
     } else calendarBell?.remove();
+  }
+  function display() {
+    displayPreference();
+    displayBell();
+    const active = current();
     const host = document.querySelector<HTMLElement>("[data-stage-notification-list]");
     boundHost = host;
     receiptSurface?.display(active ? host : null);
@@ -317,7 +323,7 @@ export function staffHelpNotifications() {
     const valid = () => generation === run && current();
     stopReceipts=bindWorkReceipts(client,scope,valid);
     materials=bindPendingMaterials(client,scope,valid,display);
-    receiptSurface=receiptNoticeSurface(scope,valid,display);
+    receiptSurface=receiptNoticeSurface(scope,valid,display,showScopedResults);
     const resultsApi = staffResultApi(client, scope, valid);
     const adjustmentApi = createDotAdjustmentNoticeApi(client, scope, valid);
     adjustments = adjustmentApi;
@@ -377,6 +383,9 @@ export function staffHelpNotifications() {
   }
   return {
     clear, bind,
+    setJournalCount(count: number) {
+      if (journalCount !== count) { journalCount = count; displayBell(); }
+    },
     mounted: (scope: HelpPopupScope, membershipRevision: number) =>
       !!boundHost?.isConnected && current() && key === bindingKey(scope, membershipRevision),
   };

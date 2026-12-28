@@ -1,3 +1,4 @@
+import { removeJournalLink } from "./journal-link";
 import { authCallbackContext } from "./auth-callback";
 import { administrationRoutes } from "./administration-catalog";
 export const viewRoutes: Record<string, string> = {
@@ -72,6 +73,7 @@ export function pageUrl(href: string, page: string, operationalInventory = false
   const url = new URL(authCallbackContext(href).cleanHref);
   if (pageFromUrl(href) === "학사일정" && view !== "academic-schedule") url.searchParams.delete("date");
   url.searchParams.set("view", view);
+  removeJournalLink(url.searchParams);
   if (view !== "documents-templates") url.searchParams.delete("formSource");
   url.searchParams.delete("inventory");
   url.searchParams.delete("returnPage");

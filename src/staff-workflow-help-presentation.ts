@@ -1,3 +1,4 @@
+import { seoulToday } from "./directory-presentation";
 import { stageHelpLabel } from "./staff-workflow-help-address";
 import type { StageHelpRequest } from "./staff-workflow-stage-help-api";
 
@@ -23,7 +24,10 @@ export function stageHelpPresentation(row: StageHelpRequest, actorId?: string) {
   const canConfirm = sent && row.state === "answered" && row.canResolve;
   return {
     directionLabel: stageHelpDirections[direction],
-    stateLabel: stageHelpLabel[row.state],
+    stateLabel: row.state === "resolved" && !row.answeredAt ? "답변 없이 종료"
+      : row.reviewedAt && row.state === "requested" ? "보완 대기"
+      : row.reviewedAt && row.state === "answered" ? "보완 답변 도착" : stageHelpLabel[row.state],
+    overdue: !!(sent || received) && row.state === "requested" && !!row.dueOn && row.dueOn < seoulToday(),
     actionLabel: canAnswer ? (isMaterialHandoff(row) ? "자료 보내기" : "답변하기") : canConfirm ? "답변 확인" : "요청 열기",
     originLabel: row.dotKey ? "요청한 점 업무 열기" : "업무 단계 열기",
     needsAction: canAnswer || canConfirm,
@@ -36,5 +40,5 @@ export function stageHelpNeedsAction(row: StageHelpRequest, actorId: string) {
 }
 
 export function stageHelpActivity(row: StageHelpRequest) {
-  return Math.max(...[row.requestedAt, row.answeredAt, row.resolvedAt, row.lastRecalledAt, row.alertAt].map(value => value ? Date.parse(value) : 0));
+  return Math.max(...[row.requestedAt, row.reviewedAt, row.answeredAt, row.resolvedAt, row.lastRecalledAt, row.alertAt].map(value => value ? Date.parse(value) : 0));
 }

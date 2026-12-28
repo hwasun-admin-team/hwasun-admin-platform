@@ -22,7 +22,7 @@ import { SharedDutyError, type SharedDutyScope, type SharedDuty } from "./shared
 import { createStaffWorkflowApi, reserveStaffWorkflowRequest } from "./staff-workflow-api";
 import { createStaffWorkflowFilesApi, staffWorkflowOriginalKey, type StaffWorkflowFile } from "./staff-workflow-files-api";
 import { DutyRelationHistory } from "./duty-relation-history";
-import { WorkflowMaterialLibrary } from "./staff-workflow-material-library";
+import { WorkflowMaterialLibrary, type MaterialRevisionAction } from "./staff-workflow-material-library";
 import { useTimelineDotReferences, TimelineDotReferences } from "./workflow-timeline-dot-references";
 import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
@@ -321,7 +321,8 @@ function FileUpload({ label, action, location, locked, selected, resetKey, error
   </div>;
 }
 
-function DotSubmissionMaterials({ id, dot, requirements, files, fileApi, loaded, error, refreshFiles, fileRevision, registerDraft, busy, locked, reloadToken, upload, download, link, unlink, rename }: {
+function DotSubmissionMaterials({ id, dot, requirements, files, fileApi, loaded, error, refreshFiles, fileRevision, registerDraft, busy, locked, reloadToken, upload, download, link, unlink, rename, revise }: {
+  revise: MaterialRevisionAction;
   id: string;
   dot: WorkflowStageSubtask;
   requirements: PendingRows;
@@ -361,7 +362,7 @@ function DotSubmissionMaterials({ id, dot, requirements, files, fileApi, loaded,
   const daily = materialPerDay(dot.evidenceHint);
   const pending = required && ready && missingDotMaterial(dot, files, requirements);
   const reminder = required && ready ? pending ? ["자료 등록 필요", pendingCaption(requirements)].filter(Boolean).join(" · ")
-    : daily ? "날짜별 자료" : "새 자료 등록 완료" : "";
+    : pendingCaption(requirements) || (daily ? "날짜별 자료" : "새 자료 등록 완료") : "";
   const quiet = ready && !hasFiles && !required;
   const names = hasFiles ? files.map(file => file.name).join(" · ") : "";
   const summary = [dot.title, reminder, materials, names].filter(Boolean).join(" · ");
@@ -375,7 +376,7 @@ function DotSubmissionMaterials({ id, dot, requirements, files, fileApi, loaded,
   }
   if (!open && !hasFiles && !upload) return required ? (
     <div className="workflow-dot-materials" tabIndex={-1} data-material-pending={pending || undefined}>
-      {pending ? <strong className="workflow-dot-reminder">{reminder}</strong> : materials}
+      {reminder ? <strong className="workflow-dot-reminder">{reminder}</strong> : materials}
     </div>
   ) : null;
   return <details id={id} className="workflow-dot-materials" data-quiet={quiet && !!upload || undefined}
@@ -418,11 +419,15 @@ function DotSubmissionMaterials({ id, dot, requirements, files, fileApi, loaded,
       {unlinkError && <p role="alert" className="workflow-error">{unlinkError}</p>}
       {upload && <>
         {upload}
-        <details className="workflow-dot-recall" onToggle={event => setSearchOpen(event.currentTarget.open)}>
+        <details className="workflow-dot-recall" onToggle={event => {
+          if (event.target!==event.currentTarget) return;
+          if (!event.currentTarget.open && hasDraft()) { event.currentTarget.open=true; return; }
+          setSearchOpen(event.currentTarget.open);
+        }}>
           <summary ref={recall}>이전 자료 불러오기</summary>
           {searchOpen && <WorkflowMaterialLibrary fileApi={fileApi} dotTitle={dot.title} dotKey={dot.key}
             linkedFileKeys={new Set(files.map(staffWorkflowOriginalKey))}
-            disabled={locked || !loaded} reloadToken={reloadToken} onLink={link} />}
+            disabled={locked || !loaded} reloadToken={reloadToken} onLink={link} onRevise={revise} />}
         </details>
       </>}
     </div></CalendarDrawerDraftContext.Provider>}
@@ -1232,6 +1237,30 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
     return finished && saved.length === items.length;
   }
 
+  function reviseMaterial(stepKey: string, dotKey: string): MaterialRevisionAction {
+    return async (parent, file, reason, requestId) => {
+      if (!canSubmitDot || locked || !active() || !mounted.current) return false;
+      return run(async () => {
+        try {
+          const saved = await fileApi.upload(id, "material", file, requestId, stepKey, dotKey, null, null, {
+            parentCaseId:parent.caseId, parentFileId:parent.id, parentHash:parent.sha256, reason,
+          });
+          if (!active() || !mounted.current) return;
+          setSavedMaterialId(saved.id);
+          setFeedback("이번 회차에 수정본을 등록했습니다. 원본은 유지됩니다.",true);
+          refresh();
+          onChanged();
+        } catch (error) {
+          if (error instanceof SharedDutyError && error.code === "access" && mounted.current && active()) {
+            setFiles([]);
+            refresh();
+          }
+          throw error;
+        }
+      },"picker");
+    };
+  }
+
   async function updateDotMaterial(operation: "link" | "unlink" | "rename", stepKey: string, dotKey: string, file: StaffWorkflowFile, name?: string) {
     if (!canSubmitDot || locked || operation !== "rename" && keepsDraft) return false;
     if (operation === "rename" && (!name || file.canRename !== true || file.originalFileId || file.caseId !== id ||
@@ -1660,6 +1689,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
         filesReady={companionLoaded} filesError={filesError} fileApi={fileApi} busy={locked || keepsDraft}
         download={file => void downloadStageMaterials(inspectedStage.key, [file],
           inspectedDot && dotMaterials.some(row => row.caseId === file.caseId && row.id === file.id) ? "dot:" + inspectedDot.key : "")}
+        revise={inspectedDot && canSubmitDot ? reviseMaterial(inspectedStage.key, inspectedDot.key) : undefined}
         link={inspectedDot && canSubmitDot ? file => updateDotMaterial("link", inspectedStage.key, inspectedDot.key, file) : undefined}
         priorSummary={!inspectedDot && snapshot ? <CalendarStageSuggestions current={snapshot} step={inspectedStage} sources={evidenceExamples} /> : undefined}
         reloadToken={reloadToken + reload} /> : <p role="status">선택한 단계 또는 점 업무를 다시 확인해 주세요.</p>, companion.target)}
@@ -1992,7 +2022,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
                 canSubmitMaterials={canSubmitDot}
                 renderMaterials={(dot, materialsId) => {
                   const attached = dotFiles.filter(file => file.dotKey === dot.key);
-                  return <DotSubmissionMaterials id={materialsId} dot={dot} files={attached} fileApi={fileApi}
+                  return <DotSubmissionMaterials id={materialsId} revise={reviseMaterial(step.key,dot.key)} dot={dot} files={attached} fileApi={fileApi}
                     requirements={atDot(materialRows, id, step.key, dot.key, dotOccurrenceOn)}
                     loaded={!filesLoading && !filesError} error={filesError} refreshFiles={refreshFiles} fileRevision={fileRevision} registerDraft={registerDotDraft}
                     busy={locked} locked={locked || keepsDraft} reloadToken={reloadToken + reload}

@@ -124,6 +124,7 @@ export function WorkflowFinalEvidence({ details, files, links, filesError, links
         {stage.completed.map(dot => <small key={dot.key}>{dot.title} 완료{dot.actor && " · " + dot.actor} · <time dateTime={dot.at}>{time.format(new Date(dot.at))}</time></small>)}
         {stage.rows.map(({ file, origins, materialHint }) => <div key={staffWorkflowOriginalKey(file)} className="workflow-evidence-original">
           <span>{file.name}</span>{materialHint && <small>요청 자료 · {materialHint}</small>}<small>{origins.join(" · ")} · {file.uploaderName} · <time dateTime={file.uploadedAt}>{time.format(new Date(file.uploadedAt))}</time></small>
+          {file.acceptedForOutcome && !file.originalFileId && <small>협조 결과로 확인한 원본</small>}
           {file.originalCaseTitle && <small>원본 업무 · {file.originalCaseTitle}</small>}
         </div>)}
         {loaded && stage.gaps.map(gap => <div key={gap.dotKey} className="workflow-evidence-gap">
@@ -131,7 +132,7 @@ export function WorkflowFinalEvidence({ details, files, links, filesError, links
           {editable && <button type="button" disabled={disabled} aria-label={gap.title + " 자료 요청"}
             onClick={() => openStage(stage.key, { dotKey: gap.dotKey, material: gap.hint, note: gap.title + " · " + gap.hint })}>자료 요청</button>}
         </div>)}
-        {loaded && !stage.rows.length && !stage.gaps.length && <small>연결된 원본이 없습니다.</small>}
+        {loaded && !stage.rows.length && !stage.gaps.length && <small>이 단계에서 열람할 수 있는 원본 파일 0건 · 연결된 캘린더 업무 {links?.filter(link => link.stepKey === stage.key).length ?? 0}건</small>}
       </li>)}</ol>
       {loaded && <WorkflowEvidenceBundleDownload title={details.case.title} files={evidence.originals}
         loadFile={download} refreshFiles={refreshFiles} active={active} />}

@@ -11,7 +11,6 @@ import { encodeInventoryItemQR, isQuickReceiveItemName, parseInventoryQR } from 
 import type { InventoryCodeResolve, InventoryItemLabel, InventoryLabelKind } from "./inventory-field-types";
 import { parseInventoryCode, parseInventoryScan, findInventoryDraftCode } from "./inventory-field-model";
 import { inventoryPrintCodes, manualCodeError } from "./inventory-print-codes";
-import { preparePrintFontEngine } from "./print-pdf-document";
 import { InventoryFieldPanel, QuickInventoryPanel, ProductLabelOption, initialInventoryFieldUI, emptyInventoryLabel, inspectionDate, isReviewedQuickName, quickNameCorrection, type InventoryFieldUI, type QuickInventoryLine } from "./inventory-field-workspace";
 import { InventoryCategoryEditor } from "./inventory-category-editor";
 import { stockMatchesWords, stockSearchText, stockSearchWords } from "./inventory-stock-groups";
@@ -3362,11 +3361,7 @@ function ItemsPanel({ w, s }: { w: SmartInventoryWorkspace; s: InventorySnapshot
         <InventorySheetColumnToggle expanded={showDetails} onChange={setShowDetails} id="si-items-columns" />
       </div>
       <button type="button" className="si-primary si-label-review-action" id="si-label-review-open" aria-haspopup="dialog"
-        disabled={!selected.length || locked} onClick={() => {
-          setReviewLabels(true);
-          // Fetch without executing the PDF code until a print is confirmed.
-          preparePrintFontEngine();
-        }}>
+        disabled={!selected.length || locked} onClick={() => setReviewLabels(true)}>
         출력 대상 확인 <span>{selected.length}종</span>
       </button>
     </div>

@@ -80,6 +80,12 @@ export function SharedDutyEditor(props: Props) {
     if (!accept) active?.restore();
     setActive(undefined);
   }
+  function backToDraft() {
+    if (registration && row?.key === "schedule" && unapplied) {
+      if (!applyCurrent()) return;
+      setActive(undefined);
+    } else finish(false);
+  }
   // A timeline jump applies just the open setting to the local draft. The new
   // setting gets its own restore point, so Cancel cannot undo previous steps.
   function move(key?: DutyEditorRow["key"], trigger?: HTMLButtonElement) {
@@ -124,6 +130,8 @@ export function SharedDutyEditor(props: Props) {
         applied={applied} label={label} move={move} start={start} />}
       <div hidden={!!row} className="duty-editor-main">
         {props.nameField}
+        {registration && <div className="duty-draft-status"><strong>아직 저장되지 않음</strong>
+          <span>{props.rows.find(item => item.key === "schedule")?.summary}</span></div>}
         {props.rows.some(item => item.key === "schedule") && <button type="button" className="duty-editor-date"
           aria-label={`일정 변경 · ${props.dates}`} onClick={e => open("schedule",e.currentTarget)}>
           <WorkflowActionIcon icon="calendar" />{props.dates}</button>}
@@ -140,11 +148,16 @@ export function SharedDutyEditor(props: Props) {
         {registration ? <RegistrationGuide step={row.key} label={label(row.key)} heading={heading}
           dot={props.rows.some(item => item.key === "parent")} /> : <h3 tabIndex={-1} ref={heading}>{label(row.key)}</h3>}
         {row.key === "schedule" && props.dateNotice && <strong className="shared-calendar-holiday-name" aria-live="polite">{props.dateNotice}</strong>}
+        {registration && row.key === "schedule" && <div className="duty-draft-status" aria-live="polite">
+          <strong>아직 저장되지 않음</strong><span>{props.dates} · 뒤로 가면 초안 유지 · 취소 또는 Esc로 되돌리기</span>
+        </div>}
         {row.fields}
         {registration && props.review}
         {row.error && <p className="duty-setting-error" tabIndex={-1} role="alert">{row.error}</p>}
         <div className="duty-editor-section-actions"><button type="button" onClick={() => finish(false)}>취소</button>
           <button type="button" disabled={!!row.error || props.busy} onClick={() => finish(true)}>{registration ? "초안 적용" : "적용"}</button>
+          {registration && row.key === "schedule" && <button type="button" className="shared-duty-primary"
+            disabled={!!row.error || props.busy || !props.canSave} onClick={saveDraft}>이 일정으로 저장</button>}
           {next && <button type="button" disabled={!!row.error || props.busy} aria-description={"생성 없이 다음 설정 · " + label(next.key)}
             onClick={() => move(next.key)}>
             {unapplied ? "적용 후 다음" : "건너뛰기"} <span aria-hidden="true">→</span>
@@ -154,7 +167,8 @@ export function SharedDutyEditor(props: Props) {
   </form>;
   return <CalendarDrawerShell title={props.title} taskDetail blocked={props.busy}
     onClose={props.confirmation ? () => props.onCancelConfirmation?.() : props.onClose}
-    editorBack={row && !props.confirmation ? () => finish(false) : undefined}
+    editorBack={row && !props.confirmation ? backToDraft : undefined}
+    backKeepsDraft={registration && row?.key === "schedule"}
     dutyEditor={props.preset ? undefined : {
       isNew: registration, original: props.original, title: props.dutyTitle?.trim(), setting: row && label(row.key),
       focusTitle: !row && !props.dutyTitle?.trim()

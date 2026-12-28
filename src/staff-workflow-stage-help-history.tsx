@@ -43,6 +43,7 @@ export function StageHelpHistory({ workflow, ...props }: ExchangeProps & { workf
 }
 
 function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: ExchangeProps) {
+  const [expanded, setExpanded] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     api: StaffStageHelpApi;
@@ -73,7 +74,7 @@ function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: Ex
       current = false;
     };
   }, [api, row, attempt]);
-  const result = loaded?.api === api && loaded.row.id === row.id ? loaded : undefined;
+  const result = loaded?.api === api && loaded.row === row ? loaded : undefined;
   return (
     <section className="workflow-help-history" aria-label="과거 교환 자료 추천">
       {!result ? (
@@ -92,20 +93,23 @@ function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: Ex
           </button>
         </p>
       ) : !result.matches?.length ? (
-        <p>이 요청과 관련된 과거 교환 기록이 없습니다.</p>
+        <p>이 요청과 관련된 과거 교환 기록이 없습니다. 확인할 근거가 부족해 추천을 보류합니다.</p>
       ) : (
         <ul>
           {result.matches.map(({ request, reasons }) => (
             <li key={request.id}>
-              <details>
-                <summary>
+              <details open={expanded === request.id}>
+                <summary onClick={event => {
+                  event.preventDefault();
+                  setExpanded(current => current === request.id ? undefined : request.id);
+                }}>
                   <strong>
                     {request.material || request.dotTitle || request.caseTitle}
                   </strong>
                   <span>{reasons.join(" · ")}</span>
                 </summary>
                 <p>
-                  {request.caseTitle} · {request.stepTitle}
+                  출처 · {request.caseTitle} · 회차 {request.caseId.slice(-8)} · {request.stepTitle}
                   {" · " + stageHelpTargetLabel(request)}
                 </p>
                 <p>
@@ -116,6 +120,12 @@ function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: Ex
                   </time>
                 </p>
                 <p>
+                  {request.caseId !== row.caseId ? "다른 회차입니다. " : "같은 회차의 이전 요청입니다. "}
+                  {request.format !== row.format && "제출 형식이 다릅니다. "}
+                  {!request.files.length && "열람 가능한 첨부가 없습니다. "}
+                  이전 답변을 초안에 넣은 뒤 이번 기한과 자료를 확인해 주세요.
+                </p>
+                <p>
                   <strong>이전 요청</strong> {request.note}
                 </p>
                 {request.response && (
@@ -123,13 +133,13 @@ function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: Ex
                     <p>
                       <strong>이전 답변</strong> {request.response}
                     </p>
-                    {row.canAnswer && (
+                    {row.canAnswer && api.isSupplier(request) && (
                       <button
                         type="button"
                         disabled={locked}
                         onClick={() => useAnswer(request)}
                       >
-                        이전 답변 사용
+                        이전 답변 사용 · 초안에 넣기
                       </button>
                     )}
                   </div>
@@ -152,10 +162,10 @@ function PastExchanges({ api, row, locked, useAnswer, download, submitFile }: Ex
                         <button
                           type="button"
                           disabled={locked || submitted}
-                          aria-label={file.name + " 이 파일 제출"}
+                          aria-label={file.name + " 이 파일 제출 준비"}
                           onClick={() => submitFile(request, file)}
                         >
-                          {submitted ? "제출됨" : "이 파일 제출"}
+                          {submitted ? "첨부됨" : "이 파일 제출 준비"}
                         </button>
                       )}
                     </div>

@@ -8,13 +8,6 @@ import { emptyAccessPermissions } from "../src/account-access-model";
 import { administrationScreen } from "../src/administration-screen";
 import { pageDataRequirement } from "../src/personal-page-scope";
 
-it("예비수강신청은 한 화면의 개인 예외 권한만으로 열 수 없다", () => {
-  const onlyEnrollment={...scope,personalPages:["education-enrollments"],roleExceptionPages:["education-enrollments"]};
-  expect(rolePageView("예비수강신청")).toBeNull();
-  expect(personallyGrantedPage(onlyEnrollment,"예비수강신청")).toBe(false);
-  expect(pageAccessException(onlyEnrollment,"예비수강신청")).toBe(false);
-});
-
 const scope: RolePageAccessSnapshot = {
   contractVersion: "role-page-5", actorId: "10000000-0000-4000-8000-000000000001", projectId: "20000000-0000-4000-8000-000000000001",
   role: "education", canManage: false, legacyWorkspace: false, personalPages: [], roleExceptionPages: [], blockedPages: [], revision: 1, mandatoryPages: ["home", "account", "profile", "help"], allowedPages: ["education-programs"],

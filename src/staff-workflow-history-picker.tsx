@@ -1,3 +1,4 @@
+import { workflowIdLabel } from "./workflow-id-label";
 import { useEffect, useState } from "react";
 import type { WorkflowMapSnapshot } from "./staff-workflow-map";
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -35,12 +36,14 @@ export function WorkflowHistoryPicker({ current, cases, get, files, flow, downlo
   const [linksLoading, setLinksLoading] = useState(false);
   const [linksError, setLinksError] = useState("");
   const [sourceError, setSourceError] = useState("");
+  const [materialsLoading,setMaterialsLoading]=useState(false);
   const [materialsError, setMaterialsError] = useState("");
   const section = workflowCaseSection(current);
   const options = cases.filter(entry => entry.status === "closed" && entry.id !== current.id)
     .sort((left, right) => Number(workflowCaseSection(right) === section) - Number(workflowCaseSection(left) === section) ||
       (right.completedAt ?? "").localeCompare(left.completedAt ?? "") || right.year - left.year);
-  const selectedId = options.some(entry => entry.id === caseId) ? caseId : "";
+  const selectedCase=options.find(entry=>entry.id===caseId);
+  const selectedId=selectedCase?.id ?? "";
 
   useEffect(() => {
     let active = true;
@@ -50,27 +53,34 @@ export function WorkflowHistoryPicker({ current, cases, get, files, flow, downlo
     setLinksLoading(!!selectedId);
     setLinksError("");
     setSourceError("");
+    setMaterialsLoading(!!selectedId);
     setMaterialsError("");
     setStageKey("");
     setIncluded(null);
     if (selectedId) {
       void get(selectedId).then(({ case: record }) => {
         if (record.id !== selectedId || record.status !== "closed") throw Error("지난 완료 사례를 다시 확인해 주세요.");
-        if (active) setSource(record);
+        if (!active) return;
+        if (record.revision!==selectedCase?.revision) {
+          setSourceError("지난 회차의 판본이 변경되었습니다. 목록을 새로 고친 뒤 다시 선택하세요.");
+          return;
+        }
+        setSource(record);
       }).catch(() => { if (active) setSourceError("지난 업무의 진행 단계를 불러오지 못했습니다."); });
       void files(selectedId).then(items => {
         if (active) setMaterials(items.filter(item => item.caseId === selectedId && item.kind === "material"));
-      }).catch(() => { if (active) setMaterialsError("지난 업무의 자료를 불러오지 못했습니다."); });
+      }).catch(() => { if (active) setMaterialsError("지난 업무의 자료를 불러오지 못했습니다."); })
+        .finally(() => { if (active) setMaterialsLoading(false); });
       void flow(selectedId).then(data => {
         if (active) setLinks(data.links.filter(link => link.caseId === selectedId));
       }).catch(() => { if (active) setLinksError("지난 회차에 연결했던 독립 DOT를 불러오지 못했습니다."); })
         .finally(() => { if (active) setLinksLoading(false); });
     }
     return () => { active = false; };
-  }, [selectedId, get, files, flow, retry]);
+  }, [selectedId, selectedCase?.revision, get, files, flow, retry]);
 
   if (!options.length) return null;
-  const stages = source?.id === selectedId ? source.steps : [];
+  const stages = source?.id === selectedId && source.revision===selectedCase?.revision ? source.steps : [];
   const stage = stages.find(step => step.key === stageKey);
   const children = stage ? stageDotChoices(selectedId, stage, materials, links) : [];
   const includedKeys = included ?? children.slice(0, workflowStageSubtaskLimit).map(child => child.key);
@@ -90,9 +100,10 @@ export function WorkflowHistoryPicker({ current, cases, get, files, flow, downlo
     <label>지난 업무
       <select value={selectedId} onChange={event => setCaseId(event.currentTarget.value)}>
         <option value="">완료 사례 선택</option>
-        {options.map(entry => <option key={entry.id} value={entry.id}>{entry.title} · {entry.year}년 · {workflowCaseSection(entry)}</option>)}
+        {options.map(entry => <option key={entry.id} value={entry.id}>{entry.title} · {entry.year}년 · {workflowCaseSection(entry)} · {workflowIdLabel(entry.id)}</option>)}
       </select>
     </label>
+    {caseId && !selectedId && <p role="alert">이전 회차가 없거나 열람 권한이 변경되었습니다. 다른 완료 사례를 선택하세요.</p>}
     {selectedId && !sourceError && source?.id !== selectedId && <p role="status">지난 업무를 불러오는 중입니다.</p>}
     {(sourceError || materialsError || linksError) && <div><p role="alert">{sourceError || materialsError || linksError}</p>
       <button type="button" onClick={() => setRetry(value => value + 1)}>다시 불러오기</button></div>}
@@ -117,8 +128,10 @@ export function WorkflowHistoryPicker({ current, cases, get, files, flow, downlo
         </label>)}
         {children.length > workflowStageSubtaskLimit && <p>단계당 {workflowStageSubtaskLimit}개까지 고를 수 있습니다.</p>}
       </fieldset>}
+      {(materialsLoading || linksLoading) && <p role="status">지난 자료와 점 업무를 확인하고 있습니다.</p>}
       {historicalFiles(submitted, "이 단계의 지난 제출 자료")}
-      <button type="button" onClick={event => {
+      <p>이번 단계에 점 업무 {selected.length}개를 새로 만듭니다. 이전 완료 이력과 자료는 원본에 남습니다.</p>
+      <button type="button" disabled={materialsLoading || linksLoading || !!linksError || !!materialsError} onClick={event => {
         onApply({title: stage.title, estimatedMinutes: stage.estimatedMinutes, subtasks: selected.map(child => planFromChoice(child))});
         const disclosure = event.currentTarget.closest("details");
         if (disclosure) disclosure.open = false;

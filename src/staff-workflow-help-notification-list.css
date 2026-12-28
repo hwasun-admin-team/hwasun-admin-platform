@@ -645,3 +645,5 @@
   .stage-notification-page .stage-help-popup-settings::after { content: "꺼짐"; height: auto; text-align: center; }
   .stage-notification-page .stage-help-popup-settings[aria-checked="true"]::after { content: "켜짐"; }
 }
+
+.stage-notification-page .stage-notification-badge[data-overdue] { color: #8a3817; background: #fff0df; }

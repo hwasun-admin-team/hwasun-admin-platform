@@ -4,6 +4,7 @@ import type { WorkflowDotSettings, WorkflowStepStatus } from "./staff-workflow-m
 import type { StaffWorkflowFile } from "./staff-workflow-files-api";
 import { dutyCalendarInterval, dutyCalendarOccurrences, dutyDatePlan } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
+import { workflowDateChecked } from "./staff-workflow-source-records";
 import type { WorkflowWhiteboardState } from "./staff-workflow-whiteboard";
 
 export const workflowArchiveClassLabels = { evidence: "증빙으로 보관", general: "일반 완료", pending: "검토 전" } as const;
@@ -152,7 +153,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
         const date = occurrence.occurrenceOn ?? occurrence.through;
         if (date < options.start || date > options.end || !plan.recurring && !occurrence.occurrenceOn) continue;
         const dayKey = datedKey(task.id, index, date);
-        add({ ...base, id: dayKey, kind: "occurrence", date, done: date === completedOn, scheduled: true,
+        add({ ...base, id: dayKey, kind: "occurrence", date, done: date === completedOn || workflowDateChecked(task, index, date), scheduled: true,
           startOn: occurrence.from, dueOn: occurrence.through });
         edge("occurrence", id, dayKey);
       }
@@ -173,7 +174,8 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
         ...(entry && { caseId: entry.id, section: entry.section }), ...(day && { date: day }),
         assigneeName: entry ? dutyAssigneeLabel(entry) : task ? dutyAssigneeLabel(task) : undefined, title: link.title,
         materialCount: prior?.materialCount ?? 0, startOn: link.startOn, dueOn: link.dueOn,
-        done: !!link.completedAt && (!link.recurring || !day || seoulToday(new Date(link.completedAt)) === day),
+        done: (!link.wholeCase && workflowDateChecked(task, link.childIndex, day)) ||
+          (!!link.completedAt && (!link.recurring || !day || seoulToday(new Date(link.completedAt)) === day)),
         scheduled: false, recurring: link.recurring, repeat: link.repeat ?? prior?.repeat });
     }
     if (day && to !== base) edge("occurrence", base, to);

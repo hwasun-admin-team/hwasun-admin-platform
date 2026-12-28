@@ -11,7 +11,7 @@ import { workflowSqlService } from "./staff-workflow-sql-route";
 export const messagesRpc = "portal_staff_workflow_help_messages_v1";
 export const sendRpc = "portal_staff_workflow_help_message_send_v1";
 
-export async function setupHelpRoom() {
+async function setupOriginalHelp() {
   await setupDotPlanDatabase();
   for (const migration of [
     "20261207111900_staff_duty_original_attachments", "20261207112100_staff_workflow_dot_plan_files",
@@ -19,17 +19,25 @@ export async function setupHelpRoom() {
     "20261208012029_staff_evidence_access", "20261208012104_staff_submission_recall",
     "20261208050000_staff_stage_help_messages",
   ]) await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
+}
+
+export async function setupHelpRoom(review = false) {
+  if (review) {
+    await (await import("../staff-request-review-db.fixture")).setupRequestReview();
+    await db.exec(`create or replace function portal_private.role_page_role(uuid,uuid) returns text language sql stable as
+      $$select case when $2='${ids.applicant}'::uuid then 'admin' else 'education' end$$;`);
+  } else await setupOriginalHelp();
   await db.query("insert into public.portal_projects values ($1)", [ids.project]);
   await db.query("insert into auth.users values ($1),($2),($3)", [ids.staff, ids.applicant, ids.operator]);
   await db.query(`insert into public.portal_access_accounts values
     ($1,$2,'교육 담당','staff','active',false),($1,$3,'자료 담당','staff','active',false),($1,$4,'다른 담당','staff','active',false)`,
     [ids.project, ids.staff, ids.applicant, ids.operator]);
-  const caseId = await createCase("수업 준비", true, "team");
+  const caseId = await createCase("수업 준비", true, review ? "private" : "team");
   const { id: helpId } = await asActor<{ id: string }>(ids.staff,
     "select public.portal_staff_workflow_help_command_v1($1,$2,$3,$4) result",
     [ids.project, ids.staff, randomUUID(), { op: "request", caseId, stepKey: step, dotKey: "served",
       expectedDot: { title: names.dot, position: 1 }, recipientId: ids.applicant, material: "준비물 확인표",
-      note: "확인표와 점검 메모를 부탁합니다." }]);
+      note: "확인표와 점검 메모를 부탁합니다.", ...(review && {format:"서명한 PDF",dueOn:"2026-12-30"}) }]);
   return { helpId, caseId, url: "/?view=common-staff-duties&stageHelp=" + helpId };
 }
 

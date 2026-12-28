@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { journalAdminData } from "../src/journal-admin";
+import { journalAdminData, managerMatches, journalAdminSearch, journalTeacherTotals, matchesJournalState } from "../src/journal-admin";
 import type { JournalProgramRow, JournalRecord, JournalSnapshot } from "../src/journal-model";
 
 const today = "2026-12-24";
@@ -109,5 +109,112 @@ describe("교육일지 관리자 현황과 명부", () => {
       expect(journalAdminData({ ...snapshot([record(1, "submitted")]), ...change }, today))
         .toEqual({ sessions: [], teachers: [] });
     }
+  });
+});
+
+describe("강사별 교육일지 담당자", () => {
+  it("동명이인인 강사와 담당자를 ID로 구분하고 두 회차에 같은 담당자를 연결한다", () => {
+    const data = snapshot([record(1, "submitted"), record(2, "returned")]);
+    data.managers = [
+      { id: data.actorId, name: "같은 이름", role: "education" },
+      { id: "another", name: "같은 이름", role: "education" },
+    ];
+    Object.assign(data.instructors[0], { managerId: data.actorId, managerName: "같은 이름", managerRevision: 4 });
+    Object.assign(data.instructors[1], { managerId: "another", managerName: "같은 이름", managerRevision: 2 });
+    const { teachers, sessions } = journalAdminData(data, today);
+    expect(teachers[0].name).not.toBe(teachers[1].name);
+    expect(teachers[0].managerName).not.toBe(teachers[1].managerName);
+    expect(teachers[0]).toMatchObject({ id: "teacher", managerId: data.actorId, managerRevision: 4 });
+    expect(teachers.filter(row => managerMatches(row, "mine", data.actorId))).toEqual([teachers[0]]);
+    expect(sessions.every(row => row.managerName === teachers[0].managerName && managerMatches(row, "mine", data.actorId))).toBe(true);
+    expect(sessions.some(row => managerMatches(row, "unassigned", data.actorId))).toBe(false);
+  });
+
+  it("강사 명부 조회 권한이 없는 담당자에게도 자신의 수업만 구분해 준다", () => {
+    const data = snapshot();
+    data.instructors = [];
+    data.programs = [{...program, assignedToMe:true}, {...program, id:"other", assignedToMe:false}];
+    const { sessions, teachers } = journalAdminData(data, today);
+    expect(teachers).toEqual([]);
+    const mine = sessions.filter(row => managerMatches(row, "mine", data.actorId));
+    expect(mine).toHaveLength(4);
+    expect(mine.every(row => row.programId === program.id && row.managerName === "내 담당")).toBe(true);
+  });
+
+  it("해제 이력을 유지하고 권한을 잃은 담당자의 강사도 미지정 필터에 표시한다", () => {
+    const data = snapshot();
+    Object.assign(data.instructors[0], { managerId: null, managerUnavailable: true, managerRevision: 3 });
+    Object.assign(data.instructors[1], { managerId: null, managerRevision: 2 });
+    const { teachers, sessions } = journalAdminData(data, today);
+    expect(teachers[0]).toMatchObject({ managerName: "재지정 필요", managerRevision: 3 });
+    expect(teachers[1]).toMatchObject({ managerName: "미지정", managerRevision: 2 });
+    expect(teachers.every(row => managerMatches(row, "unassigned", data.actorId))).toBe(true);
+    expect(sessions.every(row => managerMatches(row, "unassigned", data.actorId))).toBe(true);
+    expect(sessions.some(row => managerMatches(row, "mine", data.actorId))).toBe(false);
+  });
+
+  it("전체 조회 전용이면 담당자 이름과 현황만 보이고 명부·본문·검토 동작을 제공하지 않는다", () => {
+    const data = snapshot([record(1, "submitted"), record(2, "reviewed")]);
+    data.overviewOnly = true;
+    data.canManage = false;
+    data.instructors[0].managerName = "제출 담당";
+    const { teachers, sessions } = journalAdminData(data, today);
+    expect(teachers).toEqual([]);
+    expect(sessions).toHaveLength(4);
+    expect(sessions.every(row => row.action === null && row.managerName === "제출 담당")).toBe(true);
+    expect(sessions.some(row => managerMatches(row, "unassigned", data.actorId))).toBe(false);
+    expect(JSON.stringify(sessions)).not.toMatch(/본문 시험|사진 경로|보완 원문/);
+    data.instructors[0].managerName = null;
+    expect(journalAdminData(data, today).sessions.every(row => managerMatches(row, "unassigned", data.actorId))).toBe(true);
+  });
+});
+
+describe("강사별 진행 현황", () => {
+  it("제출·검토·승인을 한 번씩 세고 미작성과 임시저장, 보완 요청을 분리한다", () => {
+    const data = snapshot([record(1, "draft"), record(2, "returned"), record(3, "submitted"),
+      record(4, "reviewed"), {...record(5, "approved"), submittedByStaff: true}]);
+    data.programs = [{...program, data: {...program.data, notes: "", sessionDates: [
+      "2026-11-19","2026-11-26","2026-12-03","2026-12-10","2026-12-17",today,"2026-12-31"]}}];
+    const { sessions } = journalAdminData(data, today);
+    const totals = journalTeacherTotals(sessions, today);
+    expect(totals).toMatchObject([{
+      id: "teacher", due: 6, written: 5, filed: 3, staff: 1, onRecord: 3, unwritten: 1, returned: 1, draft: 1, future: 1,
+    }]);
+    for (const key of ["written", "filed", "draft", "unwritten", "returned", "future"] as const) {
+      expect(sessions.filter(row => matchesJournalState(row, key))).toHaveLength(totals[0][key]);
+    }
+    expect(sessions.filter(row => matchesJournalState(row, "attention")).map(row => row.session)).toEqual([2, 6]);
+    expect(sessions.filter(row => matchesJournalState(row, "missing"))).toHaveLength(2);
+    expect(JSON.stringify(totals)).not.toMatch(/원문|사진 경로|입력 내용/);
+  });
+
+  it("조회 전용 명부와 동명이인을 식별자로 구분하고 미배정·날짜 미정은 제출률에 넣지 않는다", () => {
+    const data = snapshot([record(1, "submitted")]);
+    data.overviewOnly = true;
+    data.canManage = false;
+    data.programs = [program, {...program, id:"other-program", instructorId:"other",
+      data:{...program.data, sessionDates:[], notes:"", scheduleMode:"weekly"}},
+      {...program, id:"unassigned", instructorId:null}];
+    const { sessions } = journalAdminData(data, today);
+    const totals = journalTeacherTotals(sessions, today);
+    expect(totals).toHaveLength(2);
+    expect(totals.find(t => t.id === "teacher")).toMatchObject({due:2, written:1, filed:1, unwritten:1});
+    expect(totals.find(t => t.id === "other")).toMatchObject({due:0, written:0, filed:0, unwritten:0});
+    expect(totals[0].name).not.toBe(totals[1].name);
+    expect(sessions.every(row => !row.action)).toBe(true);
+    expect(journalTeacherTotals(sessions.filter(r => r.instructorId === "other"), today)).toHaveLength(1);
+  });
+
+  it("담당 범위 안에서만 초성과 혼합 입력을 검색하고 정확한 이름부터 정렬한다", () => {
+    const data = snapshot();
+    data.instructors[0].name = "가상강사";
+    data.instructors[1].name = "강사";
+    data.programs.push({...program,id:"other-program",instructorId:"other"});
+    const rows = journalAdminData(data,today).sessions;
+    expect(journalAdminSearch(rows,"강사")[0].instructorId).toBe("other");
+    expect(journalAdminSearch(rows,"ㄱ상ㄱㅅ")).toHaveLength(4);
+    expect(journalAdminSearch(rows,"ㅅㅎ 수ㅇ")).toHaveLength(8);
+    expect(journalAdminSearch(rows.filter(r => r.instructorId==="other"),"가상강사")).toHaveLength(0);
+    expect(journalAdminSearch(rows,"관련없는 사람")).toHaveLength(0);
   });
 });

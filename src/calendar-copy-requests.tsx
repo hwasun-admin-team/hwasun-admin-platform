@@ -145,7 +145,7 @@ export function CalendarCopyRequests({ copy, api, hasWorkflow, openTask, onPendi
           {steps.map(row => <option key={row.key} value={row.key}>{row.title}</option>)}
         </select></label>
         {step && <div className="workflow-help-content">
-          <StageHelpCompose key={previous.key + "/" + step.key} api={api.help} caseId={copy.id} actorId={copy.actorId} stepKey={step.key}
+          <StageHelpCompose key={previous.key + "/" + step.key} api={api.help} caseId={copy.id} actorId={copy.actorId} stepKey={step.key} stepTitle={step.title}
             initial={{ material: previous.material, note }} suggestedRecipientId={previous.recipientId}
             dots={step.subtasks ?? []} stageFiles={[]} filesReady loadRecipients={loadRecipients} locked={pending}
             onPending={setBusy} onSent={message => {

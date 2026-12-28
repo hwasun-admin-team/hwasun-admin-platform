@@ -78,7 +78,8 @@ function EvidenceRead({ caseId, read, active, actorId }: Props) {
       {stage.dots.map(dot => <div key={dot.key} className="ta-evidence-dot">
         <b>{dot.linked ? "연결 업무" : "점 업무"} · {dot.title} · {dot.done ? "완료" :
           stage.status === "skipped" || stage.status === "not_applicable" ? "이번 회차 제외" : "미완료"}</b>
-        {dot.materialPending && <p className="ta-plan-notice">자료 등록 필요 · {dot.materialCaption || "점 업무에 새 파일을 등록하세요."}</p>}
+        {dot.materialPending ? <p className="ta-plan-notice">자료 등록 필요 · {dot.materialCaption || "점 업무에 새 파일을 등록하세요."}</p>
+          : dot.materialCaption && <p className="ta-plan-notice">{dot.materialCaption}</p>}
         <Materials files={dot.files} hint={dot.evidenceHint?.trim()} available={dot.linked ? linksAvailable : filesAvailable}/>
       </div>)}
     </section>)}

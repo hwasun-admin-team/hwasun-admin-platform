@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { materialSnapshot, type MaterialGap } from "./pending-materials";
+import { materialReminderQueue } from "./material-deadline-reminders";
 import { MaterialGaps } from "./material-gaps";
 import { createRoot, type Root } from "react-dom/client";
 import { helpPopupsMuted, type HelpPopupScope } from "./staff-help-popup-preference";
@@ -25,6 +27,20 @@ function caption(r:Receipt) {
   return r.alert?messages[r.alert]:"업무 전달 현황";
 }
 const stamp=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const seoulDay=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"});
+const seoulTime=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+function AlertTime({value,compact=false}:{value:Receipt["alertAt"];compact?:boolean}){
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  const at=new Date(value);
+  if (!compact) return <time dateTime={value}>{stamp.format(at)}</time>;
+  const date=seoulDay.format(at), time=seoulTime.format(at);
+  const label=`알림 시각 ${date} ${time} (한국 시간)`;
+  return <time dateTime={value} title={label}>
+    <span className="wa-clock-label">{label}</span>
+    {date!==seoulDay.format(Date.now())&&<span aria-hidden="true" className="wa-clock-date">{date.slice(5).replace("-",".")}</span>}
+    <span aria-hidden="true" className="wa-clock-value">{time}</span>
+  </time>;
+}
 function Target({row:r}:{row:Receipt}){
   if(r.kind==="offer"&&r.canRespond)return <button type="button" onClick={()=>{
     window.dispatchEvent(new CustomEvent("workflow-dot-offer-open",{detail:r.id}));
@@ -85,7 +101,7 @@ function Alerts({rows}:{rows:Receipt[]}){
             <div className="wa-caption">
               <span className="wa-tag"><WorkflowActionIcon icon={r.kind==="shared"?"share":r.kind==="stage"?"memo":"checklist"}/>{workKind[r.kind]}</span>
               <strong data-due={urgent||undefined}>{retained?"이어서 처리":caption(r)}</strong>
-              {r.alertAt&&!retained&&<time dateTime={r.alertAt}>{stamp.format(new Date(r.alertAt))}</time>}
+              {!retained&&<AlertTime value={r.alertAt}/>}
             </div>
             <h3>{r.title}</h3>
             {path&&<p className="wa-path">{path}</p>}
@@ -131,7 +147,7 @@ function Prompt({row:r,close}:{row:Receipt;close:()=>void}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
   return <aside className="work-alerts work-alert-toast" aria-label="업무 응답 알림">
-    <div role="status"><div className="wa-caption"><strong>{caption(r)}</strong></div>
+    <div role="status"><div className="wa-caption"><strong>{caption(r)}</strong><AlertTime value={r.alertAt} compact/></div>
       <h3>{r.title}{r.date?" · "+r.date+" 회차":""}</h3></div>
     {r.kind!=="offer"&&r.canRespond&&r.alert==="decision"?<>
       <div className="wa-actions">
@@ -151,17 +167,37 @@ function Prompt({row:r,close}:{row:Receipt;close:()=>void}){
   </aside>;
 }
 
+function MaterialPrompt({rows,close,open}:{rows:MaterialGap[];close:()=>void;open:(event:MouseEvent)=>void}) {
+  const first=rows[0];
+  const title=first.escalated ? "재등록 지연 안내" :
+    (first.status==="review" ? "자료 검토" : "자료 재등록")+
+    (first.followUp==="late" ? " 기한 지남" : first.followUp==="soon" ? " 마감 임박" : " 오늘 마감");
+  return <aside className="work-alerts work-alert-toast" aria-label="자료 기한 알림">
+    <div role="status">
+      <div className="wa-caption"><strong>{title}</strong>{rows.length>1 && <span>외 {rows.length-1}건</span>}<AlertTime value={first.remindAt??null} compact/></div>
+      <h3>{first.dotTitle}{first.occurrenceOn?" · "+first.occurrenceOn+" 회차":""}</h3>
+      <span>{first.escalated?first.assigneeName+"님 재등록 대기 · ":"기한 "}{first.deadlineOn} 17:00</span>
+    </div>
+    <div className="wa-actions">
+      <button type="button" onClick={e=>{close();open(e.nativeEvent);}}>확인하기</button>
+      <button type="button" onClick={close}>닫기</button>
+    </div>
+  </aside>;
+}
+
 // Keep these roots outside the legacy list, which replaces its own children on refresh.
-export function receiptNoticeSurface(scope:HelpPopupScope,valid:()=>boolean,onChange:()=>void){
+export function receiptNoticeSurface(scope:HelpPopupScope,valid:()=>boolean,onChange:()=>void,openMaterials:(event:MouseEvent)=>void){
   let list:Root|undefined, listNode:HTMLElement|undefined, toast:Root|undefined, toastNode:HTMLElement|undefined;
   let showing="", disposed=false, scheduled=false;
   let prompted:Receipt|undefined;
+  const queue=materialReminderQueue(scope);
   const storage="hwasun.work.prompt:"+scope.projectId+":"+scope.userId;
   let shown:string[]=[];
   try{const data=JSON.parse(localStorage.getItem(storage)||"[]");if(Array.isArray(data))shown=data.slice(-100);}catch{/* in memory */}
   function close(){
     showing="";
     prompted=undefined;
+    queue.close();
     toast?.render(null);
   }
   function display(host:HTMLElement|null){
@@ -175,24 +211,39 @@ export function receiptNoticeSurface(scope:HelpPopupScope,valid:()=>boolean,onCh
       list=createRoot(listNode);
     }
     list?.render(<Alerts rows={alerts}/>);
-    if(helpPopupsMuted(scope)){if(showing)close();return;}
+    if(helpPopupsMuted(scope)){if(showing||queue.visible())close();return;}
     const live=alerts.find(r=>alertKey(r)===showing);
     // Opening the difficulty choices replaces the pending decision alert.
     // Keep its editor mounted only while this same assignment is still active.
     if(!live && prompted && prompted.alert==="decision"){
       const r=getWorkReceipt(prompted.kind,prompted.id,prompted.date,prompted.recipientId);
       if(r?.canRespond && r.difficultyAt && receiptKey(r)===receiptKey(prompted) && r.revision===prompted.revision){
-        toast?.render(<Prompt key={showing} row={{...r,alert:"decision"}} close={close}/>);
+        toast?.render(<Prompt key={showing} row={{...r,alert:"decision",alertAt:prompted.alertAt}} close={close}/>);
         return;
       }
     }
     if(showing&&!live)close();
-    if(!live&&(document.hidden||document.querySelector("dialog[open]")||host))return;
+    if(!live&&(document.hidden||document.querySelector("dialog[open]")||host)){
+      if(queue.visible()) close();
+      return;
+    }
     const row=live??alerts.find(r=>(r.canRespond || r.alert==="question" || r.alert==="reply") && !shown.includes(alertKey(r)));
-    if(!row)return;
+    // Work decisions and material deadlines share one toast slot. Do not
+    // displace a decision editor or cover an already visible reminder.
+    const batch=(!row || queue.visible()) ? queue.next(materialSnapshot()) : [];
+    if(!row&&!batch.length){
+      if(queue.visible())close();
+      return;
+    }
     if(!toast){
       toastNode=document.createElement("div");document.body.append(toastNode);toast=createRoot(toastNode);
     }
+    if(batch.length){
+      toast.render(<MaterialPrompt rows={batch} open={openMaterials} close={close}/>);
+      return;
+    }
+    if(!row)return;
+    queue.close();
     showing=alertKey(row);
     prompted=row;
     if(!live){

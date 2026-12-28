@@ -11,6 +11,7 @@ type Dates = { startOn: string | null; dueOn: string | null };
 type DateFields = Dates & {
   singleDay: boolean;
   onChange: (dates: Dates) => void;
+  acceptRange?: boolean;
   required?: boolean;
   dueLabel?: string;
   disabled?: boolean;
@@ -31,7 +32,7 @@ function shiftMonth(day: string, amount: number) {
   return month.toISOString().slice(0, 10);
 }
 
-export function SharedDutyDateFields({ startOn, dueOn, singleDay, required, dueLabel = "마감일", disabled, onChange }: DateFields) {
+export function SharedDutyDateFields({ startOn, dueOn, singleDay, acceptRange, required, dueLabel = "마감일", disabled, onChange }: DateFields) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const title = singleDay ? "날짜 선택" : "기간 선택";
@@ -48,13 +49,13 @@ export function SharedDutyDateFields({ startOn, dueOn, singleDay, required, dueL
       onChange={event => onChange({ startOn, dueOn: event.currentTarget.value || null })} /></label>
     <button type="button" ref={trigger} className="duty-date-picker-trigger" disabled={disabled}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><WorkflowActionIcon icon="calendar" />{title}</button>
-    {open && !disabled && <DateCalendar startOn={startOn} dueOn={dueOn} singleDay={singleDay}
+    {open && !disabled && <DateCalendar acceptRange={acceptRange} startOn={startOn} dueOn={dueOn} singleDay={singleDay}
       onCancel={close} onApply={dates => { onChange(dates); close(); }} />}
   </div>;
 }
 
-export function DateCalendar({ startOn, dueOn, singleDay: dot, academic = false, startPeriod = false, onCancel, onApply }: Dates & {
-  singleDay: boolean; academic?: boolean; startPeriod?: boolean; onCancel: () => void; onApply: (dates: Dates) => void;
+export function DateCalendar({ startOn, dueOn, singleDay: dot, acceptRange = false, academic = false, startPeriod = false, onCancel, onApply }: Dates & {
+  singleDay: boolean; acceptRange?: boolean; academic?: boolean; startPeriod?: boolean; onCancel: () => void; onApply: (dates: Dates) => void;
 }) {
   const lastDay = academic ? "2100-12-31" : maximum;
   const today = academic ? seoulToday() : "";
@@ -107,6 +108,10 @@ export function DateCalendar({ startOn, dueOn, singleDay: dot, academic = false,
   }
 
   function choose(day: string) {
+    if (acceptRange && !dot && !academic && anchor) {
+      onApply(interval(anchor, day));
+      return;
+    }
     if (singleDay) {
       setDraft({ startOn: null, dueOn: day });
     } else {
@@ -216,6 +221,7 @@ export function DateCalendar({ startOn, dueOn, singleDay: dot, academic = false,
         }}><option value="day">하루</option><option value="period">기간</option><option value="undated">날짜 미정</option></select></label>}
       {dotMode !== "undated" && <><p id={instructions}>{academic
         ? singleDay ? "하루를 누르거나 기간을 끌어 선택하세요." : anchor ? "마지막 날을 선택하세요." : "첫날과 끝날을 누르거나 끌어 선택하세요."
+        : acceptRange && !dot ? anchor ? "마감일을 누르면 기간이 초안에 반영됩니다. 하루만 등록하려면 적용을 누르세요." : "시작일과 마감일을 누르면 초안에 반영됩니다. 끌어서 선택한 뒤 적용할 수도 있습니다."
         : singleDay ? "날짜를 선택하세요." : anchor ? "마감일을 선택하세요. 하루 일정은 바로 적용할 수 있습니다." : "시작일과 마감일을 차례로 누르거나 두 날짜 사이를 끌어 선택하세요."}</p>
       <div className="duty-date-month-nav">
         <button type="button" aria-label="이전 달" disabled={month <= minimum.slice(0, 7)} onClick={() => move(shiftMonth(cursor, -1), false)}>‹</button>

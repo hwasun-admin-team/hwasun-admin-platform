@@ -544,6 +544,9 @@ import { accessRouteAllowed } from "../src/account-routing";
 import type { RolePageAccessRole as PageRole, RolePageAccessSnapshot, RolePageAccessReceipt } from "../src/role-page-access-types";
 import { parseRolePageCommand, parseRolePageReceipt, parseRolePageSnapshot } from "../src/role-page-access-model";
 
+// Preliminary enrollment derives access from the assignment, student and course pages.
+const assignableCatalog = catalog.filter(screen => screen.view !== "education-preliminary-enrollment");
+
 // Cached clients still receive the exact fields supported by their protocol.
 type CachedRolePolicy = Omit<NonNullable<RolePageAccessSnapshot["roles"]>[number],"roleExceptionPages"|"blockedPages">;
 type CachedPageSnapshot = Omit<RolePageAccessSnapshot,"contractVersion"|"personalPages"|"roleExceptionPages"|"blockedPages"|"roles"> & {
@@ -930,7 +933,7 @@ it("accepts every optional catalog page for the fixed instructor role while prot
   const link=await teacherLink("Synthetic role holder","01011001100");
   await approve(link.id!,instructor);
   const initial=await roleExceptionRead(teacher);
-  const optional=catalog.map(screen=>screen.view).filter(view=>!initial.mandatoryPages.includes(view)).sort();
+  const optional=assignableCatalog.map(screen=>screen.view).filter(view=>!initial.mandatoryPages.includes(view)).sort();
   await roleExceptionCommand(rolePolicyWithExtras("instructor",optional,optional,initial.revision));
   const full=await roleExceptionRead(teacher);
   expect(full).toMatchObject({role:"instructor",roleExceptionPages:optional,personalPages:[],canManage:false});
@@ -1200,10 +1203,12 @@ it("limits a legacy membership to its existing project and uses an approved staf
 });
 
 it("keeps the SQL validation list in sync with catalog views and protects policy tables and private helpers", async () => {
-  const allViews=[...new Set(catalog.map(page=>page.view))].sort();
+  const allViews=[...new Set(assignableCatalog.map(page=>page.view))].sort();
   const databaseViews=(await db.query<{view:string}>("select unnest(portal_private.role_page_catalog()) view order by 1")).rows.map(row=>row.view);
   expect(databaseViews).toEqual(allViews);
   expect(databaseViews).not.toContain(staffDutyView);
+  expect(databaseViews).not.toContain("education-preliminary-enrollment");
+  await expect(pageRoleCommand(saveRolePages("operator",["education-preliminary-enrollment"]))).rejects.toMatchObject({code:"22023"});
   await expect(pageRoleCommand(saveRolePages("operator",[staffDutyView]))).rejects.toMatchObject({code:"22023"});
   await pageRoleCommand(saveRolePages("operator",allViews));
   const stored=(await pageRoleRead()).roles?.find(row=>row.role==="operator");
@@ -1234,7 +1239,7 @@ it("keeps the SQL validation list in sync with catalog views and protects policy
 
 it("intersects explicit settings with existing account category routes across the complete catalog and records only committed revisions", async () => {
   await institution();
-  const allViews=catalog.map(screen=>screen.view);
+  const allViews=assignableCatalog.map(screen=>screen.view);
   await staff(buildAccessPresetPermissions("education","staff"));
   const instructorId=await savePerson(person({name:"합성 강사",phone:"01000000077"}));
   const request=await teacherLink("합성 강사","01000000077");
@@ -1243,12 +1248,10 @@ it("intersects explicit settings with existing account category routes across th
     await pageRoleCommand(saveRolePages(role,allViews,index));
     const policy=await pageRoleRead(user);
     const accessProject=(await entry(user)).projects.find(row=>row.id===project)!;
-    // The v1 SQL catalog does not grant academic-schedule via the programs category.
-    // The current UI has a separate programs check, subject to the signed-in page policy.
+    // The server's role_page_cap is stricter than client routing for academic schedules.
     expect(policy.allowedPages).not.toContain("academic-schedule");
-    expect(accessRouteAllowed(accessProject,"학사일정")).toBe(!!accessProject.permissions?.programs.read);
-    const expected=catalog.filter(screen=>policy.mandatoryPages.includes(screen.view) ||
-      (screen.view !== "academic-schedule" && accessRouteAllowed(accessProject,screen.page))).map(screen=>screen.view).sort();
+    const expected=assignableCatalog.filter(screen=>screen.view !== "academic-schedule" &&
+      (policy.mandatoryPages.includes(screen.view) || accessRouteAllowed(accessProject,screen.page))).map(screen=>screen.view).sort();
     expect(policy.allowedPages).toEqual(expected);
   }
   const rowCount=async(table:"audit"|"requests")=>(await db.query<{n:number}>(`select count(*)::integer n from public.portal_role_page_${table} where project_id=$1`,[project])).rows[0].n;

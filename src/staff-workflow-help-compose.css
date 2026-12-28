@@ -43,3 +43,16 @@
 .workflow-help-compose .workflow-help-deliveries span { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .workflow-help-compose .workflow-help-deliveries strong { flex: none; }
 .workflow-help-compose .workflow-help-deliveries small { color: #754519; }
+
+.help-request-terms, .help-delivery-count {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: .3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.help-request-terms { grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap: .65rem; }
+.help-request-terms [role="alert"] { grid-column: 1/-1; }
+.help-request-terms label, .help-request-terms input { min-width: 0; font-size: .94rem; }
+.help-request-terms input { min-height: 44px; }
+.help-delivery-count span { font-weight: 450; font-size: .92rem; }

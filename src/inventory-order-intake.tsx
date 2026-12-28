@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
 import { seoulToday } from "./directory-presentation";
-import { FieldWorkflowGuide } from "./field-workflow-guide";
 import { inventoryPackageName } from "./inventory-package-name";
 import { ReceiptExpiryDate } from "./inventory-intake-flow";
 import { InventoryDialog } from "./inventory-dialog";
@@ -51,7 +50,6 @@ export function OrderDeliveryDialog({ snapshot, target, category, fields, onChan
       <p>{target.vendor} · {target.reference}</p>
     </div>
     <OrderReceiptQuantities target={target} unit={unit} quantity={quantityReady && !pending ? Number(quantity) : null} />
-    <FieldWorkflowGuide guide="receiving" />
     <form onSubmit={event => {
         event.preventDefault();
         if (!confirmed || busy || pending || !quantityReady) return;

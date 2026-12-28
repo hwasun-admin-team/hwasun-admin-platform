@@ -13,10 +13,13 @@ for (const [i,group] of [initial.slice(0,9),initial.slice(9)].entries()) {
     test.setTimeout(120000);
     expect(initial).toHaveLength(18);
     await setupForms(page);
-    await expect(page.locator(".wf-card")).toHaveCount(39);
+    const registration = page.locator(".wf-app").getByRole("group", {name:"파일 등록 여부"});
+    await expect(registration.getByRole("button", {name:/^전체\s*39$/})).toHaveAttribute("aria-pressed","true");
+    await expect(page.locator(".wf-card").first()).toBeVisible();
     for(const guide of group) {
       if(guide.screen==="DOC-01") {
         await page.goto("/"+findScreen(guide.screen)!.route);
+        await page.locator(".wf-app").getByRole("searchbox", {name:"서식 검색"}).fill(guide.title);
         await expect(page.locator(".wf-card").filter({hasText:guide.title})).toHaveCount(1);
         continue;
       }

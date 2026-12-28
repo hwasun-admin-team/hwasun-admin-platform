@@ -1,0 +1,155 @@
+/* Progress is independent of the displayed week and the list search. */
+.jp-summary {
+  container: personal-progress / inline-size;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.85rem 1.35rem;
+  border-radius:18px;
+  border:1px solid #bbdcd0;
+  background:linear-gradient(105deg,#e9f7f0,#f8fcfa 68%);
+  margin-bottom:1rem;
+  padding:1rem 1.2rem;
+  line-height:1.45;
+  font-variant-numeric:tabular-nums;
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+}
+.jp-progress { display:flex; align-items:center; gap:.85rem; min-width:0 }
+.jp-circle { flex:none; width:4.75rem; display:grid; place-items:center; color:var(--jw-green) }
+.jp-circle svg,.jp-circle b { grid-area:1/1; width:100%; text-align:center }
+.jp-circle b { font-size:1.08rem; letter-spacing:-.025em }
+.jp-summary .jp-summary-text h2 { font-size:.94rem; font-weight:700; color:#305752 }
+.jp-summary-text p { font-size:1.16rem }
+.jp-summary-text strong { color:#07604c }
+.jp-summary-text small { display:block; font-size:.8rem; color:#496762 }
+.jp-counts { flex:1 1 24rem; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.55rem }
+.jw-frame .jp-counts button {
+  text-align:start;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:.22rem;
+  padding:.6rem .8rem;
+  font-size:.9rem;
+  background:white;
+  border:1px solid #a1c4b8;
+  line-height:1.35;
+}
+.jp-counts strong { font-size:1.25rem; color:var(--jw-green) }
+.jp-counts small { font-weight:500; margin-left:.12rem; font-size:.85rem }
+.jp-counts i { position:absolute; right:.7rem; bottom:.47rem; font-size:1.3rem; font-style:normal; color:var(--jw-green) }
+.jw-frame .jp-counts button:disabled { background:#ffffff85; border-color:#d2e5dd; color:#566f68 }
+.jp-counts button:disabled strong { color:inherit }
+.jw-frame .jp-counts [data-jp-progress="returned"]:enabled { background:#fff2e9; color:#8c3517; border-color:#da9877 }
+.jp-counts [data-jp-progress="returned"]:enabled :is(strong,i) { color:#942e0d }
+.jp-counts [data-jp-progress="draft"]:enabled strong { color:#225487 }
+@container personal-progress (max-width: 43rem) {
+  .jp-progress { width:100%; gap:.65rem }
+  .jp-circle { width:4rem }
+  .jp-circle b { font-size:.95rem }
+  .jp-summary-text p { font-size:1rem }
+}
+@container personal-progress (max-width: 24rem) {
+  .jp-counts { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem }
+  .jw-frame .jp-counts button { flex-direction:row; align-items:center; padding:.45rem .55rem; font-size:.85rem }
+  .jp-counts strong { font-size:1rem; white-space:nowrap }
+  .jp-counts i { display:none }
+}
+@media screen and (max-width: 540px) {
+  .jp-summary { padding:.8rem; gap:.65rem }
+}
+.jp-planner {
+  container: journal-planner / inline-size;
+  min-width:0;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:1.25rem;
+  overflow-wrap:anywhere;
+  word-break:keep-all;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+.jp-planner :is(h2,h3,ol) { margin:0; padding:0 }
+.jp-planner :is(button,input,select,[tabindex]) { scroll-margin-block:6rem }
+.jp-planner :is(input,[tabindex]):focus-visible { outline:3px solid var(--jw-green); outline-offset:3px }
+.jp-planner :is(button,small,strong,span,b) { min-width:0; white-space:normal; overflow-wrap:anywhere }
+.jp-planner small { display:block; line-height:1.55 }
+.jp-heading,.jp-nav,.jp-empty,.jp-go { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap }
+.jp-heading { justify-content:space-between; margin-bottom:1rem }
+.jp-heading h2 { font-size:clamp(1rem,2.4cqi,1.25rem) }
+.jp-heading small { display:inline-block; font-weight:600; color:var(--jw-green); margin-inline-start:.3rem }
+.jp-nav button { min-width:44px; font-size:.94rem }
+.jp-nav button[aria-label] { font-size:1.45rem; line-height:1; padding:.25rem }
+.jp-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.38rem }
+.jp-day { display:flex; flex-direction:column; gap:.5rem; min-width:0; background:#f5f8f7; border-radius:14px; padding:.5rem .25rem }
+.jp-day.jp-busy { background:#edf6f1 }
+.jp-day h3 { display:grid; place-items:center; font-size:.88rem; color:var(--jw-muted) }
+.jp-day time { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.25rem; padding:.2rem .5rem; border-radius:12px }
+.jp-day time b { font-size:1.07rem }
+.jp-day time[aria-current] { background:var(--jw-green); color:#fff }
+.jp-day:has(time[aria-current]) { box-shadow:inset 0 0 0 1px var(--jw-green) }
+.jp-day:not(.jp-busy,.jp-empty-week .jp-day)::after { content:"—"; text-align:center; color:#849c94; padding:1rem 0 }
+.jp-day .jp-slot { display:grid; text-align:left; gap:.26rem; padding:.62rem .45rem; line-height:1.4; border-color:#a3c9bc; border-top:4px solid var(--jw-green) }
+.jp-slot strong { font-size:1rem }
+.jp-clock { color:var(--jw-green); font-size:.84rem; font-weight:750 }
+.jp-term { display:block; margin-bottom:.2rem; color:var(--jw-muted); font-size:.8rem; font-weight:600 }
+.jp-term[data-other-term="true"] { background:#fff1df; color:#833c0a; padding:.16rem .27rem; border-radius:6px; font-weight:700 }
+.jp-week .jp-date-hint { margin:.7rem 0 0; color:var(--jw-muted); font-size:.86rem }
+.jp-status { display:inline-block; width:fit-content; font-size:.83rem; font-weight:700; border-radius:8px; padding:.23rem .45rem; background:var(--jw-pale); color:#07604c }
+.jp-status:is([data-state="scheduled"],[data-state="undated"]) { color:#425f59; background:#edf2f1 }
+.jp-status[data-state="missing"] { color:#8a4116; background:#fff2df }
+.jp-status[data-state="draft"],.jp-course .jp-resume { color:#214e80; background:#eaf2fd }
+.jp-status[data-state="returned"],.jp-course .jp-resume[data-state="returned"] { color:#913617; background:#ffede4 }
+.jp-empty { margin-top:1rem; justify-content:center; font-size:.95rem }
+.jp-empty p { color:var(--jw-muted) }
+.jp-shortcuts h2 { font-size:1.06rem; margin-bottom:.65rem }
+.jp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:.7rem; align-items:start }
+.jp-course { background:#fff; border:1px solid var(--jw-line); border-radius:15px; min-width:0; padding:.4rem; display:grid; gap:.35rem }
+.jp-course :is(.jp-next,.jp-resume) { display:flex; align-items:center; justify-content:space-between; gap:.45rem; flex-wrap:wrap; border:1px solid transparent; box-shadow:none; padding:.55rem; text-align:left }
+.jp-next strong { font-size:1.05rem }
+.jp-next small,.jp-entry small { margin-top:.2rem }
+.jp-course .jp-resume { font-size:.9rem }
+.jp-go { color:var(--jw-green); font-weight:750; gap:.4rem }
+.jp-go span { font-size:1.35rem; line-height:1 }
+.jp-tools { display:grid; align-items:end; gap:.65rem; grid-template-columns:minmax(0,1fr) minmax(10rem,14rem) auto }
+.jp-tools label { font-size:.92rem; min-width:0; display:grid; gap:.3rem; font-weight:700 }
+.jp-tools :is(input[type="search"],select) { width:100%; min-width:0; min-height:44px; box-sizing:border-box; border-radius:10px; color:var(--jw-ink); font-size:1rem; font-weight:400; border:1px solid #759b8d; padding:.5rem .65rem; background:#fff }
+.jp-history [data-jp-count] { margin:1rem 0 .5rem; font-size:.9rem; color:var(--jw-muted); font-weight:650 }
+.jp-results { list-style:none; display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem }
+.jp-results .jp-entry { width:100%; text-align:left; display:grid; grid-template-columns:9rem minmax(0,1fr) 5.8rem 5.8rem; gap:.8rem; align-items:center; padding:.9rem; line-height:1.45 }
+.jp-entry b,.jp-entry .jp-go { font-size:.9rem }
+.jp-entry .jp-go { justify-self:end }
+@container journal-planner (max-width:56rem) {
+  .jp-days:not(.jp-empty-week) { grid-template-columns:minmax(0,1fr); gap:.45rem }
+  .jp-days:not(.jp-empty-week) .jp-day { display:grid; grid-template-columns:3.2rem minmax(0,1fr); padding:.4rem; align-items:center }
+  .jp-days:not(.jp-empty-week) .jp-day:not(.jp-busy) { display:none }
+  .jp-day .jp-slot { grid-column:2; border-top:1px solid #a3c9bc; border-inline-start:4px solid var(--jw-green); grid-template-columns:minmax(0,1fr) auto; padding:.7rem; align-items:center }
+  .jp-slot strong { grid-row:2; grid-column:1 }
+  .jp-slot small { grid-row:3; grid-column:1 }
+  .jp-slot .jp-status { grid-column:2; grid-row:1/4 }
+}
+@container journal-planner (max-width:42rem) {
+  .jp-tools { grid-template-columns:minmax(0,1fr) auto }
+  .jp-tools label:first-child { grid-column:1/-1 }
+  .jp-results .jp-entry { grid-template-columns:minmax(0,1fr) auto; gap:.45rem; padding:.65rem }
+  .jp-entry>span:nth-child(2) { grid-column:1/-1; grid-row:1 }
+  .jp-entry>span:first-child { grid-column:1/-1 }
+  .jp-entry>span:first-child small { display:inline-block; margin:0 .4rem }
+  .jp-nav { width:100%; justify-content:space-between }
+  .jp-nav [data-jp-move="0"] { flex:1 }
+}
+@container journal-planner (max-width:32rem) {
+  .jp-days { gap:.15rem }
+  .jp-empty-week .jp-day { padding:.3rem 0 }
+  .jp-day time { flex-direction:column; gap:0; padding:.15rem; width:100% }
+  .jp-empty-week .jp-day time { min-width:0; padding:.15rem 0 }
+  .jp-day time b { font-size:.98rem }
+  .jp-days:not(.jp-empty-week) .jp-day { grid-template-columns:2rem minmax(0,1fr); gap:.25rem }
+  .jp-day .jp-slot { display:flex; flex-direction:column; align-items:flex-start; gap:.2rem; padding:.5rem }
+  .jp-next .jp-go { width:100%; justify-content:space-between }
+  .jp-planner .jp-empty button { font-size:.86rem; padding:.5rem }
+  .jp-history .jp-tools>button { font-size:.89rem; padding:.45rem }
+  .jp-history .jp-tools select { padding-inline:.35rem; text-overflow:ellipsis }
+}

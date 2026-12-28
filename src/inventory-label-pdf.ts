@@ -2,7 +2,7 @@ import {
   PDFDocument, PrintScaling, degrees, fill, rectangle, rgb, setFillingRgbColor, type PDFFont, type PDFImage, type PDFPage,
   LineJoinStyle, TextRenderingMode, popGraphicsState, pushGraphicsState, setLineJoin, setLineWidth, setStrokingRgbColor, setTextRenderingMode,
 } from "pdf-lib";
-import { createPrintDocument } from "./print-pdf-document";
+import fontkit from "@pdf-lib/fontkit";
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { encodeInventoryItemQR, encodeInventoryRecipientQR } from "./smart-inventory-model";
@@ -179,16 +179,16 @@ function validateRecipient(input: RecipientQrInput): RecipientQrInput {
     institutionNumber: value(input.institutionNumber ?? "", 64, "기관 번호"),
   };
 }
-async function loadLabelFont(options: InventoryPdfOptions) {
-  if (options.fontBytes) return options.fontBytes;
-  const response = await fetch(inventoryFontUrl, { signal: options.signal });
-  if (!response.ok) throw new Error("인쇄용 한글 글꼴을 불러오지 못했습니다. 잠시 후 다시 시도하세요.");
-  return new Uint8Array(await response.arrayBuffer());
-}
-
 async function createPdf(options: InventoryPdfOptions) {
   live(options);
-  const [pdf, bytes] = await Promise.all([createPrintDocument(), loadLabelFont(options)]);
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  let bytes = options.fontBytes;
+  if (!bytes) {
+    const response = await fetch(inventoryFontUrl, { signal: options.signal });
+    if (!response.ok) throw new Error("인쇄용 한글 글꼴을 불러오지 못했습니다. 잠시 후 다시 시도하세요.");
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
   live(options);
   // Full TTF embedding is deliberate: fontkit subsets can omit composite
   // Korean glyphs even while text extraction appears successful.

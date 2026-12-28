@@ -241,6 +241,11 @@ function card(
   const direction = element("span", "direction", presentation.directionLabel + (isMaterialHandoff(row) ? " · 자료만 제출" : ""));
   const badges = compact ? context : element("div", "badges");
   badges.append(status, direction);
+  if (row.dueOn && row.state === "requested") {
+    const deadline = element("span", "badge", (presentation.overdue ? "기한 지남 · " : "제출 기한 · ") + row.dueOn);
+    if (presentation.overdue) deadline.dataset.overdue = "true";
+    badges.append(deadline);
+  }
   if (row.files.length) badges.append(element("span", "files", (row.state === "requested" ? "답변 전 자료 " : "제출 자료 ") + row.files.length + "개"));
   if (row.sharedFiles?.length) badges.append(element("span", "files", "공유 자료 " + row.sharedFiles.length + "개"));
   if (!compact) context.append(element("span", "step", row.stepTitle), element("span", "target", stageHelpTargetLabel(row)));

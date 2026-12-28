@@ -37,6 +37,9 @@ test("the ribbon reflects reordered stages, DOT progress and the originals saved
   const stage = await expandCalendarStage(drawer, seedStep.key);
   await stage.getByRole("switch", {name: firstTitle + " 필수 단계"}).click();
   await expect.poll(() => cases.get(activeId)!.steps[0].requirement).toBe("optional");
+  // The next required stage becomes the default after the first becomes optional.
+  await expect(stage.getByRole("switch", {name:firstTitle + " 필수 단계"})).not.toBeChecked();
+  await expandCalendarStage(drawer, seedStep.key);
   await stage.getByRole("button", {name: firstTitle + " 자료함 열기", exact: true}).click();
   const choose = stage.getByRole("button", { name: firstTitle + " 진행 자료 파일 선택", exact: true });
   const [picker] = await Promise.all([page.waitForEvent("filechooser"), choose.click()]);

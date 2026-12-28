@@ -34,7 +34,7 @@ test("stage shortcuts focus a compact summary and independently opened stages ke
   await steps.getByRole("button", {name:/^4단계 접기/}).click();
   const added = steps.getByRole("button", {name:/^4단계 펼치기/});
   await expect(added).toContainText("입력 확인");
-  await expect(drawer.getByRole("button", {name:"적용", exact:true})).toBeDisabled();
+  await expect(drawer.getByRole("button", {name:"초안 적용", exact:true})).toBeDisabled();
   await added.click();
   const title = "정산 자료 확인 및 지출내역 대조와 최종 보고서 정리";
   await lastTitle.fill(title);
@@ -65,6 +65,7 @@ test("reuse a completed case, link only selected originals, and move a DOT witho
       "20261204030731_staff_workflow_map_source_procedure", "20261207092000_staff_duty_relation_history",
       "20261207092100_staff_duty_create_link", "20261207092200_staff_duty_add_reference_files",
       "20261207110000_staff_duty_reopen", "20261207111000_staff_duty_metadata", "20261210103300_staff_duty_band_scope",
+      "20261218030625_staff_duty_calendar_priority",
     ]) await db.exec(await readFile("supabase/migrations/" + migration + ".sql", "utf8"));
     const sameName = await seedOriginal(extra, names.file);
     await db.query("insert into portal_private.staff_duty_reference_files(project_id,duty_id,source_case_id,file_id,selected_by) values ($1,$2,$3,$4,$5)",
@@ -88,6 +89,7 @@ test("reuse a completed case, link only selected originals, and move a DOT witho
     await expect(drawer.getByText("일치하는 완료 업무가 없습니다.")).toBeVisible();
     await search.fill("급간식배부");
     await drawer.getByRole("button", {name:new RegExp(names.daily)}).click();
+    await expect(drawer.getByRole("region",{name:"다음 회차 미리보기"})).toContainText("이전 완료");
     const files = drawer.getByRole("region", {name:"이전 자료 연결"});
     const original = files.getByRole("checkbox", {name:new RegExp(names.dot)});
     await expect(files.getByRole("checkbox", {name:new RegExp(names.file)})).toHaveCount(2);

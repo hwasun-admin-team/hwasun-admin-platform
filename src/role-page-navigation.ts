@@ -9,8 +9,6 @@ import type { RolePageAccessSnapshot } from "./role-page-access-types";
 const knownPages = new Set(Object.values(viewRoutes));
 
 export function rolePageView(page: string): string | null {
-  // Preliminary enrollment combines three permissions. A single personal grant cannot open it.
-  if (page === "예비수강신청") return null;
   if (page === "안내") return "home";
   if (page === "계정 생성") return "account";
   if (page === "프로젝트 권한 안내") return "settings-access";

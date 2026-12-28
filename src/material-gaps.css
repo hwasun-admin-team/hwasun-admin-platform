@@ -72,3 +72,85 @@
   border:1px solid #9dc5b9;border-radius:9px;color:#115e4c;padding:5px 10px;min-height:44px;
 }
 .material-gaps .mg-track:hover {background:#e9f7f2;}
+
+/* Shared receipt and review controls in the drawer and all three work lists. */
+.material-gaps .mg-switch {flex-wrap:wrap;}
+.material-gaps.mg-detail {display:grid;gap:8px;padding:12px;}
+.material-gaps .mg-row[data-status] {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;}
+.material-gaps .mg-row[data-status] .mg-tools {grid-column:2;justify-self:end;}
+.material-gaps .mg-caption .mg-work {font-weight:650;color:#465b58;}
+.material-gaps .mg-caption b.mg-status[data-state=review] {color:#185173;background:#e1effc;}
+.material-gaps .mg-caption b.mg-status[data-state=approved] {color:#075947;background:#dff4eb;}
+.material-gaps .mg-caption b.mg-status[data-state=correction] {color:#923411;background:#ffe6d6;}
+.material-gaps .mg-review,.material-gaps .mg-editor {display:grid;gap:8px;font-size:.89rem;}
+.material-gaps .mg-file {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 9px;border-radius:9px;background:#f2f7f6;
+}
+.material-gaps .mg-file strong {font-weight:700;overflow-wrap:anywhere;word-break:break-word;color:#18473e;}
+.material-gaps .mg-file svg {vertical-align:text-bottom;margin-right:4px;}
+.material-gaps .mg-file small {display:block;font-size:.82rem;color:#47615d;}
+.material-gaps .mg-file button {flex:none;padding-inline:9px;}
+.material-gaps .mg-reason,.material-gaps .mg-earlier>div {
+  padding:8px 10px;border-radius:8px;white-space:pre-wrap;word-break:break-word;
+}
+.material-gaps .mg-reason {color:#6e2e0f;background:#fff4e9;border-left:3px solid #d66b22;}
+.material-gaps .mg-reason strong {display:block;margin-bottom:2px;}
+.material-gaps .mg-earlier {color:#405e59;font-size:.84rem;}
+.material-gaps .mg-earlier>div {background:#f3f7f6;}
+.material-gaps .mg-earlier>summary {cursor:pointer;padding:6px 0;font-weight:650;}
+.material-gaps .mg-decisions {display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;}
+.material-gaps .mg-decisions button {min-height:44px;}
+.material-gaps .mg-decisions button.mg-main {background:#096b55;color:#fff;border-color:#05634e;}
+.material-gaps .mg-decisions button.mg-main:enabled:hover {background:#075240;}
+.material-gaps .mg-editor {padding:10px;border:1px solid #b6d6ce;border-radius:10px;background:#f6fbf9;}
+.material-gaps .mg-review .mg-editor label {display:flex;flex-direction:row;align-items:center;justify-content:space-between;color:#173f37;}
+.material-gaps .mg-editor span {font-size:.85rem;color:#425b55;}
+.material-gaps .mg-editor textarea {
+  display:block;resize:vertical;width:100%;min-height:80px;max-width:100%;
+  padding:9px;font:inherit;font-size:1rem;color:var(--mg-ink);background:#fff;border:1px solid #95bdb3;border-radius:8px;
+}
+@container (max-width:630px) {
+  .material-gaps .mg-row[data-status] {grid-template-columns:minmax(0,1fr);}
+  .material-gaps .mg-row[data-status] .mg-tools {grid-column:auto;justify-self:stretch;}
+  .material-gaps .mg-row[data-status] .mg-tools button {width:100%;}
+}
+@container (max-width:440px) {
+  .material-gaps .mg-decisions button {flex:1;min-width:fit-content;padding-inline:7px;}
+  .material-gaps .mg-editor .mg-decisions button.mg-main {flex:2;}
+  .material-gaps .mg-file button {min-height:44px;}
+}
+@container (max-width:245px) {
+  .material-gaps .mg-file {display:grid;grid-template-columns:minmax(0,1fr);}
+  .material-gaps .mg-editor .mg-decisions button {flex-basis:100%;}
+}
+
+/* File deadlines remain independent of the calendar task and its occurrence. */
+.material-gaps .mg-deadline {
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;font-size:.86rem;font-variant-numeric:tabular-nums;
+  padding:5px 8px;margin:2px 0 3px;border-radius:8px;background:#ebf4fc;color:#164773;
+}
+.material-gaps .mg-deadline strong {display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:inherit;}
+.material-gaps .mg-deadline time {white-space:nowrap;font-weight:650;}
+.material-gaps .mg-deadline b {font-size:.8rem;border:1px solid currentColor;padding:0 5px;border-radius:6px;}
+.material-gaps .mg-deadline span {flex-basis:100%;font-size:.84rem;}
+.material-gaps .mg-deadline:is([data-phase=due],[data-phase=soon]) {background:#fff2da;color:#824400;}
+.material-gaps .mg-deadline:is([data-phase=overdue],[data-phase=late]) {background:#ffebe4;color:#932e0d;}
+.material-gaps .mg-deadline-picker {display:grid;gap:4px;}
+.material-gaps .mg-deadline-picker small {font-size:.8rem;color:#425b55;}
+.material-gaps .mg-deadline-picker select {
+  width:100%;min-height:44px;max-width:100%;padding:6px 8px;font:inherit;font-size:1rem;font-variant-numeric:tabular-nums;
+  background:#fff;color:var(--mg-ink);border:1px solid #95bdb3;border-radius:8px;
+}
+.material-gaps .mg-deadline-picker select[aria-invalid=true] {border-color:#b5320f;}
+.material-gaps .mg-deadline-picker span[role=alert] {color:#9b3215;}
+.material-gaps .mg-reminders {font-size:.82rem;color:#425b55;}
+.material-gaps .mg-reminders summary {
+  display:flex;align-items:center;gap:5px;width:fit-content;max-width:100%;
+  padding-block:5px;padding-inline-end:var(--disclosure-room,26px);min-height:40px;font-weight:650;cursor:pointer;
+}
+.material-gaps .mg-reminders p {margin:0 0 4px;line-height:1.55;color:inherit;font-size:inherit;}
+@container (max-width:440px) {
+
+  .material-gaps .mg-deadline-picker select {padding-inline:5px;}
+}

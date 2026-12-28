@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { expenseDraftFor } from "../src/workflow-dot-expense-fields";
+import { copyOwner, favoriteMetadata } from "../src/calendar-personal-copy";
 import { dotSlot, projectFavorite } from "../src/calendar-favorite-plan";
 import type { CopyOutline } from "../src/calendar-copy-outline";
 
@@ -107,4 +109,31 @@ test("점 업무를 모두 제외해도 필수 단계와 순서가 유지되고 
     {key:"run",requirement:"required",subtasks:[]},
   ]);
   expect(projectFavorite(original,{[prepare]:{excluded:false}}).outline).toBe(original);
+});
+
+test("빈 금액, 0원, 유효하지 않은 금액, 제외한 원본 참조를 구별한다",()=>{
+  const input=source();
+  const key=dotSlot("run","monthly");
+  const place={stepKey:"run",dotKey:"monthly",fileId:"file",sourceCaseId:"case"};
+  const materials=new Map([[key,[place]]]);
+  const expense=expenseDraftFor({budgetSource:"지자체",paymentMethod:"계좌이체",amount:0});
+  const project=()=>projectFavorite(input,{[key]:{expense,omitFiles:[JSON.stringify(place)]}},materials);
+  expect(project().outline?.selectedMaterials).toEqual([]);
+  expect(project().outline?.plan.steps[1].subtasks![0].expense?.amount).toBe(0);
+  expense.fields.amount=null;
+  expect(project().error).toBe("");
+  expect(project().outline?.plan.steps[1].subtasks![0].expense?.amount).toBeUndefined();
+  for (const invalid of [-1,Number.MAX_SAFE_INTEGER+1,2.5,NaN]) {
+    expense.fields.amount=invalid;
+    expect(project().error).toContain("금액");
+  }
+  expect(input).toEqual(source());
+});
+
+test("주관 팀은 허용된 범위에서만 이어지며 다른 담당자의 메모와 권한을 가져오지 않는다",()=>{
+  const source={assigneeId:"peer",visibility:"team",calendar:{bandScope:"administration"},metadata:{leadTeam:"행정팀",memo:"타인 메모"}} as import("../src/shared-staff-duty-api").SharedDuty;
+  expect(copyOwner(source,"교육팀")).toMatchObject({scope:"personal",fallback:true,allowed:["personal","education"]});
+  expect(copyOwner(source,"행정팀")).toMatchObject({scope:"administration",fallback:false});
+  expect(copyOwner(source,null,true)).toMatchObject({scope:"administration",fallback:false});
+  expect(favoriteMetadata(source,"actor","administration")).toMatchObject({memo:"",leadTeam:"행정팀"});
 });

@@ -14,8 +14,7 @@ const record = {
 };
 const index = '<script type="module" src="/assets/index-current.js"></script>';
 
-const privacy = '<title>개인정보 처리 안내 · 화순장애인평생교육원</title><script type="module" src="/assets/portal-entry-current.js"></script>';
-function publicSite(metadata, html = url => url.pathname === '/privacy.html' ? privacy : index, assetResponse) {
+function publicSite(metadata, html = index, assetResponse) {
   const requests = [];
   return { requests, async fetch(url, options) {
     assert.equal(url.origin, SITE_ORIGIN);
@@ -54,8 +53,8 @@ test('requires the matching build record and page assets for a live result', asy
   assert.deepEqual(await verifyLive(expected, published.fetch, 123), {
     state: 'live_verified', url: SITE_ORIGIN, live: expected,
   });
-  assert.deepEqual(published.requests.slice(0, 6), ['/release.json?release_check=123', '/', '/?view=account', '/?view=common-staff-duties', '/?view=operations-inventory&inventory=receive', '/privacy.html']);
-  assert.deepEqual(new Set(published.requests.slice(6)), new Set([...ocr.bodies.keys()]
+  assert.deepEqual(published.requests.slice(0, 5), ['/release.json?release_check=123', '/', '/?view=account', '/?view=common-staff-duties', '/?view=operations-inventory&inventory=receive']);
+  assert.deepEqual(new Set(published.requests.slice(5)), new Set([...ocr.bodies.keys()]
     .filter(path => /\.(?:js|gz)$/.test(path) || path === receiptOcrManifestPath).map(path => `/${path}?release_check=123`)));
 });
 
@@ -94,20 +93,6 @@ test('does not confuse a saved build with an older live release or page', async 
   const mismatch = await verifyLive(expected, mixed.fetch, 123);
   assert.equal(mismatch.reason, 'entry_assets_differ');
   assert.equal(mismatch.path, '/?view=account');
-});
-
-test('requires the actual standalone privacy page and matches its module when recorded', async () => {
-  const missing = publicSite(record, url => url.pathname === '/privacy.html' ? new Response('', { status: 404 }) : index);
-  const unavailable = await verifyLive(expected, missing.fetch, 123);
-  assert.equal(unavailable.state, 'unverified');
-  assert.equal(unavailable.path, '/privacy.html');
-  const fallback = publicSite(record, index);
-  assert.equal((await verifyLive(expected, fallback.fetch, 123)).reason, 'privacy_page_differs');
-
-  const withPrivacy = { ...record, privacyEntryScripts: ['/assets/portal-entry-current.js'] };
-  assert.equal((await verifyLive(expected, publicSite(withPrivacy).fetch, 123)).state, 'live_verified');
-  const old = publicSite(withPrivacy, url => url.pathname === '/privacy.html' ? privacy.replace('current', 'old') : index);
-  assert.equal((await verifyLive(expected, old.fetch, 123)).reason, 'privacy_page_differs');
 });
 
 test('unavailable and malformed public metadata are reported without a success claim', async () => {

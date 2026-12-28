@@ -1,3 +1,4 @@
+import { workflowIdLabel } from "./workflow-id-label";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { createDutySearch } from "./shared-duty-search";
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -23,6 +24,9 @@ import { dotDateSummary } from "./workflow-dot-plan-dates";
 import { invalidDotPeriod, type DotPeriod } from "./workflow-dot-rounds";
 
 type Props = {
+  dotFile?:(stepKey:string,dotKey:string,label:string)=>ReactNode;
+  audience?:string;
+  references?:number;
   people?: DotPlanPerson[];
   period?: DotPeriod;
   value: WorkflowDesign | null;
@@ -52,10 +56,11 @@ const modes: Record<ManualMode, [string, string]> = {
 const normalize = (text: string) => text.normalize("NFKC").toLocaleLowerCase("ko").replace(/\s+/gu, "");
 
 function previousCases(cases: WorkflowCaseSummary[], title: string, query: string, category: string) {
-  const name = normalize(title);
+  const name = normalize(title), direct=normalize(query);
   const matches = createDutySearch(query);
   function rank(row: WorkflowCaseSummary) {
     const label = normalize(row.title);
+    if (direct) return label===direct ? 4 : label.startsWith(direct) ? 3 : label.includes(direct) ? 2 : matches?.(row.title) ? 1 : 0;
     return !name ? 0 : name === label ? 2 : label.includes(name) || name.includes(label) ? 1 : 0;
   }
   return cases.filter(row => {
@@ -66,7 +71,7 @@ function previousCases(cases: WorkflowCaseSummary[], title: string, query: strin
 }
 
 export function StaffWorkflowComposer({
-  value, onChange, title, today, date, period, cases, loading, error,
+  value, onChange, title, today, date, period, cases, loading, error, audience, references, dotFile,
   procedures, proceduresLoading, proceduresError, loadCase, onRefresh, people, priorFiles, onUseTitle, received,
 }: Props) {
   const group = useId();
@@ -309,6 +314,8 @@ export function StaffWorkflowComposer({
         : <button type="button" onClick={onRefresh}>기본 절차 다시 조회</button>}
     </div>}
     {usesMap ? <details className="sw-composer-alternatives"><summary>다른 진행 방식 선택</summary>{modePicker}{startOptions}</details> : modePicker}
+    {!value && !loading && !error && !!suggestions.length && <button type="button"
+      onClick={()=>chooseMode("adapt")}>완료 사례로 다음 회차 만들기</button>}
     {!value && <p className="sw-composer-tip">{!loading && !error && suggestions.length
       ? `이전 업무 ${suggestions.length}건에서 단계와 자료를 가져올 수 있습니다.`
       : "단계 없이도 상위 업무에 연결할 수 있어요."}</p>}
@@ -331,16 +338,19 @@ export function StaffWorkflowComposer({
         {usesPrior && <div className="sw-composer-source">
           {!sourceId ? <>
             <label>완료 업무 찾기<input type="search" value={query} placeholder="업무명·초성, 연도 또는 담당자"
-              onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
+                if (event.key === "Enter") event.preventDefault();
+              }}
               onChange={event => setQuery(event.target.value)} /></label>
             {loading ? <p role="status">이전 업무를 불러오는 중입니다.</p> : !error && <>
-              <p role="status">{suggestions.length ? `완료 업무 ${suggestions.length}건${title ? " · 같은 이름 우선" : ""}`
+              <p role="status">{suggestions.length ? `완료 업무 ${suggestions.length}건${query.trim() ? " · 검색어 일치 우선" : title ? " · 같은 이름 우선" : ""}`
                 : query || filter ? "일치하는 완료 업무가 없습니다." : "열람할 수 있는 완료 업무가 없습니다. 새로 설계할 수 있습니다."}</p>
               {!suggestions.length && (query || filter) && <button type="button" onClick={() => { setFilter(""); setQuery(""); }}>모든 완료 업무 보기</button>}
               <div className="sw-source-results">{suggestions.map(item =>
                 <button type="button" key={item.id} onClick={() => chooseSource(item.id)}>
                   <strong>{item.title}</strong><span>{[item.year + "년", workflowCaseSection(item), dutyAssigneeLabel(item),
-                    item.dueOn && "마감 " + item.dueOn].filter(Boolean).join(" · ")}</span>
+                    item.dueOn && "마감 " + item.dueOn, "회차 "+workflowIdLabel(item.id)].filter(Boolean).join(" · ")}</span>
                 </button>)}</div>
             </>}
           </> : <div className="sw-composer-heading">
@@ -356,6 +366,12 @@ export function StaffWorkflowComposer({
       <div className="sw-composer-body">
         {prior && <>
           {!title && <button type="button" onClick={() => onUseTitle(prior.title)}>이전 업무명 사용</button>}
+          <section className="sw-composer-prior" aria-label="다음 회차 미리보기">
+            <strong>다음 회차 만들기 · 아직 저장되지 않음</strong>
+            <p>원본 {prior.title} · 회차 {workflowIdLabel(prior.id)} · {workflowCaseProcedureLabel(prior)}</p>
+            <p>이번 마감 {period?.dueOn || "미정"} · {audience} · 단계 {value.steps.length}개 · 점 업무 {value.steps.reduce((n,s)=>n+(s.subtasks?.length ?? 0),0)}개 · 원본 참조 {references ?? 0}건</p>
+            <p>이전 완료·승인·실지출·공유는 가져오지 않습니다. 담당과 날짜를 검토하고 필요한 자료만 골라 주세요.</p>
+          </section>
           <details className="sw-composer-prior">
           <summary>{prior.year}년 · {dutyAssigneeLabel(prior)} · 이전 기록 비교</summary>
           <p>당시 적용 절차 · {workflowCaseProcedureLabel(prior)}</p>
@@ -503,6 +519,8 @@ export function StaffWorkflowComposer({
                         </option>)}
                       </select>
                     </label>}
+                    {value.mode==="new" && !value.sourceCaseId && dotFile?.(step.key,dotKey,
+                      (index+1)+"단계 점 업무 "+((step.subtasks?.findIndex(dot=>dot.key===dotKey) ?? -1)+1))}
                     <NewWorkflowDotPlan stepKey={step.key} dotKey={dotKey} period={period}
                     evidenceHint={step.subtasks?.find(dot=>dot.key===dotKey)?.evidenceHint}
                     value={value.dotPlans?.find(plan => plan.stepKey === step.key && plan.dotKey === dotKey)}

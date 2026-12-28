@@ -55,7 +55,7 @@ export function buildNextWorkDraft(entry: Entry, files: readonly StaffWorkflowFi
       source: "timeline", dotKey: dot.key, important: dot.important, done: dot.done, hasMaterialGuidance: !!dot.evidenceHint?.trim(),
       linkedMaterialCount: files === null ? null : counts.get(step.key)?.get(dot.key)?.total ?? 0,
       ...(files && needsNewMaterial(dot.evidenceHint) && {
-        materialPending: !!atDot(pending, entry.id, step.key, dot.key)?.length ||
+        materialPending: !!atDot(pending, entry.id, step.key, dot.key)?.some(row=>!row.status) ||
           !(pending && materialPerDay(dot.evidenceHint)) && !counts.get(step.key)?.get(dot.key)?.direct
       }),
       ...(includeLabels ? { title: dot.title, materialGuidance: materialHint(dot.evidenceHint) } : {}),

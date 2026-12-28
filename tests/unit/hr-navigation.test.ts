@@ -7,7 +7,7 @@ const context: AdministrationContext = { role: "director", staffFocus: "finance"
 const pages = (html: string) => Array.from(html.matchAll(/data-go="([^"]+)"/g), match => match[1]);
 
 describe("staff and instructor navigation", () => {
-  it("keeps the current staff submenu and the single instructor tab bar aligned", () => {
+  it("keeps the active page and submenu in its current staff or instructor group", () => {
     const sections = [
       { label: "직원 인사", ids: ["HR-01", "HR-04", "HR-05"] },
       { label: "강사 관리", ids: ["HR-02", "HR-03", "FIN-05"] },
@@ -21,7 +21,7 @@ describe("staff and instructor navigation", () => {
 
       const nav = administrationNavigation(page, context);
       if (section.label === "강사 관리") {
-        expect(tabs).toContain('class="admin-education-navigation"');
+        expect(nav).toContain(`class="admin-nav-item is-active" data-go="${expected[0]}"`);
         expect(nav).not.toContain('class="admin-nav-submenu"');
         continue;
       }

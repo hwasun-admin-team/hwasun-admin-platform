@@ -10,6 +10,10 @@ export function workflowSourceKey(record: WorkflowSourceRecord) {
   return [record.task.id, record.childIndex ?? "", record.wholeCase ? "whole" : record.occurrenceOn ?? ""].join("/");
 }
 
+export function workflowDateChecked(task: SharedDuty | undefined, index: number | null, day: string | null) {
+  return !!day && (index === null ? !!task?.completedOccurrences?.[day] : !!task?.occurrenceChecks?.[day]?.[index]);
+}
+
 export function isWorkflowCalendarBand(task: SharedDuty, childIndex?: number) {
   const shape = dutyCalendarInterval(task, childIndex)?.shape ?? dutyChecklistShape(task, childIndex)
     ?? (task.calendar?.importance === "low" ? "dot" : "bar");
@@ -35,9 +39,10 @@ export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId
       const completed = task.completedSubtasks?.find(item => item.index === child)?.completedAt ?? task.completedAt;
       const completedOn = completed ? seoulToday(new Date(completed)) : null;
       const title = child === undefined ? task.title : children[child].title;
-      const explicitOnly = child === undefined && children.some(item => !item.schedule);
+      const explicitOnly = child === undefined && children.some(item => !item.schedule && item.childKind !== "dot");
       function add(occurrenceOn: string | null) {
-        const record = { task, childIndex: child ?? null, occurrenceOn, title, done: !!completed };
+        const record = { task, childIndex: child ?? null, occurrenceOn, title,
+          done: !!completed || workflowDateChecked(task, child ?? null, occurrenceOn) };
         records.set(workflowSourceKey(record), record);
       }
       const dates = date ? [date] : [...new Set([

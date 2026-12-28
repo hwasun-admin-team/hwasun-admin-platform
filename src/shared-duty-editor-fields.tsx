@@ -105,11 +105,16 @@ export function DutyScheduleFields({calendar,dueOn,singleDay,onChange,disabled,d
   const dated=!!(calendar.startOn || dueOn);
   const period = calendar.startOn && dueOn && calendar.startOn < dueOn;
   return <>
-    <SharedDutyDateFields startOn={calendar.startOn} dueOn={dueOn} singleDay={singleDay} dueLabel={dueLabel} disabled={disabled}
+    <SharedDutyDateFields acceptRange={newDuty && !singleDay} startOn={calendar.startOn} dueOn={dueOn} singleDay={singleDay} dueLabel={dueLabel} disabled={disabled}
       onChange={({startOn,dueOn:end}) => onChange(...repeatingDotDates({...calendar,startOn,
         ...(!startOn && !end ? {repeat:undefined,repeatRule:undefined,startTime:null,endTime:null} : !dated && singleDay
           ? {...(newDuty ? defaultDutyTimes : {}),...(calendar.recurring ? {repeat:"daily" as const} : {})} : {})},end,singleDay))} />
     {period && <small role="status">{calendar.startOn} – {dueOn} · 마감일 포함</small>}
+    {dated && newDuty && allowTimes && <small className="duty-draft-time">
+      {calendar.startTime === defaultDutyTimes.startTime && calendar.endTime === defaultDutyTimes.endTime
+        ? "기본 업무 시간 09:00–17:00 · 날짜만 등록하려면 ‘시간 없음’을 선택하세요."
+        : !calendar.startTime && !calendar.endTime ? "시간 미지정 · 날짜만 등록합니다. 기본 업무 시간은 09:00–17:00입니다." : "직접 정한 시간으로 등록합니다."}
+    </small>}
     {dated && allowTimes && <DutyTimeFields calendar={calendar} dueOn={dueOn} disabled={disabled} onChange={onChange} />}
     <DutyRecurrenceFields value={calendar} dueOn={dueOn} singleDay={singleDay}
       onChange={next => onChange(...repeatingDotDates(next,dueOn,singleDay && !calendar.repeat))} />

@@ -681,6 +681,10 @@ export async function mockAccountAccessRoutes(
     }
     if (body.p_expected_actor_id !== ids[active]) return denied();
     if (projectId !== null && projectId !== ids.project) return denied();
+    if (path.endsWith("portal_journal_notifications")) {
+      if (projectId !== ids.project || active !== "operator" && !usable()) return denied();
+      return ok({ projectId, actorId: actor, items: [] });
+    }
     if (isStageHelpSummaryPath(path)) {
       if (projectId !== ids.project || active !== "operator" && (!usable() || account()?.kind !== "staff")) return denied();
       return replyEmptyStageHelpSummary(route, ids[active], projectId);

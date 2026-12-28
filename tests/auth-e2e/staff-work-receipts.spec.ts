@@ -96,6 +96,39 @@ test("알림에서 봤어요 직후 알림이 사라져도 결정 시각을 예�
   await expect(page.locator(".work-alerts .wr-panel")).toContainText("다시 알림");
   expect(events).toEqual(["seen","tomorrow"]);expect(rows[1].remindAt).toBe("2026-12-24T03:00:00Z");
 });
+test("업무 응답 알림은 재표시 시각 대신 발생 시각을 오른쪽 위에 표시한다",async({page})=>{
+  const {rows}=await setup(page,true,"difficulty");
+  const at="2026-12-22T15:07:00Z";
+  Object.assign(rows[1],{alertAt:at,difficultyAt:at});
+  await page.goto("/?view=common-staff-duties");
+  const toast=page.getByRole("complementary",{name:"업무 응답 알림"});
+  await expect(toast).toContainText("작성 중이던 요청을 다시 확인해 주세요");
+  const time=toast.locator("time");
+  await expect(time).toHaveAttribute("datetime",at);
+  await expect(time.locator(".wa-clock-value")).toHaveText("00:07");
+  await expect(time.locator(".wa-clock-date")).toHaveCount(0);
+  for (const width of [320,638,1149]) {
+    await page.setViewportSize({width,height:689});
+    const caption=await toast.locator(".wa-caption").boundingBox();
+    const tag=await toast.locator("strong").first().boundingBox();
+    const box=await time.boundingBox();
+    expect(Math.abs(box!.x+box!.width-caption!.x-caption!.width)).toBeLessThan(2);
+    expect(Math.abs(box!.y-tag!.y)).toBeLessThan(2);
+    expect(box!.x).toBeGreaterThanOrEqual(tag!.x+tag!.width);
+    expect(await toast.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await toast.getByRole("button",{name:"닫기"}).click();
+  await expect(toast).toHaveCount(0);
+});
+test("지난 알림은 한국 날짜도 표시한다",async({page})=>{
+  const {rows}=await setup(page,true,"nudge");
+  rows[1].alertAt="2026-12-22T14:58:00Z";
+  await page.goto("/?view=common-staff-duties");
+  const time=page.locator(".work-alert-toast time");
+  await expect(time.locator(".wa-clock-label")).toHaveText("알림 시각 2026-12-22 23:58 (한국 시간)");
+  await expect(time.locator(".wa-clock-date")).toHaveText("12.22");
+  await expect(time.locator(".wa-clock-value")).toHaveText("23:58");
+});
 test("재결정 알림을 하루 미뤄도 기존 응답은 유지한다",async({page})=>{
   const {rows,events}=await setup(page,true,"decision");
   Object.assign(rows[1],{seenAt:now,decision:"planning",decidedAt:now,remindAt:now});

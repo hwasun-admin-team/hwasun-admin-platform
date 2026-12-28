@@ -10,7 +10,8 @@ import { dotSlot } from "./calendar-favorite-plan";
 type CopyApi = Pick<ReturnType<typeof createStaffWorkflowApi>, "get" | "flow"> & {
   materials?: Pick<ReturnType<typeof createStaffWorkflowFilesApi>, "list"|"stageReferences">;
 };
-export type CopyOutline = { sourceId: string; revision: number; plan: WorkflowStart; linked: number };
+export type CopyPlacement = import("./calendar-reuse-plan").ReuseSelection["materials"][number];
+export type CopyOutline = { selectedMaterials?: CopyPlacement[]; sourceId: string; revision: number; plan: WorkflowStart; linked: number };
 
 // Keep the editable draft in the confirmation itself. Each keystroke updates
 // this subtree without rebuilding the calendar, date picker and quick rails.
@@ -60,13 +61,14 @@ export function copyOutline(source: WorkflowDetails["case"], links: readonly Wor
 // Count placements by their original file identity, not by file name. Keep
 // counts out of the command. The server rechecks access when linking materials.
 type MaterialsApi = NonNullable<CopyApi["materials"]>;
-type MaterialCounts = { stage: number; dot: number; names: Map<string,string[]> } | "error";
+type MaterialCounts = { stage: number; dot: number; names: Map<string,string[]>; placements:Map<string,CopyPlacement[]> } | "error";
 async function readMaterialCounts(api: MaterialsApi, id: string,
   links: readonly WorkflowFlowLink[] | Promise<readonly WorkflowFlowLink[]>): Promise<MaterialCounts> {
   try {
     const [files, refs, linked] = await Promise.all([api.list(id), api.stageReferences(id), links]);
     const stage = new Set<string>(), dot = new Set<string>();
     const names = new Map<string,string[]>();
+    const placements = new Map<string,CopyPlacement[]>();
     function place(step: string | null, key: string | null | undefined, file: StaffWorkflowFile) {
       if (!step || file.kind !== "material") return;
       const seen = key ? dot : stage;
@@ -76,13 +78,15 @@ async function readMaterialCounts(api: MaterialsApi, id: string,
       seen.add(id);
       if (!names.has(slot)) names.set(slot,[]);
       names.get(slot)!.push(file.name);
+      if (!placements.has(slot)) placements.set(slot,[]);
+      placements.get(slot)!.push({stepKey:step,dotKey:key || null,sourceCaseId:file.originalCaseId ?? file.caseId,fileId:file.originalFileId ?? file.id});
     }
     for (const file of files) place(file.stepKey, file.dotKey, file);
     for (const row of refs.items) place(row.stepKey, null, row.file);
     for (const link of linked) if (!link.wholeCase && link.caseId === id) {
       for (const file of link.files) place(link.stepKey, "linked_" + link.id, file);
     }
-    return { stage: stage.size, dot: dot.size, names };
+    return { stage: stage.size, dot: dot.size, names, placements };
   } catch { return "error"; }
 }
 
@@ -110,7 +114,7 @@ export function useCopyMaterials(read?: MaterialRead) {
         ? [result.stage && "단계 자료 "+result.stage+"건",result.dot && "점 업무 자료 "+result.dot+"건"].filter(Boolean).join(" · ")
         : "연결할 단계·점 업무 자료 없음"}
   </div>;
-  return {summary, names:result && result!=="error" ? result.names : undefined};
+  return {summary, pending:!!read && !result, failed:result==="error", placements:result && result!=="error" ? result.placements : undefined, names:result && result!=="error" ? result.names : undefined};
 }
 
 function CopyMaterials(read: MaterialRead) {
@@ -134,13 +138,15 @@ export function useCopyOutline(api: CopyApi | undefined, entry: WorkflowCaseSumm
     const counts = reviewMaterials && api.materials
       ? readMaterialCounts(api.materials, id, flowRead.then(flow => flow.links)) : undefined;
     void Promise.all([detailsRead, flowRead]).then(([details, flow]) => {
-      if (!current || details.case.id !== id) return;
+      if (!current) return;
+      if (details.case.id !== id || details.case.revision !== entry?.revision)
+        throw new Error("원본 회차가 변경되었습니다. 목록에서 최신 업무를 다시 선택하세요.");
       set({key,api,data:copyOutline(details.case,flow.links,day),links:flow.links,counts});
     }).catch(error => {
       if (current) set({ key,api,error:error instanceof Error ? error.message : "원본을 확인하지 못했습니다." });
     });
     return () => { current = false; };
-  }, [api,id,key,day,reviewMaterials]);
+  }, [api,id,key,day,reviewMaterials,entry?.revision]);
   const loaded = result?.api === api && result?.key === key ? result : undefined;
   const data = loaded?.data;
   const valid = data?.plan.steps.every(step => !!step.title.trim() && validWorkflowStepPlan(step,false));
