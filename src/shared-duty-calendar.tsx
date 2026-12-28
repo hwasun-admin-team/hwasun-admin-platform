@@ -14,6 +14,7 @@ import { CalendarWindowLink, readCalendarView, type WindowCalendarRange } from "
 import { Fragment, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { defaultDutyTimes, defaultSharedDutyCalendar, type DutyBandScope, type SharedDuty, type SharedDutyCalendarSettings, type SharedDutyList, type SharedDutyStructure } from "./shared-staff-duty-api";
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
+import type { FavoriteOptions } from "./calendar-favorite-options";
 import { FavoriteReview } from "./calendar-favorite-review";
 import type { FavoriteUpload } from "./staff-workflow-received-plan";
 import { calendarCopyIndex, copyOwner } from "./calendar-personal-copy";
@@ -127,13 +128,13 @@ type Props = {
   copySources?: readonly CalendarQuickCategory[];
   copyApi?: Parameters<typeof useCopyOutline>[0];
   onRetryCopy?: () => void;
-  onCopyFavorite?: (task: CalendarQuickTask, day: string, outline?: CopyOutline, favorite?: boolean, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) => void;
+  onCopyFavorite?: (task: CalendarQuickTask, day: string, outline?: CopyOutline, favorite?: boolean, input?: string, uploads?: FavoriteUpload[], options?:FavoriteOptions) => void;
   favoriteShape?: FavoriteDutyShape;
   recurringQuickCategories?: readonly CalendarQuickCategory[];
   repeatReveal?: { id: string };
   canEditQuick?: (task: CalendarQuickTask) => boolean;
   canReuseQuick?: (task: CalendarQuickTask) => boolean;
-  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize?: boolean, favorite?: boolean, outline?: CopyOutline, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) => void;
+  onReuseQuick?: (task: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize?: boolean, favorite?: boolean, outline?: CopyOutline, input?: string, uploads?: FavoriteUpload[], options?:FavoriteOptions) => void;
   onEditQuick?: (task: CalendarQuickTask, opener: HTMLElement) => void;
   canToggleQuickDate?: (task: CalendarQuickTask) => boolean;
   onToggleQuickDate?: (task: CalendarQuickTask, date: string, present: boolean) => void;
@@ -1276,13 +1277,15 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
     const canAdd = !!onCopyFavorite && reusable;
     const canEditCopy = !!onReuseQuick && reusable;
     const newTitle = favorite && task.kind === "existing" && favoriteTitle ? favoriteTitle(task.title) : task.title;
-    function choose(action: "copy" | "edit" | "open", plan = outline.data, input?: string, uploads?: FavoriteUpload[], scope?: DutyBandScope) {
+    function choose(action: "copy" | "edit" | "open", plan = outline.data, input?: string, uploads?: FavoriteUpload[], options?:FavoriteOptions) {
+      const date=options?.day ?? day;
+      if (!opsDate(date)) return;
       const opener = favorite && origin?.isConnected ? origin : dateButton(day);
       if (busy || !opener || !task || (action !== "open" && copyBlocked)) return;
       setPendingDrop(null);
-      selectDate(day);
-      if (action === "edit") onReuseQuick?.(task, day, opener, true, favorite, plan, input, uploads, scope);
-      else if (action === "copy") onCopyFavorite?.(task, day, plan, favorite, input, uploads, scope);
+      selectDate(date);
+      if (action === "edit") onReuseQuick?.(task, date, opener, true, favorite, plan, input, uploads,options);
+      else if (action === "copy") onCopyFavorite?.(task, date, plan, favorite, input, uploads,options);
       else if (target?.parentId && onOpenTask && !multiple) onOpenTask(target.parentId, target.childIndex, opener, day);
       else openDayAgenda(day);
     }
@@ -1304,10 +1307,10 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
         : checkingCopy ? <p role="status">원본 확인 중…</p> : outline.preview;
     if (compareFavorite) return <FavoriteReview key={task.parentId} task={task} source={source}
       ownership={copyOwner(source,actorTeam,canManageCopies)}
-      day={day} dayLabel={fullDate.format(new Date(day))} holiday={dayHoliday} time={time || undefined}
+      day={day} holiday={dayHoliday} time={time || undefined}
       owner={owner} outline={outline} status={checkingCopy || !outline.data ? status : null}
       choices={sourceChoices} pending={needsSelection || checkingCopy || !outline.ready}
-      canCopy={!!canAdd} canEdit={!!canEditCopy} busy={busy} startEditing={!!pendingDrop.edit}
+      canCopy={!!canAdd} canEdit={!!canEditCopy} busy={busy}
       resolveTitle={favoriteTitle} close={close} choose={choose}/>;
     return <CalendarDrawerShell title="업무 등록 확인" onClose={close}>
       <section className="shared-duty-drawer-summary shared-calendar-drop-summary">
@@ -1376,11 +1379,6 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
 
   function changePeriod(direction: number) {
     selectDate(mode === "month" ? dateAtMonthOffset(date, direction) : dutyDateAdd(date, 7 * direction));
-  }
-
-  function showDayActions(value: string) {
-    selectDate(value);
-    if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
   }
 
   function selectDate(value: string | null) {
@@ -1688,6 +1686,10 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
     onDrag: startDrag, onDragPoint: dragAtPoint,
   };
   const showPicker = memo.enabled || !!onRegisterDate || !!onOpenTask;
+  function activateDate(value: string) {
+    selectDate(value);
+    if (showPicker && !busy && pickerDate !== value) setPickerDate(value);
+  }
   const appliedFilters = <AppliedCalendarFilters filters={signalFilters} reset={() => {
     setSignalFilters(noSignalFilters);
     searchInput.current?.focus({ preventScroll:true });
@@ -1836,7 +1838,7 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
     {progress === null && <p className="shared-calendar-dot-load-error" role="status">
       {overdueCandidates.length > 0 && "기한 지난 업무의 단계·점 업무 완료 상태를 확인하지 못했습니다. "}
       {hasCompletedOccurrences && "반복 업무의 회차별 완료 상태를 확인하지 못했습니다. "}새로고침해 주세요.</p>}
-    <div className="shared-duty-calendar-grid" data-mode={mode}
+    <div className="shared-duty-calendar-grid" data-mode={mode} data-registerable={!!onRegisterDate && !busy || undefined}
       style={{ "--calendar-week-count": weeks.length } as CSSProperties}>
       <div className="shared-duty-calendar-days" ref={days} role="group" aria-label="날짜 선택"
         onDragOver={event => {
@@ -1862,10 +1864,14 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
             {week.dates.map(({ value, label, count, hidden, extraDots, visibleDots, holiday, caption, shared, markers, countdown }) => <div key={value} className="shared-duty-calendar-cell"
               data-calendar-cell={value} data-has-tasks={count > 0 || undefined} data-drop-target={value === dropDate || undefined}
               onClick={event => {
-                if (event.target === event.currentTarget) {
-                  if (onRegisterDate && !dragSource.current) showDayActions(value);
-                  else selectDate(value);
-                }
+                // Only the empty cell surface and the space next to the day number
+                // share the date button's action. Cards, memos and popovers own their clicks.
+                if (event.target !== event.currentTarget && !(event.target instanceof Element &&
+                  event.target.classList.contains("shared-duty-calendar-date-head"))) return;
+                if (dragSource.current) return;
+                if (!onRegisterDate || busy) { selectDate(value); return; }
+                dateButton(value)?.focus({ preventScroll: true });
+                activateDate(value);
               }}>
               <div className="shared-duty-calendar-date-head" ref={pickerDate === value ? pickerHost : undefined}
                 onKeyDown={event => {
@@ -1878,11 +1884,12 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
                 }}>
                 <button type="button" className="shared-duty-calendar-day" data-holiday={!!holiday || undefined} title={holiday || undefined}
                   data-shared-calendar-date={value} data-inbox-reminder={reminders.has(value) || undefined} data-outside={viewMonth && viewMonth !== value.slice(0, 7) ? "true" : undefined}
-                  aria-description={[countdown, onRegisterDate && "날짜를 누르면 점·띠 업무를 등록할 수 있습니다."].filter(Boolean).join(" ") || undefined} aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
+                  aria-description={[countdown, onRegisterDate && !busy && "업무 등록 메뉴 열기"].filter(Boolean).join(" · ") || undefined}
+                  aria-current={value === today ? "date" : undefined} aria-pressed={value === date} tabIndex={value === date ? 0 : -1}
                   aria-label={label + ", 업무 " + count + "건" + (shared ? ", 공유 업무 있음" : "") + (holiday ? ", " + holiday : "") + (markers.length ? ", 학사·복무 일정 " + markers.length + "건" : "") + (memo.notes.has(value) ? ", 메모 있음" : "") + (reminders.has(value) ? ", 내 협조 후속 일정 있음" : "")}
                   aria-expanded={showPicker ? pickerDate === value : undefined}
                   aria-controls={pickerDate === value ? pickerId + " " + agendaId : agendaId}
-                  onClick={() => showDayActions(value)} onKeyDown={event => handleDateKey(event, value)}>
+                  onClick={() => activateDate(value)} onKeyDown={event => handleDateKey(event, value)}>
                   <span className="shared-duty-calendar-day-number" aria-hidden="true">{Number(value.slice(8))}</span>
                   {countdown && <span className="calendar-day-countdown" aria-hidden="true">{countdown}</span>}
                   {holiday && <span className="shared-duty-calendar-holiday" aria-hidden="true">
@@ -1901,8 +1908,10 @@ export function SharedDutyCalendar({ sharedOnly, institutionEvents, holidays, on
                   </div>
                   {holiday && <strong className="shared-calendar-holiday-name">{holiday}</strong>}
                   {onRegisterDate && <div className="shared-calendar-date-register">
-                    <button type="button" data-shape="bar" onClick={() => register(value, "bar")}>띠 일정 등록</button>
-                    <button type="button" data-shape="dot" onClick={() => register(value, "dot")}>점 일정 등록</button>
+                    <button type="button" data-shape="bar" aria-label="띠 일정 등록" aria-description="기간이 있는 일"
+                      onClick={() => register(value, "bar")}><span>띠 일정 등록<small>기간이 있는 일</small></span></button>
+                    <button type="button" data-shape="dot" aria-label="점 일정 등록" aria-description="한 번에 끝낼 일"
+                      onClick={() => register(value, "dot")}><span>점 일정 등록<small>한 번에 끝낼 일</small></span></button>
                   </div>}
                   <div className="shared-calendar-date-details">
                     {selectedEvents.length > 0 && <button type="button" className="shared-calendar-day-agenda-link"

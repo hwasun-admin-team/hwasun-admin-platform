@@ -193,7 +193,7 @@ for (const withDotFile of [false, true])
         await rail.locator(".shared-calendar-quick-item").filter({ hasText: name }).click();
         await rail.getByRole("button", { name: /에 복사$/ }).click();
         const review = page.getByRole("dialog", { name: "업무 등록 확인" });
-        await expect(review.locator("time")).toHaveAttribute("datetime", targetDay);
+        await expect(review.getByLabel("마감일",{exact:true})).toHaveValue(targetDay);
         await expect(review.getByRole("heading", { name: copyTitle, exact: true })).toBeVisible();
         await expect(review).toContainText("점 업무 1개");
         await expect(review).toContainText("단계 4개");
@@ -201,13 +201,13 @@ for (const withDotFile of [false, true])
         if (withDotFile) await expect(review).toContainText("점 업무 자료 1건");
         else await expect(review).not.toContainText("점 업무 자료 1건");
         if (withDotFile) {
-          await review.getByRole("button",{name:"새 사본 구성 변경", exact:true}).press("Enter");
+
           await review.getByRole("button", { name: "1단계 점 업무 1 자료", exact: true }).click();
           await review.getByLabel("1단계 점 업무 1 자료 등록 필요", { exact: true }).check();
         }
         expect(writes).toEqual([]);
         await page.screenshot({ path: info.outputPath("review.png") });
-        await review.getByRole("button", { name: "새 업무 바로 등록" }).click();
+        await review.getByRole("button", { name: "등록", exact:true }).click();
         await page.getByRole("button", { name: "복사한 업무 열기" }).click();
         const drawer = page.getByRole("dialog", { name: copyTitle, exact: true });
         const guide = drawer.getByRole("group", { name: "다음 할 일" });

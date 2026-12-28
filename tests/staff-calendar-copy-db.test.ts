@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { favoriteItems, newFavoritePlan } from "../src/calendar-favorite-options";
 import { copyCommand, copyDateError, dotSlot, projectFavorite } from "../src/calendar-favorite-plan";
 import { expenseDraftFor } from "../src/workflow-dot-expense-fields";
 import { stageExpenseTotals } from "../src/staff-workflow-dot-expense";
@@ -58,6 +59,30 @@ async function put(id:string, dot:string|null, kind="material", committed=true) 
     [project,id,file,sourceStep,dot,kind,"a".repeat(64),owner,committed]);
   return file;
 }
+
+it("saves a newly composed favorite and preserves its original when changing the checklist and adding another stage", async () => {
+  const base=dotWorkflowCommand();
+  const dueOn="2027-01-20";
+  const fresh=newFavoritePlan(dueOn);
+  const key=randomUUID();
+  const dot={key,title:"합성 증빙 확인",important:false,done:false};
+  const steps=fresh.steps.map((step,i)=>i ? step : {...step,subtasks:[dot]});
+  const task={...base.task,dueOn, title:"합성 무단계 원본에서 등록", structure:{section:"교육운영",workType:null,
+    checklist:favoriteItems(undefined,dueOn,[{index:0,title:"교구비 확인"}])}};
+  const {id}=await asActor<Receipt>(owner,"select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result",
+    [project,owner,randomUUID(),{...fresh,steps,task,op:"create"}]);
+  const get=(id:string)=>asActor<WorkflowDetails>(owner,
+    "select public.portal_staff_workflow_get_v1($1,$2,$3) result",[project,owner,id]).then(r=>r.case);
+  const before=await get(id);
+  expect(before.steps[0].subtasks?.[0]).toMatchObject(dot);
+  const {id:next}=await copy(id,{...fresh,task:{...task,title:"합성 사본",structure:{...task.structure,checklist:[]}},
+    op:"create",steps:[...steps,{key:randomUUID(),requirement:"optional",title:"실적 보고"}]});
+  expect((await get(next)).steps.at(-1)?.title).toBe("실적 보고");
+  expect((await get(id)).steps).toEqual(before.steps);
+  const {tasks}=await asActor<{tasks:SharedDuty[]}>(owner,"select public.portal_staff_duty_list_v1($1,$2,'mine') result",[project,owner]);
+  expect(tasks.find(t=>t.id===id)?.structure?.checklist[0]).toMatchObject({title:"교구비 확인",workType:null});
+  expect(tasks.find(t=>t.id===next)?.structure?.checklist).toHaveLength(0);
+});
 
 it("rebuilds a budget favorite from the stored workflow and reuses its stage and DOT files across two periods", async () => {
   const title = "예산 계획 및 운영 관리";

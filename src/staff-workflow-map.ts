@@ -56,10 +56,42 @@ export type WorkflowMapEdge = {
 export type WorkflowMapGraph = { nodes: WorkflowMapNode[]; edges: WorkflowMapEdge[] };
 export type WorkflowMapOptions = { start: string; end: string; rootDutyIds?: ReadonlySet<string> };
 
+/** Same-name numbers are display hints only. Keep them stable across filters and list reordering. */
+export function mapDuplicateNumbers(nodes: readonly WorkflowMapNode[]) {
+  const groups = new Map<string, string[]>();
+  for (const node of nodes) {
+    const key = JSON.stringify([node.kind, node.title.normalize("NFKC").trim(), node.date,
+      node.kind === "stage" ? node.dutyId : undefined]);
+    const ids = groups.get(key);
+    if (ids) ids.push(node.id);
+    else groups.set(key, [node.id]);
+  }
+  const numbers = new Map<string, number>();
+  for (const ids of groups.values()) {
+    if (ids.length > 1) ids.sort().forEach((id, index) => numbers.set(id, index + 1));
+  }
+  return numbers;
+}
+
+/** Case, stage and DOT totals already deduplicate original files on the server.
+ * Separate dated links can refer to the same original, so never sum their counts. */
+export function mapEvidenceCaption(node: WorkflowMapNode, direct: readonly WorkflowMapEdge[]) {
+  if (node.rollupMaterialCount !== undefined) {
+    return `증빙 원본 ${node.rollupMaterialCount}건` + (node.rollupMaterialCount > node.materialCount ? " (하위 업무 포함)" : "");
+  }
+  if (node.stepKey) return `증빙 원본 ${node.materialCount}건`;
+  const attached = direct.flatMap(edge => edge.childId === node.id && edge.link?.materialCount ? [edge.link] : []);
+  if (attached.length > 1) return `증빙 연결 ${attached.length}곳 · 연결별 원본 확인`;
+  return `연결된 증빙 원본 ${attached[0]?.materialCount ?? 0}건`;
+}
+
 const dutyKey = (id: string) => "duty:" + id;
 const childKey = (id: string, index: number | null) => index === null ? dutyKey(id) : dutyKey(id) + "/child:" + index;
-const stageKey = (id: string, key: string) => dutyKey(id) + "/stage:" + key;
+export const stageKey = (id: string, key: string) => dutyKey(id) + "/stage:" + key;
 const datedKey = (id: string, index: number | null, date: string) => childKey(id, index) + "/date:" + date;
+
+export const calendarSourceId = (id: string, index: number | null, day: string | null) =>
+  day ? datedKey(id, index, day) : childKey(id, index);
 
 /** Keep the visible ancestors and descendants of each selected duty. A sibling merely sharing an ancestor is outside that scope. */
 function relatedDuties(links: readonly Pick<WorkflowMapLink, "caseId" | "dutyId">[], roots?: ReadonlySet<string>) {
@@ -167,7 +199,7 @@ export function projectWorkflowMap(snapshot: WorkflowMapSnapshot, tasks: readonl
     const base = childKey(link.dutyId, link.childIndex);
     const day = link.occurrenceOn;
     // The DB uses this same flag to decide whether descendant evidence is available.
-    const to = day && !link.wholeCase ? datedKey(link.dutyId, link.childIndex, day) : base;
+    const to = calendarSourceId(link.dutyId, link.childIndex, link.wholeCase ? null : day);
     const prior = nodes.get(to);
     if (!prior || to !== base) {
       add({ ...prior, id: to, kind: to === base ? "dot" : "occurrence", dutyId: link.dutyId, childIndex: link.childIndex,

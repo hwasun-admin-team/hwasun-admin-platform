@@ -1,3 +1,16 @@
+.shared-duty-task-drawer .shared-duty-drawer-statuses button.duty-share-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: var(--drawer-pale);
+  border-color: var(--drawer-accent);
+}
+.shared-duty-task-drawer .shared-duty-drawer-statuses .duty-share-trigger .workflow-action-caption {
+  font-size: .9375rem;
+}
+.shared-duty-task-drawer .duty-share-trigger svg { width: 20px; height: 20px; }
 .shared-duty-centered-dialog:has(.duty-share-form) {
   width: min(44rem, calc(100% - 1.25rem));
   --drawer-inline-padding: 22px;
@@ -39,7 +52,7 @@
 }
 .duty-share-form label, .duty-share-form label > span { display: grid; gap: 6px; min-width: 0; }
 .duty-share-form label small, .duty-share-form p { color: var(--drawer-muted); }
-.duty-share-form p { margin: 0; font-size: .86rem; line-height: 1.5; }
+.duty-share-form p { margin: 0; font-size: .9rem; line-height: 1.5; }
 .duty-share-form :is(input:not([type="checkbox"], [type="radio"]), select, textarea, .duty-select-value) {
   min-width: 0;
   width: 100%;
@@ -75,7 +88,7 @@
 }
 .duty-share-context svg { color: var(--drawer-accent); flex: none; }
 .duty-share-context strong { font-weight: 600; flex: 1 1 9rem; }
-.duty-share-context > span { margin-inline-start: auto; font-size: .82rem; }
+.duty-share-context > span { margin-inline-start: auto; font-size: .875rem; }
 .duty-share-purpose, .duty-share-mode { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .duty-share-purpose { gap: 10px; }
 .duty-share-form .duty-share-purpose button {
@@ -84,7 +97,7 @@
   line-height: 1.45; color: var(--drawer-ink); background: #fff; word-break: keep-all;
 }
 .duty-share-purpose strong { font-size: 1.03rem; font-weight: 740; }
-.duty-share-purpose small { display: block; font-size: .84rem; font-weight: 450; color: var(--drawer-muted); }
+.duty-share-purpose small { display: block; font-size: .875rem; font-weight: 450; color: var(--drawer-muted); }
 .duty-share-purpose .duty-purpose-symbol {
   display: grid; place-items: center; width: 36px; height: 36px;
   color: var(--drawer-muted); background: #f0f4f8; border-radius: 10px;
@@ -209,7 +222,7 @@
 @media (max-width: 350px) {
   .duty-share-form .duty-share-role { grid-template-columns: minmax(0, 1fr); }
 }
-.duty-share-form .duty-share-role small { font-size: .82rem; color: var(--drawer-muted); }
+.duty-share-form .duty-share-role small { font-size: .875rem; color: var(--drawer-muted); }
 .duty-share-form .duty-share-handoff {
   display: grid;
   gap: 2px;
@@ -234,7 +247,7 @@
   border-top: 1px solid var(--drawer-line);
   background: white;
 }
-.duty-share-actions > span { margin-inline-end: auto; align-self: center; font-size: .84rem; font-weight: 650; color: var(--drawer-accent); }
+.duty-share-actions > span { margin-inline-end: auto; align-self: center; font-size: .875rem; font-weight: 650; color: var(--drawer-accent); }
 .duty-share-form .duty-share-people { padding: 4px 0 0; margin: 0; border: 0; gap: 8px; }
 .duty-share-people legend { padding: 0; font-weight: 700; }
 .duty-share-toolbar,.duty-share-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -268,9 +281,10 @@
 .duty-share-form .duty-share-result { font-weight: 700; color: var(--drawer-ink); font-size: 1rem; }
 .duty-share-progress { list-style: none; display: grid; margin: 0; padding: 0; max-height: 48dvh; overflow: auto; }
 .duty-share-progress li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 4px; border-bottom: 1px solid var(--drawer-line); }
-.duty-share-progress strong { color: var(--drawer-muted); font-size: .86rem; }
+.duty-share-progress strong, .duty-share-progress small { color: var(--drawer-muted); font-size: .875rem; }
 .duty-share-progress [data-result="sent"] strong { color: #14604c; }
-.duty-share-progress [data-result="failed"] strong,.duty-share-progress small { grid-column-end: -1; color: #9b3a26; }
+.duty-share-progress [data-result="unconfirmed"] strong { color: #854211; }
+.duty-share-progress [data-result="rejected"] strong,.duty-share-progress small { color: #9b3a26; }
 .duty-share-progress small { grid-column: 1/-1; }
 .duty-share-form .workflow-help-content { padding: 0; }
 .duty-share-form .workflow-help-scope { border: 1px solid var(--drawer-line); background: var(--drawer-pale); }
@@ -288,12 +302,12 @@
   .duty-share-form .duty-share-purpose button { padding: 10px; gap: 6px; position: relative; grid-template-columns: auto 1fr; }
   .duty-share-purpose button > svg { position: absolute; top: 9px; right: 8px; }
   .duty-share-purpose .duty-purpose-symbol { width: 28px; height: 28px; border-radius: 7px; }
-  .duty-share-form .duty-share-mode > button { font-size: .85rem; padding-inline: 3px; min-height: 44px; }
+  .duty-share-form .duty-share-mode > button { font-size: .875rem; padding-inline: 3px; min-height: 44px; }
 }
 @media (max-width: 520px) {
   .duty-share-form .duty-share-purpose button { display: flex; flex-flow: row wrap; gap: 5px 7px; }
   .duty-share-purpose button > span:nth-child(2) { display: contents; }
-  .duty-share-purpose small { flex: 1 0 100%; font-size: .8rem; }
+  .duty-share-purpose small { flex: 1 0 100%; }
   .duty-share-form .duty-share-purpose { gap: 6px; }
   .duty-share-form .duty-share-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .duty-share-form .duty-share-choices label { padding: 6px; gap: 6px; }
@@ -304,7 +318,7 @@
   .duty-share-actions button { flex-grow: 1; }
 }
 @media (max-width: 380px) {
-  .duty-share-form .duty-share-mode > button { font-size: .8rem; padding-inline: 1px; line-height: 1.3; letter-spacing: -.02em; }
+  .duty-share-form .duty-share-mode > button { padding-inline: 1px; line-height: 1.3; }
   .duty-share-form .duty-share-mode { gap: 2px; padding: 3px; }
   .duty-share-form[data-purpose="cooperate"] .duty-share-mode { grid-template-columns: .91fr 1.09fr 1fr; }
 }

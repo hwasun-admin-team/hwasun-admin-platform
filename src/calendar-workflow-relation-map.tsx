@@ -1,4 +1,3 @@
-import { workflowIdLabel } from "./workflow-id-label";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { seoulToday } from "./directory-presentation";
 import { useCalendarDrawerDraft } from "./shared-duty-drawer-draft";
@@ -6,16 +5,16 @@ import type { SharedDuty, SharedDutyScope } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import type { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { ReadState, useRead } from "./staff-workflow-flow-panel";
-import { dotOrigins, originKinds, rankOrigins } from "./workflow-dot-origins";
 import { mapSearchRank } from "./staff-workflow-map-layout";
 import { projectWorkflowMap, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
 import { WorkflowMapBandPairEditor } from "./staff-workflow-map-relations";
 import type { WorkflowCaseSummary } from "./staff-workflow-model";
 import { useWorkMapSelection } from "./use-work-map-selection";
 import { WorkMapSelectionRelations } from "./work-map-selection-relations";
+import { WorkflowOriginalSearch, type OriginalFilters } from "./workflow-original-search";
 import "./calendar-workflow-relation-map.css";
 
-type Props = {
+export type CalendarRelationProps = {
   api: ReturnType<typeof createStaffWorkflowApi>; fileApi: ReturnType<typeof createStaffWorkflowFilesApi>;
   caseId: string; focusStep?: string; pickDot?: boolean; scope: SharedDutyScope; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
   canManage: boolean; editable: boolean; locked: boolean; revision: number;
@@ -26,9 +25,11 @@ const labels = { band: "띠 업무", expense: "띠 업무", stage: "단계", dot
 const normalize = (text: string) => text.normalize("NFKC").trim().toLocaleLowerCase("ko");
 const pageSize = 12;
 
-export default function CalendarRelationMap(props: Props) {
+export default function CalendarRelationMap(props: CalendarRelationProps) {
   const [retry, setRetry] = useState(0);
-  const [notice, setNotice] = useState("");
+  const key = JSON.stringify([props.scope.projectId, props.scope.userId, props.caseId, props.focusStep]);
+  const [saved, setSaved] = useState<{key:string; message:string; filters?:OriginalFilters}>();
+  const result = saved?.key === key ? saved : undefined;
   const read = useRead(useCallback(() => props.api.map.overview(), [props.api]), props.revision + retry);
   function refresh() {
     setRetry(value => value + 1);
@@ -37,17 +38,17 @@ export default function CalendarRelationMap(props: Props) {
   const heading = props.pickDot ? "점 업무 원본 연결" : "업무지도 조직도";
   return <section className="calendar-relation-map" aria-label={heading}>
     <h3>{heading}</h3>
-    {notice && <p role="status">{notice}</p>}
-    {read?.value ? <RelationTree {...props} snapshot={read.value} onChanged={refresh}
-      onSaved={message => { setNotice(message); refresh(); }} /> :
+    {result && <p role="status">{result.message}</p>}
+    {read?.value ? <RelationTree key={key} {...props} snapshot={read.value} initialFilters={result?.filters}
+      onChanged={() => { setSaved(undefined); refresh(); }}
+      onSaved={(message, filters) => { setSaved({key,message,filters}); refresh(); }} /> :
       <ReadState error={read?.error} retry={() => setRetry(value => value + 1)} />}
   </section>;
 }
 
-function RelationTree(props: Props & { snapshot: WorkflowMapSnapshot; onSaved: (message: string) => void }) {
+function RelationTree(props: CalendarRelationProps & { snapshot: WorkflowMapSnapshot; initialFilters?: OriginalFilters; onSaved: (message: string, filters?: OriginalFilters) => void }) {
   const {scope, caseId, snapshot, api, fileApi, tasks, cases, canManage, editable, locked, onStep, onPair, onSaved} = props;
   const current = snapshot.cases.find(row => row.id === caseId);
-  const [sourceDay, setSourceDay] = useState("");
   const [day, setDay] = useState(() => current?.dueOn ?? current?.startOn ?? seoulToday());
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(pageSize);
@@ -70,30 +71,21 @@ function RelationTree(props: Props & { snapshot: WorkflowMapSnapshot; onSaved: (
     }
     const groups = graph.nodes.filter(node => node.id === "duty:" + node.dutyId)
       .sort((a, b) => Number(b.dutyId === caseId) - Number(a.dutyId === caseId) || a.title.localeCompare(b.title, "ko"));
-    const origins = props.pickDot && props.focusStep
-      ? dotOrigins(caseId,props.focusStep,nodes,snapshot,tasks,new Set(cases.map(row=>row.id)),sourceDay) : [];
-    for (const row of origins) nodes.set(row.node.id,row.node);
-    return { graph, nodes, children, groups, origins };
-  }, [caseId,cases,tasks,snapshot,day,props.pickDot,props.focusStep,sourceDay]);
+    return { graph, nodes, children, groups };
+  }, [caseId, cases, tasks, snapshot, day]);
   const initialStage = props.focusStep ? "duty:" + caseId + "/stage:" + props.focusStep : undefined;
   const selection = useWorkMapSelection(catalog.nodes, undefined, multi, tasks, snapshot, initialStage);
-  // Do not retain a preview when a refreshed archive, permission or day
-  // excludes its candidate, even if the graph still contains a related node.
-  const validOrigins=useMemo(()=>new Set(catalog.origins.map(item=>item.node.id)),[catalog.origins]);
-  const checked=useMemo(()=>props.pickDot ? new Set([...selection.checked].filter(id=>
-    id===initialStage || validOrigins.has(id))) : selection.checked,[props.pickDot,selection.checked,initialStage,validOrigins]);
-  useEffect(()=>{
-    if (checked.size!==selection.checked.size) selection.pick([...checked]);
-  },[checked,selection.checked]);
+  const {checked} = selection;
   const chosen = [...checked].flatMap(id => catalog.nodes.get(id) ?? []);
   const chosenStage = chosen.length === 1 && chosen[0].kind === "stage" && chosen[0].dutyId === caseId
     && chosen[0].stageStatus !== "skipped" && chosen[0].stageStatus !== "not_applicable" ? chosen[0].stepKey ?? "" : "";
   const pair = chosen.length === 2;
   useEffect(() => {
+    if (props.pickDot) return;
     onStep(chosenStage);
     onPair(pair);
     return () => { onStep(""); onPair(false); };
-  }, [onStep, onPair, chosenStage, pair]);
+  }, [onStep, onPair, chosenStage, pair, props.pickDot]);
   useCalendarDrawerDraft({ dirty: pair && editable, label: "업무지도 연결", busy: false });
   const tree = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -166,18 +158,16 @@ function RelationTree(props: Props & { snapshot: WorkflowMapSnapshot; onSaved: (
     selection.apply([]);
   }
   const destination = initialStage && catalog.nodes.get(initialStage);
+  if (props.pickDot) return destination && destination.kind === "stage" && editable && current?.canEdit && current.status === "open"
+    ? <WorkflowOriginalSearch key={destination.id} {...props} destination={destination} nodes={catalog.nodes} />
+    : <p role="status">단계와 편집 권한을 확인한 뒤 다시 열어 주세요.</p>;
   return <>
-    {props.pickDot ? destination && destination.kind === "stage" && editable && current?.canEdit && current.status === "open"
-      ? <DotSourceList destination={destination} origins={catalog.origins} sourceDay={sourceDay} setSourceDay={setSourceDay} locked={locked}
-          selected={chosen.find(node => node.id !== destination.id)} choose={node => selection.pick(node ? [destination.id, node.id] : [destination.id])} />
-      : <p role="status">단계와 편집 권한을 확인한 뒤 다시 열어 주세요.</p>
-    : <>
     <p className="calendar-relation-hint">{pair ? "아래에서 원본과 대상을 확인하고 저장하세요."
       : multi ? "점 업무와 단계를 고르세요. 다른 업무의 원본은 연결하고, 같은 업무의 점 업무는 이동합니다."
       : "‘두 항목 선택’을 켜거나 Ctrl 또는 ⌘를 누른 채 점 업무와 단계를 고르세요."}</p>
     <div className="calendar-relation-filters">
       <label>업무지도 검색<input type="search" value={query} onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} /></label>
-      <label>회차 기준일<input type="date" value={day} disabled={locked || checked.size > 0}
+      <label>지도 표시일<input type="date" value={day} disabled={locked || checked.size > 0}
         onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
     </div>
     <div className="calendar-relation-selection">
@@ -193,7 +183,6 @@ function RelationTree(props: Props & { snapshot: WorkflowMapSnapshot; onSaved: (
     {!!selectedRelations.length && <details><summary>현재 연결 {selectedRelations.length}건</summary>
       <ul>{selectedRelations.map(edge => <li key={edge.id}>{catalog.nodes.get(edge.parentId)?.title} → {catalog.nodes.get(edge.childId)?.title}</li>)}</ul>
     </details>}
-    </>}
     {editable && (bandPair ? <WorkflowMapBandPairEditor sourceCaseId={bandPair.source} targetCaseId={bandPair.target}
       snapshot={snapshot} api={api} fileApi={fileApi} actorId={scope.userId} canManage={canManage} locked={locked}
       onPendingChange={pending} onChanged={props.onChanged} onClose={message => { setBandPair(undefined); if (message) onSaved(message); }} /> :
@@ -201,52 +190,4 @@ function RelationTree(props: Props & { snapshot: WorkflowMapSnapshot; onSaved: (
         api={api} fileApi={fileApi} canManage={canManage} locked={locked} onPendingChange={pending} onChanged={props.onChanged}
         onSaved={onSaved} onBands={(source, target) => setBandPair({source: source.dutyId, target: target.dutyId})} />)}
   </>;
-}
-
-// Selecting a candidate only previews the exact pair. Confirmation still
-// goes through the corresponding calendar link or timeline reference RPC.
-function DotSourceList({ destination, origins, selected, locked, choose, sourceDay, setSourceDay }: {
-  destination:WorkflowMapNode; origins:ReturnType<typeof dotOrigins>;
-  sourceDay:string; setSourceDay:(day:string)=>void;
-  selected?: WorkflowMapNode; locked: boolean; choose: (node?: WorkflowMapNode) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(pageSize);
-  const input = useRef<HTMLInputElement>(null);
-  const change = useRef<HTMLButtonElement>(null);
-  const [kind,setKind]=useState<keyof typeof originKinds>("all");
-  const rows=useMemo(()=>rankOrigins(origins,kind,query),[origins,kind,query]);
-  if (selected) return <button type="button" className="dot-link-reselect" ref={change} disabled={locked}
-    onClick={() => { choose(); requestAnimationFrame(() => input.current?.focus()); }}>다른 원본 선택</button>;
-  return <div className="dot-link-picker">
-    <div className="dot-link-destination">
-      <strong>연결할 단계 · {destination.title}</strong>
-      <p>단계의 점은 원본 상태를 참조합니다. 캘린더 점은 해당 날짜의 실행을 연결합니다. 새 업무는 만들지 않습니다.</p>
-    </div>
-    <div className="calendar-relation-filters">
-      <label>원본 종류<select disabled={locked} value={kind} onChange={e=>{setKind(e.target.value as keyof typeof originKinds);setLimit(pageSize);}}>
-        {Object.entries(originKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-      </select></label>
-      <label>회차 날짜<input type="date" disabled={locked} value={sourceDay} onChange={e=>{setSourceDay(e.target.value);setLimit(pageSize);}} /></label>
-    </div>
-    <label>원본 검색<input type="search" ref={input} disabled={locked} value={query} placeholder="점 업무명, 띠 업무명, 담당자"
-      onChange={event => { setQuery(event.target.value); setLimit(pageSize); }} /></label>
-    {!!(query || sourceDay || kind!=="all") && <button type="button" disabled={locked} onClick={()=>{
-      setQuery("");setSourceDay("");setKind("all");setLimit(pageSize);input.current?.focus();
-    }}>검색 조건 지우기</button>}
-    <span role="status">{rows.length ? rows.length + "건 · " + (query.trim() ? "이름 일치 순" : rows[0].linked ? "연결된 원본 먼저" : "최근 마감일 순") : "조건에 맞는 점 업무가 없습니다."}</span>
-    <ul aria-label="연결할 원본 후보">
-      {rows.slice(0, limit).map(({node, path, date, linked, kind}) => <li key={node.id}>
-        <button type="button" disabled={locked} onClick={() => { choose(node); requestAnimationFrame(() => change.current?.focus()); }}>
-          <strong>{node.title}</strong>
-          <small>{originKinds[kind]} · {path}</small>
-          <small title={node.id}>업무 {workflowIdLabel(node.dutyId)}{node.stepKey && " / " + workflowIdLabel(node.stepKey)}
-            {node.dotKey && " / " + workflowIdLabel(node.dotKey)}{node.childIndex != null && " / 항목 " + (node.childIndex+1)}</small>
-          <small>{[date, node.assigneeName, node.done ? "완료" : "미완료"].filter(Boolean).join(" · ")}</small>
-          <b>{linked ? "연결됨" : "선택"}</b>
-        </button>
-      </li>)}
-    </ul>
-    {rows.length > limit && <button type="button" disabled={locked} onClick={() => setLimit(value => value + pageSize)}>원본 더 보기</button>}
-  </div>;
 }

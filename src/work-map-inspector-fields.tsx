@@ -67,13 +67,13 @@ export function WorkMapInspectorFields({ node, revision, limit, locked, get, ref
     {dot?.evidenceHint && <p className="work-map-dot-hint"><strong>필요한 증빙</strong> {dot.evidenceHint}</p>}
     {source?.error && <p role="status">{source.error}</p>}
   </>;
-  return <form className="work-map-inspector-fields" aria-label="선택 업무 정보 수정" onSubmit={submit}
+  return <form className="work-map-inspector-fields" data-map-unsaved={dirty || undefined} aria-label="선택 업무 정보 수정" onSubmit={submit}
     onCompositionStart={() => {composing.current = true;}} onCompositionEnd={() => {composing.current = false;}}
     onKeyDown={event => {
       if ((event.key === "Enter" || event.key === "Escape") && (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
         event.stopPropagation(); return;
       }
-      if (event.key === "Escape" && draft && !saving.current) {event.preventDefault(); event.stopPropagation(); cancel();}
+      if (event.key === "Escape" && draft && !saving.current && !event.currentTarget.closest(".work-map-dot-dialog")) {event.preventDefault(); event.stopPropagation(); cancel();}
     }}>
     <label>업무 이름{node.kind === "dot"
       ? <textarea rows={2} value={values.title} required maxLength={limit} disabled={disabled}

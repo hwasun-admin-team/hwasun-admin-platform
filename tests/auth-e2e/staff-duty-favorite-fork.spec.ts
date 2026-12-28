@@ -73,7 +73,7 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       await page.screenshot({path:info.outputPath("original.png")});
       await detail.getByRole("button", { name: "새 업무로 등록", exact: true }).press("Enter");
       await page.getByRole("dialog", { name: "업무 등록 확인", exact: true })
-        .getByRole("button", { name: "상세 설정 후 새 업무 등록", exact: true }).press("Enter");
+        .getByRole("button", { name: "상세 설정", exact: true }).press("Enter");
       const editor = page.getByRole("dialog", { name: "새 업무", exact: true });
       const field = editor.getByRole("textbox", { name: "업무 명", exact: true });
       await expect(field).toHaveValue(title + " (1)");
@@ -90,8 +90,8 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       await expect(review).toHaveClass(/favorite-review/);
       const input = (name: string) => review.getByRole("textbox", { name, exact: true });
       const stage = input("1단계 이름"), dot = input("1단계 점 업무 1 이름");
-      const copy = review.getByRole("button", { name: "새 업무 바로 등록", exact: true });
-      const edit = review.getByRole("button", { name: "상세 설정 후 새 업무 등록", exact: true });
+      const copy = review.getByRole("button", { name: "등록", exact: true });
+      const edit = review.getByRole("button", { name: "상세 설정", exact: true });
       await expect(stage).toHaveValue("준비");
       await expect(dot).toHaveValue(budget.title);
       await expect(input("2단계 점 업무 1 이름")).toHaveValue(proof.title);
@@ -106,20 +106,17 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       }
       // Of five dots, drop the second (with a staged local upload) and the
       // last (the only dot in a required stage, with an old reminder).
-      const take = (name:string) => review.getByRole("checkbox", { name:name+" 가져오기", exact:true });
+      const take = (name:string) => review.getByRole("button", { name:name+" 제외", exact:true });
       const takeQuote = take("1단계 점 업무 2");
       const takeReport = take("3단계 점 업무 1");
       await expect(review).toContainText("점 업무 5개");
-      await expect(takeQuote).toBeChecked();
-      await expect(takeQuote).toBeDisabled();
-      await expect(dot).toBeDisabled();
-      await review.getByRole("button",{name:"새 사본 구성 변경", exact:true}).press("Enter");
+      await expect(takeQuote).toBeEnabled();
       if (!mobile) {
         await review.getByRole("button", { name:"모두 해제", exact:true }).press("Enter");
         await expect(review).toContainText("점 업무 0/5개");
-        await expect(review.getByRole("checkbox", { name:/가져오기$/, checked:true })).toHaveCount(0);
+        await expect(review.getByRole("button", { name:/점 업무 \d+ 다시 포함$/ })).toHaveCount(5);
         await review.getByRole("button", { name:"모두 선택", exact:true }).press("Enter");
-        await expect(review.getByRole("checkbox", { name:/가져오기$/, checked:true })).toHaveCount(5);
+        await expect(review.getByRole("button", { name:/점 업무 \d+ 제외$/ })).toHaveCount(5);
       }
       await review.getByRole("button", { name:"1단계 점 업무 2 자료", exact:true }).press("Enter");
       await review.getByLabel("1단계 점 업무 2 새 파일", { exact:true }).setInputFiles(material);
@@ -132,7 +129,7 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       await expect(input("1단계 점 업무 3 이름")).toHaveValue(ledger.title);
       await expect(copy).toBeEnabled();
       await input("새 업무명").fill(finalName);
-      await expect(review.getByRole("heading", { name: finalName, exact: true })).toBeVisible();
+      await expect(input("새 업무명")).toHaveValue(finalName);
       await stage.fill(changed.stage);
       await dot.fill(" ");
       await expect(copy).toBeDisabled();
@@ -140,25 +137,16 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       await dot.fill(changed.dot);
       await expect(dot).toBeFocused();
       const row = (name: string) => review.locator(".favorite-row").filter({ has: page.getByRole("textbox", { name, exact: true }) });
-      await expect(row("1단계 이름")).toContainText(changed.stage);
-      await expect(row("1단계 점 업무 1 이름")).toContainText(changed.dot);
-      await expect(row("2단계 점 업무 1 이름")).toContainText("기존과 동일");
-      const changedMode = review.getByRole("button", { name: "새 사본 구성 변경", exact: true });
-      await expect(changedMode).toHaveAttribute("aria-pressed", "true");
-      await review.getByRole("button", { name: "원본 구성 그대로 복사", exact: true }).press("Enter");
-      await expect(dot).toHaveValue(budget.title);
-      await expect(dot).toBeDisabled();
-      await expect(review).toContainText("보류한 초안");
-      await expect(takeQuote).toBeChecked();
-      await expect(takeReport).toBeChecked();
-      await expect(review).toContainText("점 업무 5개");
-      await changedMode.press("Enter");
+      await expect(stage).toHaveValue(changed.stage);
       await expect(dot).toHaveValue(changed.dot);
-      await expect(takeQuote).not.toBeChecked();
-      await expect(takeReport).not.toBeChecked();
+      await expect(review.getByRole("button",{name:/^(그대로|변경)$/})).toHaveCount(0);
+      await expect(review.locator("footer button")).toHaveText(["취소","등록"]);
+      await review.getByRole("button",{name:"1단계 점 업무 2 다시 포함"}).press("Enter");
+      await expect(review).toContainText(material.name);
+      await takeQuote.press("Enter");
       await expect(review).toContainText("점 업무 3/5개");
       await review.getByRole("button", { name: "변경만 보기" }).press("Enter");
-      await expect(takeQuote).toBeVisible();
+      await expect(review.getByRole("button",{name:"1단계 점 업무 2 다시 포함"})).toBeVisible();
       await expect(input("2단계 점 업무 1 이름")).toBeHidden();
       await review.getByRole("button", { name: "전체 보기" }).press("Enter");
       await expect(input("2단계 점 업무 1 이름")).toHaveValue(proof.title);
@@ -185,9 +173,9 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
         await required.press("Space");
         await expect(frequency).toHaveValue("date");
         await expect(recipient).toHaveValue("owner");
-        await review.getByRole("button",{name:"원본 구성 그대로 복사",exact:true}).press("Enter");
-        await expect(options).toHaveCount(0);
-        await changedMode.press("Enter");
+        await review.getByRole("button",{name:"1단계 점 업무 1 자료",exact:true}).press("Enter");
+        await expect(options).toBeHidden();
+        await review.getByRole("button",{name:"1단계 점 업무 1 자료",exact:true}).press("Enter");
         await expect(frequency).toHaveValue("date");
         await expect(recipient).toHaveValue("owner");
         await options.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
@@ -214,7 +202,7 @@ for (const path of ["detail", "direct", "compare", "compare-edit", "compare-dail
       await page.screenshot({path:info.outputPath("mobile.png")});
       expect(await review.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       expect(copies).toHaveLength(0);
-      await review.getByRole("button", { name: "새 업무 바로 등록", exact: true }).click();
+      await review.getByRole("button", { name: "등록", exact: true }).click();
     }
     await expect(page.getByRole("region", { name: "복사한 업무" })).toBeVisible();
     expect(copies).toHaveLength(1);
@@ -267,7 +255,7 @@ test("좁은 화면에서도 원본 수정과 새 등록을 구분하고 변경�
   await expect(detail).toBeVisible();
   await detail.getByRole("button",{name:"새 업무로 등록",exact:true}).click();
   await page.getByRole("dialog", { name:"업무 등록 확인", exact:true })
-    .getByRole("button", { name:"상세 설정 후 새 업무 등록", exact:true }).click();
+    .getByRole("button", { name:"상세 설정", exact:true }).click();
   const fresh=page.getByRole("dialog",{name:"새 업무",exact:true});
   await expect(fresh.getByRole("textbox",{name:"업무 명",exact:true})).toHaveValue(title+" (1)");
   expect(await fresh.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);

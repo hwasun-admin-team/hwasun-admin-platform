@@ -22,7 +22,7 @@ async function chart(page: Page) {
   return {map, dot, preview:map.getByRole("region", {name:"점 업무 미리보기"}), selected:focusPanel(map)};
 }
 
-test("vertical DOT previews the complete calendar step without selecting it and pins the editable inspector", async ({page}) => {
+test("vertical DOT previews the complete calendar step without selecting it and opens the editable details dialog", async ({page}) => {
   test.setTimeout(90000);
   try {
     const {map, dot, preview, selected} = await chart(page);
@@ -78,10 +78,10 @@ test("vertical DOT previews the complete calendar step without selecting it and 
     await fullDot.press("Enter");
     const pinned = full.getByRole("region", {name:"선택한 업무"});
     await expect(pinned.getByLabel("업무 이름")).toHaveValue(longName);
-    await pinned.hover();
-    await shortcut.hover();
-    await expect(tip).toBeVisible();
-    await expect(pinned).toBeVisible();
+    await expect(full.getByRole("dialog", {name:"점 업무 상세"})).toBeVisible();
+    await pinned.getByRole("button", {name:"선택 닫기"}).press("Escape");
+    await expect(fullDot).toBeFocused();
+    await expect(full).toBeVisible();
     await full.getByRole("button", {name:"전체보기 종료",exact:true}).click();
     await dot.press("Enter");
     await expect(selected.getByLabel("업무 이름")).toHaveValue(longName);
@@ -95,9 +95,49 @@ test.describe("touch DOT details", () => {
     try {
       const {dot,selected,preview} = await chart(page);
       await dot.tap();
+      const modal = page.getByRole("dialog", {name:"점 업무 상세"});
+      await expect(modal).toBeVisible();
       await expect(selected.getByLabel("필요한 증빙")).toHaveValue(evidence);
       await expect(selected.getByLabel("업무 이름")).toHaveValue(longName);
       await expect(preview).toHaveCount(0);
+      await page.setViewportSize({width:320,height:640});
+      await expect.poll(() => modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await expect.poll(() => modal.locator(".work-map-facts dt").evaluateAll(labels =>
+        labels.every(el => el.clientHeight <= parseFloat(getComputedStyle(el).fontSize)*2))).toBe(true);
+      if (process.env.STAFF_WORKFLOW_SCREENSHOTS) await page.screenshot({path:process.env.STAFF_WORKFLOW_SCREENSHOTS+"/dot-mobile.png"});
+      await modal.getByLabel("업무 이름").fill("검토 중인 긴 점 업무명");
+      await modal.getByRole("button",{name:"선택 닫기"}).click();
+      await modal.getByRole("button",{name:"계속 작성"}).click();
+      await expect(modal.getByLabel("업무 이름")).toHaveValue("검토 중인 긴 점 업무명");
+      await modal.getByRole("button",{name:"취소",exact:true}).click();
+      await page.goBack();
+      await expect(modal).toHaveCount(0);
+      await expect(dot).toBeFocused();
     } finally { await db.close(); }
   });
+});
+
+test("horizontal DOT opens a modal without shrinking or moving the map", async ({page}) => {
+  test.setTimeout(90000);
+  try {
+    await page.setViewportSize({width:1149,height:909});
+    const {map,dot}=await chart(page);
+    await map.getByLabel("배치 방향").selectOption("horizontal");
+    await map.getByRole("button",{name:"전체 맞춤"}).click();
+    await dot.scrollIntoViewIfNeeded();
+    const surface = map.locator(".work-map-scroll");
+    const camera = () => surface.evaluate(el => [el.clientWidth,el.scrollLeft,el.scrollTop]);
+    const before = await camera();
+    await dot.click();
+    const modal=map.getByRole("dialog",{name:"점 업무 상세"});
+    await expect(modal.getByLabel("필요한 증빙")).toHaveValue(evidence);
+    await expect(modal.getByLabel("업무 이름")).toHaveValue(longName);
+    expect(await modal.evaluate(el => el.matches(":modal") && el.clientWidth > 560 && el.scrollWidth <= el.clientWidth+1)).toBe(true);
+    expect(await camera()).toEqual(before);
+    if (process.env.STAFF_WORKFLOW_SCREENSHOTS) await page.screenshot({path:process.env.STAFF_WORKFLOW_SCREENSHOTS+"/dot-desktop.png"});
+    await modal.getByRole("button",{name:"선택 닫기"}).click();
+    await expect(dot).toBeFocused();
+    await expect(page).not.toHaveURL(/dutyMapNode=/);
+    expect(await camera()).toEqual(before);
+  } finally {await db.close();}
 });

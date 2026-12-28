@@ -82,8 +82,9 @@ for (const width of [1149, 320]) {
     await detail.getByRole("button", { name: "닫기", exact: true }).click();
     await bulb.press("Enter");
     const cooperation = page.getByRole("dialog", { name: "점 업무 상세", exact: true });
-    await cooperation.getByRole("button", { name: "점 업무 완료 취소", exact: true }).click();
-    await expect(cooperation.getByRole("button", { name: "점 업무 완료", exact: true })).toBeVisible();
+    const direct = cooperation.locator(".workflow-dot-detail[data-received] .dot-finish");
+    await direct.getByRole("button", { name: "완료 취소", exact: true }).click();
+    await expect(direct.getByRole("button", { name: "해당 업무 완료", exact: true })).toBeEnabled();
     await cooperation.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(bulb.locator(".shared-calendar-dot-bulb")).toBeVisible();
     await expect(bulb.locator(completed)).toHaveCount(0);

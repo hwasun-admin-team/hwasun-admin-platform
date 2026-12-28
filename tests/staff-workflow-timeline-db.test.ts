@@ -64,6 +64,24 @@ it("starts new general plans and unattached calendar duties with the same three 
   expect(stepsFromWorkflowCase("general", saved)[1].title).toBe("현장 점검");
 });
 
+it("attaches only the chosen same-name duty and preserves its procedure on repeated confirmation", async () => {
+  const selected = await dutyCommand(duty);
+  const sameName = await dutyCommand(duty);
+  const attach = {op:"attach", dutyId:selected.id, category:"general", year:2026};
+  const request = randomUUID();
+  await expect(command(attach, colleague)).rejects.toMatchObject({code:"42501"});
+  const receipt = await command(attach, owner, request);
+  expect(await command(attach, owner, request)).toEqual(receipt);
+  expect(await command(attach)).toEqual(receipt);
+  await expect(command({...attach, dutyId:sameName.id}, owner, request)).rejects.toMatchObject({code:"40001"});
+  const cases = await db.query("select id,revision from portal_private.staff_workflow_cases where id in ($1,$2)",
+    [selected.id, sameName.id]);
+  expect(cases.rows).toEqual([{id:selected.id,revision:1}]);
+  const saved = await detail(selected.id);
+  expect(saved.case.steps.map(s => s.title)).toEqual(general.steps.map(s => s.title));
+  expect(saved.history.filter(event => event.action === "create")).toHaveLength(1);
+});
+
 it("reuses renamed inspection stages without restoring removed nonmandatory steps", async () => {
   const inspection = workflowProcedures.inspection;
   const steps = inspection.steps.filter(step => step.key !== "exceptions").map(step =>

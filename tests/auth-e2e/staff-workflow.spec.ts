@@ -217,9 +217,11 @@ test("DOT first: a completed record with evidence joins a later goal and the nex
   await expect(linked.getByRole("button", { name: sourceFile.name + " 다운로드" })).toBeVisible();
   await drawer.getByRole("button", { name: "캘린더 점 업무 연결", exact: true }).click();
   await drawer.getByRole("combobox", { name: "연결할 단계", exact: true }).selectOption(stepKey);
-  await drawer.getByRole("combobox", { name: "연결할 점 업무", exact: true }).selectOption({ label: source.title + " · " + seoulToday() + " · 완료" });
-  await expect(drawer.getByRole("button", { name: "단계에 연결", exact: true })).toBeDisabled();
-  await drawer.locator("form").filter({ has: page.getByRole("combobox", { name: "연결할 점 업무", exact: true }) }).getByRole("button", { name: "취소" }).click();
+  const picker = drawer.getByRole("form", {name:"기존 점 업무 연결"});
+  const duplicate = picker.getByRole("button").filter({hasText:source.title}).filter({hasText:seoulToday()});
+  await expect(duplicate).toBeDisabled();
+  await expect(duplicate).toContainText("이 단계에 연결됨");
+  await picker.getByRole("button", { name: "취소" }).click();
   await expect(drawer.getByRole("button", { name: "단계 인계", exact: true })).toHaveCount(0);
   await drawer.getByRole("button", { name: "닫기", exact: true }).click();
   await page.getByRole("dialog", { name: goalTitle, exact: true }).getByRole("button", { name: "보관함·인계", exact: true }).click();

@@ -48,24 +48,20 @@ const paths = {
 };
 type Action = { kind: keyof typeof paths; text: string; label?: string; run?: Run; pressed?: boolean };
 
-// Keep hit targets and type at their final size. Travel only the last part of
-// the branch so that fast successive clicks never send text across other buttons.
+// Only the second tier springs in. The three labels travel as a single
+// column while the button hit boxes and the entire first tier stay put.
 function unfold(group: HTMLElement, origin: HTMLElement) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const from = origin.getBoundingClientRect();
-  group.querySelectorAll<HTMLElement>(".quick-fan-content").forEach((node, index) => {
+  const direction = group.getBoundingClientRect().left > origin.getBoundingClientRect().left ? 1 : -1;
+  const shift = (px: number) => "translateX(" + direction * px + "px)";
+  group.querySelectorAll<HTMLElement>(".quick-fan-content").forEach(node => {
     node.getAnimations().forEach(a => a.cancel());
-    const rect = node.getBoundingClientRect();
-    const dx = from.left + from.width / 2 - rect.left - rect.width / 2;
-    const dy = from.top + from.height / 2 - rect.top - rect.height / 2;
-    const factor = Math.min(1, 24 / Math.max(1, Math.hypot(dx, dy)));
-    const translate = (n: number) => "translate(" + dx*factor*n + "px," + dy*factor*n + "px)";
     node.animate([
-      { transform: translate(1), opacity: 0 },
-      { transform: translate(-.08), opacity: 1, offset: .62 },
-      { transform: translate(.02), opacity: 1, offset: .83 },
+      { transform: shift(-14), opacity: 0 },
+      { transform: shift(1.5), opacity: 1, offset: .64 },
+      { transform: shift(-.5), opacity: 1, offset: .84 },
       { transform: "none", opacity: 1 },
-    ], { duration: 205, delay: index * 15, fill: "backwards", easing: "cubic-bezier(.18,.66,.36,1)" });
+    ], { duration: 205, easing: "cubic-bezier(.18,.66,.36,1)" });
   });
 }
 
@@ -83,57 +79,52 @@ function placeFan(root: HTMLElement, anchor: Element, primary: HTMLElement, oute
   const top = Math.max(y, header && header.top <= y && header.bottom < y + h/2 ? header.bottom : y) + edge;
   const bottom = Math.min(y + h, nav?.height && nav.top > y+h/2 ? nav.top : y+h) - edge;
   const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(v, high));
-  const cx = (box.left + box.right)/2, cy = (box.top + box.bottom)/2;
-  const groups = outer ? [primary, outer] : [primary];
-  // In narrow rails there is often an entire calendar available to the right.
-  const gap = 22, bow = 34;
-  const span = groups.reduce((n, g) => n + Math.max(0, ...Array.from(g.querySelectorAll("button"), b => b.offsetWidth)) + gap + bow, 0);
+  const rootGap = clamp(Math.round(w * .06), 18, 42);
+  const branchGap = outer ? clamp(Math.round(w * .07), 22, 56) : 0;
+  const room = Math.max(0, w - 2*edge - rootGap - branchGap);
+  // Both tiers have a fixed leading edge. A long date may wrap inside the
+  // first button, but no text shrinks or changes width when More is pressed.
+  const limit = outer ? Math.floor(room * .57) : room;
+  primary.style.maxWidth = limit + "px";
+  if (outer) outer.style.maxWidth = room - limit + "px";
+  const width = rootGap + primary.offsetWidth + branchGap + (outer?.offsetWidth ?? 0);
+  const height = Math.max(primary.offsetHeight, outer?.offsetHeight ?? 0);
   const right = x + w - edge - box.right, left = box.left - x - edge;
-  const side = Math.max(right, left) >= span;
-  const sign = side ? (right >= span ? 1 : -1) : (bottom - box.bottom >= box.top - top ? 1 : -1);
-  root.dataset.axis = side ? "x" : "y";
-  root.style.setProperty("--bow", (side ? bow : 18) * sign + "px");
-  const ox = side ? (sign === 1 ? box.right : box.left) : cx;
-  const oy = side ? cy : (sign === 1 ? box.bottom : box.top);
+  const side = Math.max(right, left) >= width;
+  const toLeft = side && right < width;
+  const below = bottom - box.bottom >= box.top - top;
+  const cy = (box.top + box.bottom)/2;
+  // On phones, reserve the two columns together above or below the selected
+  // row. Keeping the stem in the left margin leaves the row's tools clickable.
+  const ox = side ? (toLeft ? box.left : box.right) :
+    clamp((box.left + box.right - width)/2, x + edge, x + w - edge - width);
+  const oy = side ? cy : below ? box.bottom : box.top;
+  const columnY = clamp(side ? cy - primary.offsetHeight/2 :
+    below ? oy + 10 : oy - height - 10, top, bottom - height);
   root.style.left = ox + "px";
   root.style.top = oy + "px";
-  const layers = groups.map(group => ({ group, width: group.offsetWidth, height: group.offsetHeight }));
-  const split = !side && !!outer && Math.max(bottom - box.bottom, box.top - top) <
-    layers.reduce((total, layer) => total + layer.height + 32, 0);
-  let offset = side ? gap : 14;
-  for (const { group, width, height } of layers) {
-    const across = split && group === outer;
-    const px = side ? (sign > 0 ? offset : -offset-width) : clamp(cx-width/2, x+edge, x+w-edge-width) - ox;
-    let py = clamp(cy-height/2, top, bottom-height)-oy;
-    if (!side) {
-      const direction = across ? -sign : sign;
-      const origin = across ? oy - sign*box.height : oy;
-      const distance = split ? 8 : offset;
-      const rise = split ? 9 : 18;
-      const target = direction > 0 ? origin + distance : origin - distance - height;
-      // Keep the selected title readable in short landscape windows. When space
-      // is tight the two arcs open on opposite sides of the same row.
-      py = clamp(target, Math.min(top,y+h/2-height) + (direction < 0 ? rise : 0),
-        Math.max(bottom,y+h/2+height) - height - (direction > 0 ? rise : 0)) - oy;
-      group.style.setProperty("--bow", direction * rise + "px");
-    } else group.style.removeProperty("--bow");
-    group.style.left = px + "px";
-    group.style.top = py + "px";
-    offset += side ? width + gap + bow : height + 18 + 14;
+
+  function place(group: HTMLElement, offset: number, yPos: number, startX: number, startY: number, path: string) {
+    group.style.left = (toLeft ? -offset - group.offsetWidth : offset) + "px";
+    group.style.top = yPos - oy + "px";
+    // Curve between facing edges, never through another button or its text.
+    const lines = Array.from(group.querySelectorAll("button"), button => {
+      const rect = button.getBoundingClientRect();
+      const endX = (toLeft ? rect.right : rect.left) - ox;
+      const endY = rect.top + rect.height/2 - oy;
+      const bend = (endX - startX) * .42;
+      return `M${startX},${startY} C${startX+bend},${startY} ${endX-bend},${endY} ${endX},${endY}`;
+    });
+    root.querySelector(path)?.setAttribute("d", lines.join(" "));
   }
-  const center = (node: Element) => {
-    const r = node.getBoundingClientRect();
-    return [r.x + r.width/2 - ox, r.y + r.height/2 - oy];
-  };
-  const more = primary.querySelector('[data-action="more"]');
-  for (const group of groups) {
-    const [a,b] = group === outer && more ? (split ? [0,-sign*box.height] : center(more)) : [0,0];
-    const path = Array.from(group.querySelectorAll("button"), btn => {
-      const [u,v] = center(btn);
-      const mid = side ? (a+u)/2 : (b+v)/2;
-      return "M"+a+","+b+" C"+(side ? [mid,b,mid,v,u,v] : [a,mid,u,mid,u,v]).join(",");
-    }).join(" ");
-    root.querySelector(group === primary ? ".quick-fan-links" : ".quick-fan-branches")?.setAttribute("d", path);
+
+  place(primary, rootGap, columnY, 0, 0, ".quick-fan-links");
+  const more = primary.querySelector('[data-action="more"]')?.getBoundingClientRect();
+  if (outer && more) {
+    const center = more.top + more.height/2;
+    const nextY = side ? clamp(center - outer.offsetHeight/2, top, bottom - outer.offsetHeight) : columnY;
+    place(outer, rootGap + primary.offsetWidth + branchGap, nextY,
+      (toLeft ? more.left : more.right) - ox, center - oy, ".quick-fan-branches");
   }
 }
 
@@ -162,7 +153,7 @@ export function QuickFan(p: Props) {
   const rest = secondary.filter(item => item.run).slice(0,3);
   while (first.length < 2 && rest.length) first.push(rest.shift()!);
   if (rest.length === 1) first.push(rest.pop()!);
-  if (rest.length) first.splice(1, 0, { kind: "more", text: "더보기" });
+  if (rest.length) first.push({ kind: "more", text: "더보기" });
   const open = expanded && rest.length > 0;
   const close = () => { onClose(); opener.focus({ preventScroll: true }); };
   const collapse = () => { setExpanded(false); more.current?.focus({ preventScroll: true }); };
@@ -233,7 +224,7 @@ export function QuickFan(p: Props) {
             strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round">
             <path d={paths[a.kind]}/>
         </svg>
-        {a.text}
+        <span className="quick-fan-label">{a.text}</span>
       </span>
     </button>;
   }

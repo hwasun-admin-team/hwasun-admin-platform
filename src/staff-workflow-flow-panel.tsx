@@ -1,3 +1,6 @@
+import { CalendarLinkDetail, RemoveCalendarLink, linkDay } from "./calendar-link-card";
+import { mapSearchRank } from "./staff-workflow-map-layout";
+import { workflowIdLabel } from "./workflow-id-label";
 import { StatusToast } from "./status-toast-view";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
 import { createDutySearch } from "./shared-duty-search";
@@ -7,7 +10,7 @@ import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { saveWorkflowFile } from "./staff-workflow-save-file";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
-import { workflowSourceRecords, workflowSourceKey, type WorkflowSourceRecord as Dot } from "./staff-workflow-source-records";
+import { workflowSourceRecords, workflowSourceBase, workflowSourceKey, type WorkflowSourceRecord as Dot } from "./staff-workflow-source-records";
 import { SharedDutyError, type SharedDuty, type SharedDutyScope } from "./shared-staff-duty-api";
 import type { createStaffWorkflowApi } from "./staff-workflow-api";
 import type { createStaffWorkflowFilesApi, StaffWorkflowFile } from "./staff-workflow-files-api";
@@ -106,7 +109,9 @@ function useActions({ api, locked, onPendingChange, onChanged }: Common) {
     }
     return saved;
   }
-  return { revision, saving: busy, busy: !!locked || busy, error, message, perform, save };
+  function clear() { setError(""); setMessage(""); }
+  function refresh() { setRevision(n=>n+1); updated.current?.(); }
+  return { clear, refresh, revision, saving: busy, busy: !!locked || busy, error, message, perform, save };
 }
 type Actions = ReturnType<typeof useActions>;
 
@@ -176,8 +181,9 @@ function DownloadList({ files, download, disabled, label }: {
   </details>;
 }
 
-function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpenCase }: {
-  links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; editable: boolean; reverse?: boolean; onOpenCase?: (id: string) => void;
+function LinkedDots({ api, tasks, links, fileApi, actions, editable, reverse = false, onOpenCase }: {
+  api?: Api; tasks?: readonly SharedDuty[];
+  links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; editable: boolean; reverse?: boolean; onOpenCase?: (id: string, stepKey:string, opener:HTMLButtonElement) => void;
 }) {
   const [adjust, setAdjust] = useState<WorkflowFlowLink | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -185,20 +191,24 @@ function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpen
     label: "연결 자료 선택", discard: () => setAdjust(null)});
   return links.length ? <ul className="workflow-flow-rows" aria-label={reverse ? "연결된 최종업무" : "단계에 연결된 캘린더 업무"}>
     {links.map(link => <li key={link.id} tabIndex={-1} data-flow-link={link.id}>
-      <div className="workflow-flow-line"><strong>{reverse ? link.caseTitle : link.title}</strong>
+      {!reverse && <small>{link.caseTitle} › {link.stepTitle}</small>}
+      <div className="workflow-flow-line">{!reverse && api ? <CalendarLinkDetail titleOnly api={api} task={tasks?.find(row=>row.id===link.dutyId)} link={link} disabled={actions.busy}/> : <strong>{reverse ? link.caseTitle : link.title}</strong>}
         <span>{link.completedAt ? "수행 완료" : "진행 중"}</span></div>
-      <p>{link.stepTitle} · {link.wholeCase ? "업무 전체" : dateText(link.occurrenceOn)}{link.assigneeName && " · 담당 " + link.assigneeName}</p>
+      <p>{reverse && link.stepTitle+" · "}{linkDay(link)}{link.assigneeName && " · 담당 " + link.assigneeName}</p>
       {link.completedAt && <small>완료 기록 · {link.completedByName && link.completedByName + " · "}<time dateTime={link.completedAt}>{time.format(new Date(link.completedAt))}</time></small>}
       <DownloadList label="원본 자료" files={link.files} disabled={actions.busy} download={file => {
         void actions.perform(async () => saveWorkflowFile(await fileApi.download(file.caseId, file), file.name));
       }} />
-      {reverse && onOpenCase && <button type="button" disabled={actions.busy} onClick={() => onOpenCase(link.caseId)}>최종업무 열기</button>}
-      {editable && !reverse && <div className="workflow-flow-tools">
+      {reverse && onOpenCase && <button type="button" disabled={actions.busy} onClick={event => onOpenCase(link.caseId,link.stepKey,event.currentTarget)}>최종업무 열기</button>}
+      {!reverse && <div className="workflow-flow-tools">
+        {api && <CalendarLinkDetail api={api} task={tasks?.find(row=>row.id===link.dutyId)} link={link} disabled={actions.busy} />}
+        {editable && <>
         {link.sourceCaseId && link.canShareFiles && <button type="button" disabled={actions.busy} onClick={() => {
           setSelected(link.files.map(file => file.id)); setAdjust(adjust?.id === link.id ? null : link);
         }}>자료 선택</button>}
-        <button type="button" disabled={actions.busy}
-          onClick={() => void actions.save({ op: "unlink", caseId: link.caseId, linkId: link.id, expectedLinkRevision: link.revision }, "단계 연결을 해제했습니다.")}>연결 해제</button>
+        <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[link.caseTitle+" › "+link.stepTitle,linkDay(link)].join(" · ")}
+          disabled={actions.busy} error={actions.error} clear={actions.clear} confirm={()=>actions.save({op:"unlink",caseId:link.caseId,linkId:link.id,
+            expectedLinkRevision:link.revision},"관계만 해제했습니다. 캘린더 원본은 유지됩니다.")}/></>}
       </div>}
       {adjust?.id === link.id && editable && link.canShareFiles && link.sourceCaseId && <fieldset className="workflow-flow-form" disabled={actions.busy}>
         <SourceFiles caseId={link.sourceCaseId} fileApi={fileApi} selected={selected} onChange={setSelected} />
@@ -212,43 +222,120 @@ function LinkedDots({ links, fileApi, actions, editable, reverse = false, onOpen
   </ul> : null;
 }
 
-function AddDot({ caseId, dutyId, steps, tasks, cases, links, fileApi, actions, actorId, canManage, close, initialStep = "" }: {
-  initialStep?: string; actorId: string; canManage: boolean;
+function AddDot({ api, caseId, dutyId, steps, tasks, cases, links, fileApi, actions, actorId, canManage, close, initialStep = "" }: {
+  api: PanelProps["api"]; initialStep?: string; actorId: string; canManage: boolean;
   caseId: string; dutyId: string; steps: readonly Stage[]; tasks: readonly SharedDuty[]; cases: readonly WorkflowCaseSummary[];
   links: readonly WorkflowFlowLink[]; fileApi: FileApi; actions: Actions; close: () => void;
 }) {
-  const [originalStep] = useState(initialStep);
-  const [step, setStep] = useState(originalStep);
+  const [step, setStep] = useState(initialStep);
   const [date, setDate] = useState("");
   const [query, setQuery] = useState("");
-  const [key, setKey] = useState("");
+  const [limit, setLimit] = useState(12);
+  const [choice, choose] = useState<{key:string; revision:number; prior?:string; priorRevision?:number}>();
   const [files, setFiles] = useState<string[]>([]);
-  useCalendarDrawerDraft({dirty: step !== originalStep || !!date || !!key || files.length > 0, label: "점 업무 단계 연결", discard: close});
-  const dots = useMemo(() => workflowSourceRecords(tasks, dutyId, date, "dot"), [tasks, dutyId, date]);
-  const visible = dots.filter(dot => dot.title.normalize("NFKC").toLocaleLowerCase("ko").includes(query.trim().normalize("NFKC").toLocaleLowerCase("ko")));
-  const selected = visible.find(dot => workflowSourceKey(dot) === key);
-  const already = !!selected && links.some(link => link.stepKey === step && sameRecord(link, selected));
-  return <form className="workflow-flow-form" onSubmit={async event => {
-    event.preventDefault();
-    if (!selected || !step || already || actions.busy) return;
-    if (await actions.save({ op: "link", caseId, stepKey: step, dutyId: selected.task.id,
-      childIndex: selected.childIndex, occurrenceOn: selected.occurrenceOn, wholeCase: false, sourceRevision: selected.task.revision, fileIds: files }, "캘린더의 점 업무를 단계에 연결했습니다.")) close();
-  }}><fieldset disabled={actions.busy}>
-    <p className="workflow-subtle">캘린더의 기존 점 업무를 연결합니다. 새 업무를 만들지 않으며, 선택한 증빙만 함께 연결합니다.</p>
-    <StageSelect label="연결할 단계" stages={steps} value={step} onChange={setStep} />
-    <div className="workflow-flow-pair"><label>점 업무 검색<input type="search" value={query}
-      onChange={event => setQuery(event.currentTarget.value)} /></label><label>수행 날짜<input type="date" value={date}
-      onChange={event => { setDate(event.currentTarget.value); setKey(""); setFiles([]); }} /></label></div>
-    <label>연결할 점 업무<select required value={key} onChange={event => { setKey(event.currentTarget.value); setFiles([]); }}>
-      <option value="">점 업무 선택</option>{visible.map(dot => <option key={workflowSourceKey(dot)} value={workflowSourceKey(dot)}>
-        {dot.title} · {dateText(dot.occurrenceOn)} · {dot.done ? "완료" : dutyAssigneeLabel(dot.task)}</option>)}
-    </select></label>
-    {!visible.length && <p className="workflow-subtle">연결할 점 업무가 없습니다. 반복 업무는 수행 날짜를 선택해 찾아보세요.</p>}
-    {already ? <p role="status">이 단계에 이미 연결한 점 업무입니다.</p> : selected && (selected.task.assigneeId === actorId || canManage) &&
-      <DotMaterialSelection dot={selected} cases={cases} fileApi={fileApi} selected={files} onChange={setFiles} />}
-    <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
-      <button className="workflow-primary" disabled={!step || !selected || already}>단계에 연결</button></div>
-  </fieldset></form>;
+  const [retry, setRetry] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const review = useRef<HTMLHeadingElement>(null);
+  const goal = cases.find(row=>row.id===caseId);
+  const stage = steps.find(row=>row.key===step && row.status!=="skipped" && row.status!=="not_applicable");
+  const path = [goal?.title ?? links[0]?.caseTitle,stage?.title].filter(Boolean).join(" › ");
+  const rows = useMemo(()=>{
+    const dates = new Map<string,string[]>();
+    for (const link of links) if (link.occurrenceOn && !link.wholeCase) {
+      const key = workflowSourceBase(link.dutyId,link.childIndex);
+      dates.set(key,[...dates.get(key)??[],link.occurrenceOn]);
+    }
+    const rank = mapSearchRank(query);
+    return workflowSourceRecords(tasks,dutyId,date,"dot",undefined,dates).map(dot=>{
+      const prior = links.find(link=>link.caseId===caseId && sameRecord(link,dot));
+      const source = dot.childIndex===null ? "캘린더 점 업무" : dot.task.title+" · 체크 항목 "+(dot.childIndex+1);
+      const status = prior ? prior.stepKey===step ? "이 단계에 연결됨" : "기존 연결 · "+prior.stepTitle : "연결 가능";
+      const details = [dot.occurrenceOn ?? "날짜 미정",dutyAssigneeLabel(dot.task),source,dot.done ? "완료" : "진행 중"];
+      return {dot,key:workflowSourceKey(dot),prior,status,details,score:rank(dot.title,...details,status,dot.task.structure?.section)};
+    }).filter(row=>Number.isFinite(row.score)).sort((a,b)=>a.score-b.score);
+  },[tasks,dutyId,date,query,caseId,step,links]);
+  const selected = choice && rows.find(row=>row.key===choice.key && row.dot.task.revision===choice.revision &&
+    row.prior?.id===choice.prior && row.prior?.revision===choice.priorRevision);
+  const prior = selected?.prior;
+  const map = useRead(useCallback(async()=>prior ? api.map.overview() : null,[api,prior]),retry);
+  const move = prior && map?.value?.links.find(row=>row.id===prior.id && row.caseId===caseId && row.stepKey===prior.stepKey &&
+    row.revision===prior.revision && row.sourceRevision===choice?.revision && row.dutyId===prior.dutyId &&
+    row.childIndex===prior.childIndex && row.occurrenceOn===prior.occurrenceOn && !row.wholeCase);
+  const canMove = move?.canMove && map?.value?.cases.some(row=>row.id===caseId && row.canEdit && row.status==="open" &&
+    row.stages.some(item=>item.key===step && item.status!=="skipped" && item.status!=="not_applicable"));
+  const valid = !!stage && !!selected && (!prior || !!canMove && prior.stepKey!==step);
+  useCalendarDrawerDraft({dirty:!!choice || !!date || step!==initialStep || files.length>0,label:"점 업무 단계 연결",discard:close});
+  useEffect(()=>{ (choice ? review.current : input.current)?.focus(); },[choice]);
+  function reset() { choose(undefined); setFiles([]); actions.clear(); setLimit(12); }
+  async function save() {
+    if (!valid || !selected || !choice || !stage || actions.busy) return;
+    const dot = selected.dot;
+    if (prior) {
+      if (!move || !canMove) return;
+      if (await actions.perform(async()=>{await api.map.move(move,caseId,step);},"단계 연결을 이동했습니다.")) {
+        actions.refresh();
+        close();
+      }
+    } else if (await actions.save({op:"link",caseId,stepKey:step,dutyId:dot.task.id,childIndex:dot.childIndex,
+      occurrenceOn:dot.occurrenceOn,wholeCase:false,sourceRevision:choice.revision,fileIds:files},"캘린더 점 업무를 연결했습니다.")) close();
+  }
+  return <form className="workflow-flow-form calendar-link-form" aria-label="기존 점 업무 연결" onSubmit={event=>event.preventDefault()}>
+    <fieldset disabled={actions.busy}>
+      <div className="calendar-link-target">
+        <small>{choice ? "저장 전 확인" : "연결할 위치"}{goal?.dueOn && " · 띠 마감 "+goal.dueOn}</small>
+        <strong>{path}</strong>
+      </div>
+      {!initialStep && !choice && <StageSelect label="연결할 단계" stages={steps} value={step} onChange={key=>{reset();setStep(key);}} />}
+      {choice ? <>
+        <h4 ref={review} tabIndex={-1}>{selected?.dot.title ?? "선택한 업무가 변경되었습니다."}</h4>
+        {selected && <>
+          <p>{selected.details.join(" · ")}</p>
+          <small>원본 번호 {workflowIdLabel(selected.dot.task.id)}</small>
+          {prior ? <>
+            <p>기존 위치 {prior.caseTitle} › {prior.stepTitle}</p>
+            <p>이동할 위치 {path}</p>
+            {!map ? <p role="status">이동 권한을 확인하고 있습니다.</p> :
+              map.error ? <ReadState error={map.error} retry={()=>{actions.clear();setRetry(n=>n+1);}}/> :
+              !move ? <p role="alert">업무나 연결이 변경되었습니다. 목록을 다시 열어 주세요.</p> :
+              !canMove ? <p role="status">연결을 이동할 권한이 없거나 대상 단계가 닫혔습니다.</p> :
+              <p>기존 단계에서는 연결이 사라집니다. 원본 업무와 연결한 증빙은 유지됩니다.</p>}
+          </> : <>
+            <p>기존 업무를 연결하며 새 업무를 만들지 않습니다.</p>
+            {(selected.dot.task.assigneeId===actorId || canManage) &&
+              <DotMaterialSelection dot={selected.dot} cases={cases} fileApi={fileApi} selected={files} onChange={setFiles} />}
+          </>}
+        </>}
+        {actions.error && <p role="alert" className="workflow-error">{actions.error}</p>}
+        <div className="workflow-flow-tools">
+          <button type="button" className="workflow-primary" disabled={!valid} onClick={()=>void save()}>{prior ? "이 단계로 연결 이동" : "단계에 연결"}</button>
+          <button type="button" onClick={reset}>다시 선택</button>
+          <button type="button" onClick={close}>취소</button>
+        </div>
+      </> : <>
+        <div className="calendar-link-search">
+          <label>점 업무 검색<input ref={input} type="search" value={query} placeholder="업무명, 날짜, 담당, 출처, 연결 상태"
+            onChange={event=>{setQuery(event.currentTarget.value);setLimit(12);}} /></label>
+          <button type="button" onClick={close}>취소</button>
+        </div>
+        <label>점 업무 날짜 · 반복 회차<input type="date" value={date}
+          onChange={event=>{setDate(event.currentTarget.value);setLimit(12);}} /></label>
+        <p role="status">{!stage ? "연결할 단계를 선택하세요." : !tasks.length ? "열람 가능한 캘린더 업무가 없습니다." :
+          rows.length ? rows.length+"건 · 기존 업무를 선택하세요." : "조건에 맞는 점 업무가 없습니다. 반복 업무는 날짜를 선택해 보세요."}</p>
+        {stage && <ul className="calendar-link-results">{rows.slice(0,limit).map(({key,dot,prior,status,details})=>
+          <li key={key}><button type="button" data-source-id={dot.task.id}
+            disabled={!dot.task.revision || prior?.stepKey===step}
+            onClick={()=>{if(dot.task.revision) choose({key,revision:dot.task.revision,prior:prior?.id,priorRevision:prior?.revision});}}>
+            <strong>{dot.title}</strong>
+            <span>{details.join(" · ")}</span>
+            <small>{workflowIdLabel(dot.task.id)} · {!dot.task.revision ? "최신 정보 확인 필요" : status}</small>
+          </button></li>)}</ul>}
+        {stage && rows.length>limit && <button type="button" onClick={()=>setLimit(n=>n+12)}>결과 더 보기</button>}
+        <details><summary>연결과 복사는 어떻게 다른가요?</summary>
+          <p>캘린더 연결은 선택한 날짜의 기존 업무를 단계에 표시합니다. 다른 업무의 단계 점을 원본으로 참조하면 원본 상태를 봅니다. 복사는 별개의 새 업무를 만듭니다.</p>
+        </details>
+      </>}
+    </fieldset>
+  </form>;
 }
 
 const handoffStatus = { sent: "접수 대기", accepted: "접수 완료", returned: "보완 요청" };
@@ -497,7 +584,8 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
   const [retry, setRetry] = useState(0);
   const load = useCallback(() => api.flow(caseId), [api, caseId]);
   const flow = useRead(load, actions.revision + (props.reloadToken ?? 0) + retry);
-  const close = () => { setForm(null); setPrior(undefined); };
+  const close = () => { setForm(null); setPrior(undefined); actions.clear(); };
+  function savedOrCancel() { setForm(null); setPrior(undefined); if (actions.error) actions.clear(); }
   const data = flow?.value;
   useLayoutEffect(() => {
     props.onLinks?.(data?.links ?? null);
@@ -511,6 +599,10 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
   const map = props.calendarMap;
   const [showTree, setShowTree] = useState(false);
   const quick = !!map?.pickDot && !!map.focusStep && !showTree;
+  const reviewing = !!map && !showTree && !quick;
+  const focusStage = steps.find(row=>row.key===map?.focusStep);
+  const direct = data?.links.filter(link=>!focusStage || link.stepKey===focusStage.key) ?? [];
+  const currentCase = cases.find(row=>row.id===caseId);
   const anchor = useRef<HTMLButtonElement>(null);
   const navigation = useRef<DrawerNavigation | null>(null);
   function closeMap() {
@@ -523,7 +615,7 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
   const linkedGroup = useRef<HTMLElement | null>(null);
   const focusedLink = useRef("");
   useEffect(() => {
-    if (!map?.open || quick) { focusedLink.current = ""; return; }
+    if (!map?.open || quick || !reviewing || form) { focusedLink.current = ""; return; }
     if (!map.focusStep || !data || !linkedGroup.current) return;
     if (!map.focusLink) { linkedGroup.current.focus(); return; }
     if (focusedLink.current === map.focusLink) return;
@@ -532,37 +624,48 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
     focusedLink.current = map.focusLink;
     item.focus({ preventScroll: true });
     item.scrollIntoView({ block: "nearest" });
-  }, [map?.open, map?.focusStep, map?.focusLink, data, quick]);
+  }, [map?.open, map?.focusStep, map?.focusLink, data, quick, reviewing, form]);
   const title = props.inArchive ? "단계 연결과 인계" : "단계 연결";
   const content = <section className="workflow-flow" aria-label={title}>
     {!map && <header><h3>{title}</h3></header>}
     {data ? <>
-      {!quick && steps.map(stage => {
+      {reviewing && !form && <div className="calendar-link-heading">
+        <strong>{currentCase?.title ?? direct[0]?.caseTitle} {focusStage && "› "+focusStage.title}</strong>
+        <span>직접 연결 {direct.length}건{currentCase?.dueOn && " · 띠 마감 "+currentCase.dueOn}</span>
+        <div className="workflow-flow-tools">
+          {editable && focusStage && focusStage.status!=="skipped" && focusStage.status!=="not_applicable" && <button className="workflow-primary" type="button" disabled={actions.busy}
+            onClick={()=>{actions.clear();setForm("link");}}>다른 점 업무 연결</button>}
+          <button type="button" disabled={actions.busy} onClick={()=>{actions.clear();setShowTree(true);}}>{editable ? "업무지도에서 편집" : "업무지도 보기"}</button>
+        </div>
+        {!editable && <span>읽기 전용 · 연결을 변경할 권한이 없습니다.</span>}
+        {!direct.length && <p role="status">직접 연결한 캘린더 업무가 없습니다.</p>}
+      </div>}
+      {!quick && !form && steps.filter(stage=>!reviewing || !focusStage || stage.key===focusStage.key).map(stage => {
         const links = data.links.filter(link => link.stepKey === stage.key);
         return links.length ? <section key={stage.key} className="workflow-flow-stage" tabIndex={-1}
           ref={map?.focusStep === stage.key ? linkedGroup : undefined} data-flow-linked-stage={stage.key} aria-label={stage.title + " 연결 기록"}>
-          <h4>{stage.title}</h4><LinkedDots links={links} fileApi={fileApi} actions={actions} editable={editable} />
+          {!reviewing && <h4>{stage.title}</h4>}<LinkedDots api={api} tasks={tasks} links={links} fileApi={fileApi} actions={actions} editable={editable} />
         </section> : null;
       })}
-      {!quick && props.renderNext?.(data.links, map ? next => navigation.current?.(() => { closeMap(); next(); }) : undefined)}
+      {!quick && !(reviewing && focusStage) && props.renderNext?.(data.links, map ? next => navigation.current?.(() => { closeMap(); next(); }) : undefined)}
       {props.inArchive && data.handoffs.length > 0 && <HandoffHistory items={data.handoffs} api={api} actorId={actorId} fileApi={fileApi} actions={actions}
         onRevise={editable && !form ? item => { setPrior(item); setForm(item.fileScope === "case" ? "bundle" : "send"); } : undefined} />}
-      {editable && !form && !mapPair && <div className="workflow-flow-tools">
-        <button type="button" disabled={actions.busy || !steps.length || quick && !mapStep} onClick={() => setForm("link")}>캘린더 점 업무 연결</button>
+      {editable && !form && !mapPair && !(reviewing && focusStage) && <div className="workflow-flow-tools">
+        <button type="button" disabled={actions.busy || !steps.length || quick && !mapStep} onClick={() => {actions.clear();setForm("link");}}>캘린더 점 업무 연결</button>
         {quick && <button type="button" disabled={actions.busy} onClick={() => setShowTree(true)}>전체 업무지도 보기</button>}
         {props.inArchive && <>
           <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("send")}>단계 인계</button>
           <button type="button" disabled={actions.busy || !steps.length} onClick={() => setForm("bundle")}>증빙 파일철 인계</button>
         </>}
       </div>}
-      {editable && form === "link" && <AddDot {...{ caseId, dutyId, steps, tasks, cases, fileApi, actions, actorId, canManage, close }} initialStep={mapStep} links={data.links} />}
+      {editable && form === "link" && <AddDot {...{ api, caseId, dutyId, steps, tasks, cases, fileApi, actions, actorId, canManage }} close={savedOrCancel} initialStep={reviewing ? focusStage?.key : mapStep} links={data.links} />}
       {props.inArchive && editable && (form === "send" || form === "bundle") && <SendHandoff key={prior?.id ?? form}
         {...{ caseId, steps, actorId, fileApi, actions, close, prior }} flow={data} bundle={form === "bundle"} initialStep={mapStep} />}
-      {!editable && !data.links.length && (!props.inArchive || !data.handoffs.length) && <p className="workflow-subtle">
+      {!reviewing && !editable && !data.links.length && (!props.inArchive || !data.handoffs.length) && <p className="workflow-subtle">
         {props.inArchive ? "이 회차의 연결·인계 기록이 없습니다." : "이 회차의 연결 기록이 없습니다."}
       </p>}
     </> : <ReadState error={flow?.error} retry={() => setRetry(value => value + 1)} />}
-    <Feedback actions={actions} />
+    {form!=="link" && <Feedback actions={actions} />}
   </section>;
   if (!map) return content;
   return <>
@@ -575,10 +678,11 @@ export function StaffWorkflowFlowPanel(props: PanelProps) {
           anchor.current?.focus({ preventScroll: true });
       });
     }}>
-      {(!quick || !form) && <CalendarRelationMapEntry api={api} fileApi={fileApi} caseId={caseId} scope={map.scope} tasks={tasks} cases={cases} focusStep={map.focusStep} pickDot={quick}
+      {showTree && !form && !mapPair && <button type="button" disabled={actions.busy || mapBusy} onClick={()=>setShowTree(false)}>연결 목록으로 돌아가기</button>}
+      {!reviewing && <div hidden={!!form}><CalendarRelationMapEntry api={api} fileApi={fileApi} caseId={caseId} scope={map.scope} tasks={tasks} cases={cases} focusStep={map.focusStep} pickDot={quick}
           canManage={canManage} editable={editable} locked={actions.busy || !!form}
           revision={actions.revision + (props.reloadToken ?? 0)} onPending={markMapBusy}
-          onChanged={() => { setRetry(n => n + 1); props.onChanged?.(); }} onStep={setMapStep} onPair={setMapPair} />}
+          onChanged={() => { setRetry(n => n + 1); props.onChanged?.(); }} onStep={setMapStep} onPair={setMapPair} /></div>}
       {content}
     </CalendarDrawerShell>}
   </>;
@@ -615,7 +719,8 @@ function ConnectToCase({ api, fileApi, cases, dot, canShare, links, actions, clo
   const load = useCallback(async () => target ? api.get(target) : null, [api, target]);
   const detail = useRead(load, retry);
   const canLink = !!detail?.value && (detail.value.canEdit || detail.value.canManage) && detail.value.case.status === "open";
-  const already = links.some(link => link.caseId === target && link.stepKey === step && sameRecord(link, dot));
+  const existing = links.find(link => link.caseId === target && sameRecord(link,dot));
+  const already = !!existing;
   return <form className="workflow-flow-form" onSubmit={async event => {
     event.preventDefault();
     if (!target || !step || !canLink || already) return;
@@ -636,7 +741,7 @@ function ConnectToCase({ api, fileApi, cases, dot, canShare, links, actions, clo
       ? canLink ? <StageSelect stages={detail.value.case.steps} value={step} label="연결할 단계" onChange={setStep} />
         : <p className="workflow-subtle">이 최종업무에 새 DOT를 연결할 수 없습니다.</p>
       : <ReadState error={detail?.error} retry={() => setRetry(v => v + 1)} />)}
-    {already ? <p role="status">이 단계에 이미 연결한 DOT입니다.</p>
+    {already ? <p role="status">이미 {existing?.stepTitle} 단계에 연결되어 있습니다. 연결 이동은 띠 업무의 단계에서 진행하세요.</p>
       : step && canShare && <DotMaterialSelection {...{ dot, cases, fileApi }} selected={files} onChange={setFiles} />}
     <div className="workflow-flow-tools"><button type="button" onClick={close}>취소</button>
       <button className="workflow-primary" disabled={!target || !canLink || !step || already}>단계에 연결</button></div>
@@ -645,7 +750,7 @@ function ConnectToCase({ api, fileApi, cases, dot, canShare, links, actions, clo
 
 export function StaffWorkflowDotLink(props: Common & {
   canShare: boolean;
-  task: SharedDuty; childIndex?: number; occurrenceOn?: string | null; cases: readonly WorkflowCaseSummary[]; onOpenCase?: (id: string) => void;
+  task: SharedDuty; childIndex?: number; occurrenceOn?: string | null; cases: readonly WorkflowCaseSummary[]; onOpenCase?: (id: string, stepKey:string, opener:HTMLButtonElement) => void;
 }) {
   const { api, fileApi, task, childIndex, cases } = props;
   const actions = useActions(props);
@@ -665,7 +770,7 @@ export function StaffWorkflowDotLink(props: Common & {
       <LinkedDots links={linked} fileApi={fileApi} actions={actions} editable={false} reverse onOpenCase={props.onOpenCase} />
       {!open && <div className="workflow-flow-tools"><button type="button" disabled={actions.busy}
         onClick={() => setOpen(true)}>최종업무에 연결</button></div>}
-      {open && <ConnectToCase {...{ api, fileApi, cases, dot, canShare: props.canShare, links: linked, actions }} close={() => setOpen(false)} />}
+      {open && <ConnectToCase {...{ api, fileApi, cases, dot, canShare: props.canShare, links: linked, actions }} close={() => {actions.clear(); setOpen(false);}} />}
     </> : <ReadState error={flow?.error} retry={() => setRetry(v => v + 1)} />}
     <Feedback actions={actions} />
   </section>;

@@ -131,7 +131,9 @@ export function WorkflowTimelineBranches({ subtasks = [], disabled = false, onAd
         data-material-hint={!!materialHint || undefined}
         tabIndex={-1} data-received-request={receivedDotKeys?.has(subtask.key) || undefined}
         data-workflow-subtask={subtask.key} data-drawer-inspected-dot={subtask.key === inspectedDotKey || undefined}
-        data-dot-insert={subtask.key === moveControls?.insertBefore || undefined} data-done={done || undefined}>
+        data-dot-insert={subtask.key === moveControls?.insertBefore ? "before" :
+          moveControls?.insertBefore === null && subtask === subtasks.at(-1) ? "after" : undefined}
+        data-done={done || undefined}>
         <WorkflowDotLabel controls={moveControls} dotKey={subtask.key} title={subtask.title} disabled={disabled}>
           <WorkflowDotMark color={subtask.color} important={subtask.important} />
           <strong className="workflow-timeline-branch-text">{subtask.title}</strong>

@@ -54,15 +54,17 @@ test("calendar relationship drawer links the chosen DOT and stage, then unlinks 
     await expect(search).toBeFocused();
     expect(writes).toBe(0);
     await panel.getByRole("button", { name: "캘린더 점 업무 연결", exact: true }).click();
-    await expect(panel.getByRole("combobox", { name: "연결할 단계" })).toHaveValue("run");
+    await expect(panel.locator(".calendar-link-target")).toContainText(names.extra+" › 진행");
+    await expect(panel.getByRole("combobox", { name: "연결할 단계" })).toHaveCount(0);
     await panel.getByRole("button", { name: "취소", exact: true }).click();
     await panel.getByRole("button", { name: "전체 업무지도 보기" }).click();
     let chart = panel.getByRole("region", { name: "업무지도 조직도" });
     await expect(node(chart, stage)).toHaveAttribute("aria-pressed", "true");
     await panel.getByRole("button", { name: "캘린더 점 업무 연결", exact: true }).click();
-    await expect(panel.getByRole("combobox", { name: "연결할 단계" })).toHaveValue("run");
+    await expect(panel.locator(".calendar-link-target")).toContainText(names.extra+" › 진행");
+    await expect(panel.getByRole("combobox", { name: "연결할 단계" })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: /인계/ })).toHaveCount(0);
-    const date = panel.getByLabel("수행 날짜", { exact: true });
+    const date = panel.getByLabel("점 업무 날짜 · 반복 회차", { exact: true });
     await date.fill("2026-12-15");
     await panel.getByText("다음 작업 초안", { exact: true }).click();
     await panel.getByRole("button", { name: "해당 단계 보기", exact: true }).click();
@@ -102,6 +104,7 @@ test("calendar relationship drawer links the chosen DOT and stage, then unlinks 
     panel = await openCalendarRelations(page, detail);
     const width = await panel.evaluate(element => ({ content: element.scrollWidth, viewport: element.clientWidth }));
     expect(width.content).toBeLessThanOrEqual(width.viewport + 1);
+    await panel.getByRole("button",{name:"업무지도에서 편집"}).click();
     chart = panel.getByRole("region", { name: "업무지도 조직도" });
     await chart.getByRole("button", { name: names.daily + " 하위 항목", exact: true }).click();
     await chart.getByRole("button", { name: "두 항목 선택", exact: true }).click();

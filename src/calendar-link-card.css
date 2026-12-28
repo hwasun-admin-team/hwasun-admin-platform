@@ -1,0 +1,42 @@
+.calendar-link-card, .calendar-link-heading, .calendar-link-target, .workflow-flow .calendar-link-results {
+  display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .55rem;
+  overflow-wrap: anywhere; line-height: 1.5;
+}
+.calendar-link-heading, .calendar-link-target, .calendar-link-card {
+  padding: .85rem; color: #163d34; background: #f0f8f4; border: 1px solid #bbd9cd; border-radius: 14px;
+}
+.calendar-link-heading > strong, .calendar-link-target > strong, .calendar-link-card h3, .calendar-link-form h4 {
+  margin: 0; font-size: 1.07rem; color: #153d33;
+}
+.calendar-link-heading > span, .calendar-link-target small, .calendar-link-card small,
+.workflow-flow .calendar-link-results :is(small,span) { color:#37584e; font-size:.9rem; font-weight:500; }
+.calendar-link-card p { margin:0; }
+.calendar-link-card [role=alert], .calendar-link-form [role=alert] { color:#8f310e; }
+.calendar-link-search { display:flex; gap:.5rem; align-items:end; flex-wrap:wrap; }
+.calendar-link-search label { flex:1 1 9rem; }
+.workflow-flow .calendar-link-results { list-style:none; margin:0; padding:0; }
+.workflow-flow .calendar-link-results li { min-width:0; }
+.workflow-flow .calendar-link-results button {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:.2rem; width:100%; text-align:left; justify-items:start;
+  padding:.65rem; border:1px solid #a5c5b9; background:#fff; border-radius:12px; color:#123f35; font-size:1rem;
+}
+.workflow-flow .calendar-link-results button:disabled { opacity:1; color:#455a54; background:#edf1ef; border-style:dashed; }
+.workflow-flow .calendar-link-results button:enabled:hover { background:#edf9f3; border-color:#196049; }
+.workflow-flow .calendar-link-results button:enabled small { color:#12614a; font-weight:700; }
+.workflow-flow:has(.calendar-link-heading,.calendar-link-form), .workflow-flow-stage, .workflow-flow-rows, .workflow-flow-rows > li {
+  grid-template-columns:minmax(0,1fr); min-width:0; overflow-wrap:anywhere;
+}
+:is(.calendar-link-card,.workflow-flow,.workflow-flow-reference) :is(button, input:not([type="checkbox"],[type="radio"]), select),
+.calendar-link-form summary { min-height:44px; height:auto; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
+:is(.calendar-link-card,.workflow-flow,.workflow-flow-reference) :is(button,input,select,summary):focus-visible {
+  outline:3px solid #146449; outline-offset:2px;
+}
+.workflow-flow .workflow-flow-tools .workflow-primary:enabled { background:#096047; border-color:#096047; color:#fff; }
+@media(max-width:420px) {
+  .workflow-flow:has(.calendar-link-heading,.calendar-link-form) { padding:.35rem; }
+  .workflow-flow .calendar-link-form { padding:.35rem; border:0; }
+  .calendar-link-heading,.calendar-link-target { padding:.6rem; }
+  .workflow-flow-tools > button { flex:1 1 auto; }
+}
+
+.workflow-flow .workflow-flow-line button.calendar-source-title { padding:.25rem 0; color:#075942; font-size:1.05rem; text-align:left; box-shadow:none; border:0; background:transparent; text-decoration:underline; text-underline-offset:.22em; }

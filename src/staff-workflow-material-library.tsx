@@ -17,6 +17,7 @@ type Props = {
   fileApi: FileApi;
   sections?: readonly string[];
   initialQuery?: string;
+  sourceSearch?: {query: string; choose: (item: WorkflowMaterialItem) => void};
   dotTitle?: string;
   dotKey?: string;
   linkedFileKeys?: ReadonlySet<string>;
@@ -28,9 +29,10 @@ type Props = {
 type SearchResult = { api: FileApi; key: string; items: WorkflowMaterialItem[]; hasMore: boolean; sections: string[] };
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeZone: "Asia/Seoul" });
 
-export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
+export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, sourceSearch, dotTitle, dotKey, linkedFileKeys, onLink, onOpenOriginal,
   disabled = false, reloadToken = 0, onRevise }: Props) {
-  const [query, setQuery] = useState(initialQuery ?? "");
+  const [localQuery, setQuery] = useState(initialQuery ?? "");
+  const query = sourceSearch?.query ?? localQuery;
   const [section, setSection] = useState("");
   const [sameDotOnly, setSameDotOnly] = useState(true);
   const [cursor, setCursor] = useState<{ key: string; offset: number }>();
@@ -176,7 +178,7 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
   }
 
   return <section className="workflow-material-library" aria-label={dotTitle ? "지난 제출 자료 찾기" : "분류별 제출 자료"}>
-    {onLink && <p>원본 참조는 열람 범위를 그대로 유지합니다. 내가 주관하는 원본은 수정 후 이번 점 업무에 새 파일로 등록할 수 있습니다.</p>}
+    {onLink && <p>원본 참조는 열람 범위를 그대로 유지합니다. {onRevise && "권한이 있는 원본은 수정 후 이번 점 업무에 새 파일로 등록할 수 있습니다."}</p>}
     {dotTitle && <div className="workflow-tabs" role="group" aria-label="자료 범위">
       {[true, false].map(same => <button key={String(same)} type="button" disabled={!!draft} aria-pressed={sameDotOnly === same}
         onClick={() => { setSameDotOnly(same); setCursor(undefined); }}>{same ? "같은 DOT" : "전체 자료"}</button>)}
@@ -186,14 +188,14 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
         <option value="">모든 분류</option>
         {visibleSections.map(label => <option key={label} value={label}>{label}</option>)}
       </select></label>
-      <label>자료 검색<input ref={searchInput} disabled={!!draft} autoFocus={initialQuery !== undefined} type="search" value={query} placeholder="파일명·업무명·단계·점 업무" maxLength={200}
-        onChange={event => { setQuery(event.currentTarget.value); setCursor(undefined); }} /></label>
+      {!sourceSearch && <label>자료 검색<input ref={searchInput} disabled={!!draft} autoFocus={initialQuery !== undefined} type="search" value={query} placeholder="파일명·업무명·단계·점 업무" maxLength={200}
+        onChange={event => { setQuery(event.currentTarget.value); setCursor(undefined); }} /></label>}
     </div>
     <div className="workflow-material-results">
       {!waiting && !searchError && !!current?.items.length && <p role="status">
         {current.hasMore ? "현재 표시 " : "제출 자료 "}{current.items.length}건
       </p>}
-      {(!!query || !!section) && <button type="button" disabled={disabled || !!operation || !!draft} onClick={clearFilters}>검색 조건 초기화</button>}
+      {(!sourceSearch && !!query || !!section) && <button type="button" disabled={disabled || !!operation || !!draft} onClick={clearFilters}>{sourceSearch ? "분류 초기화" : "검색 조건 초기화"}</button>}
     </div>
     {searchError && <div><p role="alert">{searchError}</p><button type="button"
       onClick={() => setRetry(count => count + 1)}>다시 조회</button></div>}
@@ -205,8 +207,9 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
       <button type="button" onClick={() => setDraft(undefined)}>수정본 선택 취소</button></div>}
     {[...groups].map(([group, items]) => <div className="workflow-material-section" key={group}>
       <h4>{group}</h4>
-      <ul>{items.map(({ file, caseTitle, originalCaseTitle, stepTitle, dotTitle: matchedDot, contextCaseId, locationCount, canRevise, hasNewer }) =>
-        <li key={staffWorkflowOriginalKey(file)}>
+      <ul>{items.map(item => {
+        const { file, caseTitle, originalCaseTitle, stepTitle, dotTitle: matchedDot, contextCaseId, locationCount, canRevise, hasNewer } = item;
+        return <li key={staffWorkflowOriginalKey(file)}>
           <div className="workflow-material-info">
             <strong>{file.name}</strong>
             <span>{[caseTitle, stepTitle, matchedDot].filter(Boolean).join(" › ")}</span>
@@ -223,6 +226,8 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
           <div className="workflow-material-actions">
             <button type="button" disabled={disabled || !!operation || !!draft} aria-label={file.name + " 원본 받기"}
               onClick={() => void act(file, false)}>원본 받기</button>
+            {sourceSearch && <button type="button" disabled={disabled || !!operation || !!draft}
+              aria-label={file.name + " 자료 선택"} onClick={() => sourceSearch.choose(item)}>자료 선택</button>}
             {onOpenOriginal && <button type="button" disabled={disabled || !!operation || !!draft}
               aria-label={file.name + " 원본 위치 열기 · " + originalCaseTitle}
               onClick={event => onOpenOriginal(file, event.currentTarget)}>원본 위치 열기</button>}
@@ -250,7 +255,8 @@ export function WorkflowMaterialLibrary({ fileApi, sections = [], initialQuery, 
                 onClick={() => void confirmRevision()}>{draft.uncertain ? "같은 수정본 다시 확인" : "이번 회차에 수정본 확정"}</button>
             </div>
           </div>}
-        </li>)}</ul>
+        </li>;
+      })}</ul>
     </div>)}
     {!searchError && current?.hasMore && <button type="button" className="workflow-material-more" disabled={waiting || !!operation || !!draft}
       onClick={() => setCursor({ key, offset: offset + workflowMaterialPageSize })}>자료 더 보기</button>}

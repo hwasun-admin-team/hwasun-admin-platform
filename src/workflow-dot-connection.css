@@ -97,3 +97,25 @@
 @media (pointer: coarse) {
   .workflow-dot-references.workflow-dot-links button { min-height: 44px; }
 }
+.dot-link-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px;
+}
+.dot-link-filters :is(input, select), .calendar-relation-map .workflow-material-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.dot-link-filters select:focus-visible, .calendar-relation-map .workflow-material-filters select:focus-visible {
+  outline: 2px solid #205b85;
+  outline-offset: 1px;
+}
+.dot-link-picker > small { color: #47635d; line-height: 1.5; }
+.dot-link-picker > button, .calendar-relation-map .workflow-material-library {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.calendar-relation-map .workflow-material-filters { grid-template-columns: minmax(0, 1fr); }
+.calendar-relation-map .workflow-material-filters label { display: grid; gap: 4px; min-width: 0; font-weight: 650; }

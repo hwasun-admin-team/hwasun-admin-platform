@@ -1,3 +1,4 @@
+import { AttachUndoContext, useAttachReceipt, type AttachReceipt } from "./staff-workflow-attach-undo";
 import { dutyHolidayNotice } from "./shared-duty-business-days";
 import {useInstitutionCalendar,InstitutionCalendarControls,InstitutionEventDialog,type InstitutionEvent} from "./institution-calendar";
 import { SharedDutyTrash } from "./shared-duty-trash";
@@ -21,9 +22,10 @@ import { StageHelpRoute } from "./staff-workflow-stage-help";
 import { staffReminderApi } from "./staff-request-reminders";
 import { CalendarCooperationInbox } from "./calendar-cooperation-inbox";
 import { stageHelpChanged } from "./staff-workflow-help-address";
+import { favoriteItems, type FavoriteOptions } from "./calendar-favorite-options";
 import { DutyDotUpload } from "./duty-dot-upload";
 import { copyCommand, copyDateError } from "./calendar-favorite-plan";
-import { copyOwner, favoriteChecklist, favoriteMetadata, personalCopy, type CopiedDuty } from "./calendar-personal-copy";
+import { copyOwner, favoriteMetadata, personalCopy, type CopiedDuty } from "./calendar-personal-copy";
 import { favoriteCopyTitle, favoriteTitleIndex } from "./calendar-favorite-title";
 import { CalendarCopyRequests } from "./calendar-copy-requests";
 import { previousDutyChoices } from "./calendar-task-start";
@@ -96,7 +98,6 @@ import { WorkflowReferenceFiles } from "./workflow-reference-files";
 import { StaffWorkflowDotLink } from "./staff-workflow-flow-panel";
 import { StaffPurchaseFinanceQueue } from "./staff-purchase-execution-panel";
 import { DutyBoardAssociation } from "./staff-duty-board-association";
-import { WorkflowAttachPreview } from "./workflow-attach-preview";
 import { StaffWorkflowSetupDialog } from "./staff-workflow-setup-dialog";
 import { StaffWorkflowComposer } from "./staff-workflow-composer";
 import { DutyCreationReview } from "./duty-creation-review";
@@ -146,10 +147,10 @@ export type SharedDutyTemplate = {
 };
 type Submission = { fromToday?: boolean; copyFrom?: string; files?: File[]; stageQueue?:QueuedStageAction[]; command: SharedDutyCommand | WorkflowCreate | WorkflowAttach; title: string; quickAction?: "date" | "copy" | "repeat" | { repeatId: string } };
 type Attempt = Submission & Awaited<ReturnType<typeof reserveSharedDutyRequest>> & {
-  receipt?: {id: string; revision?: number}; originals?: File[];
+  receipt?: { id: string; revision?: number; canUndoAttach?: boolean }; originals?: File[];
 };
 type WorkType = SharedDutyStructure["workType"];
-type InlineWorkflow = { taskId: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
+type InlineWorkflow = { taskId: string; stepKey?: string; caseId?: string; mode: "evidence" | "archive"; childTitle?: string };
 type CalendarDrawer = {
   favorite?: { task: CalendarQuickTask; day: string; start: () => void };
   originalEdit?: boolean;
@@ -185,6 +186,7 @@ type Draft = DutyHierarchyDraft & {
   copyDutyRevision?: number;
   copyMaterials?: CopyOutline["selectedMaterials"];
   includeFavoriteChecklist?: boolean;
+  favoriteChecks?: FavoriteOptions["checks"];
   repeatSource?: string;
   fromAssistant?: boolean;
   datePlan?: RepeatDatePlan;
@@ -524,13 +526,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
   const [plannedWorkflow, setWorkflowDraft] = useState<WorkflowDesign | null>(null);
   const [confirmRequests,setConfirmRequests]=useState(false);
   const [awaitingProcedure, setAwaitingProcedure] = useState(false);
+  const recentAttach = useAttachReceipt(scope);
   const [workflowCases, setWorkflowCases] = useState<WorkflowCaseSummary[]>([]);
-  const [attachPreview,setAttachPreview]=useState<{id:string; revision?:number; cancel?:()=>void}>();
   const [workflowLoading, setWorkflowLoading] = useState(true);
   const [workflowError, setWorkflowError] = useState("");
   const [workflowRevision, setWorkflowRevision] = useState(0);
   const [progressRevision, setProgressRevision] = useState(0);
   const [caseRevision, setCaseRevision] = useState(0);
+  const awaitingAttachmentList = useRef(false);
   const [remotePlanRevision, setRemotePlanRevision] = useState(0);
   const [procedures, setProcedures] = useState<WorkflowProcedureTemplate[]>([]);
   const [proceduresLoading, setProceduresLoading] = useState(true);
@@ -1005,6 +1008,43 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
     if (kind === "plan") setRemotePlanRevision(n => n + 1);
     if (calendarDrawer || inlineWorkflow) setDetailRevision(n => n + 1);
   }, [refreshOtherWindow, refreshSaved, calendarDrawer, inlineWorkflow]);
+  const openDuty = drawerTask ?? inlineTask;
+  const accessCheck = useRef(0);
+  useLayoutEffect(() => () => { accessCheck.current++; }, [openDuty, api, view]);
+  // A rejected late write can refresh the list before Realtime arrives.
+  // Drop the hidden dialog state too, so the calendar tabs stay usable.
+  useLayoutEffect(() => {
+    const id = calendarDrawer?.taskId ?? inlineWorkflow?.taskId;
+    if (!id || loading || !snapshot || snapshot.tasks.some(task => task.id === id)) return;
+    if (calendarDrawer) dismissCalendarTask();
+    if (inlineWorkflow) closeInlineWorkflow();
+    setShareTarget(undefined);
+  }, [calendarDrawer, inlineWorkflow, loading, snapshot]);
+  const checkOpenDuty = useCallback(async () => {
+    if (!openDuty || !active()) return;
+    const seq = ++accessCheck.current;
+    const generation = listGeneration.current;
+    let data: SharedDutyList | null;
+    try { data = await api.list(view); }
+    catch (error) {
+      // A transient error cannot establish a withdrawal. The normal refresh
+      // is still queued, and each write or download checks live permissions.
+      if (!(error instanceof SharedDutyError) || error.code !== "access") return;
+      data = null;
+    }
+    if (!active() || seq !== accessCheck.current || generation !== listGeneration.current) return;
+    const current = data?.tasks.find(task => task.id === openDuty.id);
+    // Leave unrelated data and local drafts alone. A former co-assignee may
+    // still have team access, but the previous assignment is no longer valid.
+    if (current && (view !== "institution" || data?.canManage) &&
+        (openDuty.assigneeId !== userId || current.assigneeId === userId) &&
+        (!isDutyAssignedTo(openDuty, userId) || isDutyAssignedTo(current, userId))) return;
+    if (calendarDrawer) closeCalendarTask();
+    if (inlineWorkflow) closeInlineWorkflow();
+    setShareTarget(undefined);
+    setSnapshot(view === "institution" && !data?.canManage ? null : data);
+    setFeedback("업무가 삭제되었거나 담당·열람 권한이 변경되어 상세 화면을 닫았습니다.");
+  }, [openDuty, active, api, view, userId, calendarDrawer, inlineWorkflow]);
   const refresh = () => { refreshOtherWindow(); onRefreshDefaults?.(); if (showingCalendar) institutionCalendar.refresh(); };
   const archivePending = useCallback((pending: boolean) => {
     archiveWriting.current = pending;
@@ -1063,14 +1103,20 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
     setWorkflowLoading(true);
     setWorkflowError("");
     void workflowApi.list().then(cases => {
-      if (current && active()) setWorkflowCases(previous => retainCalendarData(previous, cases));
+      if (!current || !active()) return;
+      setWorkflowCases(previous => retainCalendarData(previous, cases));
+      if (awaitingAttachmentList.current) {
+        awaitingAttachmentList.current = false;
+        refreshDuties();
+      }
     }).catch(error => {
       if (!current) return;
+      awaitingAttachmentList.current = false;
       setWorkflowCases([]);
       setWorkflowError(error instanceof Error ? error.message : "보관함을 다시 불러와 주세요.");
     }).finally(() => { if (current) setWorkflowLoading(false); });
     return () => { current = false; };
-  }, [workflowApi, workflowRevision, caseRevision, todayWindow]);
+  }, [workflowApi, workflowRevision, caseRevision, todayWindow, refreshDuties]);
 
   useEffect(() => {
     if (formOpen) nameInput.current?.focus({ preventScroll: true });
@@ -1149,7 +1195,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
       if (!request && submission.stageQueue?.length) {
         const target = submission.command;
         if (submission.stageQueue.some(row => row.kind === "upload" &&
-            (!("steps" in target) || target.op!=="create" || !favoriteDotTarget(target, row) ||
+            (!("steps" in target) || target.op!=="create" || target.mode!=="new" || target.sourceCaseId || !favoriteDotTarget(target, row) ||
               target.task.assigneeId!==userId || target.task.visibility!=="private" || target.task.coAssigneeIds?.length ||
               target.task.linkToStage || target.task.boardSource || target.dotPlans?.some(plan=>plan.assigneeId) ||
               submission.stageQueue?.some(action=>action.kind==="ask")))) {
@@ -1171,7 +1217,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
       setAttempt(request);
       const command = request.command;
       submitted = true;
-      const receipt = request.receipt ?? (isWorkflowSubmission(command)
+      const receipt: NonNullable<Attempt["receipt"]> = request.receipt ?? (isWorkflowSubmission(command)
         ? await workflowApi.command(command, request.id) : await api.command(command, request.id));
       if (!mounted.current || !active()) return false;
       if (request.files?.length) {
@@ -1248,6 +1294,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
             (task.structure?.checklist.length ? " · 체크 " + task.structure.checklist.length + "개" : "") + preferenceWarning +
             (stageActions.length ? " 단계 자료 "+(stageActions.length-latestRequests.length)+"건 반영 · 최신본 요청 "+latestRequests.length+"건 전송" : ""));
       } else if (command.op === "attach" && createdWorkflow) {
+        if (!command.calendarReuse && createdWorkflow.canUndoAttach && createdWorkflow.revision)
+          recentAttach.remember({ id: createdWorkflow.id, revision: createdWorkflow.revision, requestId: request.id });
         if (command.calendarReuse) setFeedback("이전 단계와 점 업무를 가져왔습니다. 기존 업무와 일정은 유지했습니다.");
         setInlineWorkflow(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
         setCalendarDrawer(current => current?.taskId === command.dutyId ? { ...current, caseId: createdWorkflow.id } : current);
@@ -1756,10 +1804,14 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
     setCalendarDrawer({ taskId, childIndex, initialAction, ...options, fromCalendarCell: !!options.occurrenceOn });
   }
 
-  function closeCalendarTask() {
+  function dismissCalendarTask() {
     restoreCalendarFocus.current = calendarOpener.current;
     calendarOpener.current = null;
     setCalendarDrawer(null);
+  }
+
+  function closeCalendarTask() {
+    dismissCalendarTask();
     setWriteError("");
   }
 
@@ -1961,17 +2013,53 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
     } });
   }
 
-  function prepareTaskWorkflow(task: SharedDuty, cancel?:()=>void) {
-    if (blocked || task.assigneeId !== userId || workflows.has(task.id)) return;
-    setAttachPreview({id:task.id,revision:task.revision,cancel});
+  // A filtered-out procedure is not proof that the server will use the default.
+  function previewProcedures(task: SharedDuty) {
+    const source = task.boardSource;
+    if (proceduresLoading || proceduresError || !categories.allows(task.structure?.section || "미지정") ||
+        (source && !categories.byKey.has(boardQuickId({ taskId: source.taskId, itemId: null })))) return undefined;
+    return categories.procedures;
   }
 
-  const attachTask = attachPreview && (drawerTask?.id===attachPreview.id ? drawerTask :
-    inlineTask?.id===attachPreview.id ? inlineTask : undefined);
-  function confirmTaskWorkflow(task: SharedDuty) {
-    if (!active() || task!==attachTask || workflows.has(task.id) || task.revision!==attachPreview?.revision ||
-        workflowLoading || workflowError) return;
-    setAttachPreview(undefined);
+  function reloadAttachment(receipt: AttachReceipt, refused: boolean) {
+    if (!active() || recentAttach.receipt !== receipt) return;
+    // An interrupted response may have committed. Follow the current list
+    // instead of pinning either drawer to the case from the create response.
+    if (refused) recentAttach.forget();
+    setCalendarDrawer(current => current?.caseId === receipt.id ? { ...current, caseId: undefined, initialStepKey: undefined } : current);
+    setInlineWorkflow(current => current?.caseId === receipt.id ? { ...current, caseId: undefined } : current);
+    // Reconcile the summary before asking for details, files or links. Those
+    // reads would address a nonexistent case if the undo already committed.
+    awaitingAttachmentList.current = true;
+    setWorkflowLoading(true);
+    setCaseRevision(n => n + 1);
+  }
+
+  async function undoAttachment(receipt: AttachReceipt) {
+    if (!active() || writing.current || archiveWriting.current || blocked || recentAttach.receipt !== receipt)
+      throw new SharedDutyError("invalid", "처리 중인 작업이 있거나 업무가 변경되었습니다. 다시 확인해 주세요.");
+    writing.current = true;
+    onPendingChange?.(true);
+    setSaving(true);
+    try {
+      await workflowApi.undoAttach(receipt);
+      if (!mounted.current || !active()) return;
+      recentAttach.forget();
+      setWorkflowCases(rows => rows.filter(row => row.id !== receipt.id || row.revision !== receipt.revision));
+      setCalendarDrawer(current => current?.caseId === receipt.id ? { ...current, caseId: undefined, initialStepKey: undefined } : current);
+      setFeedback("빈 단계를 되돌렸습니다. 업무와 일정은 그대로입니다.");
+      notifyCalendarSaved(scope);
+      refreshDuties();
+    } finally {
+      writing.current = false;
+      if (mounted.current && active()) {
+        setSaving(false);
+        onPendingChange?.(archiveWriting.current);
+      }
+    }
+  }
+
+  function prepareTaskWorkflow(task: SharedDuty) {
     if (blocked || task.assigneeId !== userId) return;
     void send({ title: task.title, command: {
       op: "attach", dutyId: task.id, category: "general",
@@ -2035,7 +2123,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
       dutyId: source.id, title: candidate.title, childIndex: index, presetDutyRevision: source.revision };
   }
 
-  function copyFavorite(candidate: CalendarQuickTask, date: string, outline?:CopyOutline, favorite = false, input?: string, uploads: FavoriteUpload[] = [], scope?: DutyBandScope) {
+  function copyFavorite(candidate: CalendarQuickTask, date: string, outline?:CopyOutline, favorite = false, input?: string, uploads: FavoriteUpload[] = [], options?:FavoriteOptions) {
+    if (options?.fresh && (outline || !favorite || candidate.shape!=="bar" || candidate.childIndex!==undefined)) return;
+    const scope = options?.scope;
     if (blocked || formOpen || !snapshot || !opsDate(date) || !canCreateForSelf) return;
     const item = reusableItem(candidate);
     const source = item && favoriteById.get(item.dutyId);
@@ -2045,21 +2135,23 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
     const task:Extract<SharedDutyCommand,{op:"create"}> = personalCopy(candidate, source, userId, date,scope ?? ownership.scope);
     if (candidate.childIndex === undefined) task.metadata=favoriteMetadata(source,userId,task.calendar?.bandScope ?? "personal",!!outline);
     if (favorite && source) task.title = favoriteTitle(candidate.title, input);
-    if (candidate.childIndex === undefined && task.structure) task.structure.checklist = favoriteChecklist(source,date);
+    if (candidate.childIndex === undefined && task.structure) task.structure.checklist = favoriteItems(source,date,options?.checks);
     if (outline && (source?.id !== outline.sourceId || candidate.childIndex !== undefined)) return;
     const problem=copyDateError(outline?.plan.dotPlans,task.calendar?.startOn ?? null,date);
     if (problem) { setWriteError(problem); return; }
-    const command = outline ? copyCommand({
+    const command: WorkflowCreate | typeof task = outline ? copyCommand({
       ...outline.plan, task,
       op:"create" as const, calendarCopy:{sourceId:outline.sourceId,revision:outline.revision},
-    },source?.revision,outline.selectedMaterials) : task;
+    },source?.revision,outline.selectedMaterials) : options?.fresh ? {...options.fresh,op:"create",task} : task;
     void send({ title: task.title, quickAction: "copy", command,
       ...(uploads.length ? {stageQueue: queueFavoriteUploads(uploads)} : {}),
       copyFrom: candidate.childIndex === undefined ? source?.id : undefined });
   }
 
   function reuseFromCalendar(candidate: CalendarQuickTask, date: string, opener: HTMLButtonElement, customize = false, favorite = false,
-    outline?: CopyOutline, input?: string, uploads: FavoriteUpload[] = [], scope?: DutyBandScope) {
+    outline?: CopyOutline, input?: string, uploads: FavoriteUpload[] = [], options?:FavoriteOptions) {
+    if (options?.fresh && (outline || !favorite || candidate.shape!=="bar" || candidate.childIndex!==undefined)) return;
+    const scope = options?.scope;
     if (formOpen || !snapshot || blocked || !opsDate(date) || !canCreateForSelf) return;
     if (outline && (candidate.parentId !== outline.sourceId || candidate.childIndex !== undefined)) return;
     if (customize && !favorite && candidate.recurring && !teamOnly) {
@@ -2111,11 +2203,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
       const copy = personalCopy(candidate, source, userId, date, scope ?? ownership.scope);
       const favoriteOriginal = favorite && source ? candidate.title : undefined;
       if (outline) setWorkflowDraft(outline.plan);
+      else if (options?.fresh) setWorkflowDraft(options.fresh);
       const workType = copy.structure.workType;
       setDraft(current => ({ ...current, repeatSource: candidate.title,
         copyFrom: candidate.childIndex === undefined ? source?.id : undefined,
         copyRevision: outline?.revision, copyDutyRevision:source?.revision, copyMaterials:outline?.selectedMaterials,
-        includeFavoriteChecklist: candidate.childIndex === undefined && !!source?.structure?.checklist.length,
+        includeFavoriteChecklist: candidate.childIndex === undefined && !!(options?.checks ?? source?.structure?.checklist)?.length,
+        favoriteChecks:options?.checks,
         section: copy.structure.section, workType, assigneeId: userId, shared: false, coAssigneeIds: [],
         favoriteOriginal, favoriteUploads: uploads.length ? uploads : undefined,
         checklist: [{ key: "first", title: favoriteOriginal ? favoriteTitle(favoriteOriginal, input) : candidate.title, workType }],
@@ -2300,7 +2394,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
   useCalendarWindowRefresh(scope, tabLocked || loading || workflowLoading || boardOpen || display !== "calendar",
     receiveCalendarChange, active, todayWindow,
     loading || saving || archiveBusy || !!attempt || formOpen || !!defaultEditor || !!repeatCreate || !!categoryEditor ||
-    boardOpen || display !== "calendar");
+    boardOpen || display !== "calendar", checkOpenDuty);
   const metadata = draft.metadata ?? emptyDutyMetadata;
   const budgetSummary = registrationBudgetSummary(metadata);
   const updateMetadata = (value:DutyMetadata) => setDraft(current => ({...current,metadata:value}));
@@ -2317,7 +2411,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
   // Build once so the preview, direct save and guided save all use the same items.
   const registrationEntry = buildDutyEntry(draft, workflowDraft ? noEntryDefaults : categories.byKey, entrySection, entryTitle);
   if (draft.includeFavoriteChecklist && !registrationEntry.structure?.checklist.length && !registrationEntry.boardSource) {
-    const checklist = favoriteChecklist(copySource, draft.dueOn).map(row =>
+    const checklist = favoriteItems(copySource, draft.dueOn,draft.favoriteChecks).map(row =>
       row.schedule || row.childKind ? row : { ...row, childKind: "dot" as const });
     if (checklist.length) registrationEntry.structure = { section:entrySection || "미지정", workType:draft.workType,
       ...registrationEntry.structure, checklist };
@@ -2445,7 +2539,7 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
         <button type="button" onClick={()=>setQuickRead(undefined)}>불러오기 취소</button></div>}
       {draft.datePlan && <RepeatDateFields value={{title:firstChild?.title ?? "",memo:metadata.memo}} date={draft.dueOn}
         plan={draft.datePlan} onChange={next => setDraft(current => applyCopyDates(current,next))} />}
-      {draft.includeFavoriteChecklist && <small>기존 체크 항목 {copySource?.structure?.checklist.length}개를 함께 복사합니다. 새 체크 목록을 작성하면 새 목록을 사용합니다.</small>}
+      {draft.includeFavoriteChecklist && <small>체크 항목 {draft.favoriteChecks?.length ?? copySource?.structure?.checklist.length}개를 함께 복사합니다. 새 체크 목록을 작성하면 새 목록을 사용합니다.</small>}
       {draft.copyRevision && workflowDraft?.mode === "new" && <p className="duty-repeat-copy-note">
         단계 {workflowDraft.steps.length}개 · 점 업무 {workflowDraft.steps.reduce((sum,s)=>sum+(s.subtasks?.length??0),0)}개 · 원본 자료 연결
         {draft.copyMaterials && <> · 선택한 원본 참조 {draft.copyMaterials.filter(file=>workflowDraft.steps.some(step=>step.key===file.stepKey && (!file.dotKey || step.subtasks?.some(dot=>dot.key===file.dotKey)))).length}건</>}
@@ -2752,7 +2846,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
         finish={row=>row.kind==="plan"?finishPlan(row.plan):row.dailyCheck ? recordDay(row.task,today,true,undefined,true) : complete(row.task,row.childIndex,true)}/>}
     </section>;
   }
-  return <section ref={fullCalendar.root} className="shared-duty-workspace shared-calendar-focus-surface" aria-label="나의 업무"
+  return <AttachUndoContext.Provider value={{ ...recentAttach, blocked: blocked || workflowLoading, undo: undoAttachment,
+    reload: reloadAttachment }}>
+    <section ref={fullCalendar.root} className="shared-duty-workspace shared-calendar-focus-surface" aria-label="나의 업무"
     data-calendar-focus={calendarExpanded || undefined}
     onKeyDown={event => {
       if (!calendarFocus || !calendarExpanded || initialCalendarView.detached || event.key !== "Escape" || event.defaultPrevented ||
@@ -3032,7 +3128,8 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
         onPreviewDuty={(id, opener) => {
           if (meetingDutyIds.has(id) && active()) openCalendarTask(id, undefined, opener);
         }}
-        procedures={categories.procedures} proceduresUnavailable={proceduresLoading || !!proceduresError} onSaveProcedure={manager ? proceduresApi.saveMap : undefined}
+        procedures={categories.procedures} previewProcedures={previewProcedures}
+        proceduresUnavailable={proceduresLoading || !!proceduresError} onSaveProcedure={manager ? proceduresApi.saveMap : undefined}
         onProcedureSaved={row => {
           setProcedures(current => [...current.filter(item => item.id !== row.id), row]);
           refreshWorkflows();
@@ -3184,8 +3281,9 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
       savedRelations={{ task: drawerTask, childIndex: drawerChild, occurrenceOn: calendarDrawer?.occurrenceOn,
         caseId: drawerCaseId, api: workflowApi, fileApi: workflowFileApi, tasks: calendarTasks, cases: workflowCases,
         scope, client, active, canManage: manager, reloadToken: workflowRevision, locked: blocked,
+        procedures: previewProcedures(drawerTask),
         canStartArchive: drawerTask.assigneeId === userId && !workflowLoading && !workflowError,
-        onStartArchive: cancel => prepareTaskWorkflow(drawerTask,cancel), error: writeError,
+        onStartArchive: () => prepareTaskWorkflow(drawerTask), error: writeError,
         retrySave: attempt && !saving ? () => send(attempt, attempt) : undefined,
         onPendingChange: archivePending, onChanged: calendarSaved }}
       connections={drawerChild === undefined && <DutyAttachmentList key={drawerTask.id+":"+workflowRevision} api={dutyAttachmentApi} dutyId={drawerTask.id} />}
@@ -3193,7 +3291,10 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
         mode="saved" initiallyOpen dutyId={drawerTask.id} fileApi={workflowFileApi} disabled={blocked} refresh={workflowRevision} />}
       linkedGoals={(dutyCalendarInterval(drawerTask, drawerChild)?.shape === "dot" || drawerTask.calendar?.importance === "low" ||
           dutyDatePlan(drawerTask, drawerChild).recurring || drawerChild !== undefined) &&
-          <StaffWorkflowDotLink canShare={manager || drawerTask.assigneeId === userId} onOpenCase={id => drawerNavigation.current?.(() => { closeCalendarTask(); openWorkflow(id); })} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
+          <StaffWorkflowDotLink canShare={manager || drawerTask.assigneeId === userId} onOpenCase={(id,stepKey,opener) => drawerNavigation.current?.(() => {
+            inlineOpener.current=opener;
+            setInlineWorkflow({taskId:drawerTask.id,caseId:id,stepKey,mode:"archive"});
+          })} api={workflowApi} fileApi={workflowFileApi} task={drawerTask} childIndex={drawerChild}
             occurrenceOn={calendarDrawer?.occurrenceOn ?? null} cases={workflowCases} locked={blocked} onPendingChange={archivePending} reloadToken={workflowRevision}
             onChanged={calendarSaved} />}
       retryWorkflow={workflowError && !workflowLoading ? refreshWorkflows : undefined}
@@ -3230,17 +3331,13 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
         refreshDuties();
         closeShare();
       }} />}
-    {attachPreview && attachTask && attachTask.assigneeId===userId && <WorkflowAttachPreview
-      task={attachTask} load={proceduresApi.list} disabled={blocked || workflowLoading}
-      status={workflowError || (workflows.has(attachTask.id) ||
-        attachTask.revision!==attachPreview.revision ? "다른 곳에서 업무가 변경되었습니다. 닫고 다시 확인해 주세요." : "")}
-      onCancel={()=>{attachPreview.cancel?.();setAttachPreview(undefined);}} onSave={()=>confirmTaskWorkflow(attachTask)} />}
     {inlineWorkflow && inlineTask && (inlineCaseId
       ? <StaffWorkflowCaseDialog categoryByDuty={categoryByDuty} key={inlineCaseId} id={inlineCaseId} mode={inlineWorkflow.mode} cases={workflowCases}
-        dutyAttachmentApi={dutyAttachmentApi} tasks={calendarTasks} relatedCases={relatedCases} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
+        dutyAttachmentApi={dutyAttachmentApi} tasks={calendarTasks} relatedCases={relatedCases} initialStepKey={inlineWorkflow.stepKey} initialStepTitle={inlineWorkflow.childTitle} client={client} scope={scope} active={active} canManage={manager}
         reloadToken={revision} onChanged={workflowChanged} onPendingChange={archivePending} onCompleteWork={completeArchivedWork}
         onClose={closeInlineWorkflow} onOpenMap={openMap} />
       : <StaffWorkflowSetupDialog task={inlineTask} section={dutySection(inlineTask)} mode={inlineWorkflow.mode} childTitle={inlineWorkflow.childTitle}
+        procedures={previewProcedures(inlineTask)}
         relatedCases={relatedCases} loading={workflowLoading} saving={saving} error={writeError || workflowError} retry={!!attempt}
         onClose={closeInlineWorkflow}
         onOpenPast={caseId => setInlineWorkflow(current => current && { ...current, caseId, mode: "archive" })}
@@ -3248,5 +3345,6 @@ export function SharedStaffDuty({ client, scope, canManage, canViewTeam, canUseF
           if (attempt) { void send(attempt, attempt); return; }
           prepareTaskWorkflow(inlineTask);
         }} />)}
-  </section>;
+    </section>
+  </AttachUndoContext.Provider>;
 }

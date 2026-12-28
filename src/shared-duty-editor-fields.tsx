@@ -83,7 +83,8 @@ export function DutyNotesField({value,onChange,children}: MetadataFieldProps & {
 }
 export function calendarSummary(calendar: SharedDutyCalendarSettings, dueOn: string | null, allowTimes = true) {
   const {startTime, endTime} = calendar;
-  const times = startTime && endTime ? startTime + "–" + endTime : startTime ? "시작 " + startTime
+  const standard = startTime === defaultDutyTimes.startTime && endTime === defaultDutyTimes.endTime;
+  const times = startTime && endTime ? (standard ? "기본 시간 " : "") + startTime + "–" + endTime : startTime ? "시작 " + startTime
     : endTime ? (dueOn ? "마감 " : "종료 ") + endTime : "시간 없음";
   return [allowTimes && (calendar.startOn || dueOn) ? times : dutyDateSummary(calendar.startOn,dueOn),
     calendar.recurring ? calendar.repeat ? repeatLabel(calendar,dueOn ?? calendar.startOn) : "반복" : "반복 안 함"].filter(Boolean).join(" · ");

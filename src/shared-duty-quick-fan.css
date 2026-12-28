@@ -39,14 +39,13 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 14px;
+  align-items: stretch;
+  gap: 12px;
   width: max-content;
   margin: 0;
   padding: 0;
   pointer-events: none;
 }
-.quick-fan .quick-fan-extra { gap: 32px; }
 .quick-fan-extra[data-open="false"] { visibility: hidden; }
 .shared-duty-calendar .quick-fan button[data-action],
 .shared-duty-calendar .quick-fan button[data-action]:is(:hover,:focus,:active) {
@@ -58,7 +57,7 @@
   box-sizing: border-box;
   font: 650 max(.875rem, 14px)/1.35 "Entry Sans","Malgun Gothic",sans-serif;
   letter-spacing: -.018em;
-  text-align: center;
+  text-align: left;
   color: #15383c;
   appearance: none;
   border: 0;
@@ -67,7 +66,7 @@
   padding: 0;
   min-width: 44px;
   min-height: 46px;
-  width: max-content;
+  width: auto;
   background: transparent;
   box-shadow: none;
   pointer-events: auto;
@@ -76,16 +75,14 @@
   transform: none;
   transition: none;
 }
-.quick-fan[data-axis="x"] :is(.quick-fan-main,.quick-fan-extra):has(> :nth-child(3)) > button[data-action]:nth-child(2) {
-  left: var(--bow);
-}
 .quick-fan .quick-fan-content {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex: 1;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 8px;
-  padding: 0 15px;
+  padding: 6px 15px;
   border-radius: inherit;
   font: inherit;
   letter-spacing: inherit;
@@ -93,7 +90,13 @@
   background: var(--face, white);
   box-shadow: inset 0 0 0 1px var(--edge, #c6dfd9), 0 2px 4px #133b3914, 0 7px 18px #163d3b24;
   pointer-events: none;
-  white-space: nowrap;
+}
+.quick-fan .quick-fan-label {
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .quick-fan .quick-fan-content > svg {
   flex: none;
@@ -135,21 +138,10 @@
 .quick-fan button[data-action]:not(:disabled):active .quick-fan-content { filter: brightness(.93); }
 .shared-duty-calendar .quick-fan button[data-action]:focus-visible { outline: 3px solid #146e91; outline-offset: 3px; }
 .shared-duty-calendar .quick-fan button[data-action]:disabled { cursor: wait; }
-.quick-fan[data-axis="y"] :is(.quick-fan-main,.quick-fan-extra) { flex-direction: row; gap: 9px; }
-.quick-fan[data-axis="y"] :is(.quick-fan-main,.quick-fan-extra):has(> :nth-child(3)) > button[data-action]:nth-child(2) {
-  top: var(--bow);
-}
 @media (max-width: 425px) {
-  .shared-duty-calendar .quick-fan[data-axis="y"] button[data-action] {
-    border-radius: 18px;
-  }
-  .quick-fan[data-axis="y"] .quick-fan-content {
-    flex-direction: column;
-    gap: 4px;
-    min-width: 68px;
-    box-sizing: border-box;
-    padding: 10px 9px;
-  }
+  .shared-duty-calendar .quick-fan button[data-action] { border-radius: 16px; }
+  .quick-fan .quick-fan-content { gap: 5px; padding-inline: 8px; }
+  .quick-fan .quick-fan-main, .quick-fan .quick-fan-extra { gap: 9px; }
 }
 .shared-duty-calendar .shared-calendar-quick-tools button.quick-fan-switch {
   grid-column: 1/-1;

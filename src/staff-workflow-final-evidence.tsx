@@ -82,13 +82,13 @@ export function collectFinalEvidence(details: WorkflowDetails, files: readonly S
     }
     const stageCompletion = step.status === "done" ? details.history.filter(event =>
       event.stepKey === step.key && event.resultingStatus === "done").at(-1) : undefined;
-    return { key: step.key, title: step.title, rows: [...rows.values()], gaps, completed, stageCompletion };
+    return { key: step.key, title: step.title, linkCount: stageLinks.length, rows: [...rows.values()], gaps, completed, stageCompletion };
   });
   const unassigned = new Map<string, EvidenceRow>();
   for (const file of own.filter(item => item.stepKey === null)) {
     addFile(unassigned, file, file.kind === "final" ? "확정 결과" : "회차 자료");
   }
-  if (unassigned.size) stages.push({ key: "", title: "회차 공통 자료", rows: [...unassigned.values()], gaps: [], completed: [], stageCompletion: undefined });
+  if (unassigned.size) stages.push({ key: "", title: "회차 공통 자료", linkCount: 0, rows: [...unassigned.values()], gaps: [], completed: [], stageCompletion: undefined });
   return { stages, originals: [...originals.values()], gapCount: stages.reduce((sum, stage) => sum + stage.gaps.length, 0) };
 }
 
@@ -105,7 +105,7 @@ export function WorkflowFinalEvidence({ details, files, links, filesError, links
   const summary = useRef<HTMLElement>(null);
   const pending = usePendingRows();
   const evidence = useMemo(() => collectFinalEvidence(details, files, links ?? [], pending), [details, files, links, pending]);
-  const loaded = files !== null && links !== null;
+  const loaded = files !== null && links !== null && !filesError && !linksError;
   return <details className="workflow-final-evidence" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary ref={summary}>최종업무 증빙 {loaded && <small>원본 {evidence.originals.length}건 · DOT 미첨부 {evidence.gapCount}건</small>}</summary>
     {expanded && <>
@@ -120,6 +120,7 @@ export function WorkflowFinalEvidence({ details, files, links, filesError, links
       <ol>{evidence.stages.map(stage => <li key={stage.key}>
         <div className="workflow-flow-line"><strong>{stage.title}</strong>{stage.key && <button type="button" disabled={disabled}
           aria-label={stage.title + " 단계 보기"} onClick={() => openStage(stage.key)}>단계 보기</button>}</div>
+        {loaded && stage.key && <small>캘린더 업무 연결 {stage.linkCount}건 · 열람 가능한 증빙 원본 {stage.rows.length}건</small>}
         {stage.stageCompletion && <small>단계 완료 · {stage.stageCompletion.actorName} · <time dateTime={stage.stageCompletion.recordedAt}>{time.format(new Date(stage.stageCompletion.recordedAt))}</time></small>}
         {stage.completed.map(dot => <small key={dot.key}>{dot.title} 완료{dot.actor && " · " + dot.actor} · <time dateTime={dot.at}>{time.format(new Date(dot.at))}</time></small>)}
         {stage.rows.map(({ file, origins, materialHint }) => <div key={staffWorkflowOriginalKey(file)} className="workflow-evidence-original">
@@ -132,7 +133,6 @@ export function WorkflowFinalEvidence({ details, files, links, filesError, links
           {editable && <button type="button" disabled={disabled} aria-label={gap.title + " 자료 요청"}
             onClick={() => openStage(stage.key, { dotKey: gap.dotKey, material: gap.hint, note: gap.title + " · " + gap.hint })}>자료 요청</button>}
         </div>)}
-        {loaded && !stage.rows.length && !stage.gaps.length && <small>이 단계에서 열람할 수 있는 원본 파일 0건 · 연결된 캘린더 업무 {links?.filter(link => link.stepKey === stage.key).length ?? 0}건</small>}
       </li>)}</ol>
       {loaded && <WorkflowEvidenceBundleDownload title={details.case.title} files={evidence.originals}
         loadFile={download} refreshFiles={refreshFiles} active={active} />}

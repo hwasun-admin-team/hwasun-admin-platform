@@ -1,3 +1,4 @@
+import { UndoEmptyWorkflow } from "./staff-workflow-attach-undo";
 import { useResultNotice } from "./status-toast-view";
 import { atDot, missingDotMaterial, pendingCaption, type PendingRows, usePendingRows } from "./dot-material-status";
 import { materialPerDay, needsNewMaterial } from "./duty-material-reminder";
@@ -44,6 +45,7 @@ import { PurchaseProcedurePicker, PurchaseStageTeam } from "./staff-workflow-pur
 import { collectFinalEvidence, WorkflowExpenditure, WorkflowFinalEvidence, type EvidenceRequestDraft } from "./staff-workflow-final-evidence";
 import { StaffWorkflowNextWork } from "./staff-workflow-next-work";
 import { WorkflowActionButton, WorkflowActionIcon } from "./workflow-action-button";
+import { dotDropAt, type DotDrop } from "./staff-workflow-dot-move";
 import { WorkflowStageMarker } from "./staff-workflow-stage-marker";
 import type { WorkflowFlowLink } from "./staff-workflow-flow";
 import { workflowArchiveClassLabels, type WorkflowArchiveClass } from "./staff-workflow-map";
@@ -97,6 +99,7 @@ type DialogProps = Pick<Props, "dutyAttachmentApi" | "categoryByDuty" | "tasks" 
   onClose: () => void;
   relatedCases?: WorkflowCaseSummary[];
   initialStepTitle?: string;
+  initialStepKey?: string;
 };
 type CalendarProgressSummary = {
   target: HTMLDivElement | null;
@@ -549,6 +552,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
   const [filesLoading, setFilesLoading] = useState(true);
   const [readError, setReadError] = useState("");
   const [filesError, setFilesError] = useState("");
+  const relationOpener = useRef<HTMLElement | null>(null);
   const [relationDrawer, setRelationDrawer] = useState<{ step?: string; link?: string; pickDot?: boolean } | null>(null);
   const [stepLinks, setStepLinks] = useState<WorkflowFlowLink[] | null>(null);
   const [linksError, setLinksError] = useState("");
@@ -622,7 +626,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
   const [timelineEdit, setTimelineEdit] = useState<EditingTimeline | null>(null);
   const [draggedStep, setDraggedStep] = useState<{ key: string; revision: number } | null>(null);
   const [draggedDot, setDraggedDot] = useState<{ from: string; dot: string; revision: number } | null>(null);
-  const [dotTarget, setDotTarget] = useState<string | null>(null);
+  const [dotTarget, setDotTarget] = useState<string | null>();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const stagePanelId = useId();
@@ -1145,14 +1149,14 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
   const initialCalendarTitle = initialStepTitle?.trim().normalize("NFKC");
   const titleMatches = initialCalendarTitle && !initialStepKey ? shownSteps.filter(step => step.title.trim().normalize("NFKC") === initialCalendarTitle) : [];
   const linkedKey = initialStepKey ?? (titleMatches.length === 1 ? titleMatches[0].key : undefined);
-  const initialCalendarStep = calendarDrawer && shownSteps.find(step => step.key === linkedKey)?.key;
+  const initialCalendarStep = (calendarDrawer || !!initialStepKey) && shownSteps.find(step => step.key === linkedKey)?.key;
   useEffect(() => {
     if (!initialCalendarStep || addressedStage.current === initialCalendarStep) return;
     expandStage(initialCalendarStep);
     addressedStage.current = initialCalendarStep;
     if (initialStepKey) {
       const frame = requestAnimationFrame(() => {
-        detailRoot.current?.querySelector('[data-drawer-linked-step]')?.scrollIntoView({ block: "nearest" });
+        detailRoot.current?.querySelector('[data-workflow-step="'+CSS.escape(initialStepKey)+'"]')?.scrollIntoView({ block: "nearest" });
       });
       return () => cancelAnimationFrame(frame);
     }
@@ -1502,10 +1506,14 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
     } });
   }
 
+  function markDotDrop(target: DotDrop | null) {
+    setDropTarget(target?.step ?? null);
+    setDotTarget(target?.before);
+  }
+
   function endDotDrag() {
     setDraggedDot(null);
-    setDotTarget(null);
-    setDropTarget(null);
+    markDotDrop(null);
   }
 
   function stageCompletionAction(step: CaseStep) {
@@ -1624,7 +1632,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
       for (const dot of dots) {
         const { dotKey, linkId } = dot.target;
         if (linkId && edit) return show(context, dot.title, "연결된 업무에서 처리하세요.", "연결 업무 보기",
-          () => setRelationDrawer({step: step.key, link: linkId}));
+          () => {relationOpener.current = document.activeElement as HTMLElement; setRelationDrawer({step: step.key, link: linkId});});
         if (!dotKey || dot.completionUnknown) continue;
         const completeDot = summaryCompletion({stepKey:step.key, dotKey});
         if (!completeDot) continue;
@@ -1862,12 +1870,12 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
             data-drawer-inspected-step={step.key === inspectedStage?.key || undefined}
             data-stage-status={displayedStatus(step)} data-drop-target={dropTarget === step.key || undefined}
             onDragOver={event => {
-              if (draggedDot && snapshot.revision === draggedDot.revision && !timelineActionsLocked && canEditStep(step) &&
-                (draggedDot.from === step.key || (step.subtasks?.length ?? 0) < workflowStageSubtaskLimit)) {
+              if (draggedDot) {
+                const allowed = snapshot.revision === draggedDot.revision && !dotActionsLocked && canEditStep(step) &&
+                  (draggedDot.from === step.key || (step.subtasks?.length ?? 0) < workflowStageSubtaskLimit);
                 event.preventDefault();
-                event.dataTransfer.dropEffect = "move";
-                setDropTarget(step.key);
-                setDotTarget((event.target as Element).closest<HTMLElement>("[data-workflow-subtask]")?.dataset.workflowSubtask ?? null);
+                event.dataTransfer.dropEffect = allowed ? "move" : "none";
+                markDotDrop(allowed ? dotDropAt(step, draggedDot.from, draggedDot.dot, event.target as Element, event.clientY) : null);
                 return;
               }
               if (!draggedStep || timelineActionsLocked || draggedStep.revision !== snapshot.revision) return;
@@ -1878,11 +1886,9 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
             onDrop={event => {
               if (draggedDot) {
                 event.preventDefault();
-                const before = (event.target as Element).closest<HTMLElement>("[data-workflow-subtask]")?.dataset.workflowSubtask;
-                const siblings = (step.subtasks ?? []).filter(dot => draggedDot.from !== step.key || dot.key !== draggedDot.dot);
-                const at = siblings.findIndex(dot => dot.key === before);
-                if ((step.key !== draggedDot.from || before !== draggedDot.dot) && siblings.length < workflowStageSubtaskLimit) {
-                  moveDot(draggedDot.from, draggedDot.dot, step.key, at < 0 ? siblings.length + 1 : at + 1, draggedDot.revision);
+                const target = dotDropAt(step, draggedDot.from, draggedDot.dot, event.target as Element, event.clientY);
+                if (target && !dotActionsLocked) {
+                  moveDot(draggedDot.from, draggedDot.dot, step.key, target.position, draggedDot.revision);
                 }
                 endDotDrag();
                 return;
@@ -2008,8 +2014,8 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
                 onRemove={canEditStep(step) ? subtask => openTimelineEditor({ kind: "removeDot", step, subtask }) : undefined}
                 moveControls={canEditStep(step) ? {
                   source: step, steps: snapshot.steps, canEdit: canEditStep, revision: snapshot.revision,
-                  insertBefore: dropTarget === step.key ? dotTarget : null,
-                  mark: (target, before) => { setDropTarget(target); setDotTarget(before); },
+                  insertBefore: dropTarget === step.key ? dotTarget : undefined,
+                  mark: markDotDrop,
                   start: (dot, event) => {
                     event.stopPropagation();
                     event.dataTransfer.setData("text/plain", dot);
@@ -2039,7 +2045,7 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
               <TimelineDotReferences rows={dotReferences.rows} caseId={id} stepKey={step.key}
                 onManage={calendarDrawer && tasks && canEditTimeline ? () => setRelationDrawer({step: step.key, pickDot: true}) : undefined}
                 disabled={locked || keepsDraft} onOpen={onOpenMap} />
-              {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} onOpen={calendarDrawer ? () => setRelationDrawer({step: step.key}) : undefined} />}
+              {tasks && <StaffWorkflowStepReferences caseId={id} stepKey={step.key} links={stepLinks ?? []} onOpen={calendarDrawer ? () => {relationOpener.current = document.activeElement as HTMLElement; setRelationDrawer({step: step.key});} : undefined} />}
               {step.hint && <p className="workflow-step-hint"><strong>담당자 안내</strong> {step.hint}</p>}
               {step.note && <p className="workflow-step-note"><strong>진행 사유</strong> <span>{step.note}</span></p>}
               {step.status === "waiting" && <p className="workflow-subtle">재확인일 {step.followUpOn ?? "미정"}</p>}
@@ -2183,7 +2189,9 @@ function WorkflowCaseDetail({ id, cases, tasks, categoryByDuty, allCases, api, f
             else if (toolbox && relationDrawer?.step) {
               // Direct links from a step bypass the toolbox. Return to that step.
               const selector = '[data-workflow-step="' + CSS.escape(relationDrawer.step) + '"] .workflow-stage-toggle';
-              requestAnimationFrame(() => timelineList.current?.querySelector<HTMLButtonElement>(selector)?.focus());
+              const trigger = relationOpener.current;
+              relationOpener.current = null;
+              requestAnimationFrame(() => (trigger?.isConnected ? trigger : timelineList.current?.querySelector<HTMLButtonElement>(selector))?.focus({preventScroll:true}));
             }
           }} : undefined}
         onLinks={setStepLinks} onLinksError={setLinksError} onPendingChange={setFlowBusy}
@@ -2221,7 +2229,7 @@ export function StaffWorkflowCalendarPanel({ id, cases, tasks, categoryByDuty, r
 
 function dismissCalendarPanel() {}
 
-export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, categoryByDuty, dutyAttachmentApi, relatedCases, initialStepTitle, client, scope, active, canManage, onOpenMap,
+export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, categoryByDuty, dutyAttachmentApi, relatedCases, initialStepTitle, initialStepKey, client, scope, active, canManage, onOpenMap,
   onClose, onChanged, onPendingChange, onCompleteWork, reloadToken = 0 }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -2260,8 +2268,10 @@ export function StaffWorkflowCaseDialog({ id, mode, cases, tasks, categoryByDuty
           <button type="button" disabled={pending} onClick={onClose}>닫기</button>
         </div>
       </header>
+      {!trail.length && <UndoEmptyWorkflow entry={available.find(row => row.id === currentId)}
+        disabled={pending} onDone={onClose} />}
       <WorkflowCaseDetail key={currentId} id={currentId} tasks={tasks} categoryByDuty={categoryByDuty} allCases={cases} cases={available} api={api} fileApi={fileApi} scope={scope} active={active}
-        dialogMode={currentMode} dutyAttachmentApi={dutyAttachmentApi} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior} onOpenMap={onOpenMap}
+        dialogMode={currentMode} dutyAttachmentApi={dutyAttachmentApi} initialStepKey={trail.length ? undefined : initialStepKey} initialStepTitle={trail.length ? undefined : initialStepTitle} canManage={canManage} onChanged={onChanged} onClose={onClose} closeLabel="닫기" onOpen={openPrior} onOpenMap={onOpenMap}
         onPendingChange={pendingChanged} onCompleteWork={onCompleteWork} reloadToken={reloadToken} />
 
     </div>

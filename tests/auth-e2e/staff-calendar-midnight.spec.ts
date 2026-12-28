@@ -108,11 +108,12 @@ test("상시 열린 오늘의 업무에서 서울 자정에 D-1이 오늘 마감
   await page.goto("/?view=common-staff-duties&dutyWindow=today&calendarDate=" + first);
   const calendar = page.locator('a[title="캘린더를 새 창으로 열기"]');
   await expect(calendar).toHaveAttribute("href", /calendarDate=2026-12-15/);
+  // 공동 담당 띠의 마감은 행에 남는다. 내 처리 건수에는 대표 담당 업무와 받은 협조만 센다.
   const tasks = page.locator(".today-columns .today-entry");
   const due = (title: string) => tasks.filter({hasText: title}).locator(".duty-due-badge");
   const late = page.locator(".today-late-preview .tt-late-list li");
   for (const group of [shared, cooperation, personal]) await expect(due(group[0])).toHaveText("오늘 마감");
-  await expect(page.locator(".today-due-count")).toHaveText("오늘 마감 3건");
+  await expect(page.locator(".today-due-count")).toHaveText("오늘 마감 2건");
   for (const group of [shared, cooperation]) await expect(due(group[1])).toHaveText("D-1");
   await expect(late).toHaveCount(0);
   const loads = await advance(page);
@@ -122,7 +123,7 @@ test("상시 열린 오늘의 업무에서 서울 자정에 D-1이 오늘 마감
     await expect(due(group[1])).toHaveText("오늘 마감");
     await expect(tasks.filter({hasText: group[0]})).toHaveCount(0);
   }
-  await expect(page.locator(".today-due-count")).toHaveText("오늘 마감 3건");
+  await expect(page.locator(".today-due-count")).toHaveText("오늘 마감 2건");
   await checkLate(late);
   expect(loads).toEqual([]);
   expect(commands).toEqual([]);
@@ -156,8 +157,11 @@ test("고정 창만 활성화된 상태에서 날짜와 마감이 바뀌고 해�
   await page.clock.setSystemTime(new Date(next+"T00:04:00+09:00"));
   await floating.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(floating.locator("time[datetime]").first()).toHaveAttribute("datetime", next);
+  for (const group of [shared, cooperation, personal]) {
+    await expect(floating.locator(".today-columns .today-entry").filter({hasText: group[1]}).locator(".duty-due-badge")).toHaveText("오늘 마감");
+  }
   const count = floating.locator(".today-due-count");
-  await expect(count).toHaveText("오늘 마감 3건");
+  await expect(count).toHaveText("오늘 마감 2건");
   expect(await count.evaluate(element => {
     const box = element.getBoundingClientRect();
     return box.left >= 0 && box.right <= element.ownerDocument.documentElement.clientWidth;

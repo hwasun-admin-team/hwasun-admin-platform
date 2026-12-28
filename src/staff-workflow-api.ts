@@ -45,6 +45,8 @@ const errors: Record<string, string> = {
   staff_dot_plan_assigned: "협조 배정 중인 점 업무가 있습니다. 해당 점 업무의 배정을 먼저 취소한 뒤 삭제해 주세요.",
   staff_dot_plan_occurrence: "반복 업무의 회차를 선택해 주세요.",
   staff_help_pending_dot: "자료 요청에 연결된 점 업무입니다. 해당 요청을 확인 완료한 뒤 변경해 주세요.",
+  staff_workflow_undo_protected: "이미 수정했거나 연결된 기록이 있어 단계를 유지했습니다.",
+  staff_workflow_request_conflict: "이전에 처리한 요청과 현재 업무가 다릅니다. 최신 내용을 확인해 주세요.",
   staff_workflow_revision_conflict: "다른 직원 또는 창에서 먼저 저장했습니다. 최신 기록을 불러온 뒤 다시 확인해 주세요.",
   staff_workflow_case_closed: "이미 증빙 정리가 끝난 업무입니다.",
   staff_workflow_invalid_step_status: "현재 단계 상태에서는 이 변경을 저장할 수 없습니다. 타임라인에서 단계 상태를 확인해 주세요.",
@@ -284,6 +286,13 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
       if (source === id) return malformed();
       return source;
     },
+    async undoAttach({ id, requestId, revision }: { id: string; requestId: string; revision: number }) {
+      const result = await call("portal_staff_workflow_undo_attach_v1", {
+        p_duty_id: uuid(id), p_attach_request_id: uuid(requestId), p_expected_revision: integer(revision, 1, Number.MAX_SAFE_INTEGER),
+      });
+      if (uuid(result.id) !== id || result.revision !== revision || result.detached !== true) return malformed();
+      invalidateCalendarReads();
+    },
     async command(command: WorkflowCommand, requestId: string) {
       if (command.op === "attach" && command.calendarReuse) {
         const {sourceId,revision,dutyRevision,plan} = command.calendarReuse;
@@ -314,7 +323,8 @@ export function createStaffWorkflowApi(client: SupabaseClient, scope: SharedDuty
         : await call("portal_staff_workflow_command_v1", args);
       const id = uuid(result.id);
       if (command.op !== "create" && id !== (command.op === "attach" ? command.dutyId : command.id)) return malformed();
-      return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER) };
+      return { id, revision: integer(result.revision, 1, Number.MAX_SAFE_INTEGER),
+        ...(command.op === "attach" && result.canUndoAttach === true && { canUndoAttach: true as const }) };
     },
   };
 }

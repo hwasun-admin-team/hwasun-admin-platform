@@ -7,7 +7,7 @@ import {
   type MapPosition,
   type WorkMapGroup,
 } from "./staff-workflow-map-layout";
-import type { WorkflowMapEdge } from "./staff-workflow-map";
+import type { WorkflowMapEdge, WorkflowMapGraph } from "./staff-workflow-map";
 
 import type { BoardPoint } from "./staff-workflow-map-routing";
 export type { BoardPoint } from "./staff-workflow-map-routing";
@@ -18,7 +18,7 @@ const gutter = 16,
   coordinateLimit = 1_000_000;
 export { gutter as boardGutter, coordinateLimit as boardCoordinateLimit };
 
-export function boardImpact(group: WorkMapGroup, id: string) {
+export function boardImpact(group: WorkflowMapGraph, id: string) {
   function trace(reverse: boolean) {
     const adjacency = new Map<string, WorkflowMapEdge[]>();
     for (const edge of group.edges) {
@@ -50,21 +50,27 @@ export function boardImpact(group: WorkMapGroup, id: string) {
   nodes.set(id, "self");
   const edges = merge(up.edges, down.edges);
   const peers = new Set<string>();
-  for (const edge of group.edges)
-    if (edge.kind === "related" && (edge.parentId === id || edge.childId === id)) {
+  const direct = group.edges.filter(edge => edge.parentId === id || edge.childId === id);
+  for (const edge of direct)
+    if (edge.kind === "related") {
       const peer = edge.parentId === id ? edge.childId : edge.parentId;
       peers.add(peer);
       edges.set(edge.id, "related");
       if (!nodes.has(peer)) nodes.set(peer, "related");
     }
-  // Count the destination only once even if both its stage and its dated
-  // calendar link lead to it. A neutral link is not an execution dependency.
-  let dots = 0, occurrences = 0;
+  // Count the dated cards, including folded ones, once even when a recorded
+  // link and a calendar series both reach the same execution.
+  let executions = 0, dots = 0;
   for (const node of group.nodes) if (down.nodes.has(node.id)) {
+    if (node.kind === "occurrence") executions++;
     if (node.kind === "dot") dots++;
-    if (node.kind === "occurrence") occurrences++;
   }
-  return { nodes, edges, upstream: up.nodes.size, downstream: down.nodes.size, peers: peers.size, dots, occurrences };
+  return { id, nodes, edges, direct, upstream: up.nodes.size, downstream: down.nodes.size, executions, dots, peers: peers.size };
+}
+
+export function mapDescendantLabel(impact: ReturnType<typeof boardImpact>) {
+  return `하위 카드 전체 ${impact.downstream}개` + (impact.executions ? ` (날짜별 실행 ${impact.executions}개 포함)` : "")
+    + (impact.dots ? " · 점 업무 " + impact.dots + "개 포함" : "");
 }
 
 export function autoBoard(

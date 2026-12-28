@@ -14,6 +14,46 @@ async function inFrame(card: Locator) {
   });
 }
 
+test("the map distinguishes direct links, all descendants, dated executions and visible originals", async ({page}) => {
+  test.setTimeout(90_000);
+  try {
+    const { extra, ledger, daily } = await seedMap();
+    await call("portal_staff_workflow_command_v1", randomUUID(), {op:"editTimeline", action:"update", id:extra,
+      expectedRevision:1, stepKey:step, estimatedMinutes:null, title:workflowProcedures.general.steps[0].title,
+      subtasks:[{key:"review", title:names.dot, important:true, done:false}]});
+    const map = await connect(page, "staff", workflowSqlService());
+    const panel = focusPanel(map), summary = panel.locator(".work-map-links");
+    const direct = summary.locator("summary");
+    await node(map, extra).press("Enter");
+    await expect(direct).toHaveText("직접 연결 3건");
+    await expect(summary).toContainText("하위 카드 전체 4개");
+    await expect(summary).toContainText("증빙 원본 0건");
+    await expect(map.locator(".work-map-impact-status")).toContainText(/직접 연결 3건.*하위 카드 전체 4개/);
+    const stage = node(map, extra + "/stage:" + step);
+    await direct.press("Enter");
+    await summary.getByRole("button", {name:/하위.*준비/}).press("Enter");
+    await expect(stage).toHaveAttribute("aria-pressed", "true");
+    const dots = map.locator('[data-node-kind="dot"][data-title="' + names.dot + '"]');
+    await expect(dots).toHaveCount(2);
+    expect(new Set(await dots.evaluateAll(rows => rows.map(row => row.getAttribute("aria-label")))).size).toBe(2);
+    await direct.press("Enter");
+    await summary.getByRole("button", {name:/하위.*같은 이름.*신청자/}).press("Enter");
+    await expect(node(map, extra + "/stage:" + step + "/dot:review")).toHaveAttribute("aria-pressed","true");
+    await direct.press("Enter");
+    await summary.getByRole("button", {name:/상위.*준비/}).press("Enter");
+    await expect(stage).toHaveAttribute("aria-pressed", "true");
+    await node(map, ledger + "/stage:" + step).press("Enter");
+    await expect(summary).toContainText("하위 카드 전체 1개 (날짜별 실행 1개 포함)");
+    await direct.press("Enter");
+    await summary.getByRole("button", {name:/하위.*날짜별 업무/}).press("Enter");
+    await expect(node(map, daily + "/date:" + day)).toHaveAttribute("aria-pressed","true");
+    await expect(summary).toContainText("연결된 증빙 원본 1건");
+    await direct.press("Enter");
+    await summary.getByRole("button", {name:/상위.*월별 급간식 관리대장/}).press("Enter");
+    await expect(node(map, ledger + "/stage:" + step)).toHaveAttribute("aria-pressed", "true");
+  } finally { await db.close(); }
+});
+
 test("both map indexes reach bands omitted by pagination and disambiguate equal titles", async ({page}) => {
   test.setTimeout(90_000);
   try {
@@ -102,6 +142,7 @@ test("inspector saves the stage plan and DOT evidence hint in place while preser
     await expect(inspector.getByLabel("점 업무 표시 색상")).toHaveValue("#3f67ab");
     await expect(dot.locator(".work-map-mark")).toHaveCSS("background-color","rgb(63, 103, 171)");
     await expect(dot).toHaveAttribute("data-done","true");
+    await inspector.getByRole("button",{name:"선택 닫기"}).click();
     await stage.press("Enter");
     await expect(inspector.getByLabel("소요 시간(분)")).toHaveValue("35");
     await expect(inspector.getByLabel("필수 여부")).toHaveValue("optional");

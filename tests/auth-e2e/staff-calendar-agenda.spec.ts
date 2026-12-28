@@ -24,6 +24,11 @@ for (const width of [598, 360]) {
       assigneeId: ids.staff, assigneeName: "합성 협조자", color: "#704198",
       metadata: { leadTeam: "교육팀", expenditure: true, budgetSource: "지자체", paymentMethod: "카드" }, note: "6개인지 확인해 주세요.", response: "", files: [], sharedFiles: [],
     };
+    await page.route("**/rest/v1/rpc/portal_staff_duty_day_order_v1", route => {
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({ p_project_id: ids.project, p_expected_actor_id: ids.staff, p_keys: null, p_expected_revision: null });
+      return route.fulfill({ json: { date: body.p_day, revision: 0, keys: [] } });
+    });
     await scenario(page, "staff", [work], {
       calendarOverrides: overrides,
       dotPlanRpc: route => route.fulfill({ json: { rows: [cooperation] } }),
@@ -34,6 +39,12 @@ for (const width of [598, 360]) {
       const cell = calendar.locator(`[data-shared-calendar-date="${day}"]`);
       if (!await cell.count()) await calendar.getByRole("button", { name: "다음 달", exact: true }).click();
       await cell.click();
+      const close = calendar.getByRole("button", { name: "날짜 메뉴 닫기", exact: true });
+      await expect(close).toBeVisible();
+      if (width === 360) await close.click();
+      else await page.keyboard.press("Escape");
+      await expect(cell).toHaveAttribute("aria-expanded", "false");
+      await expect(cell).toBeFocused();
     }
     await select(date);
     const dateHeading = agenda.getByRole("heading").first();
@@ -52,7 +63,6 @@ for (const width of [598, 360]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     const output = process.env.STAFF_WORKFLOW_SCREENSHOTS;
     if (output && width === 598) {
-      await page.keyboard.press("Escape");
       await agenda.evaluate(element => element.scrollIntoView({ block: "center" }));
       await page.screenshot({ path: join(output, "선택한-날짜의-업무.png") });
     }

@@ -48,7 +48,7 @@ test("passing over a ribbon avoids timeline IO and favorite reuse previews mater
   await rail.getByRole("button", { name: "새 업무로 다시 등록" }).press("Enter");
   const review = page.getByRole("dialog", { name: "업무 등록 확인", exact: true });
   await expect(review.locator(".copy-material-summary")).toContainText("자료 없음");
-  await review.getByRole("button", { name: "상세 설정 후 새 업무 등록", exact: true }).press("Enter");
+  await review.getByRole("button", { name: "상세 설정", exact: true }).press("Enter");
   const editor = page.getByRole("dialog", { name: "새 업무", exact: true });
   await expect(editor).toContainText("점 업무 1개");
   await expect(editor.getByRole("textbox", { name: "업무 명", exact: true })).toHaveValue(task.title + " (1)");
@@ -72,12 +72,12 @@ test("explicit copy loads counts in parallel and retries only the counts without
   try {
     await expect.poll(() => [...reads].sort()).toEqual(["file_list", "flow", "get", "stage_references"]);
     await expect(review.locator(".copy-material-summary")).toHaveCount(0);
-    await expect(review.getByRole("button", { name: "새 업무 바로 등록", exact: true })).toBeDisabled();
+    await expect(review.getByRole("button", { name: "등록", exact: true })).toBeDisabled();
   } finally { release(); }
   await expect(review.locator(".copy-material-summary")).toContainText("자료 수를 확인하지 못했습니다");
   const field = review.getByRole("textbox", { name: "1단계 점 업무 1 이름", exact: true });
   const draft = "수정 중인 예산안 검토 및 이번 달 증빙 자료 취합";
-  await review.getByRole("button",{name:"새 사본 구성 변경", exact:true}).press("Enter");
+  await expect(field).toBeEditable();
   await field.fill(draft);
   await review.getByRole("button", { name: "자료 다시 확인" }).press("Enter");
   await expect(review.locator(".copy-material-summary")).toContainText("자료 없음");
@@ -99,6 +99,6 @@ test("failed case access never publishes a material result or enables a copy", a
   const review = page.getByRole("dialog", { name: "업무 등록 확인", exact: true });
   await expect(review.getByRole("button", { name: "다시 확인", exact: true })).toBeVisible();
   await expect(review.locator(".copy-material-summary, .favorite-row.fr-dot, .favorite-row.fr-stage")).toHaveCount(0);
-  await expect(review.getByRole("button", { name: "새 업무 바로 등록", exact: true })).toBeDisabled();
+  await expect(review.getByRole("button", { name: "등록", exact: true })).toBeDisabled();
   expect(commands).toEqual([]);
 });

@@ -68,6 +68,7 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await expect(editor.getByRole("button", {name:"연결 변경"})).toBeVisible();
     expect((await table()).rows).toEqual([{case_id: ledger, step_key:"run", occurrence_on: day, whole_case:false}]);
     await editor.getByRole("button", {name:"연결 해제",exact:true}).click();
+    await page.getByRole("button",{name:"관계만 해제",exact:true}).click();
     await expect(editor.getByRole("button", {name:"연결 변경"})).toHaveCount(0);
     expect((await table()).rows).toEqual([]);
     expect((await db.query("select id from portal_private.staff_workflow_cases where id=$1", [id])).rows).toEqual([]);
@@ -77,10 +78,12 @@ test("a saved calendar DOT links, moves, and detaches its own occurrence without
     await expect(history).toContainText("이동");
     await expect(history).not.toContainText(otherDay);
     await panel.getByRole("button", {name:"업무 보관함 만들고 자료 추가"}).click();
-    const preview = page.getByRole("dialog", {name:"진행 단계 미리보기", exact:true});
-    await expect(preview).toContainText("아직 저장되지 않음");
+    const preview = page.getByRole("dialog", { name:"진행 단계 미리보기" });
+    await expect(preview.getByRole("listitem")).toHaveText(["준비", "진행", "결과"]);
+    await preview.getByRole("button", { name:"취소", exact:true }).click();
     expect((await db.query("select id from portal_private.staff_workflow_cases where id=$1", [id])).rows).toEqual([]);
-    await preview.getByRole("button", {name:"단계 연결 저장", exact:true}).click();
+    await panel.getByRole("button", {name:"업무 보관함 만들고 자료 추가"}).click();
+    await preview.getByRole("button", { name:"단계 만들기" }).click();
     const evidence = page.getByRole("dialog",{name:"단계별 자료 추가",exact:true});
     await expect(evidence).toBeVisible();
     await evidence.getByRole("button",{name:"닫기",exact:true}).first().click();
@@ -180,6 +183,7 @@ test("the whole band linked at registration stays editable before the band has i
     expect((await db.query("select case_id,step_key,whole_case,occurrence_on from portal_private.staff_workflow_dot_links where duty_id=$1",[id])).rows)
       .toEqual([{case_id:ledger,step_key:"run",whole_case:true,occurrence_on:null}]);
     await editor.getByRole("button",{name:"연결 해제",exact:true}).click();
+    await page.getByRole("button",{name:"관계만 해제",exact:true}).click();
     await expect(editor.getByRole("button",{name:"연결 변경"})).toHaveCount(0);
     expect((await db.query("select id from portal_private.staff_workflow_cases where id=$1",[id])).rows).toEqual([]);
     await page.goto("/?view=common-staff-duties&dutyPanel=map");

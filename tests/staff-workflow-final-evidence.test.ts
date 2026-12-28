@@ -43,6 +43,13 @@ describe("final work evidence overview", () => {
     expect(collectFinalEvidence(details,[],[]).stages[1].gaps).toEqual([]);
   });
 
+  it("counts a calendar link with no attached original only for its actual case and step", () => {
+    const zero = {...link, files:[]};
+    const evidence = collectFinalEvidence(details, [], [zero, {...zero, id:"other", caseId:"another"}]);
+    expect(evidence.stages.map(stage => [stage.linkCount, stage.rows.length])).toEqual([[1,0],[0,0]]);
+    expect(evidence.originals).toEqual([]);
+  });
+
   it("keeps each dated requirement independent in the calendar, final evidence and next-work draft", () => {
     const dot = {...stage.subtasks![0], evidenceHint:"[자료 등록 필요][날짜별] 서명부"};
     const task = {...details,case:{...details.case,steps:[{...stage,subtasks:[dot]}]}};

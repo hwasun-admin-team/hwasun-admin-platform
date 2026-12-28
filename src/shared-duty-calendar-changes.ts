@@ -34,15 +34,15 @@ export function mergeCalendarChange(previous: CalendarChange | undefined, next: 
 }
 
 export function useCalendarWindowRefresh(scope: CalendarScope, defer: boolean, refresh: (kind: CalendarChange) => void,
-  active: () => boolean, watchInBackground = false, deferSaved = defer) {
+  active: () => boolean, watchInBackground = false, deferSaved = defer, checkOpenDuty?: () => void) {
   const key = changeKey(scope);
   const {projectId,userId} = scope;
-  const current = useRef({ defer, deferSaved, refresh });
+  const current = useRef({ defer, deferSaved, refresh, checkOpenDuty });
   const flush = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    current.current = { defer, deferSaved, refresh };
+    current.current = { defer, deferSaved, refresh, checkOpenDuty };
     flush.current?.();
-  }, [defer, deferSaved, refresh]);
+  }, [defer, deferSaved, refresh, checkOpenDuty]);
   useEffect(() => {
     let pending: CalendarChange | undefined;
     function apply() {
@@ -59,6 +59,9 @@ export function useCalendarWindowRefresh(scope: CalendarScope, defer: boolean, r
     function changed(kind: CalendarChange = "all") {
       pending = mergeCalendarChange(pending, kind);
       apply();
+      // A dialog can postpone the full refresh, but not a withdrawal. Check
+      // once per incoming signal, never on each render of the open form.
+      if (pending && active() && !calendarAccessHeld()) current.current.checkOpenDuty?.();
     }
     function saved(signal: string) {
       // Same-account acknowledged writes do not wait on the socket debounce,

@@ -113,6 +113,8 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await child.fill(childTitle);
     await enterSetting(form,"people");
     await expect(form.getByText("담당자 변경", { exact: true })).toHaveCount(0);
+    await expect(form.locator(".duty-registration-sharing-guide")).toContainText("공동 담당자");
+    await expect(form.locator(".duty-registration-sharing-guide")).toContainText("공유·협조");
     const participants = form.locator(".duty-registration-sharing > summary");
     await expect(participants).toHaveText("참여자1명");
     await expect(form.getByRole("checkbox", { name: new RegExp(partnerName) })).toBeHidden();
@@ -135,6 +137,11 @@ test("hierarchy entry stores the chosen board identity, optional child and priva
     await firstStage.getByRole("textbox", { name: "1단계 1번 점업무명", exact: true }).fill(dotTitle);
     await applySetting(form);
     await form.getByRole("button", { name: "저장", exact: true }).click();
+    const confirmation = form.getByRole("group", {name: "담당·공유 확인"});
+    await expect(confirmation).toContainText(partnerName);
+    await expect(confirmation).toContainText("팀 공유 안 함");
+    expect((await visibleDuties(ids.applicant)).some(task => task.title === childTitle)).toBe(false);
+    await confirmation.getByRole("button", {name: "담당·공유 확인 후 저장"}).click();
     await expect(form).toBeHidden();
 
     const [shared] = (await visibleDuties(ids.staff)).filter(task => task.title === childTitle);

@@ -227,8 +227,12 @@ export function CalendarDrawerShell({ title, dialogClass, onClose, onEscape, blo
       {editorBack
         ? <WorkflowActionButton icon="back" label="뒤로가기" tooltip={backKeepsDraft ? "일정을 초안에 유지하고 뒤로가기" : "현재 설정을 적용하지 않고 뒤로가기"} disabled={locked} onClick={editorBack} />
         : editorAction !== undefined && closeButton}
-      <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
-      {editorBack || editorAction === undefined ? closeButton : editorAction}
+      {dutyEditor?.isNew ? <div className="duty-registration-title">
+        <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
+        {!blocked && <span>아직 저장되지 않음</span>}
+      </div> : <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>}
+      {editorBack && editorAction ? <div className="duty-registration-actions">{editorAction}{closeButton}</div>
+        : editorBack || editorAction === undefined ? closeButton : editorAction}
     </header>
     {leave && dutyEditor && <EditorLeaveDialog editor={dutyEditor} issue={editorHint} error={saveError}
       saving={submitting} onResume={() => resume(dutyEditor.focusTitle)} onDiscard={discardAndLeave}

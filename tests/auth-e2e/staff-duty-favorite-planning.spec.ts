@@ -35,12 +35,12 @@ test("예정액 60,000원 → 105,000원 · 추가, 제외, 보류와 복원, �
   await rail.getByRole("button",{name:/에 복사$/}).press("Enter");
   const review=page.getByRole("dialog",{name:"업무 등록 확인"});
   const button=(name:string)=>review.getByRole("button",{name,exact:true});
-  const submit=button("새 업무 바로 등록");
+  const submit=button("등록");
   const budget=review.locator(".fr-budget");
   await expect(budget).toContainText("이전 60,000원 → 이번 60,000원");
   await expect(review.getByRole("combobox",{name:"주관",exact:true})).toHaveValue("education");
-  const edit=button("새 사본 구성 변경");
-  await edit.press("Enter");
+  const originalMode=review.getByRole("checkbox",{name:"원본 구성 그대로 복사"});
+  await expect(originalMode).not.toBeChecked();
   const amount=(n:number)=>review.getByRole("group",{name:"1단계 점 업무 "+n+" 예정액",exact:true});
   const field=amount(2).getByLabel(/지출 예정 금액/);
   await field.fill("-50");
@@ -48,7 +48,7 @@ test("예정액 60,000원 → 105,000원 · 추가, 제외, 보류와 복원, �
   await field.fill("0");
   await expect(budget).toContainText("이번 40,000원");
   await field.fill("25000");
-  await button("1단계 이번 회차에 추가").press("Enter");
+  await button("1단계 점 업무 추가").press("Enter");
   const titleBox=review.getByRole("textbox",{name:"1단계 점 업무 4 이름",exact:true});
   await expect(titleBox).toBeFocused();
   await expect(submit).toBeDisabled();
@@ -62,13 +62,14 @@ test("예정액 60,000원 → 105,000원 · 추가, 제외, 보류와 복원, �
   await fourth.getByLabel(/지출 예정 금액/).fill("40000");
   await row.getByLabel("1단계 점 업무 4 이번 날짜").fill(today);
   await expect(budget).toContainText("이번 105,000원");
-  await button("1단계 점 업무 2 이번 회차에서 제외").press("Enter");
+  await button("1단계 점 업무 2 제외").press("Enter");
   await expect(budget).toContainText("이번 80,000원");
   await button("1단계 점 업무 2 다시 포함").press("Enter");
   await expect(budget).toContainText("이번 105,000원");
-  await button("원본 구성 그대로 복사").press("Enter");
+  await originalMode.press("Space");
+  await expect(field).toHaveCount(0);
   await expect(budget).toContainText("이번 60,000원");
-  await edit.press("Enter");
+  await originalMode.press("Space");
   await expect(budget).toContainText("이번 105,000원");
   await expect(titleBox).toHaveValue("추가 이체");
   for(const width of [1149,390,360,320]) {

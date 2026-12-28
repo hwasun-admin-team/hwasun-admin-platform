@@ -3,7 +3,7 @@ import { expenseFromDraft, type WorkflowDotExpenseDraft } from "./workflow-dot-e
 import { invalidDotPeriod } from "./workflow-dot-rounds";
 import type { WorkflowDotPlanDraft } from "./staff-workflow-dot-plans-api";
 import type { WorkflowCreate, WorkflowStageSubtask, WorkflowStart } from "./staff-workflow-model";
-import type { CopyOutline, CopyPlacement } from "./calendar-copy-outline";
+import type { CopyPlacement } from "./calendar-copy-outline";
 import { encodeMaterialHint, materialByOwner, materialHint, materialPerDay, needsNewMaterial, type MaterialOptions } from "./duty-material-reminder";
 import { validWorkflowStepPlan, workflowStepTitleLimit } from "./staff-workflow-model";
 import type { FavoriteUpload } from "./staff-workflow-received-plan";
@@ -36,7 +36,7 @@ export function favoriteDots(step:{key:string;subtasks?:WorkflowStageSubtask[]},
 
 // Keep retained keys intact. The copy RPC only links files to destination keys
 // present in the submitted plan. Exclusions live in the draft, never in the RPC.
-export function projectFavorite(source: CopyOutline | undefined, draft: FavoriteDraft, placements?: Map<string,CopyPlacement[]>) {
+export function projectFavorite<T extends {plan:WorkflowStart}>(source: T | undefined, draft: FavoriteDraft, placements?: Map<string,CopyPlacement[]>) {
   const changed = new Set<string>();
   const excluded = new Set<string>();
   let total = 0;
@@ -97,7 +97,7 @@ export function projectFavorite(source: CopyOutline | undefined, draft: Favorite
     if (!validWorkflowStepPlan(next,false)) error ||= (i+1)+"단계의 점 업무명과 자료 안내를 확인해 주세요.";
     return next;
   });
-  const outline = source && steps && (changed.size || placements)
+  const outline:(T & {selectedMaterials?:CopyPlacement[]}) | undefined = source && steps && (changed.size || placements)
     ? {...source,...(placements && {selectedMaterials:selected}),plan:{...source.plan,steps,...(dates.length && {dotPlans:dates})}} : source;
   return {outline, changed, excluded, total, included:total-excluded.size, uploads, outstanding, error};
 }

@@ -6,8 +6,9 @@ export type WorkflowSourceRecord = {
   task: SharedDuty; childIndex: number | null; occurrenceOn: string | null; title: string; done: boolean; wholeCase?: true;
 };
 
+export const workflowSourceBase = (id: string, childIndex: number | null) => id + "/" + (childIndex ?? "");
 export function workflowSourceKey(record: WorkflowSourceRecord) {
-  return [record.task.id, record.childIndex ?? "", record.wholeCase ? "whole" : record.occurrenceOn ?? ""].join("/");
+  return workflowSourceBase(record.task.id, record.childIndex) + "/" + (record.wholeCase ? "whole" : record.occurrenceOn ?? "");
 }
 
 export function workflowDateChecked(task: SharedDuty | undefined, index: number | null, day: string | null) {
@@ -22,7 +23,8 @@ export function isWorkflowCalendarBand(task: SharedDuty, childIndex?: number) {
 
 /** Calendar occurrences a user can actually select, including explicit placements and recurring dates. */
 export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId: string, date: string,
-  shapes: "dot" | "all", caseIds?: ReadonlySet<string>): WorkflowSourceRecord[] {
+  shapes: "dot" | "all", caseIds?: ReadonlySet<string>,
+  recordedDates?: ReadonlyMap<string, readonly string[]>): WorkflowSourceRecord[] {
   const records = new Map<string, WorkflowSourceRecord>();
   for (const task of tasks) {
     if (task.id === targetDutyId) continue;
@@ -47,6 +49,7 @@ export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId
       }
       const dates = date ? [date] : [...new Set([
         ...(interval ? [interval.through] : []),
+        ...(recordedDates?.get(workflowSourceBase(task.id, child ?? null)) ?? []),
         ...(task.datePresence ?? []).filter(item => item.visible && (item.childIndex ?? undefined) === child).map(item => item.date),
       ])];
       for (const day of dates) {
@@ -60,7 +63,7 @@ export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId
       // The parent of an inherited checklist is a real work record even when its dates
       // are represented by the child rows. Offer the full record separately from its children.
       if (!date && !(hasWhole && child === undefined) && (shapes === "all" && (!interval || explicitOnly) ||
-          !interval && !explicitOnly && task.calendar?.importance === "low"))
+          !interval && !explicitOnly && !isWorkflowCalendarBand(task, child)))
         add(interval?.through ?? null);
     }
   }

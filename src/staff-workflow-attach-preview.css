@@ -1,0 +1,46 @@
+.workflow-attach-confirm, .workflow-attach-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  line-height: 1.55;
+}
+.workflow-attach-confirm p, .workflow-attach-steps p {
+  margin: 0;
+  font-size: .94rem;
+  color: #385267;
+}
+.workflow-attach-steps {
+  gap: .5rem;
+  padding: .9rem;
+  border: 1px solid #c6d7e3;
+  border-radius: .65rem;
+  background: #f2f7fb;
+}
+.workflow-attach-steps ol {
+  display: grid;
+  gap: .375rem;
+  margin: 0;
+  padding-inline-start: 1.65rem;
+  color: #193e5b;
+}
+.workflow-attach-steps li::marker { font-weight: 700; color: #245b88; }
+.workflow-attach-confirm .shared-duty-drawer-actions { justify-content: end; gap: .65rem; }
+.workflow-attach-confirm .shared-duty-drawer-actions button { flex: 1 1 auto; }
+button.workflow-undo-attach {
+  justify-self: start;
+  max-width: 100%;
+  min-height: 44px;
+  padding: .45rem .8rem;
+  border: 1px solid #87aabe;
+  border-radius: .5rem;
+  background: #f3f8fc;
+  color: #194e70;
+  font-size: .95rem;
+  font-weight: 650;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+button.workflow-undo-attach:enabled:hover { background: #e1f0fc; }
+.workflow-attach-confirm p[role="alert"] { color: #8b3617; }

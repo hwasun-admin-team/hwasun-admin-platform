@@ -1,3 +1,4 @@
+import { UndoEmptyWorkflow } from "./staff-workflow-attach-undo";
 import { WorkResponses } from "./work-response";
 import { useWorkReceipts } from "./work-receipts";
 import { workingReceipt } from "./receipt-action";
@@ -28,6 +29,7 @@ import "./shared-duty-toolbox.css";
 import { CalendarTaskStart, type CalendarReuseOptions } from "./calendar-task-start";
 
 import { CalendarDrawerShell, type DrawerNavigation } from "./shared-duty-calendar-drawer-shell";
+import { WorkflowAttachPreview } from "./staff-workflow-attach-preview";
 import { SharedDutySavedRelations } from "./shared-duty-saved-relations";
 import type { CalendarTimelineSelection } from "./calendar-timeline-companion";
 export { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
@@ -316,10 +318,13 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
     if (!trigger || !body) return;
     // The extra stages may change the height above the opener. Restore the
     // visible anchor, not the old document coordinate or an inner dialog.
-    const target = Math.max(0, Math.min(offset, body.clientHeight - trigger.offsetHeight));
-    body.scrollTop += trigger.getBoundingClientRect().top - body.getBoundingClientRect().top - target;
+    // Leave one pixel for fractional layout coordinates and scroll rounding.
+    const rect = trigger.getBoundingClientRect();
+    const target = Math.max(1, Math.min(offset, body.clientHeight - rect.height - 1));
+    body.scrollTop += rect.top - body.getBoundingClientRect().top - target;
     trigger.focus({ preventScroll: true });
   }, [relationsOpen]);
+  const [previewSteps, setPreviewSteps] = useState(false);
   const [middleOpen, setMiddleOpen] = useState(false);
   const middleTrigger = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -684,6 +689,8 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
         {current.workType && <div><dt>업무 구분</dt><dd><span className="shared-duty-work-type" data-work-type={current.workType}>{workTypeLabels[current.workType]}</span></dd></div>}
         {(repeatAction?.selected ?? schedule.recurring) && <div><dt>반복</dt><dd>{schedule.repeat ? repeatLabel(schedule,schedule.dueOn ?? schedule.startOn) : "필요한 날에 사용"}</dd></div>}
       </dl>}
+      {!action && !child && !completedAt && workflow && <UndoEmptyWorkflow
+        entry={workflow.cases?.find(row => row.id === workflow.id)} disabled={toolsLocked || !!companion} />}
       {!action && <WorkResponses kind="shared" id={task.id} date={daily ? occurrenceOn : null} busy={toolsLocked}/>}
       {!action && working && activeReceipt && (activeReceipt.recipientId !== task.assigneeId
         ? <div className="receipt-work-step">
@@ -872,11 +879,14 @@ export function SharedDutyCalendarDrawer({ task, childIndex, section, middle, se
           locked={toolsLocked || !!action} status={workflowStatus} retryWorkflow={retryWorkflow} reuse={reuse}
           complete={canComplete && !completedAt && !daily ? () => { returnToBadge.current="next"; start("complete"); } : undefined}
           actionRef={nextAction}
-          start={canStartWorkflow && !completedAt ? onStartWorkflow : undefined}
+          start={canStartWorkflow && !completedAt ? () => setPreviewSteps(true) : undefined}
           checklist={!daily && !child && childCount > 0 ? {count:childCount, done:completedChildren.size, open:openChecklist} : undefined} />}</div>
     {!action && tool === "history" && loadDetailsHistory &&
       <DutyDetailsHistory load={loadDetailsHistory} revision={task.revision ?? 1} hasChildren={childCount > 0} initialOpen />}
     {!action && !tool && copyHistory}
+    {previewSteps && !workflow && <WorkflowAttachPreview task={task} procedures={savedRelations?.procedures}
+      disabled={toolsLocked || !canStartWorkflow || !!completedAt} onClose={() => setPreviewSteps(false)}
+      onConfirm={onStartWorkflow} />}
     {relationsPanel}
     {middleOpen && middleSettings && <CalendarDrawerShell taskDetail title="중분류 설정" blocked={blocked || workflowBusy} onClose={() => {
       setMiddleOpen(false);

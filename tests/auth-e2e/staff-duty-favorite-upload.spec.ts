@@ -6,7 +6,7 @@ import type { WorkflowCreate } from "../../src/staff-workflow-model";
 import { activeId, earlierId, material, scenario, seedCase, seedStep, staffName } from "./staff-workflow-fixture";
 
 for (const editor of [false, true]) {
-  test("자주 쓰는 업무에서 점 업무 자료를 새 사본에만 첨부 · " + (editor ? "상세 설정 후 새 업무 등록" : "즉시 복사 후 재시도"), async ({page}) => {
+  test("자주 쓰는 업무에서 점 업무 자료를 새 사본에만 첨부 · " + (editor ? "상세 설정" : "즉시 복사 후 재시도"), async ({page}) => {
     const today = seoulToday();
     const source = { ...seedCase(false), id: earlierId, dutyId: earlierId, dueOn: today,
       steps: [{ ...seedStep, subtasks: [{ key: "proof", title: "검토 자료 확인", done: true, important: false }] }] };
@@ -44,20 +44,20 @@ for (const editor of [false, true]) {
     await item.press("Enter");
     await rail.locator(".quick-fan").getByRole("button", {name:/에 복사$/}).press("Enter");
     const review = page.getByRole("dialog", {name:"업무 등록 확인"});
-    await review.getByRole("button",{name:"새 사본 구성 변경", exact:true}).press("Enter");
+
     await review.getByRole("button", {name:"1단계 점 업무 1 자료", exact:true}).press("Enter");
     await review.getByLabel("1단계 점 업무 1 새 파일", {exact:true}).setInputFiles(material);
     await expect(review).toContainText(material.name);
     expect(copies).toHaveLength(0);
     expect(attempts).toHaveLength(0);
     if (editor) {
-      await review.getByRole("button", {name:"상세 설정 후 새 업무 등록", exact:true}).click();
+      await review.getByRole("button", {name:"상세 설정", exact:true}).click();
       const form = page.getByRole("dialog", {name:"새 업무", exact:true});
       await form.getByText("점 업무 새 자료 1건", {exact:true}).click();
       await expect(form).toContainText(material.name);
       await form.getByRole("button", {name:"저장", exact:true}).click();
     } else {
-      await review.getByRole("button", {name:"새 업무 바로 등록", exact:true}).click();
+      await review.getByRole("button", {name:"등록", exact:true}).click();
       await page.getByRole("button", {name:"남은 자료 다시 등록"}).click();
     }
     await expect(page.getByRole("region", {name:"복사한 업무"})).toBeVisible();

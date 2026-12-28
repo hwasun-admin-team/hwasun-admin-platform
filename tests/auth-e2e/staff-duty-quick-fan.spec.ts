@@ -32,6 +32,17 @@ function trackMain(fan: Element) {
   };
 }
 
+// Each tier shares its leading button, icon and text edges even if the date wraps.
+function columnGeometry(column: Element) {
+  return Array.from(column.querySelectorAll("button"), button => {
+    const box = button.getBoundingClientRect();
+    const icon = button.querySelector("svg")!.getBoundingClientRect();
+    const label = button.querySelector(".quick-fan-label")!.getBoundingClientRect();
+    return { action:button.dataset.action, x:box.x, y:box.y, height:box.height,
+      icon:icon.x, label:label.x, right:box.right, textEnd:label.right };
+  });
+}
+
 // A transparent container can still intercept clicks on the calendar underneath.
 function gapsPassThrough(fan: Element) {
   const boxes = Array.from(fan.querySelectorAll("button"), b => b.getBoundingClientRect());
@@ -54,7 +65,7 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
   const band = { ...seedCase(false), title: "교육 프로그램 교재비 집행 내역 및 월별 정산 증빙 자료 검토", dueOn: today };
   const dot = { ...seedCase(false), id: earlierId, dutyId: earlierId, title: "출결 확인", dueOn: today };
   const mine = { assignedByMe: true, assignedAt: today + "T08:00:00+09:00" };
-  const { commands } = await scenario(page, "staff", [band, dot], {
+  const { commands, cases } = await scenario(page, "staff", [band, dot], {
     calendarOverrides: new Map<string, Partial<SharedDuty>>([
       [band.dutyId, { ...mine, calendar: { ...defaultSharedDutyCalendar, importance: "high" } }],
       [dot.dutyId, { ...mine, calendar: { ...defaultSharedDutyCalendar, importance: "low" } }],
@@ -74,6 +85,7 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
       return frames;
     };
   };
+  const main = fan.locator(".quick-fan-main");
   const extra = fan.locator(".quick-fan-extra");
   const outerAction = extra.locator("button").first();
   const more = fan.getByRole("button", { name: "더보기", exact: true });
@@ -97,6 +109,7 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
   const opened = await track();
   const first = (await opened()).at(-1)!;
   expect(first).toHaveLength(3);
+  expect((await main.evaluate(columnGeometry)).map(b=>b.action)).toEqual(["copy", "detail", "more"]);
   for (const button of first) {
     expect(parseFloat(button.font)).toBeGreaterThanOrEqual(14);
     if (width === 1149) expect(button.x).toBeGreaterThanOrEqual(anchor.x + anchor.width);
@@ -111,12 +124,24 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
   expect(await fan.evaluate(el => !el.matches(":popover-open") ||
     getComputedStyle(el, "::backdrop").backgroundColor === "rgba(0, 0, 0, 0)")).toBe(true);
   expect(await rows()).toEqual(originalRows);
+  await expect(outerAction).toBeFocused();
+  for (const tier of [main, extra]) {
+    const column = await tier.evaluate(columnGeometry);
+    for (const [index, button] of column.entries()) {
+      expect(button.x).toBeCloseTo(column[0].x);
+      expect(button.icon).toBeCloseTo(column[0].icon);
+      expect(button.label).toBeCloseTo(column[0].label);
+      expect(button.textEnd).toBeLessThanOrEqual(button.right);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+      if (index) expect(button.y).toBeGreaterThan(column[index-1].y + column[index-1].height);
+    }
+  }
   const choices = await extra.getByRole("button").all();
   expect(choices.length).toBeGreaterThan(0);
   for (const button of choices) {
     await expect(button).toBeInViewport({ ratio: 1 });
     const box = (await button.boundingBox())!;
-    if (width === 1149) expect(box.x + box.width / 2).toBeGreaterThan(first[1].x + first[1].width);
+    expect(box.x).toBeGreaterThan(first[2].x + first[2].width);
     expect(await button.locator(".quick-fan-content").evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(14);
     expect(first.some(b => b.x < box.x + box.width && box.x < b.x + b.width &&
       b.y < box.y + box.height && box.y < b.y + b.height)).toBe(false);
@@ -145,7 +170,9 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
   await expect(inline.getByRole("button", { name: /일에 복사$/ })).toBeVisible();
   await toggle.click();
   await expect(more).toBeVisible();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(main.locator('[data-action="detail"]')).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(more).toBeFocused();
   if (width === 320) {
     await more.press("Enter");
@@ -159,5 +186,36 @@ for (const width of [1149, 320]) test(`자주 쓰는 띠 업무의 2단 메뉴�
   await expect(inline).toBeVisible();
   await expect(fan).toHaveCount(0);
   await expect(toggle).toHaveCount(0);
+  expect(commands).toEqual([]);
+
+  // Both keyboard cancellation and explicit registration start from the same
+  // item. Only the latter is allowed to write a new copy in this fixture.
+  const copyId = "98000000-0000-4000-8000-000000000923";
+  const copied: string[] = [];
+  await page.route("**/rpc/portal_staff_calendar_copy_v1", route => {
+    const {p_source_id, p_command} = route.request().postDataJSON();
+    copied.push(p_source_id);
+    cases.set(copyId, { ...band, id: copyId, dutyId: copyId, title: p_command.task.title });
+    return route.fulfill({ json: { id:copyId, revision:1 } });
+  });
+  const review = page.getByRole("dialog", { name:"업무 등록 확인", exact:true });
+  const register = review.getByRole("button", { name:"등록", exact:true });
+  const openReview = async () => {
+    await item.press("Enter");
+    await main.locator('[data-action="copy"]').press("Enter");
+    await expect(review).toBeVisible();
+    await expect(register).toBeEnabled();
+  };
+  await page.keyboard.press("Escape");
+  await openReview();
+  await review.getByRole("button", { name:"취소", exact:true }).press("Enter");
+  await expect(review).toBeHidden();
+  await expect(item).toBeFocused();
+  expect(copied).toEqual([]);
+  await openReview();
+  await register.click();
+  await expect(review).toBeHidden();
+  await expect.poll(()=>copied.slice()).toEqual([band.dutyId]);
+  expect(cases.get(band.dutyId)?.title).toBe(band.title);
   expect(commands).toEqual([]);
 });

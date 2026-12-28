@@ -86,8 +86,8 @@ for (const include of [false, true]) test("favorite material " + (include
   await target.evaluate(node => node.scrollIntoView({ block: "center" }));
   await source.dragTo(target);
   const review = page.getByRole("dialog", { name: "업무 등록 확인", exact: true });
-  await expect(review.locator("time")).toHaveAttribute("datetime", targetDay);
-  await review.getByRole("button", { name: "상세 설정 후 새 업무 등록" }).click();
+  await expect(review.getByLabel("마감일",{exact:true})).toHaveValue(targetDay);
+  await review.getByRole("button", { name: "상세 설정" }).click();
   const form = page.getByRole("dialog", { name: "새 업무", exact: true });
   await form.getByText("원본 메모·자료 선택", { exact: true }).click();
   const pick = form.getByRole("button", { name: "가져오기 · " + file.name });

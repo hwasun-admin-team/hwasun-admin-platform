@@ -15,7 +15,8 @@ type Props = {
   scope: SharedDutyScope; tasks: readonly SharedDuty[]; api: ReturnType<typeof createStaffWorkflowApi>;
   fileApi: ReturnType<typeof createStaffWorkflowFilesApi>; canManage: boolean; locked: boolean;
   onPendingChange: (pending: boolean) => void; onChanged: () => void; onSaved: (message:string) => void;
-  onBands: (source:WorkflowMapNode,target:WorkflowMapNode) => void;
+  onBands?: (source:WorkflowMapNode,target:WorkflowMapNode) => void;
+  fixedCalendarSource?: boolean;
 };
 type Action = ReturnType<typeof useWorkflowFlowActions>;
 const band = (node: WorkflowMapNode) => (node.kind === "band" || node.kind === "expense") && node.id === "duty:" + node.dutyId;
@@ -41,10 +42,10 @@ function SelectionPair({first,second,...props}: Props & {first:WorkflowMapNode; 
   let source = target === first ? second : first;
   const findCase = (id: string) => snapshot.cases.find(row => row.id === id);
   const firstCase = findCase(first.dutyId), secondCase = findCase(second.dutyId);
-  if (!target && band(first) && band(second) && firstCase && secondCase) {
+  if (!target && band(first) && band(second) && firstCase && secondCase && props.onBands) {
     const swap = (!secondCase.canEdit || secondCase.status !== "open") && firstCase.canEdit && firstCase.status === "open";
     return <div className="work-map-pair-prompt"><span>{first.title} · {second.title}</span>
-      <button type="button" disabled={actions.busy} onClick={() => props.onBands(swap ? second : first,swap ? first : second)}>띠 업무 관계 설정</button></div>;
+      <button type="button" disabled={actions.busy} onClick={() => props.onBands?.(swap ? second : first,swap ? first : second)}>띠 업무 관계 설정</button></div>;
   }
   // A band (including a calendar-only band) can feed a stage of a recorded case.
   if (!target && (band(first) && firstCase || band(second) && secondCase)) {
@@ -112,7 +113,7 @@ function TimelineDotRelation({source,owner,goal,stage,actions,api,scope,snapshot
 
 type SourceChoice = {key:string;day:string|null;whole:boolean};
 const calendarChoice = (day:string|null,whole:boolean):SourceChoice => ({key:whole?"whole":day ?? "undated",day,whole});
-function CalendarRelation({source,owner,goal,stage,actions,api,fileApi,tasks,snapshot,scope,canManage,onSaved}: PairActionProps & {owner?:WorkflowMapCase}) {
+function CalendarRelation({fixedCalendarSource,source,owner,goal,stage,actions,api,fileApi,tasks,snapshot,scope,canManage,onSaved}: PairActionProps & {owner?:WorkflowMapCase}) {
   const [choice,setChoice] = useState("");
   const [showFiles,setShowFiles] = useState(false);
   const [files,setFiles] = useState<string[]>([]);
@@ -121,13 +122,13 @@ function CalendarRelation({source,owner,goal,stage,actions,api,fileApi,tasks,sna
   const sameDuty = goal.id === source.dutyId;
   const options = useMemo(() => {
     if (sameDuty && index === null && !source.date) return [];
-    if (sameDuty && index !== null && !source.date) return [calendarChoice(null,false)];
+    if (fixedCalendarSource || sameDuty && index !== null && !source.date) return [calendarChoice(source.date ?? null,false)];
     if (source.date) return [calendarChoice(source.date,false)];
     if (band(source) && owner) return [calendarChoice(null,true)];
     if (!task) return [];
     const records = workflowSourceRecords([task],"","","all", new Set(owner ? [owner.id] : []));
     return records.filter(row => row.childIndex === index && (!row.wholeCase || !sameDuty)).map(row => calendarChoice(row.occurrenceOn,!!row.wholeCase));
-  }, [source,owner,task,index,sameDuty]);
+  }, [source,owner,task,index,sameDuty,fixedCalendarSource]);
   const option = options.find(row => row.key === choice) ?? (options.length === 1 ? options[0] : undefined);
   const prior = option && snapshot.links.find(row => row.caseId === goal.id && row.dutyId === source.dutyId &&
     row.childIndex === index && row.wholeCase === option.whole && (row.wholeCase || row.occurrenceOn === option.day));

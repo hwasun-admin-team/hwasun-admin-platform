@@ -9,12 +9,12 @@ import { reserveStaffWorkflowRequest, type createStaffWorkflowApi } from "./staf
 import type { createStaffWorkflowFilesApi } from "./staff-workflow-files-api";
 import { WorkMapProcedureDefault, type MapRegistrationContext, type SaveMapProcedure } from "./work-map-procedure-default";
 import type { WorkflowCaseSummary, WorkflowProcedureTemplate } from "./staff-workflow-model";
-import { projectWorkflowMap, workflowArchiveClassLabels, type WorkflowMapEdge, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
+import { mapDuplicateNumbers, mapEvidenceCaption, projectWorkflowMap, workflowArchiveClassLabels, type WorkflowMapEdge, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
+import { boardImpact, mapDescendantLabel } from "./staff-workflow-map-geometry";
 import { mapCategoryChoices, mapClassifications, mapMiddleOptions, scopeMapBoard } from "./staff-workflow-map-categories";
 import type { RailBoardTemplate } from "./shared-duty-board-defaults";
 import type { ChartOrientation } from "./staff-workflow-map-chart-layout";
 import { MapCanvas, type MapCanvasHandle, MapMark, mapCadence, mapKindName, mapNodeState } from "./staff-workflow-map-canvas";
-import { boardImpact } from "./staff-workflow-map-geometry";
 import { matchesMapGroup, mapSearchRank, mapSearchText, workMapGroups, type MapFilter } from "./staff-workflow-map-layout";
 import { WorkMapMeeting } from "./staff-workflow-map-meeting";
 import { WorkMapEvidence } from "./staff-workflow-map-evidence";
@@ -63,6 +63,7 @@ type Props = {
   procedures: WorkflowProcedureTemplate[];
   onSaveProcedure?: SaveMapProcedure;
   proceduresUnavailable: boolean;
+  previewProcedures: (task: SharedDuty) => readonly WorkflowProcedureTemplate[] | undefined;
   onProcedureSaved: (row: WorkflowProcedureTemplate) => void;
   reloadToken: number;
   onChanged: () => void;
@@ -77,7 +78,7 @@ const monthDays = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4))
 const initialGroups = 6;
 const noBoards: WorkflowWhiteboardState[] = [];
 
-type MapChoice = {nodeId:string; dutyId:string; linkId?:string; dutyRevision?:number};
+type MapChoice = {nodeId:string; dutyId:string; linkId?:string; dutyRevision?:number; created?:boolean};
 
 function initialChoice(dutyId: string | null): MapChoice | undefined {
   const params = new URLSearchParams(location.search);
@@ -91,7 +92,7 @@ function initialChoice(dutyId: string | null): MapChoice | undefined {
 const noLayoutGroups: MapBoardGroup[] = [];
 
 export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks, categoryByDuty, middleTitles, boardEntries, calendarSections, cases, scope, actorId, canManage, focusDutyId, includeAll,
-  meetingIds, meetingScope, onPreviewDuty, includeMyCases, onFocusDuty, onOpenCase: openCase, onOpenDuty: openDuty, onRegister: register, procedures, proceduresUnavailable, onSaveProcedure, onProcedureSaved, reloadToken, onChanged, onDutiesChanged, onPendingChange, active, locked }: Props) {
+  meetingIds, meetingScope, onPreviewDuty, includeMyCases, onFocusDuty, onOpenCase: openCase, onOpenDuty: openDuty, onRegister: register, procedures, proceduresUnavailable, previewProcedures, onSaveProcedure, onProcedureSaved, reloadToken, onChanged, onDutiesChanged, onPendingChange, active, locked }: Props) {
   const [read, setRead] = useState<{ api: typeof api; snapshot?: WorkflowMapSnapshot; readAt?: number; error?: string }>();
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -126,6 +127,10 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     catch { /* The selected direction still applies for this session. */ }
   }
   const [panelOpen, setPanelOpen] = useState(!!focusDutyId);
+  const dotDialog = useRef<HTMLDialogElement>(null);
+  const [discard, setDiscard] = useState(false);
+  const resume = useRef<HTMLButtonElement>(null);
+  const backdrop = useRef(false);
   const openTimer = useRef<number | undefined>(undefined);
   const dock = useRef<HTMLDivElement>(null);
   useEffect(() => () => window.clearTimeout(openTimer.current), []);
@@ -194,6 +199,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   const selectedMiddle = currentMiddle?.middle ?? undefined;
   const selectedBoardTaskId = selectedMiddle ? currentMiddle?.boardTaskId : undefined;
   const byId = useMemo(() => new Map(graph.nodes.map(node => [node.id, node])), [graph.nodes]);
+  const duplicateNumbers = useMemo(() => mapDuplicateNumbers(graph.nodes), [graph.nodes]);
   const calendarIds = useMemo(() => new Set(availableTasks.map(task => task.id)), [availableTasks]);
   const dutyRevisions = useMemo(() => new Map([
     ...snapshot.cases.map(row => [row.id, row.dutyRevision] as const),
@@ -204,7 +210,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     : byId.get("duty:" + focusDutyId) : undefined;
   useEffect(() => {
     const frame = dock.current;
-    if (panelOpen && selected && frame && getComputedStyle(frame).overflowX === "auto") {
+    if (panelOpen && selected && !dotDialog.current && frame && getComputedStyle(frame).overflowX === "auto") {
       frame.scrollTo({left:frame.clientWidth});
     }
   }, [panelOpen, selected?.id]);
@@ -296,9 +302,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   ]), [availableTasks, snapshot.cases, actorId]);
   const origin = inspected && availableTasks.find(row => row.id === inspected.dutyId)?.registrationSource;
   const originNode = origin && byId.get(origin.nodeId);
-  const inspectedGroup = inspected && boardByNode.get(inspected.id)?.group;
-  const impact = useMemo(() => inspected && inspectedGroup && boardImpact(inspectedGroup,inspected.id), [inspectedGroup,inspected]);
-  const edges = inspected && inspectedGroup ? inspectedGroup.edges.filter(edge => edge.parentId === inspected.id || edge.childId === inspected.id) : [];
+  // Keep neighbouring categories reachable from either end, even under a category filter.
+  const inspectedImpact = useMemo(() => inspected && boardImpact(graph, inspected.id), [graph, inspected]);
+  const edges = inspectedImpact?.direct ?? [];
   const relatedLink = inspected && choice?.nodeId === inspected.id && choice.linkId ?
     snapshot.links.find(link => link.id === choice.linkId) : undefined;
   const pending = useCallback((value: boolean) => { setWriting(value); onPendingChange(value); }, [onPendingChange]);
@@ -306,6 +312,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
   function closeInspector() {
     preview.dismiss();
     window.clearTimeout(openTimer.current);
+    setDiscard(false);
     setPanelOpen(false);
     dock.current?.scrollTo({left:0});
   }
@@ -374,7 +381,9 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     preview.dismiss();
     showInspector(!!linkId || keyboard);
     focusNode(node, linkId);
-    if (linkId || keyboard) window.requestAnimationFrame(() => detail.current?.focus());
+    if (linkId || keyboard) window.requestAnimationFrame(() => {
+      if (!dotDialog.current) detail.current?.focus();
+    });
   }
   function inspectEdge(edge: WorkflowMapEdge) {
     if (edge.dotReference) {
@@ -493,7 +502,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     const dutyId = nodeId.split("/")[0].slice(5);
     createdInScope.current = sectionScope ? nodeId : undefined;
     setQuery(""); setFilter("all"); setGroupScope("");
-    setChoice({nodeId, dutyId, dutyRevision}); setPair(undefined); setEditing(false); onFocusDuty(dutyId);
+    setChoice({nodeId, dutyId, dutyRevision, created:true}); setPair(undefined); setEditing(false); onFocusDuty(dutyId);
     setMulti(false);
     setJump({id:nodeId});
     showInspector(true);
@@ -523,9 +532,15 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     const id = selected?.id;
     window.requestAnimationFrame(() => {
       const button = id && dock.current?.querySelector<HTMLButtonElement>('button[data-node-id="' + CSS.escape(id) + '"]');
-      if (button) { button.focus(); preview.dismiss(); }
+      if (button) { button.focus({preventScroll:true}); preview.dismiss(); }
       else mapTitle.current?.focus();
     });
+  }
+  function closeDot() {
+    if (lockedUi) return;
+    if (discard) { setDiscard(false); return; }
+    if (detail.current?.querySelector("[data-map-unsaved]")) setDiscard(true);
+    else clearSelection();
   }
   const incomingAttachments = relatedLink ? [relatedLink] : inspected && (inspected.kind === "occurrence" || inspected.childIndex != null || !inspected.caseId)
     ? edges.flatMap(edge => edge.childId === inspected.id && edge.link && edge.link.materialCount > 0 ? [edge.link] : []) : [];
@@ -548,13 +563,26 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     reloadToken={reloadToken} onOpenCase={onOpenCase} />);
   const dotParent = (inspected?.kind === "dot" || inspected?.childIndex != null) && byId.get("duty:" + inspected.dutyId);
   const dotStage = inspected?.kind === "dot" && selectedCase?.stages.find(stage => stage.key === inspected.stepKey);
+  // Hover stays non-modal. Creating a card keeps focus on the board for the
+  // next quick action. Only opening a DOT's details takes over the top layer.
+  const modalId = panelOpen && !previewNode && !choice?.created && inspected?.kind === "dot"
+    && thisRead?.snapshot && boardByNode.has(inspected.id) ? inspected.id : null;
+  useLayoutEffect(() => {
+    const dialog = dotDialog.current;
+    if (!modalId || !dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [modalId]);
+  useLayoutEffect(() => {
+    if (discard) resume.current?.focus({preventScroll:true});
+  }, [discard]);
   const detailContent = inspected && boardByNode.has(inspected.id) && thisRead?.snapshot && <section key={inspected.id} ref={detail} tabIndex={-1}
     className="work-map-inspector" id={preview.panelId} data-dot-preview={previewNode ? true : undefined}
     aria-label={previewNode ? (inspected.childIndex != null ? "체크 항목 미리보기" : "점 업무 미리보기") : "선택한 업무"}
     onPointerEnter={previewNode ? preview.hold : undefined} onPointerLeave={previewNode ? preview.leave : undefined}
     onFocusCapture={previewNode ? preview.hold : undefined} onBlurCapture={previewNode ? preview.leave : undefined}
     onKeyDown={event => {
-      if (event.key === "Escape" && !event.defaultPrevented && !lockedUi) {
+      if (!modalId && event.key === "Escape" && !event.defaultPrevented && !lockedUi && !event.nativeEvent.isComposing) {
         event.preventDefault(); event.stopPropagation();
         if (previewNode) closePreview();
         else clearSelection();
@@ -562,7 +590,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     }}>
     <div className="work-map-inspector-heading">
       <span className="work-map-kind"><MapMark kind={inspected.kind} />{mapKindName(inspected)}</span>
-      <button type="button" disabled={lockedUi} onClick={previewNode ? closePreview : clearSelection}>
+      <button type="button" disabled={lockedUi} onClick={previewNode ? closePreview : modalId ? closeDot : clearSelection}>
         {previewNode ? "미리보기 닫기" : "선택 닫기"}</button>
       {(renamer.canRename(inspected) || inspected.kind === "dot")
         ? <WorkMapInspectorFields node={inspected} readOnly={!!previewNode || !renamer.canRename(inspected)} revision={inspected.stepKey ? selectedCase?.revision : dutyRevisions.get(inspected.dutyId)}
@@ -575,15 +603,11 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       {dotParent && dotParent.id !== inspected.id && !inspected.date && !inspected.startOn && !inspected.dueOn &&
         (dotParent.startOn || dotParent.dueOn) && <div><dt>소속 업무 일정</dt><dd>
           {[dotParent.startOn, dotParent.dueOn !== dotParent.startOn && dotParent.dueOn].filter(Boolean).join(" ~ ")}</dd></div>}
+      {duplicateNumbers.has(inspected.id) && <div><dt>같은 이름</dt><dd>{duplicateNumbers.get(inspected.id)}번</dd></div>}
       <div><dt>식별 번호</dt><dd title={inspected.id}>{workflowIdLabel(inspected.dutyId)}
         {inspected.stepKey && " / " + workflowIdLabel(inspected.stepKey)}
         {inspected.dotKey && " / " + workflowIdLabel(inspected.dotKey)}
         {inspected.childIndex != null && " / 항목 " + (inspected.childIndex + 1)}</dd></div>
-      <div><dt>직접 연결</dt><dd>{edges.length}건</dd></div>
-      {impact && <div><dt>하위 전체</dt><dd>{impact.downstream}개 · 점 {impact.dots}개 · 날짜별 실행 {impact.occurrences}개</dd></div>}
-      <div><dt>{inspected.rollupMaterialCount == null ? "원본 자료" : "하위 포함 원본"}</dt>
-        <dd>{inspected.rollupMaterialCount ?? inspected.materialCount}건
-        {incomingAttachments.some(item=>item.materialCount) && " · 연결 증빙은 별도 표시"}</dd></div>
       {origin && <div><dt>등록한 계획</dt><dd>{workflowMapRegisterPeriods[origin.period]} · {origin.anchorOn}</dd></div>}
       {selectedCategory && <div><dt>대분류</dt><dd>{selectedCategory.section}</dd></div>}
       {selectedCategory?.middle && <div><dt>중분류</dt><dd>{selectedCategory.middle}</dd></div>}
@@ -606,6 +630,37 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
       {inspected.unlinked && inspected.kind !== "expense" && <div><dt>업무 간 연결</dt><dd>연결 대기</dd></div>}
       {inspected.archiveClass && <div><dt>보관 구분</dt><dd>{workflowArchiveClassLabels[inspected.archiveClass]}</dd></div>}
     </dl>
+    {inspectedImpact && <div className="work-map-links">
+      {edges.length ? <details className="work-map-neighbours"><summary>직접 연결 {edges.length}건</summary>
+        <p>직접 연결은 이 카드에 닿은 선입니다. 하위 카드는 단계·점·날짜별 실행을 한 번씩 세며 관련 띠 업무는 제외합니다.</p>
+        <ul>{edges.map(edge => {
+          const parent = edge.childId === inspected.id;
+          const other = byId.get(parent ? edge.parentId : edge.childId);
+          if (!other) return null;
+          const root = byId.get("duty:" + other.dutyId);
+          const date = other.date ?? other.dueOn ?? root?.dueOn;
+          const number = duplicateNumbers.get(other.id);
+          const relationId = edge.link?.id ?? edge.dotReference?.id ?? edge.relatedBand?.id;
+          const direction = edge.kind === "related" ? "관련 띠 업무"
+            : edge.dotReference ? parent ? "이 점을 참조한 단계" : "참조한 점 업무"
+            : (parent ? "상위" : "하위") + " · " + mapKindName(other);
+          return <li key={edge.id}><button type="button" title={other.id} disabled={lockedUi} onClick={() => {
+            select(other, undefined, true);
+            requestAnimationFrame(() => canvas.current?.reveal(other.id));
+          }}>
+            <span>{[direction, date, number && "같은 이름 " + number + "번"].filter(Boolean).join(" · ")}</span>
+            {other.dutyId !== inspected.dutyId && other.stepKey && root && root.title + " › "}{other.title}
+            <span>업무 {workflowIdLabel(other.dutyId)}{other.dotKey && " / " + workflowIdLabel(other.dotKey)}</span>
+            {edge.link && <span>이 연결의 증빙 원본 {edge.link.materialCount}건</span>}
+          </button>
+            {relationId && !previewNode && !modalId && <button type="button" title={relationId} disabled={lockedUi} onClick={() => inspectEdge(edge)}>
+              관계 보기 · {workflowIdLabel(relationId)}</button>}
+          </li>;
+        })}</ul>
+      </details> : <strong>직접 연결 0건</strong>}
+      <span>{mapDescendantLabel(inspectedImpact)}</span>
+      <span>{mapEvidenceCaption(inspected, edges)}</span>
+    </div>}
     {previewNode ? <button className="work-map-pin-preview" type="button" onClick={() => select(inspected, undefined, true)}>
       상세 열기</button> : <>
     {relatedLink && <p className="work-map-link-meta">저장된 연결 · {relatedLink.title}{relatedLink.occurrenceOn && " · " + relatedLink.occurrenceOn}
@@ -658,22 +713,6 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         : <p>{inspected.kind === "occurrence" ? "이 회차" : inspected.childIndex != null ? "이 체크 항목" : "이 업무"}에 연결된 파일이 없습니다.</p>}
     </section>}
     </>}
-    {!!edges.length && <details className="work-map-neighbours"><summary>직접 연결된 업무 {edges.length}건</summary>
-      <p>직접 연결은 이 카드에 닿은 선입니다. 하위 전체는 단계·점·날짜별 실행을 한 번씩 세며 관련 띠 업무는 제외합니다.</p>
-      <ul>{edges.map(edge => {
-        const parent = edge.childId === inspected.id;
-        const other = byId.get(parent ? edge.parentId : edge.childId);
-        const direction = edge.kind === "related" ? "관련" : edge.dotReference ? parent ? "참조한 단계" : "원본 점" : parent ? "상위" : "하위";
-        const relationId = edge.link?.id ?? edge.dotReference?.id ?? edge.relatedBand?.id;
-        return other && <li key={edge.id}><button type="button" disabled={lockedUi} title={other.id} onClick={() => {
-          select(other, undefined, true);
-          canvas.current?.reveal(other.id);
-        }}>
-          <span>{direction} · {mapKindName(other)}</span> {other.title}{(other.date ?? other.dueOn) && " · " + (other.date ?? other.dueOn)}
-          {" · "}{workflowIdLabel(other.dutyId)}{other.dotKey && " / " + workflowIdLabel(other.dotKey)}</button>
-          {relationId && <button type="button" title={relationId} disabled={lockedUi} onClick={() => inspectEdge(edge)}>
-            관계 보기 · {workflowIdLabel(relationId)}</button>}</li>;
-      })}</ul></details>}
     {!previewNode && editing && <WorkflowMapRelations key={"edit:" + inspected.id + (relatedLink?.id ?? "")}
       focus={{ dutyId: inspected.dutyId, caseId: inspected.caseId, stepKey: inspected.stepKey, childIndex: inspected.childIndex,
         occurrenceOn: inspected.date, linkId: relatedLink?.id }}
@@ -685,7 +724,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
     role={full.expanded ? "dialog" : undefined} aria-modal={full.expanded || undefined}
     data-full-view={full.expanded || undefined} data-tools-open={full.expanded && showTools || undefined} onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-      if (event.currentTarget.querySelector(".work-map-band-tip:not([hidden])")) return;
+      if (dotDialog.current || event.currentTarget.querySelector(".work-map-band-tip:not([hidden])")) return;
       if (previewNode) { event.preventDefault(); preview.dismiss(); return; }
       if (!full.expanded) return;
       event.preventDefault();
@@ -783,9 +822,10 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         <span data-line="related">관련 띠 업무</span><span data-line="muted">날짜별 회차</span>
       </div>}
       <div id="work-map-panel" role="tabpanel" aria-labelledby={"map-tab-" + mode} className="work-map-dock" ref={dock} data-material-board=""
-        data-open={panelOpen && !previewNode && detailContent ? "true" : undefined}>
+        data-open={panelOpen && !previewNode && !modalId && detailContent ? "true" : undefined}>
       <div className="work-map-components">
-      <WorkMapNodeActions dutyApi={dutyApi} selectedSection={selectedSection} selectedMiddle={selectedMiddle} selectedBoardTaskId={selectedBoardTaskId} procedures={procedures} api={api} scope={scope} selected={selected || null} snapshot={snapshot} tasks={availableTasks}
+      <WorkMapNodeActions dutyApi={dutyApi} selectedSection={selectedSection} selectedMiddle={selectedMiddle} selectedBoardTaskId={selectedBoardTaskId} procedures={procedures}
+        previewProcedures={previewProcedures} api={api} scope={scope} selected={selected || null} snapshot={snapshot} tasks={availableTasks}
         canManage={canManage} locked={lockedUi} onPendingChange={pending} onChanged={onDutiesChanged} onCreated={afterCreate} />
         <WorkMapSelectionRelations checked={checked} nodes={byId} snapshot={snapshot} tasks={availableTasks}
           api={api} fileApi={fileApi} scope={scope} canManage={canManage} locked={lockedUi} onPendingChange={pending}
@@ -797,6 +837,7 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
             requestAnimationFrame(() => document.getElementById("work-map-pair")?.scrollIntoView({block:"nearest"}));
           }} />
       {(!!field.nodes.length || mode === "board") && <MapCanvas chartAccountKey={chartAccountKey} hierarchyEdges={graph.edges}
+        inspectedImpact={inspectedImpact} duplicateNumbers={duplicateNumbers}
         materialCaseId={panelOpen && materialCase?.canEdit && materialCase.status === "open" ? materialCase.id : undefined}
         dotPreview={previewEnabled ? preview : undefined} orientation={orientation} onOrientationChange={changeOrientation} classification={classification} group={field} canvasRef={canvas}
         bandIndex={<WorkMapBandIndex groups={filtered} classification={classification} selectedId={selected?.id} disabled={lockedUi} onJump={jumpToBand} />}
@@ -807,7 +848,27 @@ export function StaffWorkflowMap({ api, dutyApi, fileApi, tasks, availableTasks,
         }} canRename={renamer.canRename} titleLimit={renamer.titleLimit} onRename={rename}
         onRenameStart={closeInspector}
         onMove={mode === "board" && !layout.loading ? moveCards : undefined} onDropNode={dropped} selectedId={selected?.id} onSelect={select} onSelectEdge={inspectEdge} />}</div>
-      {(panelOpen || !!previewNode) && detailContent}
+      {modalId ? <dialog key={modalId} ref={dotDialog} className="work-map-dot-dialog" aria-label="점 업무 상세"
+        onCancel={event => {
+          event.preventDefault(); event.stopPropagation();
+          if (event.target === event.currentTarget) closeDot();
+        }}
+        onPointerDown={event => { backdrop.current = event.button === 0 && event.target === event.currentTarget; }}
+        onPointerCancel={() => { backdrop.current = false; }}
+        onClick={event => {
+          if (backdrop.current && event.target === event.currentTarget) closeDot();
+          backdrop.current = false;
+        }}>
+        {discard && <div className="work-map-dot-discard" role="alert">
+          <strong>수정한 내용을 저장하지 않고 닫을까요?</strong>
+          <button type="button" ref={resume} onClick={() => {
+            setDiscard(false);
+            requestAnimationFrame(() => detail.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus());
+          }}>계속 작성</button>
+          <button type="button" disabled={lockedUi} onClick={clearSelection}>저장 없이 닫기</button>
+        </div>}
+        <div className="work-map-dot-body" inert={discard}>{detailContent}</div>
+      </dialog> : (panelOpen || !!previewNode) && detailContent}
       </div>
       <div className="work-map-saved-groups">
           {!!choices.length && <label>업무 묶음<select value={groupScope} disabled={lockedUi} onChange={event => {

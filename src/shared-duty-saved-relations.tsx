@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ComponentProps } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { WorkflowAttachPreview } from "./staff-workflow-attach-preview";
 import { CalendarDrawerShell } from "./shared-duty-calendar-drawer-shell";
 import { dutyDatePlan } from "./shared-duty-calendar-layout";
 import type { SharedDuty, SharedDutyScope } from "./shared-staff-duty-api";
@@ -24,8 +25,9 @@ type Props = Pick<RelationProps, "tasks" | "cases" | "api" | "fileApi" | "canMan
   active: () => boolean;
   reloadToken: number;
   locked: boolean;
+  procedures?: ComponentProps<typeof WorkflowAttachPreview>["procedures"];
   canStartArchive: boolean;
-  onStartArchive: (cancel:()=>void) => void;
+  onStartArchive: () => void;
   error?: string;
   retrySave?: () => Promise<boolean>;
   onClose: () => void;
@@ -40,6 +42,7 @@ export function SharedDutySavedRelations(props: Props) {
   const [calendarScope, setCalendarScope] = useState<"whole" | "occurrence">("whole");
   const [pair, setPair] = useState<string | null>(null);
   const [archive, setArchive] = useState<{ id: string; mode: "archive" | "evidence" }>();
+  const [previewSteps, setPreviewSteps] = useState(false);
   const [wantEvidence, setWantEvidence] = useState(false);
   const [pending, setPending] = useState(false);
   const changesPending = useCallback((busy: boolean) => {
@@ -78,10 +81,7 @@ export function SharedDutySavedRelations(props: Props) {
   function openArchive(button: HTMLButtonElement, mode: "archive" | "evidence", id?: string) {
     opener.current = button;
     if (id) setArchive({ id, mode });
-    else {
-      setWantEvidence(true);
-      props.onStartArchive(closeArchive);
-    }
+    else setPreviewSteps(true);
   }
   function closeArchive() {
     setArchive(undefined);
@@ -162,6 +162,9 @@ export function SharedDutySavedRelations(props: Props) {
       {props.retrySave && <button type="button" className="duty-relation-action" onClick={() => void props.retrySave?.()}>
         <WorkflowActionIcon icon="refresh" />저장 다시 시도</button>}
     </div>
+    {previewSteps && !caseId && <WorkflowAttachPreview task={task} procedures={props.procedures}
+      disabled={locked || pending || !props.canStartArchive} onClose={() => setPreviewSteps(false)}
+      onConfirm={() => { setWantEvidence(true); props.onStartArchive(); }} />}
     {archiveTarget && <StaffWorkflowCaseDialog {...archiveTarget} client={props.client} scope={scope} active={props.active}
       canManage={props.canManage} cases={[...props.cases]} tasks={props.tasks} reloadToken={reloadToken}
       onChanged={onChanged} onPendingChange={changesPending} onClose={closeArchive} />}

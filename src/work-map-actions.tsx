@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { AttachUndoContext, UndoEmptyWorkflow } from "./staff-workflow-attach-undo";
+import { useContext, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { WorkflowAttachPreview } from "./staff-workflow-attach-preview";
 import { StatusToast } from "./status-toast-view";
 import { presetSelectionLimit, registrationSelection, type WorkMapRegistrationItem } from "./staff-workflow-presets-api";
 import { seoulToday } from "./directory-presentation";
@@ -31,6 +33,7 @@ type NodeProps = ActionProps & {
   selectedMiddle?: string;
   selectedBoardTaskId?: string;
   procedures?: readonly WorkflowProcedureTemplate[];
+  previewProcedures: (task: SharedDuty) => readonly WorkflowProcedureTemplate[] | undefined;
   onCreated: (nodeId: string, dutyRevision?: number) => void;
 };
 
@@ -77,6 +80,8 @@ function useMapWrite(props: ActionProps) {
 export function WorkMapNodeActions(props: NodeProps) {
   const { api, scope, selected, snapshot, tasks, onChanged, onCreated } = props;
   const action = useMapWrite(props);
+  const recentAttach = useContext(AttachUndoContext);
+  const [previewSteps, setPreviewSteps] = useState(false);
   const [band, setBand] = useState<BandDraft | null>(null);
   const [editor, setEditor] = useState<StageEditor | null>(null);
   const [child, setChild] = useState<{ parent: SharedDuty; kind: SharedDutyChildKind; title: string }>();
@@ -138,7 +143,15 @@ export function WorkMapNodeActions(props: NodeProps) {
 
   async function command(value: WorkflowCommand) {
     const request = await reserveStaffWorkflowRequest(scope, value);
-    const result = await api.command(value, request.id);
+    const result = await api.command(value, request.id).catch(cause => {
+      if (value.op === "attach" && cause instanceof SharedDutyError && cause.code === "invalid") {
+        request.release();
+        onChanged();
+      }
+      throw cause;
+    });
+    if (value.op === "attach" && "canUndoAttach" in result && result.canUndoAttach === true)
+      recentAttach?.remember({ id: result.id, revision: result.revision, requestId: request.id });
     request.release();
     return result.id;
   }
@@ -228,11 +241,15 @@ export function WorkMapNodeActions(props: NodeProps) {
   return <section className="work-map-node-actions" aria-label="업무지도 편집">
     {!editing && <div className="work-map-action-buttons">
       <button type="button" disabled={action.disabled} onClick={() => startBand()}>띠 업무 추가</button>
-      {canAttach && <button type="button" disabled={action.disabled} onClick={() => void action.run(async () => {
-        const id = await command({ op: "attach", dutyId: task!.id, category: "general", year: Number(seoulToday().slice(0, 4)) });
-        onChanged(); onCreated("duty:" + id);
-        action.setMessage("진행 타임라인을 시작했습니다.");
-      })}>진행 타임라인 시작</button>}
+      {isDuty && canEdit && <UndoEmptyWorkflow entry={currentCase} disabled={action.disabled} onDone={() => action.setMessage("")} />}
+      {canAttach && <button type="button" disabled={action.disabled} aria-haspopup="dialog"
+        onClick={() => setPreviewSteps(true)}>진행 타임라인 시작</button>}
+      {previewSteps && canAttach && <WorkflowAttachPreview task={task} procedures={props.previewProcedures(task)}
+        disabled={action.disabled} onClose={() => setPreviewSteps(false)} onConfirm={() => void action.run(async () => {
+          const id = await command({ op: "attach", dutyId: task.id, category: "general", year: Number((task.dueOn ?? seoulToday()).slice(0, 4)) });
+          onChanged(); onCreated("duty:" + id);
+          action.setMessage("진행 타임라인을 시작했습니다.");
+        })} />}
       {isDuty && isBand && canEdit && <button type="button" disabled={action.disabled || !linkableStages(currentCase).length}
         title="새 띠 업무를 만들고 이 업무의 진행 단계에 연결합니다" onClick={() => startBand(true)}>하위 띠 업무 추가</button>}
       {checklistParent && <>

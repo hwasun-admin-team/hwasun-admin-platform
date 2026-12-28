@@ -1,9 +1,9 @@
-import { dotOrigins, rankOrigins } from "../src/workflow-dot-origins";
-import { boardImpact } from "../src/staff-workflow-map-geometry";
+import { filterOriginals, workflowOriginals } from "../src/workflow-originals";
 import { workMapGroups } from "../src/staff-workflow-map-layout";
 import { expect, it } from "vitest";
 import type { SharedDuty } from "../src/shared-staff-duty-api";
-import { projectWorkflowMap, type WorkflowMapCase, type WorkflowMapLink, type WorkflowMapSnapshot } from "../src/staff-workflow-map";
+import { mapDuplicateNumbers, mapEvidenceCaption, projectWorkflowMap, type WorkflowMapCase, type WorkflowMapLink, type WorkflowMapSnapshot } from "../src/staff-workflow-map";
+import { boardImpact } from "../src/staff-workflow-map-geometry";
 
 const span = { start: "2026-12-01", end: "2026-12-05" };
 function work(id: string, options: Partial<WorkflowMapCase> = {}): WorkflowMapCase {
@@ -70,6 +70,47 @@ it("keeps the base work reachable from a whole-case link and only the selected v
   expect(graph.edges.filter(edge => edge.kind === "recorded").map(edge => edge.childId))
     .toEqual(["duty:daily", "duty:daily/date:" + span.start, "duty:daily/date:" + span.end]);
   expect(graph.nodes.find(node => node.date === "2026-12-04")?.scheduled).toBe(true);
+});
+
+it("counts same-title DOTs and their executions by ID even with two routes to a date and a repeated link", () => {
+  const first = daily("a"), second = daily("b");
+  const dated = link("on-a", "ledger", "a", {wholeCase:false, occurrenceOn:span.start, title:first.title});
+  const graph = projectWorkflowMap({
+    cases: [work("ledger"), work("a", {title:first.title, stages:[]}), work("b", {title:second.title, stages:[]})],
+    links: [link("all-a", "ledger", "a"), dated, {...dated}, {...dated, id:"on-b", dutyId:"b"}],
+  }, [second, first], span);
+  const byId = new Map(graph.nodes.map(node => [node.id, node]));
+  const same = mapDuplicateNumbers(graph.nodes);
+  expect(same).toEqual(mapDuplicateNumbers([...graph.nodes].reverse()));
+  expect([same.get("duty:a"), same.get("duty:b")]).toEqual([1,2]);
+  const day = "duty:a/date:" + span.start;
+  expect([same.get(day), same.get("duty:b/date:" + span.start)]).toEqual([1,2]);
+  const goal = boardImpact(graph, "duty:ledger/stage:gather");
+  // One parent, one stage DOT and three recorded links. Only six distinct
+  // dated cards are in scope (five from the series and one from task B).
+  expect(goal.direct).toHaveLength(5);
+  expect(goal).toMatchObject({downstream:8, executions:6, upstream:1});
+  const visit = boardImpact(graph, day);
+  expect(visit.direct).toHaveLength(2);
+  expect(visit.direct.filter(edge => edge.link).map(edge => edge.id)).toEqual(["link:on-a"]);
+  expect(mapEvidenceCaption(byId.get(day)!, visit.direct)).toBe("연결된 증빙 원본 1건");
+  expect(mapEvidenceCaption(byId.get(goal.id)!, goal.direct)).toBe("증빙 원본 1건");
+});
+
+it("keeps direct edges, descendants and originals separate, excluding peer branches and repeated files", () => {
+  const dated = link("one", "first", "daily", {wholeCase:false, occurrenceOn:span.start});
+  const graph = projectWorkflowMap({
+    cases: [work("first", {materialCount:0, rollupMaterialCount:1}), work("other")],
+    links: [dated, {...dated, id:"two", caseId:"other"}],
+    relatedBands: [{id:"peer",sourceCaseId:"first",targetCaseId:"other",revision:1,fileIds:[],canEdit:true}],
+  }, [daily("daily")], span);
+  const goal = boardImpact(graph, "duty:first");
+  expect(goal.direct).toHaveLength(2);
+  expect(goal).toMatchObject({downstream:3, executions:1, peers:1});
+  expect(goal.nodes.has("duty:other/stage:gather")).toBe(false);
+  const day = graph.nodes.find(node => node.date === span.start)!;
+  expect(mapEvidenceCaption(day, boardImpact(graph, day.id).direct)).toContain("증빙 연결 2곳");
+  expect(mapEvidenceCaption(graph.nodes.find(node => node.id === goal.id)!, goal.direct)).toBe("증빙 원본 1건 (하위 업무 포함)");
 });
 
 it("limits a partial map to visible endpoints and terminates on cycles without fabricating a stage", () => {
@@ -142,25 +183,26 @@ it("counts distinct direct, downstream and dated map identities and finds author
   const group=workMapGroups(graph).find(g=>g.nodes.some(n=>n.id==="duty:target"))!;
   const impact=boardImpact(group,"duty:target");
   expect(group.edges.filter(e=>e.parentId==="duty:target" || e.childId==="duty:target")).toHaveLength(1);
-  expect(impact).toMatchObject({dots:1,occurrences:1,downstream:3});
+  expect(impact).toMatchObject({dots:1,executions:1,downstream:3});
   expect(nodes.get("duty:target")?.rollupMaterialCount).toBe(0);
-  const scope=new Set(["allowed","target"]);
-  const all=dotOrigins("target","gather",nodes,snap,[task,twin],scope,"");
-  expect(rankOrigins(all,"timeline","서ㄹ ㅎ인").map(row=>row.node.dutyId)).toEqual(["allowed"]);
-  expect(rankOrigins(all,"timeline","ᄉᄅ ᄒᄋ").map(row=>row.node.dutyId)).toEqual(["allowed"]);
-  const day=dotOrigins("target","gather",nodes,snap,[task,twin],scope,"2026-12-03");
+  const data = {nodes, snapshot:snap, tasks:[task,twin], cases:[target, source].map(({id}) => ({id, sourceCaseId:null})),
+    destination:nodes.get("duty:target/stage:gather")!};
+  const all=workflowOriginals(data,"");
+  expect(filterOriginals(all,"서ㄹ ㅎ인","dot").map(row=>row.node.dutyId)).toEqual(["allowed"]);
+  expect(filterOriginals(all,"ᄉᄅ ᄒᄋ","dot").map(row=>row.node.dutyId)).toEqual(["allowed"]);
+  const day=workflowOriginals(data,"2026-12-03");
   expect(nodes.get("duty:daily/date:2026-12-03")?.done).toBe(true);
   expect(nodes.get("duty:daily/date:2026-12-04")?.done).toBe(false);
   expect(nodes.get("duty:daily/date:2026-12-05")?.done).toBe(true);
   expect(nodes.get("duty:daily")?.done).toBe(false);
   expect(day.find(r=>r.node.dutyId==="daily")?.node.done).toBe(true);
   expect(day.find(r=>r.node.dutyId==="twin")?.node.done).toBe(false);
-  expect(rankOrigins(day,"occurrence","같은 이름").map(row=>[row.node.id,row.linked])).toEqual([
+  expect(filterOriginals(day,"같은 이름","calendar").map(row=>[row.node.id,row.linked])).toEqual([
     ["duty:daily/date:2026-12-03",true],["duty:twin/date:2026-12-03",false],
   ]);
   const exact={...task,id:"single",title:"서류 확인",calendar:{...task.calendar!,recurring:false,repeat:undefined}};
   const fuzzy={...exact,id:"contains",title:"가 서류 확인"};
   const g=projectWorkflowMap(snap,[fuzzy,exact],span);
-  const choices=dotOrigins("target","gather",new Map(g.nodes.map(n=>[n.id,n])),snap,[fuzzy,exact],new Set(),"");
-  expect(rankOrigins(choices,"calendar","서류 확인").map(row=>row.node.dutyId)).toEqual(["single","contains"]);
+  const choices=workflowOriginals({...data, nodes:new Map(g.nodes.map(n=>[n.id,n])),tasks:[fuzzy,exact]},"");
+  expect(filterOriginals(choices,"서류 확인","calendar").map(row=>row.node.dutyId)).toEqual(["single","contains"]);
 });

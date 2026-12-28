@@ -109,6 +109,76 @@ it("matches old and new team visibility and ignores unrelated, disabled and bloc
   expect(await visible(otherTeam,id)).toBe(true);
 });
 
+it("keeps the original team scope when a cross-team share is added, withdrawn and replayed", async () => {
+  const readTask = async (actor: string, id: string) => (await asActor<{
+    tasks: {id: string; assignmentRole: string; visibility: string; coAssignees: {id: string}[]}[];
+  }>(actor, "select public.portal_staff_duty_list_v1($1,$2,'mine') result", [project,actor])).tasks.find(row => row.id === id);
+  for (const visibility of ["private", "team"]) {
+    const {id} = await create(owner, {visibility});
+    const request = randomUUID();
+    const add = () => share(manager, id, {recipientId: otherTeam}, request);
+    expect(await readTask(otherTeam, id)).toBeUndefined();
+    await add();
+    await add();
+    expect(await readTask(otherTeam, id)).toMatchObject({assignmentRole: "coassignee", visibility});
+    expect(await readTask(owner, id)).toMatchObject({coAssignees: [{id: otherTeam}], visibility});
+    expect(await visible(colleague, id)).toBe(visibility === "team");
+    await duty(owner, edit(id, 1, {assigneeId: owner, coAssigneeIds: [], expectedCoAssigneeIds: [otherTeam]}));
+    await changed([], add);
+    expect(await readTask(otherTeam, id)).toBeUndefined();
+    expect(await readTask(owner, id)).toMatchObject({coAssignees: [], visibility});
+    expect(await visible(colleague, id)).toBe(visibility === "team");
+    await expect(share(manager, id, {recipientId: otherTeam})).rejects.toMatchObject({code: "40001"});
+  }
+});
+
+it("blocks the former coworker's direct workflow link after withdrawal, even after an old receipt is replayed", async () => {
+  const id = await createDotCase();
+  const request = randomUUID();
+  const add = () => share(manager, id, {recipientId: otherTeam}, request);
+  const open = (actor: string) => asActor(actor,
+    "select public.portal_staff_workflow_get_v1($1,$2,$3) result", [project, actor, id]);
+  await expect(open(otherTeam)).rejects.toMatchObject({code: "42501"});
+  await add();
+  await expect(open(otherTeam)).resolves.toMatchObject({case: {id}, canEdit: false});
+  await expect(open(dotHelperC)).rejects.toMatchObject({code: "42501"});
+  await duty(owner, edit(id, 1, {assigneeId: owner, coAssigneeIds: [], expectedCoAssigneeIds: [otherTeam]}));
+  await add();
+  await expect(open(otherTeam)).rejects.toMatchObject({code: "42501"});
+  await expect(open(owner)).resolves.toMatchObject({case: {id}, canEdit: true});
+});
+
+it("checks both the duty and the original file permission on a known storage path after withdrawal", async () => {
+  const id = await createDotCase();
+  const file = {id: randomUUID(), name: "합성 원본.txt", mime: "text/plain", size: 5, sha256: "b".repeat(64)};
+  const originals = <T,>(actor: string, op: string, meta: object = {}) => asActor<T>(actor,
+    "select public.portal_staff_duty_originals_v1($1,$2,$3,$4,$5) result", [project, actor, id, op, meta]);
+  const {path} = await originals<{path: string}>(owner, "prepare", file);
+  await asActor(owner, "insert into storage.objects(bucket_id,name,owner_id,metadata) values('hwasun-staff-duty',$1,$2,$3) returning true result",
+    [path, owner, {size: file.size, mimetype: file.mime}]);
+  await originals(owner, "commit", {id: file.id});
+  const canRead = (actor: string) => asActor<boolean>(actor,
+    "select exists(select from storage.objects where bucket_id='hwasun-staff-duty' and name=$1) result", [path]);
+  const request = randomUUID();
+  const add = () => share(manager, id, {recipientId: otherTeam}, request);
+  expect(await canRead(otherTeam)).toBe(false);
+  await add();
+  expect(await canRead(otherTeam)).toBe(false);
+  expect(await originals(otherTeam, "list")).toEqual([]);
+  await asActor(owner, "select public.portal_staff_evidence_access_v1($1,$2,'duty',$3,$4,'set','selected',$5,0) result",
+    [project, owner, id, file.id, [otherTeam]]);
+  expect(await canRead(otherTeam)).toBe(true);
+  expect(await originals(otherTeam, "list")).toMatchObject([file]);
+  expect(await canRead(dotHelperC)).toBe(false);
+  await duty(owner, edit(id, 1, {assigneeId: owner, coAssigneeIds: [], expectedCoAssigneeIds: [otherTeam]}));
+  expect(await canRead(otherTeam)).toBe(false);
+  await add();
+  expect(await canRead(otherTeam)).toBe(false);
+  await expect(originals(otherTeam, "list")).rejects.toMatchObject({code: "42501"});
+  expect(await canRead(owner)).toBe(true);
+  expect(await originals(owner, "list")).toMatchObject([file]);
+});
+
 it("refreshes a private coworker's calendar on schedule edits, trash, restore and no-op replay",async()=>{
   const {id}=await changed([colleague],()=>create(owner,{coAssigneeIds:[colleague],title:"합성 기한"}));
   await changed([colleague],()=>duty(owner,{op:"setDatePresence",id,expectedRevision:1,childIndex:null,

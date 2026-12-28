@@ -48,6 +48,9 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await openAdditionalTools(drawer);
     await drawer.getByRole("button", { name: "지도에서 보기" }).click();
     await expect(daily).toHaveAttribute("aria-pressed", "true");
+    const dotDialog = page.getByRole("dialog", { name: "점 업무 상세" });
+    await dotDialog.getByRole("button", { name: "선택 닫기" }).click();
+    await expect(daily).toBeFocused();
     await map.getByRole("tab", {name:"화이트보드", exact:true}).click();
 
     // Attach the unlinked work to the ledger using its real case identity.
@@ -76,6 +79,7 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await node(map, data.extra).click();
     await selected.getByRole("button", { name: "연결 편집" }).click();
     await editor.getByRole("button", { name: "연결 해제", exact: true }).click();
+    await page.getByRole("button",{name:"관계만 해제",exact:true}).click();
     await expect(linkedTo(map, data.extra, data.expense, "run")).toHaveCount(0);
     await expect(node(map, data.extra)).toBeVisible();
     await expect(linkedTo(map, visit, data.ledger)).toHaveCount(1);
@@ -93,7 +97,9 @@ test("expense, ledger and recurring DOTs stay connected when a worker opens the 
     await expect(proof).not.toBeChecked();
     await editor.getByRole("button", { name: "취소", exact: true }).click();
     await editor.getByRole("button", { name: "연결 해제", exact: true }).click();
+    await page.getByRole("button",{name:"관계만 해제",exact:true}).click();
     await expect(linkedTo(map, visit, data.ledger)).toHaveCount(0);
+    await dotDialog.getByRole("button", { name: "선택 닫기" }).click();
 
     // The first dated visit and the whole recurring case can feed the same stage independently.
     for (const scope of [day, "whole"]) {
@@ -149,6 +155,8 @@ test("a mobile worker classifies a completed DOT for evidence, returns through t
     await archive.getByRole("button", { name: "지도에서 보기" }).click();
     await expect(node(map, data.daily)).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.getByRole("dialog", { name: "점 업무 상세" }).getByRole("button", { name: "선택 닫기" }).click();
+    await expect(node(map, data.daily)).toBeFocused();
 
     await page.getByRole("tab", { name: "공유 업무 보관함", exact: true }).click();
     await archive.getByRole("button", { name: "완료 이력", exact: true }).click();

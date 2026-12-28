@@ -37,9 +37,15 @@ type Delivery = {
   recipient: Recipient;
   command: ShareCommand;
   requestId: string;
-  state: "waiting" | "sent" | "failed" | "unconfirmed";
+  state: "waiting" | "sent" | "rejected" | "unconfirmed";
   error?: string;
 };
+const deliveryLabels = {
+  waiting: "처리 중", sent: "서버 저장 완료", rejected: "처리 실패", unconfirmed: "결과 확인 필요",
+} as const;
+function recipientLabel(person: Recipient) {
+  return person.team ? person.name + " (" + person.team + ")" : person.name;
+}
 
 function DotResponsibility({ role, change }: { role: DotRole | null; change: (value: DotRole) => void }) {
   return <fieldset className="duty-share-role">
@@ -291,7 +297,8 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
   const validRecipient = targets.length > 0 && targets.length === selected.length && (!single || targets.length === 1);
   const sent = deliveries.filter(row => row.state === "sent").length;
   const unconfirmed = deliveries.filter(row => row.state === "unconfirmed").length;
-  const failed = deliveries.filter(row => row.state === "failed").length + unconfirmed;
+  const rejected = deliveries.filter(row => row.state === "rejected").length;
+  const failed = unconfirmed + rejected;
   const action = requestOnly ? "자료 요청 보내기" : scope === "dot" ? "점 업무 맡기기" : assign ? "선택한 업무 맡기기" : "공유하기";
   const validStageSelection = stages.size > 0 && !stale && !tooLong && (!assign || dotCount > 0);
   const canSave = validRecipient && (scope === "whole" || canShareParts &&
@@ -319,7 +326,10 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
 
   function close() {
     if (savingRef.current) return;
-    if (sent && scope !== "help") onShared(scope, sent + "명에게 공유했습니다. " + failed + "명의 공유 결과는 확인이 필요합니다.");
+    if (sent && scope !== "help") onShared(scope, [
+      actions[mode].label, sent && "서버 저장 완료 " + sent + "명", rejected && "실패 " + rejected + "명",
+      unconfirmed && "결과 확인 필요 " + unconfirmed + "명",
+    ].filter(Boolean).join(" · "));
     else onClose();
   }
 
@@ -343,17 +353,29 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
           else await api.shareDuty(row.command, row.requestId);
           batch[index] = { ...row, state: "sent" };
         } catch (reason) {
-          batch[index] = { ...row, state: reason instanceof SharedDutyError && reason.code !== "unavailable" ? "failed" : "unconfirmed", error: reason instanceof Error ? reason.message : "결과를 확인하지 못했습니다." };
+          // A denied retry does not resolve a missing receipt for the original request.
+          const refused = deliveries[index]?.state !== "unconfirmed" && reason instanceof SharedDutyError && reason.code !== "unavailable";
+          batch[index] = { ...row, state: refused ? "rejected" : "unconfirmed",
+            error: reason instanceof Error ? reason.message : "결과를 확인하지 못했습니다." };
         }
         if (!active.current) return;
         setDeliveries([...batch]);
       }
-      if (batch.every(row => row.state === "sent")) onShared(scope, (requestOnly ?
-        batch[0].recipient.name + " 님에게 자료만 요청했습니다. 점 업무 담당자는 그대로입니다." : scope === "dot" ?
-        batch[0].recipient.name + " 님에게 점 업무 완료까지 맡겼습니다." :
-        batch.length + "명에게 " + (scope === "whole" ? "업무를 공유했습니다." : assign
-          ? "점 업무 처리를 요청했습니다. 받는 직원은 공유 업무 보관함에서 목록을 확인할 수 있습니다."
-          : "선택한 내용을 보냈습니다. 받는 직원은 공유 업무 보관함에서 확인할 수 있습니다.")) + " 서버 저장 완료 · 수신 확인은 별도입니다.");
+      if (batch.every(row => row.state === "sent")) {
+        // Replaying a request can return its original receipt even when a
+        // later edit removed that coworker. Never infer a live assignment.
+        if (scope === "whole" && deliveries.length) {
+          onShared(scope, `전체 공유 요청 ${batch.length}건의 저장 기록을 확인했습니다. 현재 공동 담당자는 업무 상세에서 확인하세요.`);
+          return;
+        }
+        const outcome = requestOnly ? "자료를 요청했습니다. 답변은 ‘보낸 요청’에서 확인하세요."
+          : scope === "dot" ? "점 업무 완료를 맡겼습니다."
+          : scope === "whole" ? "공동 담당자로 추가했습니다."
+          : assign ? "점 업무 처리를 요청했습니다." : "선택한 내용을 공유 업무 보관함으로 보냈습니다.";
+        const recipients = single ? batch[0].recipient.name + " 님에게 " :
+          batch.length + (scope === "whole" ? "명을 " : "명에게 ");
+        onShared(scope, recipients + outcome + " 수신자의 열람 여부는 별도로 확인해 주세요.");
+      }
     } finally { savingRef.current = false; setSaving(false); }
   }
 
@@ -412,27 +434,32 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
 
   return <CalendarDrawerShell taskDetail centered title={title} blocked={pending} onClose={close}
     navigation={navigation} draft={{ label: "업무 공유·협조", dirty: !deliveries.length && !helpDirty && dirty }}>
-    <div className="duty-share-form" data-purpose={purpose}>
+    <div className="duty-share-form" data-purpose={purpose} onKeyDown={event => {
+      if (event.key === "Enter" && !event.nativeEvent.isComposing &&
+          event.target instanceof HTMLInputElement && event.target.type === "text") event.preventDefault();
+    }}>
       <div className="duty-share-context">
         <WorkflowActionIcon icon="calendar" /><strong>{duty.title}</strong>
-        {duty.assigneeName && <span>담당 {duty.assigneeName}</span>}
+        <span>대표 담당 {duty.assigneeName} · {duty.visibility === "team" ? "팀 공개 유지" : "팀 비공개 유지"}</span>
       </div>
       {deliveries.length > 0 ? <form onSubmit={event => { void submit(event); }}>
         <p role="status" className="duty-share-result">
-          {saving ? "보내는 중" : actions[mode].label + " 결과"} · {deliveries.length}명 중 {sent}명 완료
+          {saving ? "보내는 중" : actions[mode].label + " 결과"} · {deliveries.length}명 중 {sent}명 서버 저장 완료
         </p>
+        {!!sent && <p>서버에 저장한 결과입니다. 수신자의 열람이나 응답은 별도로 확인해 주세요.</p>}
         <ul className="duty-share-progress">
           {deliveries.map(row => <li key={row.recipient.id} data-result={row.state}>
-            <span>{row.recipient.name}{row.recipient.team && " · " + row.recipient.team}</span>
-            <strong>{row.state === "sent" ? "서버 저장 완료" : row.state === "waiting" ? "처리 중" : row.state === "failed" ? "발송 실패" : "결과 확인 필요"}</strong>
+            <span>{recipientLabel(row.recipient)}</span>
+            <strong>{deliveryLabels[row.state]}</strong>
             {row.error && <small>{row.error}</small>}
           </li>)}
         </ul>
         {!saving && failed > 0 && <p role="alert">{sent > 0
-          ? "완료된 공유는 유지됩니다. 확인이 필요한 직원에게만 다시 시도합니다."
-          : "직원별 안내를 확인하거나 같은 내용으로 다시 시도하세요."}</p>}
+          ? "완료된 공유는 유지됩니다. 실패하거나 확인이 필요한 직원에게만 다시 시도합니다."
+          : unconfirmed ? "결과를 확인하지 못했습니다. 중복을 막기 위해 같은 요청으로 다시 시도하세요."
+          : "직원별 안내를 확인한 뒤 선택을 수정하거나 다시 시도하세요."}</p>}
         <div className="duty-share-actions">
-          {!sent && !saving && !unconfirmed && <button type="button" onClick={() => setDeliveries([])}>선택 수정</button>}
+          {!sent && !unconfirmed && !saving && <button type="button" onClick={() => setDeliveries([])}>선택 수정</button>}
           {sent > 0 && !saving && <button type="button" onClick={close}>완료한 공유 유지하고 닫기</button>}
           <button type="submit" className="shared-duty-primary" disabled={saving || !failed}>
             {saving ? "보내는 중" : failed + "명 다시 시도"}
@@ -454,8 +481,9 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
             caseId={caseId} actorId={actorId} leaveHelp={leaveHelp} onDirtyChange={setHelpDirty} locked={helpBusy} onPending={setHelpBusy}
             onCancel={() => navigation.current?.(close)}
             onSent={(message, navigating) => {
-              if (navigating) setNotice(message);
-              else onShared("help", message);
+              const result = message + " 답변은 ‘보낸 요청’에서 확인하세요.";
+              if (navigating) setNotice(result);
+              else onShared("help", result);
             }} />
           : <form className="duty-share-selection" onSubmit={event => { void submit(event); }}>
             {scope === "dot" && <DotResponsibility role={dotRole} change={role => { setDotRole(role); setConfirmedTransfer(undefined); }} />}
@@ -468,23 +496,26 @@ export function DutyShareForm({ api, fileApi, canManage, duty, caseId, actorId, 
                   value={note} onChange={event => update({note:event.currentTarget.value})} />
               </div>}
             </div>
-            {scope === "dot" && dotRole && targets.length === 1 && selectedDot && !done && <p role="status" className="duty-share-handoff">
-              <strong>{targets[0].name} · {requestOnly ? "자료만 제출" : "직접 완료 처리"}</strong>
-              <span>{selectedStep?.title} › {selectedDot.title}</span>
-              {requestOnly && <span>완료 담당 · {current?.assigneeName || duty.assigneeName}</span>}
-              {!requestOnly && needsNewMaterial(selectedDot.evidenceHint) && <span>자료 등록·알림 · {
-                materialByOwner(selectedDot.evidenceHint) ? duty.assigneeName || "업무 담당자"
-                : recurring && !materialPerDay(selectedDot.evidenceHint) ? "첫 협조 회차 담당자"
-                : targets[0].name} · {materialPerDay(selectedDot.evidenceHint) && recurring ? "해당 날짜" : "한 번"}</span>}
+            {scope === "whole" && existing.size > 0 && !duty.completedAt && <p>
+              공동 담당 해제는 수정 가능한 업무의 ‘수정’에서 ‘담당·협조·공유’를 열어 진행하세요.
             </p>}
-            {targets.length > 0 && <section aria-label="전달 내용 확인" className="duty-share-preview">
-              <strong>{actions[mode].label} · {duty.visibility === "team" ? "팀 공개 유지" : "팀 비공개 유지"}</strong>
-              {targets.map(person => <span key={person.id}>{[person.team,person.name].filter(Boolean).join(" · ")} · {
-                mode === "whole" ? "공동 담당으로 추가" : mode === "stages" ? "선택한 이름과 메모만 열람" :
-                assign ? "선택한 점 업무 담당" : requestOnly ? "자료 제출 · 담당 유지" : dotRole ? "점 업무 담당으로 배정" : "역할 선택 필요"
-              }</span>)}
-              {requestOnly && <span>{terms.format.trim() || "형식 자유"} · {terms.dueOn || "기한 미지정"}</span>}
-              <span>새 첨부 없음 · 기존 자료는 열람 권한에 따릅니다.</span>
+            {targets.length > 0 && <section aria-label="전달 내용 확인" aria-live="polite" className="duty-share-handoff duty-share-preview">
+              <strong>{scope === "whole" ? "공동 담당 추가" : assign ? "점 업무 담당 배정" : scope === "stages" ? "선택 내용 열람" :
+                requestOnly ? "자료만 제출" : dotRole ? "직접 완료 처리" : "역할 선택 필요"} · {targets.map(recipientLabel).join(", ")}</strong>
+              <span>{duty.visibility === "team" ? "팀 공개 유지" : "팀 비공개 유지"} · 새 첨부 없음</span>
+              {scope === "whole" ? <span>대표 담당자는 그대로입니다. 첨부 자료는 열람 권한에 따라 보입니다.</span> :
+                scope === "stages" ? <span>{assign ? "미완료·미배정 점 업무만 맡깁니다." : "선택한 이름과 메모만 열람하고 담당자는 그대로입니다."} 원본 파일은 보내지 않습니다.</span> :
+                dotRole && targets.length === 1 && selectedDot && !done && <>
+                  <span>{selectedStep?.title} › {selectedDot.title}</span>
+                  {requestOnly ? <>
+                    <span>완료 담당 · {current?.assigneeName || duty.assigneeName}</span>
+                    <span>{terms.format.trim() || "형식 자유"} · {terms.dueOn || "기한 미지정"}</span>
+                  </> : <span>이 점 업무의 완료를 맡깁니다. 기존 자료는 열람 권한에 따릅니다.</span>}
+                  {!requestOnly && needsNewMaterial(selectedDot.evidenceHint) && <span>자료 등록·알림 · {
+                    materialByOwner(selectedDot.evidenceHint) ? duty.assigneeName || "업무 담당자"
+                    : recurring && !materialPerDay(selectedDot.evidenceHint) ? "첫 협조 회차 담당자"
+                    : targets[0].name} · {materialPerDay(selectedDot.evidenceHint) && recurring ? "해당 날짜" : "한 번"}</span>}
+                </>}
             </section>}
             {targets.length !== selected.length && <p role="alert">직원 목록이 바뀌었습니다. 선택을 해제하고 다시 선택하세요.</p>}
             {tooLong && <p role="alert">‘{tooLong.stage.title}’의 점 업무 이름과 전달 메모가 2,000자를 넘습니다. 메모를 줄이거나 선택을 조정해 주세요.</p>}

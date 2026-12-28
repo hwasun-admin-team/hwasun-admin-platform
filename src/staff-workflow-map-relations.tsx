@@ -1,3 +1,4 @@
+import { RemoveCalendarLink, linkDay } from "./calendar-link-card";
 import "./staff-workflow-map-relations.css";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useCallback, useMemo, useState } from "react";
@@ -209,8 +210,8 @@ function RelationPanel(props: Props) {
           {link.canMove && <button type="button" disabled={actions.busy} onClick={() => setMode({ kind: "move", link })}>연결 변경</button>}
           {link.hasWorkflow && canShare && <button type="button" disabled={actions.busy}
             onClick={() => setMode({ kind: "files", link })}>증빙 선택</button>}
-          <button type="button" disabled={actions.busy} onClick={() => void actions.save({ op: "unlink", caseId: link.caseId,
-            linkId: link.id, expectedLinkRevision: link.revision }, "업무 연결을 해제했습니다.")}>연결 해제</button>
+          <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[parent.title,parent.stages.find(stage=>stage.key===link.stepKey)?.title,linkDay(link)].join(" › ")}
+            disabled={actions.busy} clear={actions.clear} error={actions.error} confirm={()=>actions.save({op:"unlink",caseId:link.caseId,linkId:link.id,expectedLinkRevision:link.revision},"업무 연결을 해제했습니다.")} />
         </div>}
       </li>;
     })}</ul>}

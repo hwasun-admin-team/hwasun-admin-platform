@@ -27,7 +27,7 @@ for (const failed of ["files", "links"] as const) {
     await drawer.locator('[data-duty-tool="evidence"]').click();
     const ledger = drawer.locator(".workflow-final-evidence");
     await expect(ledger.getByRole("alert")).toContainText(failed === "files" ? "증빙 파일 조회 실패" : "단계 연결 조회 실패");
-    await expect(ledger.getByText("연결된 원본이 없습니다.")).toHaveCount(0);
+    await expect(ledger.getByText(/캘린더 업무 연결/)).toHaveCount(0);
     await expect(ledger.getByRole("button", { name: dot.title + " 자료 요청" })).toHaveCount(0);
     await expect(ledger.locator("summary")).not.toContainText("원본 0건");
     const other = failed === "files" ? "links" : "files";
@@ -36,6 +36,7 @@ for (const failed of ["files", "links"] as const) {
     recovered = true;
     await ledger.getByRole("button", { name: "증빙 다시 조회" }).press("Enter");
     await expect(ledger.locator("summary")).toContainText("원본 0건 · DOT 미첨부 1건");
+    await expect(ledger).toContainText("캘린더 업무 연결 0건 · 열람 가능한 증빙 원본 0건");
     await expect(ledger.locator("summary")).toBeFocused();
     await expect(ledger.getByRole("alert")).toHaveCount(0);
     await expect(ledger.getByRole("button", { name: dot.title + " 자료 요청" })).toBeEnabled();

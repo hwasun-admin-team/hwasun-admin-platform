@@ -138,7 +138,8 @@ test("받은 협조 기간의 마감만 한 번 표시하고 점 업무에서 �
   await rail.getByRole("button", {name:"업무 처리하기"}).click();
   const drawer = page.getByRole("dialog", {name:"점 업무 상세"});
   await expect(drawer.getByRole("heading", {name:received.dotTitle})).toBeVisible();
-  await drawer.getByRole("button", {name:"점 업무 완료", exact:true}).click();
+  await drawer.locator(".workflow-dot-detail[data-received] .dot-finish")
+    .getByRole("button", {name:"해당 업무 완료", exact:true}).click();
   await expect(drawer).toContainText("점 업무를 완료했습니다.");
   await drawer.getByRole("button", {name:"닫기", exact:true}).click();
   await expect(rail).toHaveCount(0);

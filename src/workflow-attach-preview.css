@@ -1,7 +1,0 @@
-.workflow-attach-preview { display: grid; gap: .75rem; min-width: 0; grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
-.workflow-attach-preview p { margin: 0; color: #445d57; }
-.workflow-attach-preview ol { margin: 0; padding: .75rem 1rem .75rem 2rem; background: #eef8f4; border-radius: .75rem; color: #145542; }
-.workflow-attach-preview li { padding-block: .25rem; }
-.workflow-attach-preview > div { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: end; }
-.workflow-attach-preview button { min-height: 44px; white-space: normal; }
-.workflow-attach-preview .workflow-attach-confirm:enabled { background: #086652; color: #fff; }

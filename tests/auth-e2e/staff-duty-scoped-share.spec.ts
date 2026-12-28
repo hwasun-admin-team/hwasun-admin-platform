@@ -204,6 +204,9 @@ test("a DOT material request on mobile sends the edited item and note to one emp
   await expect(send).toBeDisabled();
   await material.fill("서명된 최종 검수표");
   await expect(send).toBeEnabled();
+  await material.press("Enter");
+  await expect(send).toBeEnabled();
+  expect(requests).toHaveLength(0);
   expect(await share.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await send.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(share).toHaveCount(0);
@@ -228,9 +231,19 @@ test("whole sharing deduplicates staff and retries only the unconfirmed recipien
   await expect(employees.getByRole("checkbox", {name: new RegExp(existing.name)})).toBeDisabled();
   await employees.getByRole("button", { name: "전체 선택" }).click();
   const send = share.getByRole("button", { name: "2명에게 공유하기" });
+  const summary = share.locator(".duty-share-handoff");
+  await expect(summary).toContainText("공동 담당 추가");
+  await expect(summary).toContainText(recipient.name + " (행정팀)");
+  await expect(summary).toContainText(additional.name + " (행정팀)");
+  await expect(summary).not.toContainText(existing.name);
+  await expect(share).toContainText("팀 비공개 유지");
+  expect(commands).toHaveLength(0);
   await expect(send).toBeEnabled();
   await send.evaluate((node:HTMLButtonElement) => { node.click(); node.click(); });
   await expect(share.getByRole("alert")).toContainText("완료된 공유는 유지됩니다");
+  await expect(share.locator("li").filter({hasText:recipient.name})).toContainText("서버 저장 완료");
+  await expect(share.locator("li").filter({hasText:additional.name})).toContainText("결과 확인 필요");
+  await expect(share).toContainText("수신자의 열람이나 응답은 별도로 확인");
   expect(commands.map(row => row.recipientId)).toEqual([recipient.id, additional.id]);
   expect(commands.every(row => row.scope === "whole" && row.note === "")).toBe(true);
   expect(requestIds[0]).not.toBe(requestIds[1]);
@@ -239,6 +252,25 @@ test("whole sharing deduplicates staff and retries only the unconfirmed recipien
   expect(commands).toHaveLength(3);
   expect(commands[2]).toEqual(commands[1]);
   expect(requestIds[2]).toBe(requestIds[1]);
+});
+
+test("a lost receipt cannot create a second request by editing the draft at 320px", async ({page}) => {
+  await page.setViewportSize({width:320,height:680});
+  const {share, employees, commands, requestIds} = await openShare(page, {
+    respond: (route, count) => count === 1 ? route.fulfill({json:{}}) : undefined,
+  });
+  await employees.getByRole("checkbox").press("Space");
+  await expect(share).toContainText("공동 담당 추가");
+  expect(await share.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await share.getByRole("button", {name:"공유하기", exact:true}).press("Enter");
+  await expect(share.getByRole("alert")).toContainText("같은 요청으로 다시 시도하세요");
+  await expect(share.getByRole("button",{name:"선택 수정"})).toHaveCount(0);
+  expect(await share.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await share.getByRole("button",{name:"1명 다시 시도"}).press("Enter");
+  await expect(share).toHaveCount(0);
+  expect(commands).toHaveLength(2);
+  expect(commands[1]).toEqual(commands[0]);
+  expect(requestIds[1]).toBe(requestIds[0]);
 });
 
 test("multiple stage handoffs never assign unowned work or transfer a dot between recipients", async ({page}) => {
@@ -274,6 +306,8 @@ test("multiple stage handoffs never assign unowned work or transfer a dot betwee
   await expect(employees.getByRole("checkbox", {checked:true})).toHaveCount(2);
   await expect(selectedStage).toBeChecked();
   await expect(memo).toHaveValue("합성 단계 메모");
+  await expect(share.locator(".duty-share-handoff")).toContainText("선택 내용 열람");
+  await expect(share.locator(".duty-share-handoff")).toContainText("원본 파일은 보내지 않습니다");
   await expect(assign).toHaveCount(0);
   await share.getByRole("button", { name:"2명에게 공유하기" }).click();
   await expect(share).toHaveCount(0);
@@ -510,6 +544,7 @@ test("staff search keeps the chosen recipients and exposes a changed permission 
   expect(await share.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await share.getByRole("button", {name:"2명에게 공유하기"}).click();
   await expect(share).toContainText("현재 공유할 수 없는 직원");
+  await expect(share.locator("li").filter({hasText:recipient.name})).toContainText("처리 실패");
   await share.getByRole("button",{name:"완료한 공유 유지하고 닫기"}).click();
   expect(commands.map(row => row.recipientId)).toEqual([recipient.id, additional.id]);
   await expect(share).toHaveCount(0);
@@ -520,7 +555,9 @@ test("공유 전 역할, 팀 공개 범위와 제출 조건을 확인한다",asy
   await page.setViewportSize({width:320,height:750});
   await employees.getByRole("checkbox",{name:new RegExp(recipient.name)}).check();
   const preview=share.getByRole("region",{name:"전달 내용 확인"});
-  await expect(preview).toContainText("공동 담당으로 추가");
+  await expect(preview).toContainText("공동 담당 추가");
+  await expect(preview).toContainText(recipient.name);
+  await expect(preview).toContainText("새 첨부 없음");
   await expect(preview).toContainText("팀 비공개 유지");
   await cooperation.click();
   await choice("답변·자료 요청").click();

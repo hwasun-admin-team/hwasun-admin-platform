@@ -2,11 +2,13 @@ import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SharedDuty } from "./shared-staff-duty-api";
 import { seoulToday } from "./directory-presentation";
-import type { WorkflowCaseSummary } from "./staff-workflow-model";
+import { WorkflowAttachSteps } from "./staff-workflow-attach-preview";
+import type { WorkflowCaseSummary, WorkflowProcedureTemplate } from "./staff-workflow-model";
 
 type Props = {
   task: SharedDuty;
   section: string;
+  procedures?: readonly WorkflowProcedureTemplate[];
   mode: "archive" | "evidence";
   childTitle?: string;
   relatedCases: WorkflowCaseSummary[];
@@ -20,7 +22,7 @@ type Props = {
 };
 
 export function StaffWorkflowSetupDialog({
-  task, section, mode, childTitle, relatedCases, loading, saving, error, retry, onClose, onOpenPast, onPrepare,
+  task, section, mode, procedures, childTitle, relatedCases, loading, saving, error, retry, onClose, onOpenPast, onPrepare,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -43,6 +45,7 @@ export function StaffWorkflowSetupDialog({
     </div>
     {loading ? <p role="status">업무 보관함을 확인하고 있습니다.</p> : <>
       <p>이 업무의 보관함을 준비하면 진행 단계별 자료와 최종 결과를 저장할 수 있습니다.</p>
+      {!retry && <WorkflowAttachSteps task={task} procedures={procedures} />}
       <button type="button" className="staff-workflow-setup-primary" onClick={onPrepare} disabled={saving}>
         {saving ? "보관함 준비 중…" : retry ? "같은 요청 다시 보내기" : "이 업무의 보관함 준비"}
       </button>

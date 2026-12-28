@@ -266,6 +266,7 @@
   border-color: #c4d9ed;
 }
 .shared-calendar-date-register button::before { flex: none; }
+.shared-calendar-date-register small { display: block; font-size: .875rem; font-weight: 500; }
 .shared-duty-calendar .shared-calendar-date-register button[data-shape]::before { background:currentColor; }
 .shared-calendar-date-details {
   min-width: 0;
@@ -395,6 +396,8 @@
   pointer-events: none;
 }
 
+.shared-duty-calendar-grid[data-registerable] .shared-duty-calendar-cell { cursor: pointer; }
+.shared-duty-calendar-grid[data-registerable] .shared-calendar-date-picker { cursor: auto; }
 .shared-duty-calendar-cell {
   display: grid;
   grid-template-rows: 24px 1fr;

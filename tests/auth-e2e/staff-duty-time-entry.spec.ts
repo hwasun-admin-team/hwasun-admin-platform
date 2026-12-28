@@ -30,7 +30,8 @@ for (const width of [1149, 320]) test(`time entry keeps minute precision and blo
   await expect(end).toHaveValue("13:30");
   await start.fill("09:07");
   await end.fill("1975");
-  await expect(editor.getByRole("button", { name: "적용", exact: true })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "초안 적용", exact: true })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeDisabled();
   await expect(editor.getByRole("alert")).toContainText("종료 시간");
   await end.press("Enter");
   await expect(end).toHaveValue("1975");

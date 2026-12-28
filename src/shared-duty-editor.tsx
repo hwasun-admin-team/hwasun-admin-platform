@@ -35,6 +35,8 @@ export function SharedDutyEditor(props: Props) {
   const index = props.rows.findIndex(item => item.key === active?.key);
   const row = props.rows[index];
   const next = registration && row ? props.rows[index + 1] : undefined;
+  const schedule = props.rows.find(item => item.key === "schedule");
+  const saveFromSchedule = registration && row?.key === "schedule";
   // An unapplied edit may even match the original duty while differing from the last Apply.
   const unapplied = row && active?.signature !== props.signature;
   const label = (key: DutyEditorRow["key"]) => {
@@ -130,11 +132,13 @@ export function SharedDutyEditor(props: Props) {
         applied={applied} label={label} move={move} start={start} />}
       <div hidden={!!row} className="duty-editor-main">
         {props.nameField}
-        {registration && <div className="duty-draft-status"><strong>아직 저장되지 않음</strong>
-          <span>{props.rows.find(item => item.key === "schedule")?.summary}</span></div>}
-        {props.rows.some(item => item.key === "schedule") && <button type="button" className="duty-editor-date"
-          aria-label={`일정 변경 · ${props.dates}`} onClick={e => open("schedule",e.currentTarget)}>
-          <WorkflowActionIcon icon="calendar" />{props.dates}</button>}
+        {registration && <div className="duty-draft-status"><strong>아직 저장되지 않음</strong></div>}
+        {schedule && <button type="button" className="duty-editor-date"
+          aria-label={`일정 변경 · ${props.dates}`} aria-description={registration ? schedule.summary : undefined}
+          onClick={e => open("schedule",e.currentTarget)}>
+          <WorkflowActionIcon icon="calendar" /><span>{props.dates}
+            {registration && props.dates !== "날짜 미정" && <small>{schedule.summary}</small>}
+          </span></button>}
         {props.dateNotice && <strong className="shared-calendar-holiday-name">{props.dateNotice}</strong>}
         {typeof props.shapeField === "function" ? props.shapeField(open) : props.shapeField}
         {registration && !row && props.review}
@@ -175,10 +179,14 @@ export function SharedDutyEditor(props: Props) {
         ? () => form.current?.querySelector<HTMLTextAreaElement>(".duty-editor-main textarea")?.focus()
         : undefined,
     }}
-    draft={unapplied ? {dirty: true, label: label(row.key), saveHint: row.error} : {
-      dirty: !props.confirmation && (!!props.initialDirty || props.signature !== initial.current), label: props.original ? "원본 저장하고 닫기" : "저장하고 닫기",
+    draft={unapplied && !saveFromSchedule ? {dirty: true, label: label(row.key), saveHint: row.error} : {
+      dirty: !props.confirmation && (!!unapplied || !!props.initialDirty || props.signature !== initial.current), label: props.original ? "원본 저장하고 닫기" : "저장하고 닫기",
       canSave: !props.preset && props.canSave && !row?.error, saveHint: row?.error || props.saveHint, save: saveDraft}}
-    editorAction={!props.preset && <button type="submit" form={id} aria-description={registration ? "현재 초안으로 실제 업무를 등록합니다" : undefined} className="shared-duty-primary" disabled={!props.canSave || props.busy || !!props.confirmation}>{props.original ? "원본 저장" : "저장"}</button>}>
+    editorAction={!props.preset && (!row || saveFromSchedule) && <button type={saveFromSchedule ? "button" : "submit"} form={id}
+      onClick={saveFromSchedule ? saveDraft : undefined}
+      aria-description={registration ? "현재 초안으로 실제 업무를 등록합니다" : undefined}
+      className="shared-duty-primary" disabled={!props.canSave || !!row?.error || props.busy || !!props.confirmation}>
+      {props.original ? "원본 저장" : "저장"}</button>}>
     {props.wrap ? props.wrap(contents) : contents}
   </CalendarDrawerShell>;
 }

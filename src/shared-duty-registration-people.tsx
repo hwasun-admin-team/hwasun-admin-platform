@@ -56,6 +56,10 @@ export function DutyRegistrationPeople({ people, actorId, actorName, canAssign, 
         </option>)}
       </select></label>;
   return <div className="duty-registration-people">
+    {!existing && <p className="duty-registration-sharing-guide">
+      ‘참여자’에서 추가한 직원은 저장 후 공동 담당자가 됩니다. 팀 공개는 별도 설정입니다.
+      진행 단계가 있는 업무는 저장 후 상세의 <strong>공유·협조</strong>에서 일부만 공유하거나 자료를 요청할 수 있습니다.
+    </p>}
     {canAssign && (existing ? primary : <details ref={ownerPanel} className="duty-disclosure duty-registration-owner"
       onInvalidCapture={event => { event.currentTarget.open = true; }}>
       <summary><span>담당자 변경</span>{primaryId !== actorId && <small>{primaryName || "선택 필요"}</small>}</summary>

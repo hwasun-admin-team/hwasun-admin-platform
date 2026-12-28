@@ -51,11 +51,11 @@ export function CalendarTaskStart({task,child,completed,locked,status,retryWorkf
         {suggest ? <p>이전 단계와 점 업무를 확인하고 한 번에 적용하세요.</p> : begin && !pending && <p>기본 단계를 만들고 필요한 점 업무만 추가하세요.</p>}
       </div>
       <button type="button" ref={suggest ? opener : begin || pending ? undefined : actionRef} className="duty-next-primary" disabled={locked}
-        onClick={()=>navigation.current?.(main)}>{pending ? "체크 항목 열기" : suggest ? "이전 업무 불러오기" : begin ? "진행 단계 연결" : "완료 확인"}</button>
+        aria-haspopup={main === begin ? "dialog" : undefined} onClick={()=>navigation.current?.(main)}>{pending ? "체크 항목 열기" : suggest ? "이전 업무 불러오기" : begin ? "진행 단계 연결" : "완료 확인"}</button>
     </div>}
     <div className="duty-task-choices">
       {canReuse && !suggest && <button type="button" ref={opener} disabled={locked} onClick={()=>navigation.current?.(choose)}>이전 업무 불러오기</button>}
-      {(pending || suggest) && begin && <button type="button" disabled={locked} onClick={()=>navigation.current?.(begin)}>진행 단계 연결</button>}
+      {(pending || suggest) && begin && <button type="button" aria-haspopup="dialog" disabled={locked} onClick={()=>navigation.current?.(begin)}>진행 단계 연결</button>}
       {!pending && begin && complete && <button type="button" ref={actionRef} disabled={locked} onClick={()=>navigation.current?.(complete)}>단계 없이 완료</button>}
       {!pending && checklist && <button type="button" disabled={locked} onClick={checklist.open}>체크 항목 {checklist.count}건</button>}
     </div>
