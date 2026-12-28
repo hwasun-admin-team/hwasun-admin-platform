@@ -23,10 +23,14 @@ beforeAll(async () => {
       (select jsonb_agg(to_jsonb(m) order by m.oid) from pg_auth_members m
        where roleid='portal_foundation_executor'::regrole and member=current_user::regrole) membership
     from pg_proc p where p.oid in ('portal_private.staff_workflow_flow(uuid,uuid,uuid,uuid)'::regprocedure,
+      'portal_private.staff_workflow_flow_command(uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.portal_staff_workflow_flow_command_v1(uuid,uuid,uuid,jsonb)'::regprocedure,
       'public.portal_staff_workflow_flow_v1(uuid,uuid,uuid,uuid)'::regprocedure) order by p.oid`)).rows;
   const before = await security();
-  expect(before).toHaveLength(2);
+  expect(before).toHaveLength(4);
   await db.exec(readFileSync("supabase/migrations/20261228100000_staff_flow_occurrence_status.sql", "utf8"));
+  expect(await security()).toEqual(before);
+  await db.exec(readFileSync("supabase/migrations/20261228101000_staff_flow_link_integrity.sql", "utf8"));
   expect(await security()).toEqual(before);
   // This actor really can open the other institution. An empty response there
   // must reflect project scoping, not a rejected session.
@@ -42,8 +46,8 @@ const workflow = (command: object) => asActor<{id:string;revision:number}>(owner
   "select public.portal_staff_workflow_command_v1($1,$2,$3,$4) result", [project,owner,randomUUID(),command]);
 const duty = (command:object, actor = owner, institution = project) => asActor<{id:string}>(actor,
   "select public.portal_staff_duty_command_v1($1,$2,$3,$4) result", [institution,actor,randomUUID(),command]);
-const flow = (command:object, actor = owner, institution = project) => asActor<{id:string}>(actor,
-  "select public.portal_staff_workflow_flow_command_v1($1,$2,$3,$4) result", [institution,actor,randomUUID(),command]);
+const flow = (command:object, actor = owner, institution = project, request = randomUUID()) => asActor<{id:string}>(actor,
+  "select public.portal_staff_workflow_flow_command_v1($1,$2,$3,$4) result", [institution,actor,request,command]);
 async function createCase(title:string) {
   const command = dotWorkflowCommand();
   command.task.title = title;
@@ -202,12 +206,12 @@ it("같은 제목의 하위 점 중 선택한 항목만 단계에 표시하고 �
   expect(await read()).toEqual(current);
 }, 30_000);
 
-it("반복 점의 원본 회차 시각을 우선하고 기록이 없는 날짜는 기존 시리즈 완료를 유지한다", async () => {
+it("반복 원본의 전체 완료는 한국 날짜가 같은 회차에만 상속하고 실제 회차 기록이 우선한다", async () => {
   const target=await createCase("시리즈 완료 확인");
-  const first="2026-12-10", second="2026-12-11";
+  const first="2026-12-10", second="2026-12-11", same="2026-12-12";
   const {id}=await duty({op:"create",title:"합성 일일 문서",dueOn:first,assigneeId:owner,visibility:"private",
     calendar:{startOn:first,importance:"low",recurring:true,repeat:"daily",color:null}});
-  for (const occurrenceOn of [first,second]) {
+  for (const occurrenceOn of [first,second,same]) {
     await flow({op:"link",caseId:target,stepKey:sourceStep,dutyId:id,childIndex:null,occurrenceOn,wholeCase:false});
   }
   const read=async()=> (await asActor<{tasks:SharedDuty[]}>(owner,
@@ -215,11 +219,26 @@ it("반복 점의 원본 회차 시각을 우선하고 기록이 없는 날짜�
   await duty({op:"setOccurrenceDone",id,date:first,done:true,expectedRevision:(await read()).revision});
   const timestamp=(await read()).completedOccurrences![first];
   await duty({op:"complete",id});
+  // Hold the synthetic series completion at 00:01 in Seoul, 15:01 UTC the previous day.
+  await db.query("update portal_private.staff_duty_tasks set completed_at='2026-12-11T15:01:00Z' where project_id=$1 and id=$2",[project,id]);
   const series=await read();
   expect(series.completedAt).toEqual(expect.any(String));
+  expect(series.completedByName).toEqual(expect.any(String));
   const rows=await links(target);
   expect(rows.find(row=>row.occurrenceOn===first)).toMatchObject({completedAt:timestamp,completedByName:null});
-  expect(rows.find(row=>row.occurrenceOn===second)).toMatchObject({completedAt:series.completedAt,completedByName:series.completedByName});
+  expect(rows.find(row=>row.occurrenceOn===second)).toMatchObject({completedAt:null,completedByName:null});
+  expect(rows.find(row=>row.occurrenceOn===same)).toMatchObject({completedAt:series.completedAt,completedByName:series.completedByName});
+  const snapshot=await map();
+  const graph=projectWorkflowMap(snapshot,[series],{start:first,end:same});
+  const nodes=new Map(graph.nodes.map(node=>[node.id,node]));
+  const destination=nodes.get(stageKey(target,sourceStep))!;
+  const cases=snapshot.cases.map(row=>({id:row.id,sourceCaseId:null}));
+  for (const day of [first,second,same]) {
+    const key="duty:"+id+"/date:"+day;
+    const options=workflowOriginals({snapshot,tasks:[series],destination,cases,nodes},day);
+    expect(nodes.get(key)?.done).toBe(day!==second);
+    expect(options.filter(row=>row.node.id===key)).toMatchObject([{linked:true,node:{done:day!==second}}]);
+  }
 }, 30_000);
 
 it("반복 체크리스트의 하위 항목은 선택한 날짜와 순번의 시각만 연결한다", async () => {
@@ -241,4 +260,110 @@ it("반복 체크리스트의 하위 항목은 선택한 날짜와 순번의 시
   expect(rows.find(row=>row.childIndex===1)?.completedAt).toBe(timestamp);
   await duty({op:"setOccurrenceDone",id,date:day,done:false,checkIndex:1,expectedRevision:(await read()).revision});
   expect((await links(target)).map(row=>row.completedAt)).toEqual([null,null]);
+}, 30_000);
+
+it("새 요청이 기존 연결 증빙을 덮어쓰지 않고 편집은 연결 번호와 최신 버전만 허용한다", async () => {
+  const source = await createCase("합성 증빙 원본"), target = await createCase("합성 중복 확인");
+  const {file} = await submitOriginal(source);
+  const baseline = await files(source);
+  const command = {op:"link",caseId:target,stepKey:sourceStep,dutyId:source,childIndex:null,
+    occurrenceOn:"2026-12-28",wholeCase:false,sourceRevision:1};
+  const create = {...command,fileIds:[file]};
+  const request = randomUUID();
+  const {id} = await flow(create,owner,project,request);
+  const current = async () => (await db.query<{revision:number;file_ids:string[]}>(
+    "select revision,file_ids from portal_private.staff_workflow_dot_links where project_id=$1 and case_id=$2 and id=$3",
+    [project,target,id])).rows;
+  const initial = [{revision:1,file_ids:[file]}];
+  expect(await current()).toEqual(initial);
+  expect(await flow(create,owner,project,request)).toEqual({id});
+  const clear = {...command,fileIds:[]};
+  const duplicate = await flow(clear).catch((error:unknown) => error);
+  expect(await current()).toEqual(initial);
+  expect(duplicate).toMatchObject({code:"40001"});
+  await expect(flow(command)).rejects.toMatchObject({code:"40001"});
+  await expect(flow(create)).rejects.toMatchObject({code:"40001"});
+  await expect(flow(clear,owner,project,request)).rejects.toThrow("staff_workflow_request_conflict");
+  await expect(flow({...clear,linkId:id})).rejects.toMatchObject({code:"22023"});
+  await expect(flow({...clear,expectedLinkRevision:1})).rejects.toMatchObject({code:"22023"});
+  const edit = {...clear,linkId:id,expectedLinkRevision:1};
+  await expect(flow({...edit,linkId:randomUUID()})).rejects.toMatchObject({code:"40001"});
+  await expect(flow({...edit,sourceRevision:99})).rejects.toMatchObject({code:"40001"});
+  await expect(flow({...edit,stepKey:nextStep})).rejects.toMatchObject({code:"40001"});
+  await expect(flow(edit,colleague)).rejects.toMatchObject({code:"42501"});
+  await expect(flow(edit,owner,otherProject)).rejects.toMatchObject({code:"42501"});
+  expect(await current()).toEqual(initial);
+  const token = randomUUID();
+  expect(await flow(edit,owner,project,token)).toEqual({id});
+  expect(await flow(edit,owner,project,token)).toEqual({id});
+  expect(await flow(create,owner,project,request)).toEqual({id});
+  await expect(flow({...edit,fileIds:[file]})).rejects.toMatchObject({code:"40001"});
+  expect(await current()).toEqual([{revision:2,file_ids:[]}]);
+  expect(await flow({...edit,fileIds:[file],expectedLinkRevision:2})).toEqual({id});
+  expect(await current()).toEqual([{revision:3,file_ids:[file]}]);
+  expect(await files(source)).toEqual(baseline);
+  expect(await links(target)).toMatchObject([{id,files:[{id:file}]}]);
+}, 30_000);
+
+it("구판의 단순 재조회는 선택 증빙을 유지하고 비반복 점과 업무 전체의 완료자·완료 일시는 그대로 읽는다", async () => {
+  const source=await createCase("합성 비반복"),target=await createCase("합성 구판 연결");
+  const {file}=await submitOriginal(source);
+  const legacy={op:"link",caseId:target,stepKey:sourceStep,dutyId:source,childIndex:null,occurrenceOn:null};
+  const whole=await flow({...legacy,fileIds:[file]});
+  expect(await flow({...legacy,occurrenceOn:"2026-12-28"})).toEqual(whole);
+  expect(await flow({...legacy,wholeCase:true})).toEqual(whole);
+  await expect(flow({...legacy,fileIds:[]})).rejects.toMatchObject({code:"40001"});
+  const dated={...legacy,occurrenceOn:"2026-12-28",wholeCase:false};
+  const single=await flow(dated);
+  expect(whole.id).not.toEqual(single.id);
+  expect(await flow(dated)).toEqual(single);
+  await expect(flow({...dated,stepKey:nextStep})).rejects.toThrow("staff_workflow_dot_already_linked");
+  await duty({op:"complete",id:source});
+  await db.query("update portal_private.staff_duty_tasks set completed_at='2026-12-29T02:00:00Z' where project_id=$1 and id=$2",[project,source]);
+  const task=(await asActor<{tasks:SharedDuty[]}>(owner,
+    "select public.portal_staff_duty_list_v1($1,$2,'mine') result",[project,owner])).tasks.find(row=>row.id===source)!;
+  const completed={completedAt:task.completedAt,completedByName:task.completedByName};
+  expect(completed).toMatchObject({completedAt:expect.any(String),completedByName:expect.any(String)});
+  const rows=await links(target);
+  expect(rows).toHaveLength(2);
+  expect(rows.find(row=>row.id===whole.id)).toMatchObject({...completed,wholeCase:true,files:[{id:file}],revision:1});
+  expect(rows.find(row=>row.id===single.id)).toMatchObject({...completed,wholeCase:false,files:[],revision:1});
+  // The stored whole-work link can have a legacy date. It stays whole even if
+  // the source later becomes recurring. The dated record follows its own day.
+  await db.query("update portal_private.staff_duty_tasks set calendar=$1 where project_id=$2 and id=$3",
+    [{startOn:"2026-12-28",importance:"normal",color:null,recurring:true,repeat:"daily"},project,source]);
+  const recurring=await links(target);
+  expect(recurring.find(row=>row.id===whole.id)).toMatchObject({...completed,wholeCase:true,files:[{id:file}]});
+  expect(recurring.find(row=>row.id===single.id)).toMatchObject({completedAt:null,completedByName:null,wholeCase:false});
+}, 30_000);
+
+it("체크 항목의 자체 반복 일정이 상위 일정에 우선하고 완료자와 시각은 같은 항목의 같은 회차만 따른다", async () => {
+  const target=await createCase("합성 체크 일정");
+  const first="2026-12-10",second="2026-12-11";
+  const {id}=await duty({op:"create",title:"합성 반복 확인",dueOn:first,assigneeId:owner,visibility:"private",
+    calendar:{startOn:first,importance:"low",color:null,recurring:true,repeat:"daily"},
+    structure:{section:"점검",workType:null,checklist:[
+      {title:"반복 항목",childKind:"dot",workType:null,schedule:{startOn:first,dueOn:first,recurring:true,repeat:"daily"}},
+      {title:"단일 항목",childKind:"dot",workType:null,schedule:{startOn:first,dueOn:first,recurring:false}},
+    ]}});
+  const read=async()=> (await asActor<{tasks:SharedDuty[]}>(owner,
+    "select public.portal_staff_duty_list_v1($1,$2,'mine') result",[project,owner])).tasks.find(row=>row.id===id)!;
+  const attach=(childIndex:number,occurrenceOn:string)=>flow({op:"link",caseId:target,stepKey:sourceStep,
+    dutyId:id,childIndex,occurrenceOn,wholeCase:false});
+  const other=await attach(0,first), same=await attach(0,second), once=await attach(1,first);
+  for (const childIndex of [0,1]) {
+    await duty({op:"completeSubtask",id,childIndex,expectedRevision:(await read()).revision});
+  }
+  await db.query(`update portal_private.staff_duty_tasks set completed_subtasks=(
+    select jsonb_agg(e || jsonb_build_object('completedAt',case when e->>'index'='0' then '2026-12-10T15:01:00Z'
+      else '2026-12-10T15:02:00Z' end)) from jsonb_array_elements(completed_subtasks) e)
+    where project_id=$1 and id=$2`,[project,id]);
+  const task=await read();
+  const rows=await links(target);
+  expect(rows.find(row=>row.id===other.id)).toMatchObject({completedAt:null,completedByName:null});
+  for (const [childIndex,link] of [same,once].entries()) {
+    const done=task.completedSubtasks!.find(row=>row.index===childIndex)!;
+    expect(done).toMatchObject({completedAt:expect.any(String),completedByName:expect.any(String)});
+    expect(rows.find(row=>row.id===link.id)).toMatchObject({completedAt:done.completedAt,completedByName:done.completedByName});
+  }
 }, 30_000);

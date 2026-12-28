@@ -108,16 +108,20 @@ test("calendar entry shows and manages an existing dated point without changing 
     const item = dialog.locator("[data-flow-link]").filter({hasText:title});
     await expect(item).toHaveCount(2);
     expect(await locations()).toContainEqual({duty_id:other,step_key:step,occurrence_on:day});
-    const remove = item.last().getByRole("button",{name:"연결 해제",exact:true});
+    const secondItem = item.filter({has:page.locator('[title="'+other+'"]')});
+    await expect(secondItem).toContainText(other.slice(-6));
+    const remove = secondItem.getByRole("button",{name:"연결 해제",exact:true});
     await remove.click();
     const confirm = page.getByRole("dialog",{name:"연결을 해제할까요?",exact:true});
+    await expect(confirm).toContainText(other.slice(-6));
     await confirm.getByRole("button",{name:"취소"}).click();
     expect(await locations()).toHaveLength(4);
     await remove.click();
     await confirm.getByRole("button",{name:"관계만 해제"}).click();
     await expect(item).toHaveCount(1);
     const remaining = await locations();
-    const removed = remaining.some(row=>row.duty_id===other) ? id : other;
+    expect(remaining).toEqual(originalLinks);
+    const removed = other;
     await add.click();
     await result(removed).filter({hasText:day}).click();
     await form.getByRole("button",{name:"단계에 연결",exact:true}).click();
@@ -158,5 +162,28 @@ test("calendar entry shows and manages an existing dated point without changing 
     await expect(reverseOpen).toBeFocused();
     expect(await originals()).toEqual(before);
     console.log("REVERSE_ARCHIVE_OK");
+    const childName = "두 항목 모두 같은 제목";
+    const {id:checklist} = await call<{id:string}>("portal_staff_duty_command_v1",randomUUID(),{
+      op:"create",title:"합성 회의 순서 점검",dueOn:day,assigneeId:ids.staff,visibility:"private",
+      structure:{section:"합성 분류",workType:null,checklist:[0,1].map(()=>({title:childName,childKind:"dot",workType:null}))},
+    });
+    for(const childIndex of [0,1]) await call("portal_staff_workflow_flow_command_v1",randomUUID(),{
+      op:"link",caseId,stepKey:step,dutyId:checklist,childIndex,occurrenceOn:day,wholeCase:false,
+    });
+    const originalChildren = await originals();
+    await page.reload();
+    const reopened = await openCalendarRecord(page,band);
+    await reopened.getByRole("button",{name:"캘린더 업무 연결 5건 보기"}).click();
+    const twins=dialog.locator("[data-flow-link]").filter({hasText:childName});
+    await expect(twins).toHaveCount(2);
+    await twins.filter({hasText:"체크 항목 2"}).getByRole("button",{name:"연결 해제",exact:true}).click();
+    await expect(confirm).toContainText(checklist.slice(-6));
+    await expect(confirm).toContainText("체크 항목 2");
+    await confirm.getByRole("button",{name:"관계만 해제"}).click();
+    await expect(twins).toHaveCount(1);
+    await expect(twins.first()).toContainText("체크 항목 1");
+    expect((await db.query("select child_index from portal_private.staff_workflow_dot_links where duty_id=$1",[checklist])).rows).toEqual([{child_index:0}]);
+    expect(await originals()).toEqual(originalChildren);
+    console.log("TWIN_CHECKLIST_OK");
   } finally { await db.close(); }
 });

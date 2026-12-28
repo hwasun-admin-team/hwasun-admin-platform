@@ -1,4 +1,4 @@
-import { dutyCalendarInterval, dutyCalendarOccurrences, dutyChecklistShape } from "./shared-duty-calendar-layout";
+import { dutyDatePlan, dutyCalendarInterval, dutyCalendarOccurrences, dutyChecklistShape } from "./shared-duty-calendar-layout";
 import { seoulToday } from "./directory-presentation";
 import type { SharedDuty } from "./shared-staff-duty-api";
 
@@ -39,12 +39,14 @@ export function workflowSourceRecords(tasks: readonly SharedDuty[], targetDutyId
     for (const child of indices) {
       const interval = dutyCalendarInterval(task, child);
       const completed = task.completedSubtasks?.find(item => item.index === child)?.completedAt ?? task.completedAt;
+      const recurring = dutyDatePlan(task, child).recurring;
       const completedOn = completed ? seoulToday(new Date(completed)) : null;
       const title = child === undefined ? task.title : children[child].title;
       const explicitOnly = child === undefined && children.some(item => !item.schedule && item.childKind !== "dot");
       function add(occurrenceOn: string | null) {
         const record = { task, childIndex: child ?? null, occurrenceOn, title,
-          done: !!completed || workflowDateChecked(task, child ?? null, occurrenceOn) };
+          done: workflowDateChecked(task, child ?? null, occurrenceOn) ||
+            (!!completed && (!recurring || !occurrenceOn || completedOn === occurrenceOn)) };
         records.set(workflowSourceKey(record), record);
       }
       const dates = date ? [date] : [...new Set([

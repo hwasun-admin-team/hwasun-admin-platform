@@ -96,7 +96,12 @@ for (const width of [320, 1149]) test("빈 날짜 및 키보드로 등록 메뉴
   const picker = page.getByRole("dialog", {name:"기간 선택"});
   await picker.locator('[data-picker-day="2026-12-28"]').click();
   await picker.locator('[data-picker-day="2026-12-30"]').click();
-  await picker.getByRole("button", {name:"적용", exact:true}).click();
+  // In a new band, selecting the second endpoint applies the range to the draft only.
+  await expect(picker).toHaveCount(0);
+  await expect(form.getByRole("button", {name:"기간 선택", exact:true})).toBeFocused();
+  await expect(form.getByLabel("시작일", {exact:true})).toHaveValue("2026-12-28");
+  await expect(form.getByLabel("마감일", {exact:true})).toHaveValue("2026-12-30");
+  expect(commands).toHaveLength(0);
   await form.getByRole("button", {name:"09:00–17:00"}).click();
   await form.getByLabel("종료 시간", {exact:true}).fill("16:30");
   await form.getByRole("button", {name:"닫기", exact:true}).click();

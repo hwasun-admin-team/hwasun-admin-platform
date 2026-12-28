@@ -1,4 +1,4 @@
-import { RemoveCalendarLink, linkDay } from "./calendar-link-card";
+import { RemoveCalendarLink, linkDay, linkIdentity } from "./calendar-link-card";
 import "./staff-workflow-map-relations.css";
 import { dutyAssigneeLabel } from "./shared-duty-assignees";
 import { useCallback, useMemo, useState } from "react";
@@ -203,6 +203,7 @@ function RelationPanel(props: Props) {
       return <li key={link.id}>
         <strong>{link.title}{link.wholeCase ? " · 업무 전체" : link.occurrenceOn && " · " + link.occurrenceOn}</strong>
         <p>{parent?.title} › {parent?.stages.find(step => step.key === link.stepKey)?.title}</p>
+        <small title={link.dutyId}>{linkIdentity(link)}</small>
         <p>연결된 증빙 {link.materialCount}건</p>
         {props.onOpenLinkedCase && (parent?.id !== goal?.id || link.hasWorkflow) && <button type="button" disabled={actions.busy}
           onClick={() => props.onOpenLinkedCase?.(link.caseId === goal?.id ? link.dutyId : link.caseId)}>연결 업무 보관함</button>}
@@ -210,7 +211,7 @@ function RelationPanel(props: Props) {
           {link.canMove && <button type="button" disabled={actions.busy} onClick={() => setMode({ kind: "move", link })}>연결 변경</button>}
           {link.hasWorkflow && canShare && <button type="button" disabled={actions.busy}
             onClick={() => setMode({ kind: "files", link })}>증빙 선택</button>}
-          <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[parent.title,parent.stages.find(stage=>stage.key===link.stepKey)?.title,linkDay(link)].join(" › ")}
+          <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[parent.title,parent.stages.find(stage=>stage.key===link.stepKey)?.title,linkDay(link),linkIdentity(link)].join(" › ")}
             disabled={actions.busy} clear={actions.clear} error={actions.error} confirm={()=>actions.save({op:"unlink",caseId:link.caseId,linkId:link.id,expectedLinkRevision:link.revision},"업무 연결을 해제했습니다.")} />
         </div>}
       </li>;

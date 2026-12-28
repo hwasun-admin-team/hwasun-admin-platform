@@ -5,7 +5,7 @@ import { mapSearchRank } from "./staff-workflow-map-layout";
 import type { SharedDuty } from "./shared-staff-duty-api";
 import { calendarSourceId, mapDuplicateNumbers, stageKey, type WorkflowMapNode, type WorkflowMapSnapshot } from "./staff-workflow-map";
 import type { WorkflowCaseSummary } from "./staff-workflow-model";
-import { workflowDateChecked, workflowSourceBase, workflowSourceRecords } from "./staff-workflow-source-records";
+import { workflowSourceBase, workflowSourceRecords } from "./staff-workflow-source-records";
 
 export const sourceKinds = { calendar:"캘린더 점", child:"하위 점", dot:"단계 점", stage:"단계" };
 export type SourceKind = keyof typeof sourceKinds;
@@ -70,9 +70,7 @@ export function workflowOriginals({nodes, tasks, snapshot, cases, destination}: 
     if (task.id === destination.dutyId && childIndex === null && !occurrenceOn) continue;
     const id = calendarSourceId(task.id, childIndex, occurrenceOn);
     const plan = dutyDatePlan(task, childIndex ?? undefined);
-    const completed = task.completedSubtasks?.find(row => row.index === childIndex)?.completedAt ?? task.completedAt;
-    const done = workflowDateChecked(task, childIndex, occurrenceOn) ||
-      (record.done && (!plan.recurring || !occurrenceOn || !!completed && seoulToday(new Date(completed)) === occurrenceOn));
+    const done = record.done;
     const stages = parents.get(id) ?? [];
     const node: WorkflowMapNode = {
       id, dutyId:task.id, title, childIndex, date:occurrenceOn ?? undefined, done,

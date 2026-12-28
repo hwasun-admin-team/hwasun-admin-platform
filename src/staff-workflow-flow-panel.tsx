@@ -1,4 +1,4 @@
-import { CalendarLinkDetail, RemoveCalendarLink, linkDay } from "./calendar-link-card";
+import { CalendarLinkDetail, RemoveCalendarLink, linkDay, linkIdentity } from "./calendar-link-card";
 import { mapSearchRank } from "./staff-workflow-map-layout";
 import { workflowIdLabel } from "./workflow-id-label";
 import { StatusToast } from "./status-toast-view";
@@ -195,6 +195,7 @@ function LinkedDots({ api, tasks, links, fileApi, actions, editable, reverse = f
       <div className="workflow-flow-line">{!reverse && api ? <CalendarLinkDetail titleOnly api={api} task={tasks?.find(row=>row.id===link.dutyId)} link={link} disabled={actions.busy}/> : <strong>{reverse ? link.caseTitle : link.title}</strong>}
         <span>{link.completedAt ? "수행 완료" : "진행 중"}</span></div>
       <p>{reverse && link.stepTitle+" · "}{linkDay(link)}{link.assigneeName && " · 담당 " + link.assigneeName}</p>
+      <small title={link.dutyId}>{linkIdentity(link)}</small>
       {link.completedAt && <small>완료 기록 · {link.completedByName && link.completedByName + " · "}<time dateTime={link.completedAt}>{time.format(new Date(link.completedAt))}</time></small>}
       <DownloadList label="원본 자료" files={link.files} disabled={actions.busy} download={file => {
         void actions.perform(async () => saveWorkflowFile(await fileApi.download(file.caseId, file), file.name));
@@ -206,7 +207,7 @@ function LinkedDots({ api, tasks, links, fileApi, actions, editable, reverse = f
         {link.sourceCaseId && link.canShareFiles && <button type="button" disabled={actions.busy} onClick={() => {
           setSelected(link.files.map(file => file.id)); setAdjust(adjust?.id === link.id ? null : link);
         }}>자료 선택</button>}
-        <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[link.caseTitle+" › "+link.stepTitle,linkDay(link)].join(" · ")}
+        <RemoveCalendarLink key={link.id+"-"+link.revision} title={link.title} path={[link.caseTitle+" › "+link.stepTitle,linkDay(link),linkIdentity(link)].join(" · ")}
           disabled={actions.busy} error={actions.error} clear={actions.clear} confirm={()=>actions.save({op:"unlink",caseId:link.caseId,linkId:link.id,
             expectedLinkRevision:link.revision},"관계만 해제했습니다. 캘린더 원본은 유지됩니다.")}/></>}
       </div>}
@@ -277,7 +278,7 @@ function AddDot({ api, caseId, dutyId, steps, tasks, cases, links, fileApi, acti
         close();
       }
     } else if (await actions.save({op:"link",caseId,stepKey:step,dutyId:dot.task.id,childIndex:dot.childIndex,
-      occurrenceOn:dot.occurrenceOn,wholeCase:false,sourceRevision:choice.revision,fileIds:files},"캘린더 점 업무를 연결했습니다.")) close();
+      occurrenceOn:dot.occurrenceOn,wholeCase:false,sourceRevision:choice.revision,...(files.length ? {fileIds:files} : {})},"캘린더 점 업무를 연결했습니다.")) close();
   }
   return <form className="workflow-flow-form calendar-link-form" aria-label="기존 점 업무 연결" onSubmit={event=>event.preventDefault()}>
     <fieldset disabled={actions.busy}>
@@ -305,7 +306,8 @@ function AddDot({ api, caseId, dutyId, steps, tasks, cases, links, fileApi, acti
               <DotMaterialSelection dot={selected.dot} cases={cases} fileApi={fileApi} selected={files} onChange={setFiles} />}
           </>}
         </>}
-        {actions.error && <p role="alert" className="workflow-error">{actions.error}</p>}
+        {actions.error && <div><p role="alert" className="workflow-error">{actions.error}</p>
+          <button type="button" onClick={()=>{reset();actions.refresh();}}>최신 연결 다시 조회</button></div>}
         <div className="workflow-flow-tools">
           <button type="button" className="workflow-primary" disabled={!valid} onClick={()=>void save()}>{prior ? "이 단계로 연결 이동" : "단계에 연결"}</button>
           <button type="button" onClick={reset}>다시 선택</button>
@@ -725,7 +727,7 @@ function ConnectToCase({ api, fileApi, cases, dot, canShare, links, actions, clo
     event.preventDefault();
     if (!target || !step || !canLink || already) return;
     if (await actions.save({ op: "link", caseId: target, stepKey: step, dutyId: dot.task.id,
-      childIndex: dot.childIndex, occurrenceOn: dot.occurrenceOn, wholeCase: false, sourceRevision: dot.task.revision, fileIds: files }, "DOT를 최종업무 단계에 연결했습니다.")) close();
+      childIndex: dot.childIndex, occurrenceOn: dot.occurrenceOn, wholeCase: false, sourceRevision: dot.task.revision, ...(files.length ? {fileIds:files} : {}) }, "DOT를 최종업무 단계에 연결했습니다.")) close();
   }}><fieldset disabled={actions.busy}>
     <label>최종업무<select required value={target} onChange={event => { setTarget(event.currentTarget.value); setStep(""); }}>
       <option value="">진행 중인 업무 선택</option>{[

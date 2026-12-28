@@ -12,6 +12,9 @@ type Reader = Pick<ReturnType<typeof createStaffWorkflowApi>,"flow">;
 export const linkDay = (row:Pick<WorkflowFlowLink,"wholeCase"|"occurrenceOn">) =>
   row.wholeCase ? "업무 전체" : row.occurrenceOn ? "점 업무 날짜 " + row.occurrenceOn : "날짜 미정";
 
+export const linkIdentity = (row:Pick<WorkflowFlowLink,"dutyId"|"childIndex">) =>
+  "원본 번호 " + workflowIdLabel(row.dutyId) + (row.childIndex === null ? "" : " · 체크 항목 " + (row.childIndex + 1));
+
 export function RemoveCalendarLink({title, path, disabled, error, clear, confirm}: {
   title:string; path:string; disabled:boolean; error:string; clear:()=>void; confirm:()=>Promise<boolean>;
 }) {
