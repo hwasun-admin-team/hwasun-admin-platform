@@ -25,7 +25,7 @@ describe("administration route catalogue", () => {
       expect(findScreen(screen.page)?.id).toBe(screen.id);
       expect(findScreen(screen.view)?.id).toBe(screen.id);
       expect(findScreen(screen.route)?.id).toBe(screen.id);
-      expect(groupForPage(screen.page)?.key).toBe(screen.menu);
+      expect(groupForPage(screen.page)?.key).toBe(screen.id === "OPS-01" ? "education" : screen.menu);
     }
   });
 
@@ -94,7 +94,8 @@ describe("administration route catalogue", () => {
 });
 
 it("separates education-team learner and instructor menus from employee HR",()=>{
- expect(navigationGroups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-10","EDU-08","EDU-11"]);
+ expect(navigationGroups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-10","EDU-08","EDU-11","OPS-01"]);
+ expect(navigationGroups.find(g=>g.key==="operations")?.screenIds).not.toContain("OPS-01");
  expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-10","EDU-08","EDU-09","EDU-11"]);
  expect(administrationRoutes["education-preliminary-enrollment"]).toBe("예비수강신청");
  expect(groupForPage("교육생")?.key).toBe("learners");expect(groupForPage("상담·지원")?.key).toBe("learners");
