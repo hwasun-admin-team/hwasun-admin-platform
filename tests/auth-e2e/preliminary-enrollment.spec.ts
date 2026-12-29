@@ -65,8 +65,7 @@ for (const width of [1440, 320]) test.describe("예비수강신청 " + width, ()
     await expect(computer).toHaveValue("1");
     await expect(music).toHaveValue("8");
     const sections = page.getByRole("group", { name: "교육운영 하위 메뉴" });
-    await sections.getByRole("button", { name: "수업 운영" }).click();
-    const planned = page.getByRole("link", { name: "예정 시간표" });
+    const planned = page.getByRole("navigation", { name: "학기 준비 세부 탭" }).getByRole("link", { name: "예정 시간표" });
     await planned.focus();
     await page.keyboard.press("Enter");
     await expect(planned).toHaveAttribute("aria-current", "page");
@@ -80,13 +79,13 @@ for (const width of [1440, 320]) test.describe("예비수강신청 " + width, ()
     await page.emulateMedia({ media: "print" });
     await expect(page.locator("#operations-education .oe-weekly-scroll")).toBeVisible();
     await page.emulateMedia({ media: "screen" });
-    await page.getByRole("link", { name: "시간표", exact: true }).click();
+    await sections.getByRole("button", { name: "수업 운영", exact: true }).click();
     await expect(page).not.toHaveURL(/term=2027-1/);
     await page.goBack();
     await expect(planned).toHaveAttribute("aria-current", "page");
     await sections.getByRole("button", { name: "학기 준비" }).click();
     await expect(page).not.toHaveURL(/term=2027-1/);
-    await page.getByRole("navigation", { name: "학기 준비 세부 탭" }).getByRole("button", { name: "예비수강신청" }).click();
+    await expect(page).toHaveURL(/view=education-preliminary-enrollment/);
     await expect(computer).toHaveValue("1");
     await expect(music).toHaveValue("8");
     await page.screenshot({ path: info.outputPath("enrollment.png"), fullPage: true });

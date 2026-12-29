@@ -2878,10 +2878,10 @@ export const administrationRoutes: Record<string, string> = Object.fromEntries(
 );
 
 export const educationTabGroups = [
-  { title: "학기 준비", screenIds: ["EDU-03", "EDU-04", "EDU-12", "EDU-10"] },
-  { title: "수업 운영", screenIds: ["EDU-01", "EDU-05", "EDU-06"] },
+  { title: "학기 준비", screenIds: ["EDU-12", "EDU-10"] },
   { title: "학사", screenIds: ["EDU-08"] },
   { title: "행사", screenIds: ["OPS-01"] },
+  { title: "수업 운영", screenIds: ["EDU-01", "EDU-05", "EDU-06", "EDU-03", "EDU-04"] },
   { title: "급간식", screenIds: ["EDU-11"] },
 ];
 
@@ -3045,7 +3045,11 @@ function buildGroup(group: (typeof groupDefinitions)[number], screenIds: readonl
   const pages = screenIds.map(id => allScreens.find(screen => screen.id === id)!.page);
   return { ...group, screenIds, id: group.key, home: pages[0], children: pages.slice(1), pages };
 }
-export const navigationGroups = groupDefinitions.map(group => buildGroup(group, group.screenIds.filter(id => id !== "EDU-09")));
+export const navigationGroups = groupDefinitions.map(group => {
+  const screenIds = group.screenIds.filter(id => id !== "EDU-09" && id !== "OPS-01");
+  if (group.key === "education") screenIds.push("OPS-01");
+  return buildGroup(group, screenIds);
+});
 /** The duty-plan domains and role editor use only canonical, configurable screens. */
 const policyScreenIds = new Set(catalog.map(screen => screen.id));
 export const groups = groupDefinitions.flatMap(group => {
@@ -3120,6 +3124,9 @@ export function findScreen(page: string): AdministrationScreen | undefined {
 }
 
 export function groupForPage(page: string): AdministrationGroup | undefined {
-  const key = findScreen(page)?.menu ?? administrationLegacyGroups[page];
+  const screen = findScreen(page);
+  const navigationGroup = screen && navigationGroups.find(group => group.screenIds.includes(screen.id));
+  if (navigationGroup) return navigationGroup;
+  const key = screen?.menu ?? administrationLegacyGroups[page];
   return navigationGroups.find((group) => group.key === key);
 }

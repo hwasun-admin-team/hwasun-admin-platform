@@ -125,20 +125,30 @@ function currentGroup(page: string) {
   return ({ budget: "finance", instructors: "people", meals: "operations", inventory: "operations", internal: "approval" } as Record<string, string>)[legacy?.id || ""] || legacy?.id || "";
 }
 
+function plannedTimetablePage(page: string) {
+  const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+  return page === "시간표" && params.get("term") === "2027-1" && params.get("tool") !== "browser";
+}
+
 function educationSections(screens: AdministrationScreen[]) {
   return educationTabGroups.map(section => ({
     title: section.title,
     screens: screens.filter(screen => section.screenIds.includes(screen.id)),
-  })).filter(section => section.screens.length);
+    plannedTimetable: section.title === "학기 준비" && screens.some(screen => screen.id === "EDU-01"),
+  })).filter(section => section.screens.length || section.plannedTimetable);
+}
+
+function activeEducationSection(section: ReturnType<typeof educationSections>[number], page: string, planned: boolean) {
+  return planned ? section.plannedTimetable : section.screens.some(screen => screen.page === page);
 }
 
 export function administrationNavigation(page: string, context: AdministrationContext, allPages: readonly string[] = []): string {
-  const eventScreen = findScreen("OPS-01")!;
-  const active = page === eventScreen.page ? "education" : currentGroup(page);
+  const active = currentGroup(page);
+  const planned = plannedTimetablePage(page);
+  const precontract = page === "강사·계약" && new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("directory") === "precontract";
   let lastCaption = "";
   const menu = (section: "work" | "extra") => sidebarGroups.filter(group => section === "work" ? !["development", "settings"].includes(group.key) : ["development", "settings"].includes(group.key)).map(group => {
     const screens = groupScreens(group.key, context);
-    if (group.key === "education" && administrationVisible(eventScreen, context)) screens.push(eventScreen);
     if (!screens.length) return "";
     // A restricted account may only have access to the second menu of a team.
     const title = sidebarGroupCaption(group.key);
@@ -149,10 +159,20 @@ export function administrationNavigation(page: string, context: AdministrationCo
     const destination = group.key === "dashboard" && !extraDashboards ? "안내" : defaultScreen.page;
     const children = group.key === "duty" && page === staffDutyPage
       ? '<div id="admin-duty-submenu"></div>'
-      : (group.key !== "dashboard" || extraDashboards) && !["duty", "education", "learners", "instructors"].includes(group.key) && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${esc(sidebarPageTitle(screen, screenTitle(screen, context)))}</button>`).join("")}</div>` : "";
+      : (group.key !== "dashboard" || extraDashboards) && !["duty", "education"].includes(group.key) && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => {
+        const label = esc(sidebarPageTitle(screen, screenTitle(screen, context)));
+        if (group.key === "instructors" && screen.id === "HR-02") {
+          return `<a href="?view=people-instructors&amp;directory=precontract" ${precontract ? 'aria-current="page"' : ""}>2027-1 배정 예정</a><a href="?view=people-instructors" ${page === screen.page && !precontract ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</a>`;
+        }
+        return `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${label}</button>`;
+      }).join("")}</div>` : "";
     const educationMenu = group.key === "education" && active === group.key
-      ? `<div class="admin-nav-submenu" id="admin-education-submenu" role="group" aria-label="교육운영 하위 메뉴">${educationSections(screens).map(section => `<button type="button" data-go="${esc(section.screens[0].page)}" aria-pressed="${section.screens.some(screen => screen.page === page)}">${esc(section.title)}</button>`).join("")}</div>` : "";
-    return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""} ${group.key === "education" ? `aria-expanded="${!!educationMenu}"${educationMenu ? ' aria-controls="admin-education-submenu"' : ""}` : ""}>${navigationArt(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${educationMenu}${children}`;
+      ? `<div class="admin-nav-submenu" id="admin-education-submenu" role="group" aria-label="교육운영 하위 메뉴">${educationSections(screens).map(section => {
+        const first = section.screens[0]?.page;
+        const term = first === "시간표" ? ' data-term="current"' : !first ? ' data-term="2027-1"' : "";
+        return `<button type="button" data-go="${esc(first ?? "시간표")}"${term} aria-pressed="${activeEducationSection(section, page, planned)}">${esc(section.title)}</button>`;
+      }).join("")}</div>` : "";
+    return `${caption}<button type="button" class="admin-nav-item${active === group.key ? " is-active" : ""}" data-go="${esc(destination)}" ${destination === "시간표" ? 'data-term="current"' : ""} ${page === destination && !planned ? 'aria-current="page"' : ""} ${group.key === "education" ? `aria-expanded="${!!educationMenu}"${educationMenu ? ' aria-controls="admin-education-submenu"' : ""}` : ""}>${navigationArt(group.key)}<span>${esc(groupTitle(group.key, group.label, context))}</span></button>${educationMenu}${children}`;
   }).join("");
   const legacyLink = (destination: string, label: string) => policyShowsPage(context.pagePolicy, destination)
     ? `<button type="button" data-go="${esc(destination)}" ${page === destination ? 'aria-current="page"' : ""}>${esc(label)}</button>` : "";
@@ -203,28 +223,24 @@ export function administrationTabs(page: string, context: AdministrationContext)
   }
   const group = groupForPage(page);
   if (!group || ["auth", "personal"].includes(group.key)) return "";
+  if (["operations", "learners", "instructors"].includes(group.key)) return "";
   const screens = groupScreens(group.key, context);
-  const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
-  const planned = page === "시간표" && params.get("term") === "2027-1" && params.get("tool") !== "browser";
-  const precontract = page === "강사·계약" && params.get("directory") === "precontract";
-  const tabs = (items: AdministrationScreen[], label: string) => `<nav class="admin-tabs" aria-label="${esc(label)}">${items.map(screen => {
-    const button = `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page && !planned ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`;
-    if (screen.page === "강사·계약") {
-      const directory = precontract ? `<a href="?view=people-instructors">${esc(screenTitle(screen, context))}</a>` : button;
-      return `${directory}<a href="?view=people-instructors&amp;directory=precontract" ${precontract ? 'aria-current="page"' : ""}>2027-1 배정 예정</a>`;
-    }
-    if (screen.id !== "EDU-01") return button;
-    const current = planned ? `<a data-go="시간표" data-term="current" href="?view=timetable">${esc(screenTitle(screen, context))}</a>` : button;
-    return `${current}<a data-go="시간표" data-term="2027-1" href="?view=timetable&amp;term=2027-1" ${planned ? 'aria-current="page"' : ""}>예정 시간표</a>`;
-  }).join("")}</nav>`;
-  if (group.key !== "education") {
-    const navigation = tabs(screens, `${group.label} 세부 탭`);
-    return ["learners", "instructors"].includes(group.key) ? `<div class="admin-education-navigation">${navigation}</div>` : navigation;
-  }
+  const planned = plannedTimetablePage(page);
+  const tabs = (items: AdministrationScreen[], label: string, plannedTab = "") => {
+    const firstReviewTab = items.findIndex(screen => screen.id === "EDU-12" || screen.id === "EDU-10");
+    const plannedTabIndex = firstReviewTab < 0 ? items.length : firstReviewTab;
+    const buttons = items.map(screen => `<button type="button" data-go="${esc(screen.page)}" ${screen.page === page && !planned ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</button>`);
+    buttons.splice(plannedTabIndex, 0, plannedTab);
+    return `<nav class="admin-tabs" aria-label="${esc(label)}">${buttons.join("")}</nav>`;
+  };
+  if (group.key !== "education") return tabs(screens, `${group.label} 세부 탭`);
 
-  const selected = educationSections(screens).find(section => section.screens.some(screen => screen.page === page));
+  const selected = educationSections(screens).find(section => activeEducationSection(section, page, planned));
   const mealTabs = `<nav class="admin-tabs" aria-label="급간식 세부 탭">${Object.entries(mealTabLabels).map(([id, label]) => `<button type="button" data-ml-tab="${id}" aria-controls="meals-workspace" disabled>${label}</button>`).join("")}</nav>`;
-  const detail = page === "급간식 기록" ? mealTabs : selected && (selected.screens.length > 1 || selected.screens[0].id === "EDU-01") ? tabs(selected.screens, `${selected.title} 세부 탭`) : "";
+  const plannedTab = selected?.plannedTimetable ? `<a data-go="시간표" data-term="2027-1" href="?view=timetable&amp;term=2027-1" ${planned ? 'aria-current="page"' : ""}>예정 시간표</a>` : "";
+  const detail = page === "급간식 기록" ? mealTabs : selected && (selected.screens.length > 1 || selected.screens[0]?.id === "EDU-01" || plannedTab)
+    ? tabs(selected.screens, `${selected.title} 세부 탭`, plannedTab)
+    : "";
   return detail ? `<div class="admin-education-navigation">${detail}</div>` : "";
 }
 
