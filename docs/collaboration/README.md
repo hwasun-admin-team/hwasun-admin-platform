@@ -29,7 +29,7 @@ GPT 이메일 초대, GitHub 접근, Sites 편집·배포, 앱 계정과 프로�
 
 ## 처음 연결하기
 
-1. 본인 GitHub 계정에서 `hwasun-admin-team`의 Owner 초대를 수락하고 [조직 저장소](https://github.com/hwasun-admin-team/hwasun-admin-platform)가 보이는지 확인합니다. Codex Cloud 사용자는 본인 GPT 계정에 본인 GitHub를 연결합니다. 조직의 GitHub App 설치 설정에서 Codex 연결에 이 저장소가 허용되어 있는지도 확인합니다. GitHub 연결은 별도 플러그인 파일을 다운로드하는 절차가 아닙니다.
+1. 본인 GitHub 계정에서 협업 초대를 수락하고 [조직 저장소](https://github.com/hwasun-admin-team/hwasun-admin-platform)의 쓰기 권한을 확인합니다. 작업 브랜치에 올리려면 Write 권한으로 충분합니다. Codex Cloud 사용자는 본인 GPT 계정에 본인 GitHub를 연결합니다. 조직의 GitHub App 설치 설정에서 Codex 연결에 이 저장소가 허용되어 있는지도 확인합니다. GitHub 연결은 별도 플러그인 파일을 다운로드하는 절차가 아닙니다.
 2. 각자 Codex Cloud 환경 또는 자기 컴퓨터의 별도 clone을 준비합니다. Cloud 환경의 기본 브랜치는 `develop`을 선택합니다. 메뉴 명칭과 환경 선택 기능은 앱 버전에 따라 다를 수 있습니다.
 3. 저장소의 `AGENTS.md`, 이 안내, 작업과 관련된 `projects/*/start.md`를 읽습니다.
 4. 원격 `develop`에 이 도우미와 검사 구성이 반영된 것을 확인한 뒤 아래 도우미로 작업별 브랜치와 sibling worktree를 만듭니다. 기존 공용 디렉터리에서 브랜치를 바꾸며 여러 사람이 동시에 편집하지 않습니다.
@@ -55,6 +55,27 @@ npm run dev -- --port 4173
 ```
 
 로컬 push 훅은 공유 브랜치에 직접 push하는 실수를 줄입니다. 각 clone에서 본인 GitHub 사용자명을 지정해 설치해야 하며 제거하거나 우회할 수 있으므로 서버 보호의 대체물이 아닙니다. `team:worktree`는 새 worktree의 사용자명을 worktree 전용 Git 설정에 기록하지만 훅 설치 명령을 대신 실행하지는 않습니다. 서로 다른 작업자가 같은 clone의 Git 설정까지 공유하지 않도록 개인별 clone/Cloud 환경을 권장합니다.
+
+## 계정 등록과 기존 작업 이어가기
+
+- 관리자는 GitHub 저장소의 쓰기 권한을 먼저 확인합니다. [브랜치 승인 목록](../../scripts/team-branches.mjs)의 `members`에 검증한 계정만 추가하고 `npm run test:team`으로 검사한 뒤 변경을 PR로 `develop`에 합칩니다. 이 목록은 작업 폴더 생성, 훅 설정, 푸시 및 PR 경로 검사에서 함께 사용합니다. GitHub 권한은 별도로 관리합니다.
+- 새 작업은 변경이 없는 개인 `develop`에서 `npm run team:update`로 기준을 갱신한 뒤 시작합니다. 예를 들어 `npm run team:worktree -- kimmyqwer next-task`를 실행하고 출력된 폴더에서 `npm run team:hooks -- kimmyqwer`를 실행합니다.
+- 브랜치 이름은 `collab/kimmyqwer/next-task`처럼 만듭니다. 작업명은 소문자 영문·숫자를 단일 하이픈으로 연결하고 64자 이내로 정합니다. 계정명만으로는 등록되지 않습니다.
+
+**기존 개인 커밋이 있는 경우** 새 작업 폴더를 만들 필요가 없습니다. 현재 브랜치와 변경 상태를 확인하고 저장하지 않은 작업이 있으면 먼저 보존합니다. 아래 명령은 자신의 깨끗한 개인 브랜치에서 한 줄씩 실행합니다. 원격이 다르거나 충돌·검사 실패가 발생하면 푸시 전에 중단합니다.
+
+```sh
+git status --short --branch
+git log -1 --oneline
+git fetch origin develop
+git merge --no-edit origin/develop
+npm run team:hooks -- kimmyqwer
+npm run test:team
+```
+
+다른 공동작업자는 자신의 계정명을 사용합니다. `fetch`만으로는 현재 작업 폴더의 훅 파일이 갱신되지 않습니다. `git merge-base --is-ancestor <기존커밋> HEAD`의 종료 코드가 0인지 확인합니다. 본인 브랜치 이름과 변경 범위를 확인한 뒤 `git push -u origin <현재브랜치명>`으로 같은 이름에 올리고 `develop`을 대상으로 Draft PR을 만듭니다. 같은 작업의 PR이 있으면 이어서 사용합니다.
+
+로컬 승인 오류가 사라져도 GitHub에서 403이 발생하면 연결된 GitHub 사용자명, 해당 저장소의 Write 권한, 조직의 앱 설치 범위를 구분해 확인합니다. 비밀번호·토큰을 전달하거나 훅을 끄거나 강제 푸시하지 않습니다.
 
 ## 매 작업의 종료
 

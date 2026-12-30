@@ -3,8 +3,8 @@
 // branch rules on GitHub must enforce shared-branch protection server-side.
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { memberHelp, taskBranchOwner, teamMember } from "./team-branches.mjs";
 
-const members = ["wngk1149-spec", "ohjoohee", "wwemy28-dev"];
 const zero = /^0+$/;
 function fail(message) {
   console.error(`Push stopped: ${message}`);
@@ -14,8 +14,8 @@ const actorResult = spawnSync("git", ["config", "--get", "team.githubUser"], { e
 if (actorResult.error || ![0, 1].includes(actorResult.status)) {
   fail("Cannot read optional team.githubUser Git configuration");
 } else {
-  const actor = actorResult.stdout.trim().toLowerCase();
-  if (actor && !members.includes(actor)) fail("team.githubUser must name an approved team member");
+  const actor = teamMember(actorResult.stdout.trim());
+  if (actorResult.stdout.trim() && !actor) fail(memberHelp);
   for (const line of readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean)) {
     const fields = line.trim().split(/\s+/);
     if (fields.length !== 4) { fail("Invalid Git pre-push input"); continue; }
@@ -30,9 +30,9 @@ if (actorResult.error || ![0, 1].includes(actorResult.status)) {
     if (/^(main|develop|release)(\/|$)/.test(branch)) {
       fail(`${branch} is shared; use a pull request instead of a direct push`); continue;
     }
-    const owner = /^collab\/([^/]+)\/[a-z0-9]+(?:-[a-z0-9]+)*$/.exec(branch)?.[1]?.toLowerCase();
-    if (!owner || !members.includes(owner)) {
-      fail("Use collab/<approved-github-user>/<task-slug> branches"); continue;
+    const owner = taskBranchOwner(branch);
+    if (!owner) {
+      fail("Use collab/<approved-github-user>/<task-slug> (lowercase, up to 64 characters). Check scripts/team-branches.mjs on develop."); continue;
     }
     if (actor && owner !== actor) {
       fail("The destination branch belongs to another team member"); continue;

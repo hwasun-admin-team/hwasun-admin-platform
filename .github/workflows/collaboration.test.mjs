@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { members } from "../../scripts/team-branches.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const workflow = readFileSync(new URL("./collaboration.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -59,7 +60,11 @@ test("PR routes accept shared integration and reject wrong ownership, base and t
   try {
     const event = join(directory, "event.json");
     const cases = [
-      ["collab/OHJOOHEE/education", "develop", true, true],
+      ...members.map((member) => [`collab/${member}/education`, "develop", true, true]),
+      ["collab/kimmyqwer/first-task", "develop", true, true],
+      ["collab/kimmyqwer/first-task", "develop", false, false],
+      ["collab/kimmyqwer/first-task", "release/production", true, false],
+      ["kimmyqwer", "develop", true, false],
       ["collab/wwemy28-dev/issue-3", "develop", true, true],
       ["collab/wngk1149-spec/team-collaboration-guards", "develop", true, true],
       ["collab/ohjoohee/a", "develop", true, true],
