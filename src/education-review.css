@@ -1,0 +1,104 @@
+.education-review,
+.er-editor,
+.er-editor > fieldset {
+  display: grid;
+  gap: 0.8rem;
+}
+.er-editor fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.er-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem;
+}
+.education-review label {
+  display: grid;
+  gap: 0.3rem;
+}
+.education-review :is(input:not([type="checkbox"]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+}
+.education-review button {
+  min-height: 2.5rem;
+}
+.er-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.4rem;
+  margin: 0.35rem 0;
+}
+.er-options label {
+  display: flex;
+  align-items: center;
+  padding: 0.45rem;
+  border: 1px solid #dae5df;
+  border-radius: 0.6rem;
+}
+.er-options button[aria-pressed="true"],
+.education-review nav button[aria-pressed="true"] {
+  background: #17634f;
+  color: white;
+}
+.er-goal,
+.er-callout {
+  background: #f6f9f7;
+  border: 1px solid #dbe7df;
+  border-radius: 0.7rem;
+  padding: 0.75rem;
+  margin: 0.4rem 0;
+}
+.er-table {
+  overflow-x: auto;
+}
+.er-table th,
+.er-table td {
+  padding: 0.55rem;
+  text-align: left;
+  border-block-end: 1px solid #dfe8e3;
+}
+.er-paper dt {
+  font-weight: 600;
+}
+.er-paper dd {
+  margin: 0 0 0.55rem;
+}
+.er-paper p,
+.er-paper dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.er-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 13mm;
+  }
+  body:has(> .er-print) > :not(.er-print) {
+    display: none !important;
+  }
+  .er-print {
+    display: block;
+    font-size: 10pt;
+    color: #111;
+  }
+  .er-print .er-paper + .er-paper {
+    break-before: page;
+  }
+  .er-print h1 {
+    font-size: 16pt;
+  }
+  .er-print :is(h3, h4, p) {
+    margin: 0.35rem 0;
+  }
+  .er-print .er-goal {
+    break-inside: avoid;
+  }
+}

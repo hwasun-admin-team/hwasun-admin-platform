@@ -1,4 +1,15 @@
 import { RoadmapSheetWorkspace } from "./roadmap-sheet";
+import { mountAssessmentMaterials } from "./assessment-materials";
+import { mountEducationReview } from "./education-review";
+import { mountBehaviorObservation } from "./behavior-observation";
+import { mountCounselingJournal } from "./counseling-journal";
+import { mountTeacherSupportSummaries } from "./counseling-outcome";
+import { mountLearnerCard } from "./learner-card";
+import { mountInitialCounseling } from "./initial-counseling";
+import { mountConsentManagement } from "./consent-management";
+import { mountRegistrationManagement } from "./registration-management";
+import { mountWaitlistManagement } from "./waitlist-management";
+import { mountWaitlist } from "./waitlist-application";
 import { staffHelpNotifications } from "./staff-workflow-help-notifications";
 import { MealsWorkspace } from "./meals-workspace";
 import { InstructorPaymentWorkspace } from "./instructor-payment-workspace";
@@ -9,7 +20,7 @@ import { UpdateHistoryWorkspace, updateHistoryPage } from "./update-history";
 import { MeetingWorkspace } from "./meeting-workspace";
 import { OfficialDraftWorkspace } from "./official-draft-workspace";
 import { SupabaseOfficialDraftRepository } from "./official-draft-repository";
-import { SupportPlan } from "./support-plan";
+import { mountEducationSupportPlan } from "./education-support-plan";
 import { AttendancePlan } from "./attendance-plan";
 import { mountAttendanceSession } from "./attendance-session-panel";
 import { sourcePrograms as journalSourcePrograms } from "./operations-model";
@@ -117,6 +128,7 @@ import { readRememberedEmail, saveRememberedEmail } from "./login-preferences";
 import { workstreamView, bindWorkstreams } from "./workstream-ui";
 import "./style.css";
 import "./administration.css";
+import "./counseling-workspace.css";
 import "./administration-dashboard.css";
 import "./mobile-shortcuts.css";
 import { clearStatusToast, syncShellNotice } from "./status-toast";
@@ -550,7 +562,6 @@ const accountEntryWorkspace = new AccountEntryWorkspace(accountAccess,
       };
     },
   });
-const supportPlan = new SupportPlan(() => { const state=people.state(); return state.phase==="ready" && currentPermissions()?.learners.read ? state.snapshot : null; });
 const teacherProgramsWorkspace = new TeacherProgramsWorkspace(accountAccess, () => journalAllowed(journalPage));
 const operations = new OperationsController(cloud ? new SupabaseOperationsRepository(cloud.client) : null);
 const smartInventory: SmartInventoryController = new SmartInventoryController(
@@ -872,15 +883,13 @@ people.subscribe(() => {
   }
   evaluationWorkspace.refreshContext();
   if(tab === "급간식 기록") mealsWorkspace.refreshContext();
-  refreshEducationDraftContext("상담·지원");
 });
-function refreshEducationDraftContext(page: "출결" | "상담·지원") {
+function refreshEducationDraftContext(page: "출결") {
   if (tab !== page || !connected || loadingData || authBusy) return;
-  const host = document.querySelector<HTMLElement>(page === "출결" ? "#attendance-plan" : "#support-plan");
+  const host = document.querySelector<HTMLElement>("#attendance-plan");
   if (!host) return;
-  host.outerHTML = page === "출결" ? attendancePlan.view() : supportPlan.view();
-  if (page === "출결") attendancePlan.bind(app);
-  else supportPlan.bind(app);
+  host.outerHTML = attendancePlan.view();
+  attendancePlan.bind(app);
 }
 let accessRecheckQueued = false;
 let lastAutomaticAccess = "";
@@ -1339,7 +1348,26 @@ function administrationPageView(context: AdministrationContext): string | null {
   if(tab === "급간식 기록") return mealsWorkspace.view();
   if (tab === updateHistoryPage) return '<section class="update-history" aria-label="업데이트 이력"></section>';
   if(tab === "회의 관리") return meetingWorkspace.view();
-  if(tab === "상담·지원") return supportPlan.view();
+  if (tab === "상담·지원") {
+    const sections = screen?.tabs ?? [];
+    const menuIcons = ["≡", "▤", "✓", "▱", "▣", "▤", "◉", "▤", "✓", "▤"];
+    return `<section class="counsel-workspace" aria-label="상담 및 등록관리">
+      <div class="counsel-layout">
+        <nav class="counsel-nav" aria-label="상담·지원 하위 메뉴">
+          <p>상담 및 등록관리</p>
+          ${sections.map((label, index) => `<button type="button" data-counseling-section="${index}" ${index === 0 ? 'aria-current="page"' : ""}><span class="counsel-nav-icon" aria-hidden="true">${menuIcons[index] ?? ""}</span><span class="counsel-nav-label">${escape(label)}</span></button>`).join("")}
+        </nav>
+        <div class="counsel-content">
+          <header class="counsel-heading">
+            <div><h1 id="counseling-section-title">${escape(sections[0] ?? "상담·지원")}</h1><p id="counseling-section-description">신청 현황, 희망 과목 및 등록 안내를 한 곳에서 관리합니다.</p></div>
+            <div id="waitlist-application"></div>
+          </header>
+          <p id="counseling-pending" hidden>세부 기능은 준비 중입니다.</p>
+          <div id="waitlist-management"></div><div id="registration-management" hidden></div><div id="consent-management" hidden></div><div id="initial-counseling-management" hidden></div><div id="learner-card-management" hidden></div><div id="counseling-journal-management" hidden></div><div id="behavior-observation-management" hidden></div><div id="education-support-plan-management" hidden></div><div id="education-review-management" hidden></div><div id="assessment-material-management" hidden></div>
+        </div>
+      </div>
+    </section>`;
+  }
   if(tab === "강사비") return instructorPaymentWorkspace.view();
   if(tab === "학력인정") return academicRecognitionView();
   if(tab === "출결") return attendancePlan.view();
@@ -1510,6 +1538,18 @@ function render() {
     app.innerHTML = logoutScreen(closingSession);
     return;
   }
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("view") === "education-support" && query.get("apply") === "waitlist") {
+    if (!app.querySelector("#public-waitlist")) {
+      app.innerHTML = '<main class="admin-page"><section class="card"><h1>대기자 신청</h1><div id="public-waitlist"></div></section></main>';
+      const host = app.querySelector<HTMLElement>("#public-waitlist")!;
+      mountWaitlist(host, () => {
+        const projectId = import.meta.env.VITE_WAITLIST_PROJECT_ID;
+        return cloud && projectId ? { client: cloud.client, projectId } : null;
+      });
+    }
+    return;
+  }
   if (confirmationScreen && !authInitializing) return renderConfirmationScreen(confirmationScreen);
   if (librarySession && librarySession.key !== libraryAccess()?.key) closeLibrary();
   if (formsSession && (tab !== formsPage || formsSession.key !== formsAccess()?.key)) closeForms();
@@ -1583,13 +1623,15 @@ function render() {
     : "업무 화면 미리보기 · 원장·직원·외부강사 화면 구성을 확인할 수 있습니다. 계정 권한은 바뀌지 않습니다.";
   const account = cloudMode ? accountNavigation() : `<nav class="account-nav" aria-label="계정 메뉴"><span class="account-state">화면 미리보기</span><a href="?view=account" data-go="내 계정">내 계정</a>${mobileMenuButton}${developmentPage ? `<label>체험 이름<select id="identity">${["검수 참여자", "통합 담당자", ...Array.from({ length: 7 }, (_, i) => `개발 참여자 ${i + 1}`)].map(value => `<option value="${escape(value)}" ${identity === value ? "selected" : ""}>${escape(value)}</option>`).join("")}</select></label>` : ""}</nav>`;
   const content = administrationPageView(context) ?? operatingPageView() ?? specialView() ?? ({ "AI 공동개발 시작": () => developmentStart(state, cloudMode, connected), "사업 설계 · start.md": () => foundationView(state, cloudMode && connected, window.location.hash), 안내: intro, "설명회 · 참여 분야": () => workstreamOverview(state, cloudMode && connected), 로드맵: roadmap, "작업 보드": board, "샘플 검토": sample, "제안·검수": feedback, 결정사항: decisions, "책임자 대시보드": dashboard, "기초자료 연결": foundationDataView, "학사일정": scheduleWorkspaceView, "교육일지 작업실": documentWorkroomView, "공동 교육일지 DEV": documentWorkroomView, "예산 작업실": budgetWorkspaceView, "시간표": timetableView, "교육과정": curriculumView, "전자결재 체험": approvalDemoView, "분야별 공동개발": workstreamView }[tab] ?? (() => departmentWorkspace(tab, state, cloudMode, connected)))();
+  const observationEntry = !blockedPage && canOpenPage(tab) && (isDocumentPage(tab) || tab === journalPage && journalAllowed(journalPage))
+    ? '<details class="counsel-panel" id="lesson-observation-entry"><summary>수업 행동관찰일지</summary><div id="lesson-observation"></div></details>' : "";
   const foundationContext = inventoryShell || isSchedulePage(tab) || blockedPage || pageOnlyGrant(tab) || !canOpenPage(foundationPage) || ledgerAccess()?.kind==="safety" ? "" : foundationContextView(tab);
   const archiveShortcut = relatedFormsShortcut() + (tab === "공유자료" && canOpenPage(tab) && currentStaffDutyScope()
     ? `<div class="admin-actions"><a class="admin-button" href="${staffDutyArchiveHref}">공유 업무 보관함</a></div>` : "");
   const diagnostic = !cloudMode && (isDocumentPage(tab) || tab === "예산 작업실") ? releaseInspectorView() : "";
   const footer = diagnostic + privacyFooterView(inventoryShell);
   app.classList.remove("admin-menu-open");
-  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context, workspacePages)}<div class="workspace-surface admin-content">${previewWarning ? `<div class="demo-banner">${previewWarning}</div>` : ""}${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite"></div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${content}</main>${footer}</div></div>`;
+  app.innerHTML = `<a href="#main" class="skip">본문 바로가기</a>${administrationTopbar(account, context)}<div class="workspace-shell admin-shell">${administrationNavigation(tab, context, workspacePages)}<div class="workspace-surface admin-content">${previewWarning ? `<div class="demo-banner">${previewWarning}</div>` : ""}${administrationMobileNavigation(tab, context, workspacePages)}${cloudMode && developmentPage && (authUserId || connected || loadingData) ? `<section class="sync-strip" aria-label="공용 자료 상태"><div><strong>개발 공유 자료</strong><p>${escape(syncStatus(lastLoadedAt, loadingData, connected))}</p><small>다른 참여자의 변경은 새로고침으로 확인합니다.</small><details class="sync-help"><summary>초안 · 충돌 · 접근권한 안내</summary><p>정상 조회는 미저장 초안을 보존합니다. 통신 실패 때는 숨겨 보관하고 같은 계정·프로젝트의 권한을 확인한 뒤 복원합니다. 저장 충돌은 최신값을 확인한 뒤 해결합니다. 로그아웃·프로젝트 전환·권한 회수 때는 초안을 비웁니다.</p></details></div><button type="button" id="refresh-shared" ${loadingData || saving || authBusy ? "disabled" : ""}>${loadingData ? "확인 중…" : "최신 공용 자료 확인"}</button></section>` : ""}<div id="notice" tabindex="-1" role="status" aria-live="polite"></div><main id="main" class="admin-page" tabindex="-1" aria-busy="${saving}">${cloudMode && !authUserId && tab === "안내" ? "" : administrationTabs(tab, context)}${!findScreen(tab) && tab !== "안내" ? areaTabs(tab) : ""}${foundationContext}${archiveShortcut}${observationEntry}${content}</main>${footer}</div></div>`;
   showNotice(true);
   bind();
   pruneRestrictedLinks(app);
@@ -2337,7 +2379,169 @@ function bind() {
   if(tab === "급간식 기록") {const host=app.querySelector<HTMLElement>("#meals-workspace");if(host)mealsWorkspace.mount(host);if(cloud&&connected&&currentPermissions()?.learners.read)people.connect({userId:cloud.userId,projectId:cloud.projectId});}
   if(tab === "강사비") { const host=app.querySelector<HTMLElement>("#instructor-payment-workspace");if(host)instructorPaymentWorkspace.mount(host); }
   if(tab === "기안하기") { const host=app.querySelector<HTMLElement>("#official-draft-workspace");if(host)officialDraftWorkspace.mount(host); }
-  supportPlan.bind(app);
+  const counselingButtons = app.querySelectorAll<HTMLButtonElement>("[data-counseling-section]");
+  const counselingTitle = app.querySelector("#counseling-section-title");
+  const counselingDescription = app.querySelector("#counseling-section-description");
+  const counselingDescriptions = [
+    "신청 현황, 희망 과목 및 등록 안내를 한 곳에서 관리합니다.",
+    "대기 정보를 불러와 등록에 필요한 사항과 증빙서류를 확인합니다.",
+    "동의 여부와 활용 범위, 작성 및 변경 이력을 관리합니다.",
+    "학습자 중심 면담과 직원 전용 사정 기록을 관리합니다.",
+    "등록 이후의 교육과 상담 이력을 학습자별로 확인합니다.",
+    "담당 학습자의 상담기록과 추후 조치를 관리합니다.",
+    "학습자의 성장과 교육 지원에 관한 관찰기록을 관리합니다.",
+    "학습자와 협의한 목표, 지원방법과 경과를 기록합니다.",
+    "교육지원 목표 평가, 사후관리 및 재등록 이력을 확인합니다.",
+    "검사 자료의 원본과 교육지원 참고사항을 관리합니다.",
+  ];
+  const waitlistHost = app.querySelector<HTMLElement>("#waitlist-application");
+  const pendingCounseling = app.querySelector<HTMLElement>("#counseling-pending");
+  if (waitlistHost) mountWaitlist(waitlistHost, () => {
+    const projectId = import.meta.env.VITE_WAITLIST_PROJECT_ID || cloud?.projectId;
+    return cloud && projectId ? { client: cloud.client, projectId } : null;
+  });
+  const managementHost = app.querySelector<HTMLElement>("#waitlist-management");
+  const registrationHost = app.querySelector<HTMLElement>("#registration-management");
+  const consentHost = app.querySelector<HTMLElement>("#consent-management");
+  const initialCounselingHost = app.querySelector<HTMLElement>("#initial-counseling-management");
+  const learnerCardHost = app.querySelector<HTMLElement>("#learner-card-management");
+  const journalHost = app.querySelector<HTMLElement>("#counseling-journal-management");
+  const observationHost = app.querySelector<HTMLElement>("#behavior-observation-management");
+  const supportHost = app.querySelector<HTMLElement>("#education-support-plan-management");
+  const reviewHost = app.querySelector<HTMLElement>("#education-review-management");
+  const assessmentHost = app.querySelector<HTMLElement>("#assessment-material-management");
+  let closeAssessment: ReturnType<typeof mountAssessmentMaterials>;
+  let closeReview: ReturnType<typeof mountEducationReview>;
+  let closeSupport: ReturnType<typeof mountEducationSupportPlan>;
+  let closeObservation: ReturnType<typeof mountBehaviorObservation>;
+  const observationScope = () => cloud && connected && authUserId === cloud.userId
+    ? {client:cloud.client,projectId:cloud.projectId,userId:cloud.userId} : null;
+  const lessonEntry = app.querySelector<HTMLDetailsElement>("#lesson-observation-entry");
+  if (lessonEntry) lessonEntry.addEventListener("toggle", () => {
+    const host = lessonEntry.querySelector<HTMLElement>("#lesson-observation");
+    if (lessonEntry.open && host && !host.hasChildNodes()) mountBehaviorObservation(host, observationScope, {lesson:true});
+  });
+  let closeJournal: ReturnType<typeof mountCounselingJournal>;
+  let closeLearnerCard: ReturnType<typeof mountLearnerCard> | undefined;
+  let closeInitialCounseling: ReturnType<typeof mountInitialCounseling>;
+  const staffScope = () => cloud && connected && authUserId === cloud.userId && !isTeacherAccount()
+    ? {client:cloud.client,projectId:cloud.projectId,userId:cloud.userId} : null;
+  let showRegistration: ReturnType<typeof mountRegistrationManagement>;
+  let showConsent: ReturnType<typeof mountConsentManagement>;
+  function openConsent(applicationId: string) {
+    const button = Array.from(counselingButtons).find(item => item.querySelector(".counsel-nav-label")?.textContent === "동의서 관리");
+    if (button) selectCounseling(button, applicationId);
+  }
+  function openCardRecord(area: "registration" | "consent" | "counseling" | "network" | "waitlist", id: string) {
+    const titles = { registration: "등록원서", consent: "동의서 관리", counseling: "초기상담 및 사정", network: "초기상담 및 사정" };
+    const button = Array.from(counselingButtons).find(item =>
+      area === "waitlist" ? item.dataset.counselingSection === "0"
+        : area === "registration" ? item.dataset.counselingSection === "1" : item.querySelector(".counsel-nav-label")?.textContent === titles[area]);
+    if (button) selectCounseling(button, id, true, area === "network");
+  }
+  function selectCounseling(button: HTMLButtonElement, applicationId?: string, readExisting = false, initialNetwork = false) {
+    counselingButtons.forEach(item => item.removeAttribute("aria-current"));
+    button.setAttribute("aria-current", "page");
+    const label = button.querySelector(".counsel-nav-label")?.textContent ?? "";
+    if (counselingTitle) counselingTitle.textContent = label;
+    if (counselingDescription) counselingDescription.textContent = counselingDescriptions[Number(button.dataset.counselingSection)] ?? "";
+    const waitlistSelected = button.dataset.counselingSection === "0";
+    const registrationSelected = button.dataset.counselingSection === "1";
+    const consentSelected = label === "동의서 관리";
+    if (waitlistHost) waitlistHost.hidden = !waitlistSelected;
+    if (managementHost) {
+      managementHost.hidden = !waitlistSelected;
+      if (waitlistSelected) managementHost.dispatchEvent(new CustomEvent("waitlist-refresh", {detail: readExisting ? applicationId : undefined}));
+    }
+    if (registrationHost) {
+      registrationHost.hidden = !registrationSelected;
+      if (registrationSelected) {
+        if (showRegistration) showRegistration(applicationId, readExisting);
+        else showRegistration = mountRegistrationManagement(registrationHost, staffScope, applicationId, openConsent, readExisting);
+      }
+    }
+    if (consentHost) {
+      consentHost.hidden = !consentSelected;
+      if (consentSelected) {
+        if (showConsent) showConsent(applicationId);
+        else showConsent = mountConsentManagement(consentHost, staffScope, applicationId);
+      }
+    }
+    const initialSelected = label === "초기상담 및 사정";
+    if (initialCounselingHost) {
+      initialCounselingHost.hidden = !initialSelected;
+      if (initialSelected && !closeInitialCounseling) closeInitialCounseling = mountInitialCounseling(initialCounselingHost, staffScope, applicationId, initialNetwork);
+      if (!initialSelected && closeInitialCounseling) {
+        closeInitialCounseling();
+        closeInitialCounseling = undefined;
+      }
+    }
+    const learnerSelected = label === "학습자 통합카드";
+    if (learnerCardHost) {
+      learnerCardHost.hidden = !learnerSelected;
+      if (learnerSelected && !closeLearnerCard) closeLearnerCard = mountLearnerCard(learnerCardHost, staffScope, openCardRecord);
+      if (!learnerSelected && closeLearnerCard) {
+        closeLearnerCard();
+        closeLearnerCard = undefined;
+      }
+    }
+    const journalSelected = label === "상담일지";
+    if (journalHost) {
+      journalHost.hidden = !journalSelected;
+      if (journalSelected && !closeJournal) {
+        closeJournal = mountCounselingJournal(journalHost, staffScope, (id, network) => openCardRecord(network ? "network" : "counseling", id));
+      }
+      if (!journalSelected && closeJournal) {
+        closeJournal();
+        closeJournal = undefined;
+      }
+    }
+    const observationSelected = label === "행동관찰일지";
+    if (observationHost) {
+      observationHost.hidden = !observationSelected;
+      if (observationSelected && !closeObservation)
+        closeObservation = mountBehaviorObservation(observationHost, staffScope, {openInitial:id=>openCardRecord("counseling",id)});
+      if (!observationSelected && closeObservation) {
+        closeObservation();
+        closeObservation = undefined;
+      }
+    }
+    const supportSelected = label === "개인별 교육지원계획";
+    if (supportHost) {
+      supportHost.hidden = !supportSelected;
+      if (supportSelected && !closeSupport) closeSupport = mountEducationSupportPlan(supportHost, staffScope);
+      if (!supportSelected && closeSupport) {
+        closeSupport();
+        closeSupport = undefined;
+      }
+    }
+    const reviewSelected = label === "평가 및 사후관리";
+    if (reviewHost) {
+      reviewHost.hidden = !reviewSelected;
+      if (reviewSelected && !closeReview) closeReview = mountEducationReview(reviewHost, staffScope);
+      if (!reviewSelected && closeReview) {
+        closeReview();
+        closeReview = undefined;
+      }
+    }
+    const assessmentSelected = label === "검사 및 관련 자료";
+    if (assessmentHost) {
+      assessmentHost.hidden = !assessmentSelected;
+      if (assessmentSelected && !closeAssessment) closeAssessment = mountAssessmentMaterials(assessmentHost, staffScope);
+      if (!assessmentSelected && closeAssessment) {
+        closeAssessment();
+        closeAssessment = undefined;
+      }
+    }
+    if (pendingCounseling) pendingCounseling.hidden = waitlistSelected || registrationSelected || consentSelected || initialSelected || learnerSelected || journalSelected || observationSelected || supportSelected || reviewSelected || assessmentSelected;
+  }
+  if (managementHost) mountWaitlistManagement(managementHost, staffScope, id => {
+    const registrationButton = [...Array.from(counselingButtons)].find(button => button.dataset.counselingSection === "1");
+    if (registrationButton) selectCounseling(registrationButton, id);
+  });
+  counselingButtons.forEach(button => {
+    button.onclick = () => selectCounseling(button);
+  });
   bindAdministrationShell(app, adminContext, workspacePages, navigateShell, focus => {
     if (adminContext.verified) return;
     previewStaffFocus = focus;
@@ -2459,7 +2663,31 @@ function bind() {
   if (isTeacherProgramsPage() && cloud && connected) {
     void accountAccess.loadPrograms(cloud.projectId);
     const host = document.querySelector<HTMLElement>("#teacher-programs-workspace");
-    if (host) { teacherProgramsWorkspace.mount(host, cloud.projectId); bindOperationsNavigation(host); }
+    if (host) {
+      teacherProgramsWorkspace.mount(host, cloud.projectId);
+      bindOperationsNavigation(host);
+      if (["교육과정", "수강배정"].includes(tab)) {
+        const assessment = document.createElement("details");
+        assessment.className = "counsel-panel";
+        const summary = document.createElement("summary");
+        summary.textContent = "담당 과목 교육 평가";
+        const mount = document.createElement("div");
+        assessment.append(summary,mount);
+        host.after(assessment);
+        assessment.addEventListener("toggle", () => {
+          if (assessment.open && !mount.hasChildNodes()) mountEducationReview(mount, observationScope);
+        });
+      }
+    }
+    if (host && !host.parentElement?.querySelector("[data-teacher-support-summary]")) {
+      const supportHost = document.createElement("div");
+      supportHost.dataset.teacherSupportSummary = "";
+      host.after(supportHost);
+      const scope = {client:cloud.client,projectId:cloud.projectId};
+      const actor = cloud.userId;
+      mountTeacherSupportSummaries(supportHost, scope, () => !!cloud && connected && cloud.userId === actor &&
+        authUserId === actor && cloud.projectId === scope.projectId && isTeacherProgramsPage());
+    }
   }
   if (needsDirectoryContext() && cloud) {
     const scope = { userId: cloud.userId, projectId: cloud.projectId };

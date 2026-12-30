@@ -1,0 +1,55 @@
+.registration-form header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #49635a;
+  font-size: 0.86em;
+}
+.registration-steps {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin: 12px 0 20px;
+}
+.registration-steps span {
+  border-radius: 6px;
+  background: #e3eae7;
+  height: 6px;
+}
+.registration-steps [data-done="true"] {
+  background: #247760;
+}
+.registration-form .registration-badge {
+  display: inline-block;
+  background: #dfeefc;
+  color: #17598d;
+  border-radius: 16px;
+  padding: 4px 12px;
+  font-size: 0.83em;
+  margin: 0 0 8px;
+}
+.registration-form .wait-review {
+  border: 1px solid #d6e4df;
+}
+.registration-form legend {
+  font-weight: 650;
+}
+.registration-management .wait-print section {
+  break-inside: avoid;
+}
+.consent-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.consent-statuses{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.consent-management .wait-tools [aria-pressed=true]{background:#096854;color:white}
+.consent-paper{padding-bottom:1rem}
+@media print{
+ .consent-paper + .consent-paper{break-before:page}
+ .consent-paper dt{font-weight:650;break-after:avoid}
+ .consent-paper dd{margin-left:0}
+}
+.consent-print{display:none}
+@media print{
+ body:has(.consent-print)>:not(.consent-print){display:none!important}
+ body:has(.consent-print) .consent-print{display:block;position:static;inset:auto}
+ .consent-print svg{display:block;width:72mm;max-height:26mm}
+ .consent-print .consent-paper{padding:0}
+}

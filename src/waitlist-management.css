@@ -1,0 +1,131 @@
+.wait-management :is(.wait-stats, .wait-fields, .wait-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  align-items: end;
+}
+.wait-management :is(button, select, input, textarea) {
+  font: inherit;
+  min-height: 42px;
+}
+.wait-management .wait-stats button {
+  flex: 1 1 115px;
+  border: 1px solid #a6c5ba;
+  border-radius: 8px;
+  padding: 10px;
+  background: #f4faf7;
+  color: #173d34;
+}
+.wait-management .wait-stats [aria-pressed="true"] {
+  background: #096854;
+  color: white;
+}
+.wait-management .wait-stats strong {
+  display: block;
+  font-size: 1.3em;
+}
+.wait-management label {
+  display: grid;
+  gap: 4px;
+}
+.wait-management fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.wait-management .wait-tables {
+  overflow: auto;
+}
+.wait-management table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.wait-management th,
+.wait-management td {
+  padding: 8px;
+  border-bottom: 1px solid #d6e4df;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.wait-management td {
+  min-width: 90px;
+}
+.wait-management .wait-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #dfeef8;
+  color: #183d5b;
+}
+.wait-management [data-state="1"],
+.wait-management [data-state="2"] {
+  background: #d2f4e4;
+  color: #185943;
+}
+.wait-management [data-state="3"],
+.wait-management [data-state="4"],
+.wait-management [data-state="5"] {
+  background: #e7dbff;
+  color: #382571;
+}
+.wait-management [data-state="6"],
+.wait-management [data-state="7"] {
+  background: #fce9ba;
+  color: #5d3a00;
+}
+.wait-management [data-state="8"] {
+  background: #f9dede;
+  color: #782520;
+}
+.wait-management dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px;
+}
+.wait-management dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wait-management svg {
+  width: 100%;
+  max-width: 300px;
+  border: 1px solid #bbb;
+}
+.wait-management details,
+.wait-management section {
+  margin: 1rem 0;
+}
+.wait-timeline li {
+  border-left: 3px solid #81b4a4;
+  padding: 4px 12px;
+  margin-bottom: 12px;
+}
+.wait-management .wait-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body:has(.wait-print) * {
+    visibility: hidden;
+  }
+  body:has(.wait-print) .wait-print,
+  body:has(.wait-print) .wait-print * {
+    visibility: visible;
+  }
+  body:has(.wait-print) .wait-print {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: white;
+    color: black;
+    font-size: 10pt;
+  }
+  body:has(.wait-print) .wait-print tr {
+    break-inside: avoid;
+  }
+}
