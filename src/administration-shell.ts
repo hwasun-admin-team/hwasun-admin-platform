@@ -162,7 +162,7 @@ export function administrationNavigation(page: string, context: AdministrationCo
       : (group.key !== "dashboard" || extraDashboards) && !["duty", "education"].includes(group.key) && active === group.key ? `<div class="admin-nav-submenu" role="group" aria-label="${esc(group.label)} 하위 메뉴">${screens.map(screen => {
         const label = esc(sidebarPageTitle(screen, screenTitle(screen, context)));
         if (group.key === "instructors" && screen.id === "HR-02") {
-          return `<a href="?view=people-instructors&amp;directory=precontract" ${precontract ? 'aria-current="page"' : ""}>2027-1 배정 예정</a><a href="?view=people-instructors" ${page === screen.page && !precontract ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</a>`;
+          return `<a href="?view=people-instructors&amp;directory=precontract" ${precontract ? 'aria-current="page"' : ""}>강사 통합 관리 대장</a><a href="?view=people-instructors" ${page === screen.page && !precontract ? 'aria-current="page"' : ""}>${esc(screenTitle(screen, context))}</a>`;
         }
         return `<button type="button" data-go="${esc(screen.page)}" ${page === screen.page ? 'aria-current="page"' : ""}>${label}</button>`;
       }).join("")}</div>` : "";
@@ -237,7 +237,7 @@ export function administrationTabs(page: string, context: AdministrationContext)
 
   const selected = educationSections(screens).find(section => activeEducationSection(section, page, planned));
   const mealTabs = `<nav class="admin-tabs" aria-label="급간식 세부 탭">${Object.entries(mealTabLabels).map(([id, label]) => `<button type="button" data-ml-tab="${id}" aria-controls="meals-workspace" disabled>${label}</button>`).join("")}</nav>`;
-  const plannedTab = selected?.plannedTimetable ? `<a data-go="시간표" data-term="2027-1" href="?view=timetable&amp;term=2027-1" ${planned ? 'aria-current="page"' : ""}>예정 시간표</a>` : "";
+  const plannedTab = selected?.plannedTimetable ? `<a data-go="시간표" data-term="2027-1" href="?view=timetable&amp;term=2027-1" ${planned ? 'aria-current="page"' : ""}>예정시간표</a>` : "";
   const detail = page === "급간식 기록" ? mealTabs : selected && (selected.screens.length > 1 || selected.screens[0]?.id === "EDU-01" || plannedTab)
     ? tabs(selected.screens, `${selected.title} 세부 탭`, plannedTab)
     : "";

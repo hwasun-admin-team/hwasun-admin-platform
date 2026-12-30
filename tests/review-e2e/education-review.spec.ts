@@ -187,13 +187,13 @@ test('education order and instructor payment documents are visible',async({page}
  if (await menu.isVisible()) await menu.click();
  const sections = page.getByRole('group', {name:'교육운영 하위 메뉴'});
  await expect(sections.getByRole('button')).toHaveText(['학기 준비','학사','행사','수업 운영','급간식']);
- await expect(page.getByRole('navigation', {name:'학기 준비 세부 탭'}).locator('a, button')).toHaveText(['예정 시간표','예비수강신청','학력인정 검토']);
+ await expect(page.getByRole('navigation', {name:'학기 준비 세부 탭'}).locator('a, button')).toHaveText(['예정시간표','예비수강신청','수업계획서','교재교구신청 현황','학력인정 검토']);
  await sections.getByRole('button', {name:'수업 운영'}).click();
  await expect(page.getByRole('navigation', {name:'수업 운영 세부 탭'}).getByRole('button')).toHaveText(['시간표','출석부','교육일지','교육과정','수강배정']);
- await expect(page.getByRole('link', {name:'예정 시간표'})).toHaveCount(0);
+ await expect(page.getByRole('link', {name:'예정시간표'})).toHaveCount(0);
  if (await menu.isVisible()) await menu.click();
  await sections.getByRole('button', {name:'학기 준비'}).click();
- const planned = page.getByRole('navigation', {name:'학기 준비 세부 탭'}).getByRole('link', {name:'예정 시간표'});
+ const planned = page.getByRole('navigation', {name:'학기 준비 세부 탭'}).getByRole('link', {name:'예정시간표'});
  await planned.click();
  await expect(planned).toHaveAttribute('aria-current', 'page');
  await expect(page.getByRole('heading', {name:'2027학년도 1학기 시간표'})).toBeVisible();

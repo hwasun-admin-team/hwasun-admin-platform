@@ -10,6 +10,31 @@ beforeAll(() => {
   initSync({ module: readFileSync("node_modules/@rhwp/core/rhwp_bg.wasm") });
 });
 
+it("2학기 원본 운영계획서의 병합 구조와 18개 강의 행이 한 페이지에 들어간다", () => {
+  const data = readFileSync("public/forms/course-plan-18.hwpx");
+  const doc = new HwpDocument(data);
+  try {
+    const table = [0, 0, 2] as const;
+    expect(doc.pageCount()).toBe(1);
+    expect(JSON.parse(doc.getTableDimensions(...table))).toMatchObject({ rowCount: 27, colCount: 9 });
+    const cells: {row:number; colSpan:number}[] = JSON.parse(doc.getTableCellBboxes(...table));
+    for (let lesson = 1; lesson <= 18; lesson++) {
+      const cell = 27 + (lesson - 1) * 4;
+      expect(doc.getTextInCell(...table, cell, 0, 0, String(lesson).length)).toBe(String(lesson));
+      expect(JSON.parse(doc.getCellProperties(...table, cell))).toMatchObject({
+        fillType: "solid", fillColor: "#d9d9d9",
+      });
+      expect(cells.filter(item => item.row === 7 + lesson).map(item => item.colSpan)).toEqual([1,2,4,2]);
+      expect(JSON.parse(doc.getCellProperties(...table, cell + 3))).toMatchObject({
+        width: 12838, borderRight: { type: 1, color: "#000000" },
+      });
+    }
+    expect(doc.getTextInCell(...table, 99, 0, 0, 5)).toBe("기대효과:");
+    doc.insertTextInCell(...table, 97, 0, 0, "마지막 회차");
+    expect(doc.getCellParagraphLength(...table, 97, 0)).toBe(6);
+  } finally { doc.free(); }
+});
+
 const longTitles = [48, 120].map(size => ({
   ...workTemplates.find(t => t.rows === 14)!,
   title: "교육활동운영지원".repeat(15).slice(0, size),
