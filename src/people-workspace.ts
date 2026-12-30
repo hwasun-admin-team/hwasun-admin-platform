@@ -2,7 +2,8 @@ import { instructorDocumentsSummary } from "./instructor-documents";
 import { educationAreas } from "./curriculum-presentation";
 import { credentialSummary, instructorGender, residenceAddress } from "./instructor-evidence";
 import { formatInstructorAssignment, instructorSubjectLabels, splitInstructorAssignment, type InstructorSubjectKey } from "./instructor-application";
-import { educationProgramTitle } from "./education-order";
+import { compareEducationPrograms, educationProgramTitle } from "./education-order";
+import { timetablePeriodLabels } from "./operations-timetable";
 import { LearnerSupplementEditor } from "./learner-supplement-editor";
 import { learnerDisability, learnerDashboard } from "./learner-dashboard";
 import { renderLearnerBadge } from "./learner-badge";
@@ -34,6 +35,7 @@ export class PeopleWorkspace {
   private supplement: LearnerSupplementEditor;
   private kind: PeopleKind = "instructor";
   private routedPrecontract: boolean | undefined;
+  private instructorTerm = "";
   private mode: "precontract" | "directory" | "fields" | "import" | "trash" = "directory";
   private drafts = new Map<string, PersonDraft>();
   private selected: Partial<Record<PeopleKind, string>> = {};
@@ -127,29 +129,67 @@ export class PeopleWorkspace {
     const command = parsePeopleCommand({ type: "saveField", id: springAssignmentId, expectedRevision: 0, data });
     void this.execute({ command, requestId: crypto.randomUUID(), context: "field", id: springAssignmentId });
   }
+  private instructorLedger() {
+    if (!this.programsVerified()) return '<section class="pw-card"><p>공동 시간표를 확인하면 학기별 강의와 강사 연락처가 표시됩니다.</p></section>';
+    const snapshot = this.people.state().snapshot!;
+    const programs = this.operations.state().snapshot!.programs.filter(program => program.data.active);
+    const termOf = ({academicYear, semester}: (typeof programs)[number]["data"]) => `${academicYear}-${semester}`;
+    const terms = [...new Set(programs.map(program => termOf(program.data)))].sort().reverse();
+    const term = terms.includes(this.instructorTerm) ? this.instructorTerm : terms[0];
+    const instructors = new Map(snapshot.people.filter(person => person.kind === "instructor" && !this.deleted(person.id)).map(person => [person.id, person]));
+    const assignments = new Map(snapshot.assignments.map(assignment => [assignment.programId, assignment.instructorId]));
+    const engagementOrder = {external:0, internal:1, unspecified:2};
+    const rows = programs.filter(program => termOf(program.data) === term).map(program => {
+      const linkedId = assignments.get(program.id);
+      const person = linkedId ? instructors.get(linkedId) : undefined;
+      const name = person?.data.name || (!linkedId ? program.data.instructorName : "");
+      return {program, person, name, engagement: person?.data.engagementType ?? "unspecified" as const};
+    }).sort((a, b) => engagementOrder[a.engagement] - engagementOrder[b.engagement]
+      || Number(!a.name) - Number(!b.name)
+      || a.name.localeCompare(b.name, "ko")
+      || compareEducationPrograms(a.program, b.program));
+    const headings = ["연번","강사 구분","강의명","강사명","생년월일","휴대폰","이메일","계획 횟수","계획 수업시간","실제 횟수·시간","강의요일","교시","시작 시간","종료 시간","시작일","종료 예정일","진행(강)","7강 완료일","14강 완료일","결강일","보강계획","관리"];
+    const cell = (value?: string | number) => `<td>${esc(value || "—")}</td>`;
+    return `<section class="pw-card"><div class="pw-list-heading"><h2>학기별 강사 대장</h2>
+      ${term ? `<label>기준 학기<select id="pw-instructor-term">${terms.map(value => `<option value="${esc(value)}" ${value === term ? "selected" : ""}>${esc(value.replace("-", "년 "))}학기</option>`).join("")}</select></label>` : ""}</div>
+      <p>공동 시간표와 강사 명부를 연결해 표시합니다. 출강 실적, 결강·보강 및 등록된 날짜가 없는 일정은 ‘—’로 표시합니다.</p>
+      <div class="pw-table-scroll" tabindex="0" aria-label="학기별 강사 대장"><table class="pw-integrated-ledger"><thead><tr>${headings.map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map(({program: {data}, person, name}, index) => {
+        const dates = data.scheduleMode === "specific_dates" ? [...new Set(data.sessionDates)].sort() : [];
+        const minutesAt = (time: string) => Number(time.slice(0,2)) * 60 + Number(time.slice(3,5));
+        const minutes = (minutesAt(data.endTime) - minutesAt(data.startTime)) * dates.length;
+        const plannedHours = minutes > 0 ? `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ""}` : "";
+        const category = person && {internal:"내부",external:"외부",unspecified:"미정"}[person.data.engagementType];
+        return `<tr>${cell(index + 1)}${cell(category)}<th scope="row">${esc(educationProgramTitle(data.title))}</th>
+          ${cell(name)}${cell(person?.data.birthDate)}${cell(person?.data.phone)}${cell(person?.data.email)}
+          ${cell(dates.length)}${cell(plannedHours)}${cell()}${cell(["","월","화","수","목","금","토","일"][data.weekday])}${cell(timetablePeriodLabels(data))}${cell(data.startTime)}${cell(data.endTime)}
+          ${cell(dates[0])}${cell(dates.at(-1))}${cell()}${cell()}${cell()}${cell()}${cell()}
+          <td>${person ? `<button type="button" data-pw-edit="${esc(person.id)}" ${this.editingFrozen() ? "disabled" : ""}>${this.canWrite() ? "상세·수정" : "상세보기"}</button>` : "명부 연결 전"}</td></tr>`;
+      }).join("") || `<tr><td colspan="${headings.length}">등록된 학기별 강의가 없습니다.</td></tr>`}</tbody></table></div></section>`;
+  }
   private precontractView() {
     const snapshot = this.people.state().snapshot!;
     const field = this.springAssignmentField();
+    const draft = this.draft();
+    const editor = draft && !this.deleted(draft.id) ? this.personForm(draft) : "";
     if (!field) {
       const exists = snapshot.fields.some(item => item.id === springAssignmentId);
       const setup = !exists && this.canWrite() ? `<button type="button" id="pw-precontract-setup" ${this.editingFrozen() ? "disabled" : ""}>배정 예정 항목 만들기</button>` : "";
-      return `<section class="pw-card"><div class="pw-list-heading"><h2>2027학년도 1학기 배정 예정</h2><button type="button" data-go="강사비">과목별 강사대장·지급계좌</button></div><p>명부에 구두 협의 내용을 기록하려면 배정 예정 항목이 필요합니다.${exists ? " 추가 항목 관리에서 이 항목의 사용 상태와 긴 글 유형을 확인하세요." : ""}</p>${setup}</section>`;
+      return `${editor}${this.instructorLedger()}<details class="pw-card"><summary>2027-1 구두 배정 관리</summary><p>명부에 구두 협의 내용을 기록하려면 배정 예정 항목이 필요합니다.${exists ? " 추가 항목 관리에서 이 항목의 사용 상태와 긴 글 유형을 확인하세요." : ""}</p>${setup}</details>`;
     }
     const people = sortDirectoryRows(snapshot.people.filter(person => person.kind === "instructor" && !this.deleted(person.id)), "name-asc");
     const rows = people.filter(person => String(person.data.extraValues[field.id] ?? "").trim());
-    const draft = this.draft();
     const disabled = this.editingFrozen() ? "disabled" : "";
-    return `<section class="pw-card"><div class="pw-list-heading"><h2>2027학년도 1학기 배정 예정</h2><button type="button" data-go="강사비">과목별 강사대장·지급계좌</button></div><p>구두로 협의한 과목, 요일·시간, 협의일을 강사 명부에 기록합니다. 계약과 시간표 배정은 별도로 확정합니다.</p>
+    return `${editor}${this.instructorLedger()}<details class="pw-card"${draft ? " open" : ""}><summary>2027-1 구두 배정 관리</summary><p>구두로 협의한 과목, 요일·시간, 협의일을 강사 명부에 기록합니다.</p>
       ${this.canWrite() ? `<div class="pw-actions"><label>기존 강사 선택<select id="pw-precontract-person" ${disabled}><option value="">선택</option>${people.map(person => `<option value="${esc(person.id)}">${esc(person.data.name)}${person.data.phone ? ` · ${esc(person.data.phone.slice(-4))}` : ""}</option>`).join("")}</select></label></div>` : ""}
-      ${rows.length ? `<div class="pw-table-scroll"><table><thead><tr><th>강사</th><th>구두 배정 내용</th><th>관리</th></tr></thead><tbody>${rows.map(person => `<tr><th scope="row">${esc(person.data.name)}</th><td>${esc(person.data.extraValues[field.id])}</td><td><button type="button" data-pw-edit="${esc(person.id)}" ${disabled}>${this.canWrite() ? "상세·수정" : "상세보기"}</button></td></tr>`).join("")}</tbody></table></div>` : "<p>등록된 배정 예정 강사가 없습니다.</p>"}</section>
-      ${draft && !this.deleted(draft.id) ? this.personForm(draft) : ""}`;
+      ${rows.length ? `<div class="pw-table-scroll"><table><thead><tr><th>강사</th><th>구두 배정 내용</th><th>관리</th></tr></thead><tbody>${rows.map(person => `<tr><th scope="row">${esc(person.data.name)}</th><td>${esc(person.data.extraValues[field.id])}</td><td><button type="button" data-pw-edit="${esc(person.id)}" ${disabled}>${this.canWrite() ? "상세·수정" : "상세보기"}</button></td></tr>`).join("")}</tbody></table></div>` : "<p>등록된 배정 예정 강사가 없습니다.</p>"}</details>`;
   }
   private content() {
-    const state = this.people.state(), allowed = this.allowed("read"), ready = this.ready(state) && allowed, title = this.kind === "instructor" ? "강사·계약" : "교육생";
     const precontract = this.mode === "precontract";
+    const state = this.people.state(), allowed = this.allowed("read"), ready = this.ready(state) && allowed, title = precontract ? "강사 통합 관리 대장" : this.kind === "instructor" ? "강사·계약" : "교육생";
     const message = this.notice || (this.lifecyclePending ? this.options.lifecycle?.state().message : "") || state.message;
     return `<header class="pw-heading"><div><p class="eyebrow">PEOPLE DIRECTORY</p><h1>${title}</h1><p>원본의 기본정보를 확인하고, 필요한 항목을 추가해 함께 수정·저장합니다.</p></div><div class="pw-actions"><button id="pw-refresh" type="button" ${state.busy || this.localBusy || state.phase === "disconnected" || !allowed ? "disabled" : ""}>명부 새로고침</button>${ready ? `<button id="pw-new" type="button" class="primary" ${this.editingFrozen() || !this.canWrite() || precontract && !this.springAssignmentField() ? "disabled" : ""}>${precontract ? "새 예정 강사 등록" : kindName(this.kind) + " 등록"}</button>` : '<button type="button" data-go="내 계정">로그인·프로젝트 확인</button>'}</div></header><p id="pw-notice" class="pw-notice" role="status" aria-live="polite">${esc(message)}</p>${this.kind === "learner" ? '<section class="pw-learning-overview" aria-label="교육생 학습현황"><h2>학습현황</h2><div><span>출석률 <strong>출결 원장 연결 전</strong></span><span>이수율 <strong>출석 60% 이상 · 출결 연동 전</strong></span><span>중도탈락 <strong>근로·입원·개인사유 · 이력 연결 전</strong></span><span>수강 변경 <strong>배정 변경 이력 연결 예정</strong></span></div><p>명부 상태와 배정 종료만으로 중도탈락·이수를 판정하지 않습니다. 개인별·학기별 통계는 확인된 수강·출결 이력으로 연결합니다.</p><p>2027학년도 교육생 사진 전체 등록 예정 · 보호 보관과 교육생별 연결, 명찰 활용을 후속 반영합니다. 현재 사진 등록은 완료되지 않았습니다.</p></section>' : ""}
-      ${this.kind === "instructor" && ready ? instructorDocumentsSummary() : ""}
+      ${this.kind === "instructor" && ready && !precontract ? instructorDocumentsSummary() : ""}
       ${!ready ? `<p class="pw-empty">${!allowed ? "이 분류의 명부 열람 권한이 없습니다. 계정·권한 담당자에게 확인해 주세요." : state.phase === "loading" ? "현재 프로젝트의 운영 권한을 확인하고 있습니다. 확인 전에는 명부를 표시하지 않습니다." : "로그인과 현재 프로젝트 운영 권한을 확인한 뒤 명부를 이용할 수 있습니다. 확인되지 않은 명부를 빈 목록으로 표시하지 않습니다."}</p>${allowed && this.uncertain() ? this.retryView() : ""}` : `<p class="pw-scope">명부 등록은 로그인 계정이나 권한을 생성하지 않습니다. 교육생은 업무 명부로만 관리하며 교육생 로그인 계정을 만들지 않습니다. 미입력 값은 추정하지 않습니다.</p>${!this.canWrite() ? '<p class="pw-permission-note">현재는 열람 권한으로 정보를 확인합니다. 등록·수정·추가 항목 관리는 수정 권한이 필요합니다.</p>' : ""}<nav class="pw-tabs" aria-label="명부 작업"><button type="button" data-pw-mode="directory" aria-pressed="${this.mode === "directory"}" ${this.editingFrozen() ? "disabled" : ""}>명부·정보 수정</button>${this.kind === "instructor" && this.routedPrecontract === undefined ? `<button type="button" data-pw-mode="precontract" aria-pressed="${precontract}" ${this.editingFrozen() ? "disabled" : ""}>2027-1 배정 예정</button>` : ""}<button type="button" data-pw-mode="fields" aria-pressed="${this.mode === "fields"}" ${this.editingFrozen() || !this.canWrite() ? "disabled" : ""}>추가 항목 관리</button><button type="button" data-pw-mode="import" aria-pressed="${this.mode === "import"}" ${this.editingFrozen() || !this.canImport() ? "disabled" : ""}>명부 가져오기</button>${this.options.lifecycle ? `<button type="button" data-pw-mode="trash" aria-pressed="${this.mode === "trash"}" ${this.editingFrozen() ? "disabled" : ""}>삭제함</button>` : ""}</nav>${this.uncertain() ? this.retryView() : ""}${!this.lifecycleKnown() ? `<aside class="pw-empty"><p>삭제 상태를 확인하기 전에는 명부 목록과 편집을 열지 않습니다. 삭제 상태 조회 실패를 빈 명부로 표시하지 않습니다.</p><button type="button" id="pw-lifecycle-refresh" ${this.options.lifecycle?.state().busy ? "disabled" : ""}>삭제 상태 다시 확인</button></aside>` : `${this.lifecycleForm()}${this.mode === "directory" ? this.directoryView() : precontract ? this.precontractView() : this.mode === "trash" ? this.trashView() : this.mode === "fields" ? this.fieldsView() : this.canImport() ? this.importView() : '<p class="pw-empty">가져오기에 필요한 강사·교육생·프로그램·수강배정 수정 권한을 확인해 주세요.</p>'}`}`}`;
   }
   private retryView() { return '<aside class="pw-retry"><p>이전 저장 결과가 미확인입니다. 입력은 이 창에 보관하며 같은 요청으로 먼저 확인합니다.</p><button id="pw-retry" type="button">같은 요청으로 결과 확인</button></aside>'; }
@@ -523,6 +563,10 @@ export class PeopleWorkspace {
       catch { if(current())host.textContent="명찰 QR 생성에 실패했습니다. 다시 시도해 주세요."; }
     });
     const root = this.root!;
+    root.querySelector<HTMLSelectElement>("#pw-instructor-term")?.addEventListener("change", event => {
+      this.instructorTerm = (event.currentTarget as HTMLSelectElement).value;
+      this.paint();
+    });
     root.querySelector<HTMLButtonElement>("#pw-refresh")?.addEventListener("click", () => { if (this.allowed("read")) void Promise.allSettled([this.people.refresh(), ...(this.options.lifecycle ? [this.options.lifecycle.refresh()] : [])]); });
     root.querySelector<HTMLButtonElement>("#pw-lifecycle-refresh")?.addEventListener("click", () => { if (this.allowed("read")) void this.options.lifecycle?.refresh(); });
     root.querySelector<HTMLSelectElement>("#pw-precontract-person")?.addEventListener("change", event => {

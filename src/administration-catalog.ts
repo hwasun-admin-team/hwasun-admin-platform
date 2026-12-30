@@ -49,6 +49,8 @@ const definitions: readonly ScreenDefinition[] = [
     scope: "승인된 내부직원이 기관 업무분장표와 담당·공유 범위의 업무를 확인한다.", phase: "P1" },
 
   {id:"EDU-12",menu:"education",title:"예비수강신청",policyView:"education-enrollments",route:"?view=education-preliminary-enrollment",purpose:"지난 학기 수강 이력에서 계속 수강과 새 과목 희망순위를 검토한다.",tabs:[],columns:[],filters:[],actions:[],states:["예비 입력"],roles:{director:"조회·검토",staff:"조회·검토",instructor:"접근 없음"},scope:"현재 기관의 교육과정·교육생·수강배정 조회 권한 범위.",phase:"P2"},
+  {id:"EDU-13",menu:"education",title:"교재교구신청 현황",policyView:"education-programs",route:"?view=education-material-requests",purpose:"학기 시작 전 과목별 교재와 교구 신청을 작성하고 검토한다.",tabs:[],columns:[],filters:[],actions:[],states:["접수","보완 요청","구매 승인","구매 완료"],roles:{director:"검토",staff:"접수·검토",instructor:"접근 없음"},scope:"교육과정 접근이 허용된 내부 업무 화면.",phase:"P2"},
+  {id:"EDU-14",menu:"education",title:"수업계획서",policyView:"education-programs",route:"?view=education-course-plans",purpose:"수업운영계획서 빈 양식을 확인하고 내려받는다.",tabs:[],columns:[],filters:[],actions:[],states:[],roles:{director:"양식 이용",staff:"양식 이용",instructor:"접근 없음"},scope:"교육과정 접근이 허용된 내부 업무 화면.",phase:"P2"},
   {id:"EDU-11",menu:"education",title:"급간식 기록",route:"?view=education-meals",purpose:"급간식 신청 현황과 월별 급식 사진·식단표를 출력하고 비공개 보관한다.",tabs:["급간식 신청 현황","월별 급식 사진","급식 식단표"],columns:[],filters:[],actions:[],states:["초안","보관"],roles:{director:"조회·보관",staff:"입력·보관",instructor:"권한에 따른 조회"},scope:"기관 권한과 비공개 자료 보관 범위를 따른다.",phase:"P2"},
   {id:"EDU-10",menu:"education",title:"학력인정",route:"?view=education-recognition",purpose:"초등·중학 학력인정과 고등 학력 취득 경로를 검토한다.",tabs:["과정·시수 초기안"],columns:["과정","교과","시수"],filters:[],actions:[],states:["초기 검토"],roles:{director:"검토안 조회",staff:"검토안 조회",instructor:"공유 검토안 조회"},scope:"공개 기준에 따른 비개인 설계안. 인정 판정·저장 없음.",phase:"P2"},
   {
@@ -2878,7 +2880,7 @@ export const administrationRoutes: Record<string, string> = Object.fromEntries(
 );
 
 export const educationTabGroups = [
-  { title: "학기 준비", screenIds: ["EDU-12", "EDU-10"] },
+  { title: "학기 준비", screenIds: ["EDU-12", "EDU-14", "EDU-13", "EDU-10"] },
   { title: "학사", screenIds: ["EDU-08"] },
   { title: "행사", screenIds: ["OPS-01"] },
   { title: "수업 운영", screenIds: ["EDU-01", "EDU-05", "EDU-06", "EDU-03", "EDU-04"] },
@@ -2916,7 +2918,7 @@ const groupDefinitions: readonly {
   {
     "key": "education",
     "label": "교육운영",
-    "screenIds": ["EDU-01", "EDU-05", "EDU-06", "EDU-03", "EDU-04", "EDU-12", "EDU-10", "EDU-08", "EDU-09", "EDU-11"],
+    "screenIds": ["EDU-01", "EDU-05", "EDU-06", "EDU-03", "EDU-04", "EDU-12", "EDU-14", "EDU-13", "EDU-10", "EDU-08", "EDU-09", "EDU-11"],
     "section": "work"
   },
   {

@@ -37,6 +37,10 @@
 .people-workspace fieldset { border:1px solid var(--pw-line); border-radius:8px; padding:1rem; margin:.8rem 0 1rem; min-width:0; }
 .people-workspace legend { padding:0 .35rem; font-size:.9rem; font-weight:700; }
 .people-workspace .pw-table-scroll { width:100%; overflow:auto; border:1px solid var(--pw-line); border-radius:8px; }
+.people-workspace .pw-table-scroll:has(.pw-integrated-ledger) { max-height: 65vh; }
+.people-workspace .pw-integrated-ledger :is(th,td) { white-space: nowrap; padding: .45rem .6rem; }
+.people-workspace .pw-integrated-ledger thead th { position: sticky; top: 0; z-index: 1; background: #eaf2ee; }
+.people-workspace .pw-integrated-ledger tbody tr:nth-child(even) { background: #f7faf8; }
 .people-workspace table { width:100%; min-width:760px; border-collapse:collapse; font-size:.88rem; }
 .people-workspace th,.people-workspace td { padding:.7rem; border-bottom:1px solid #e4ede8; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
 .people-workspace thead { background:#edf5f0; }

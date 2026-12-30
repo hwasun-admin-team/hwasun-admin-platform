@@ -126,6 +126,9 @@ import "./disclosure.css";
 import { administrationDashboard, monthPreview } from "./administration-home";
 import { personalSettingsPage, pageDataRequirement } from "./personal-page-scope";
 import { administrationScreen, bindAdministrationScreen } from "./administration-screen";
+import { bindMaterialRequests, materialRequestsView } from "./material-requests";
+import { coursePlanTemplateView } from "./course-plan-template";
+import "./material-requests.css";
 import { formDestinations, formRoutes, formsPage, workFormsHref } from "./work-forms-links";
 import { screenGuide } from "./work-forms-guides";
 import type { LedgerKind } from "./office-ledger-model";
@@ -1281,6 +1284,14 @@ function administrationPageView(context: AdministrationContext): string | null {
   const policy = currentPagePolicy();
   if (isStaffDutyPage()) return currentStaffDutyScope() ? commonStaffDuty.view() : '<section class="card access-gate"><h1>통합 업무분장</h1><p>현재 기관에서 승인된 내부직원 계정만 이용할 수 있습니다.</p><button data-go="내 계정">내 계정 · 기관 확인</button><button id="role-page-retry">접근 다시 확인</button></section>';
   if (connected && !canOpenPage(tab)) return pageRestrictionNotice();
+  if (tab === "수업계획서") {
+    if (!connected || !cloud || isTeacherAccount() || !withinBusinessScope("교육과정")) return administrationAccessNotice(context);
+    return coursePlanTemplateView();
+  }
+  if (tab === "교재교구신청 현황") {
+    if (!connected || !cloud || isTeacherAccount() || !withinBusinessScope("교육과정")) return administrationAccessNotice(context);
+    return materialRequestsView();
+  }
   if (tab === "예비수강신청") {
     if (!connected) return '<section class="card access-gate"><h1>예비수강신청</h1><p>등록 교육생 명단과 수강 이력을 보려면 행정망에 로그인하고 소속 기관에 연결해 주세요.</p><button type="button" data-go="내 계정">로그인 · 기관 연결</button></section>';
     if (!withinBusinessScope(tab)) return administrationAccessNotice(context);
@@ -2283,6 +2294,8 @@ function bind() {
   bindReleaseInspector();
   const adminContext = administrationContext();
   bindAdministrationScreen(app);
+  const materialRequests = app.querySelector<HTMLElement>("#material-requests");
+  if (materialRequests && cloud && connected) bindMaterialRequests(materialRequests, cloud.projectId + ":" + cloud.userId);
   const formsHost = app.querySelector<HTMLElement>("#work-forms");
   const ledgerHost = app.querySelector<HTMLElement>("#office-ledger");
   if (ledgerHost && !ledgerSession) mountLedger(ledgerHost);

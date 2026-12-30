@@ -1,0 +1,15 @@
+#material-requests .material-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+#material-requests label { display: grid; gap: 4px; }
+#material-requests :is(input, select) { width: 100%; min-width: 0; }
+#material-requests .material-table { overflow-x: auto; }
+#material-requests table { width: 100%; min-width: 740px; }
+#material-requests th, #material-requests td { padding: 6px; }
+#material-requests table input[type="number"] { min-width: 75px; }
+#material-requests details { border: 1px solid #cfdfd8; border-radius: 8px; padding: 12px; margin-block: 8px; }
+#material-requests summary { cursor: pointer; font-weight: 700; }
+#material-requests button { margin: 4px 6px 0 0; }

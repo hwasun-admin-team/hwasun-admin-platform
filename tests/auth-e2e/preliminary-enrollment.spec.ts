@@ -65,7 +65,7 @@ for (const width of [1440, 320]) test.describe("예비수강신청 " + width, ()
     await expect(computer).toHaveValue("1");
     await expect(music).toHaveValue("8");
     const sections = page.getByRole("group", { name: "교육운영 하위 메뉴" });
-    const planned = page.getByRole("navigation", { name: "학기 준비 세부 탭" }).getByRole("link", { name: "예정 시간표" });
+    const planned = page.getByRole("navigation", { name: "학기 준비 세부 탭" }).getByRole("link", { name: "예정시간표" });
     await planned.focus();
     await page.keyboard.press("Enter");
     await expect(planned).toHaveAttribute("aria-current", "page");

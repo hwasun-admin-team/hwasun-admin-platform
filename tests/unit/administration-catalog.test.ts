@@ -40,7 +40,11 @@ describe("administration route catalogue", () => {
     expect(pageFromUrl(pageUrl("https://example.invalid/", "업데이트 이력"))).toBe("업데이트 이력");
     const preliminary = findScreen("예비수강신청");
     expect(preliminary).toMatchObject({ id: "EDU-12", policyView: "education-enrollments" });
-    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty, preliminary, library, history]);
+    const materials = findScreen("교재교구신청 현황");
+    expect(materials).toMatchObject({ id: "EDU-13", policyView: "education-programs" });
+    const coursePlan = findScreen("수업계획서");
+    expect(coursePlan).toMatchObject({ id: "EDU-14", policyView: "education-programs" });
+    expect(navigationCatalog.filter(screen => !catalog.includes(screen))).toEqual([duty, preliminary, materials, coursePlan, library, history]);
     expect(groupForPage("도서관리")?.key).toBe("operations");
     expect(groups.flatMap(group => group.screenIds)).not.toContain(library!.id);
     expect(pageFromUrl(pageUrl("https://example.invalid/", "도서관리"))).toBe("도서관리");
@@ -94,7 +98,7 @@ describe("administration route catalogue", () => {
 });
 
 it("separates education-team learner and instructor menus from employee HR",()=>{
- expect(navigationGroups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-10","EDU-08","EDU-11","OPS-01"]);
+ expect(navigationGroups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-12","EDU-14","EDU-13","EDU-10","EDU-08","EDU-11","OPS-01"]);
  expect(navigationGroups.find(g=>g.key==="operations")?.screenIds).not.toContain("OPS-01");
  expect(groups.find(g=>g.key==="education")?.screenIds).toEqual(["EDU-01","EDU-05","EDU-06","EDU-03","EDU-04","EDU-10","EDU-08","EDU-09","EDU-11"]);
  expect(administrationRoutes["education-preliminary-enrollment"]).toBe("예비수강신청");
