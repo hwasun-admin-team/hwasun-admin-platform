@@ -2,8 +2,8 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { memberHelp, members, teamMember } from "./team-branches.mjs";
 
-const members = ["wngk1149-spec", "OHJOOHEE", "wwemy28-dev"];
 function git(args, cwd, missingAllowed = false) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
   if (result.error || (result.status !== 0 && !(missingAllowed && result.status === 1)))
@@ -12,7 +12,8 @@ function git(args, cwd, missingAllowed = false) {
 }
 try {
   const [user, ...extra] = process.argv.slice(2);
-  const member = members.find((value) => value.toLowerCase() === user?.toLowerCase());
+  const member = teamMember(user);
+  if (user && !member) throw new Error(memberHelp);
   if (!member || extra.length) throw new Error(`Usage: node scripts/team-setup.mjs <${members.join("|")}>`);
   const root = git(["rev-parse", "--show-toplevel"], process.cwd());
   const hook = path.join(root, ".githooks", "pre-push");

@@ -45,6 +45,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
+          import { taskBranchOwner } from './scripts/team-branches.mjs';
           if (process.env.GITHUB_EVENT_NAME !== 'pull_request') {
             console.log('Manual validation: no pull request route to inspect.');
             process.exit(0);
@@ -53,9 +54,7 @@ jobs:
           const base = pr.base.ref;
           const head = pr.head.ref;
           const sameRepository = pr.head.repo?.full_name === repository.full_name;
-          const taskParts = head.match(/^collab\/([^/]+)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
-          const members = ['wngk1149-spec', 'ohjoohee', 'wwemy28-dev'];
-          const task = taskParts && members.includes(taskParts[1].toLowerCase()) && taskParts[2].length <= 64;
+          const task = taskBranchOwner(head);
           const release = (ref) => ref === 'release' || /^release\/[a-z0-9][a-z0-9._/-]*$/i.test(ref);
           const allowed = sameRepository && (
             (base === 'develop' && task) ||

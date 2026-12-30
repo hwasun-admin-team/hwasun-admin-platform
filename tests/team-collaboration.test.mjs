@@ -1,4 +1,5 @@
 import test from "node:test";
+import { members, taskBranchOwner } from "../scripts/team-branches.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -159,10 +160,7 @@ test("push guard permits fast-forward task updates and refuses divergent history
 
 test("hook setup installs a working guard and refuses custom hooks", (t) => {
   const f = fixture(t);
-  mkdirSync(path.join(f.repository, ".githooks"));
-  mkdirSync(path.join(f.repository, "scripts"));
-  copyFileSync(path.join(project, ".githooks/pre-push"), path.join(f.repository, ".githooks/pre-push"));
-  copyFileSync(guardScript, path.join(f.repository, "scripts/team-push-guard.mjs"));
+  copyTeamTools(f.repository);
   f.git(["config", "core.hooksPath", "custom-hooks"], f.repository);
   const setup = () => run(process.execPath, [setupScript, "OHJOOHEE"], f.repository, f.env);
   assert.notEqual(setup().status, 0);
@@ -185,4 +183,81 @@ test("hook setup installs a working guard and refuses custom hooks", (t) => {
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /use a pull request/);
   assert.equal(f.git(["rev-parse", "refs/heads/develop"], f.remote), f.base);
+});
+
+function copyTeamTools(directory) {
+  mkdirSync(path.join(directory, ".githooks"));
+  mkdirSync(path.join(directory, "scripts"));
+  for (const file of [".githooks/pre-push", "scripts/team-push-guard.mjs", "scripts/team-setup.mjs",
+    "scripts/team-worktree.mjs", "scripts/team-branches.mjs"]) {
+    copyFileSync(path.join(project, file), path.join(directory, file));
+  }
+}
+
+test("canonical team logins are unique and task limits agree across tools", (t) => {
+  const f = fixture(t);
+  assert.equal(new Set(members.map(member => member.toLowerCase())).size, members.length);
+  for (const member of members) {
+    const branch = `collab/${member}/${"a".repeat(64)}`;
+    assert.equal(taskBranchOwner(branch), member);
+    assert.equal(f.guard(record(branch, f.base)).status, 0);
+    assert.notEqual(f.guard(record(branch + "a", f.base)).status, 0);
+  }
+  assert.notEqual(f.create("kimmyqwer", "a".repeat(65)).status, 0);
+  assert.match(f.create("unknown-member", "task").stderr, /team-branches.mjs/);
+  f.git(["config", "team.githubUser", "unknown-member"], f.repository);
+  assert.match(f.guard(record("collab/kimmyqwer/task", f.base)).stderr, /승인 명단/);
+});
+
+test("kimmyqwer creates a worktree, enables hooks and pushes only their task to a local remote", (t) => {
+  const f = fixture(t);
+  copyTeamTools(f.repository);
+  f.git(["add", ".githooks", "scripts"], f.repository);
+  f.git(["commit", "-m", "add collaboration tools"], f.repository);
+  f.git(["push", "origin", "develop"], f.repository);
+  const work = created(f.create("KIMMYQWER", "first-task"));
+  assert.equal(work.branch, "collab/kimmyqwer/first-task");
+  const setup = run(process.execPath, ["scripts/team-setup.mjs", "kimmyqwer"], work.path, f.env);
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.equal(f.git(["config", "--get", "team.githubUser"], work.path), "kimmyqwer");
+  writeFileSync(path.join(work.path, "task.txt"), "synthetic change\n");
+  f.git(["add", "task.txt"], work.path);
+  f.git(["commit", "-m", "synthetic task"], work.path);
+  const sha = f.git(["rev-parse", "HEAD"], work.path);
+  f.git(["push", "-u", "origin", work.branch], work.path);
+  assert.equal(f.git(["rev-parse", "refs/heads/" + work.branch], f.remote), sha);
+  const other = "collab/OHJOOHEE/other";
+  f.git(["branch", other], work.path);
+  const blocked = run("git", ["push", "origin", other], work.path, f.env);
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /another team member/);
+  assert.equal(f.git(["for-each-ref", "refs/heads/" + other], f.remote), "");
+});
+
+test("an existing personal commit survives the membership update and a normal push", (t) => {
+  const f = fixture(t);
+  const branch = "collab/kimmyqwer/resume-task";
+  const personal = path.join(f.directory, "personal");
+  f.git(["clone", f.remote, personal]);
+  f.git(["switch", "-c", branch], personal);
+  writeFileSync(path.join(personal, "draft.txt"), "local draft\n");
+  f.git(["add", "draft.txt"], personal);
+  f.git(["commit", "-m", "personal draft"], personal);
+  const original = f.git(["rev-parse", "HEAD"], personal);
+
+  copyTeamTools(f.repository);
+  f.git(["add", ".githooks", "scripts"], f.repository);
+  f.git(["commit", "-m", "update allowed accounts"], f.repository);
+  const updated = f.git(["rev-parse", "HEAD"], f.repository);
+  f.git(["push", "origin", "develop"], f.repository);
+  f.git(["fetch", "origin", "develop"], personal);
+  f.git(["merge", "--no-edit", "origin/develop"], personal);
+  const setup = run(process.execPath, ["scripts/team-setup.mjs", "kimmyqwer"], personal, f.env);
+  assert.equal(setup.status, 0, setup.stderr);
+  f.git(["push", "-u", "origin", branch], personal);
+  for (const parent of [original, updated]) {
+    f.git(["merge-base", "--is-ancestor", parent, "refs/heads/" + branch], f.remote);
+  }
+  assert.equal(f.git(["show", branch + ":draft.txt"], f.remote), "local draft");
+  assert.equal(f.git(["rev-parse", "develop"], f.remote), updated);
 });
