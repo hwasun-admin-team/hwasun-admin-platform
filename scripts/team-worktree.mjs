@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { memberHelp, members, teamMember, validTask } from "./team-branches.mjs";
 
-const members = ["wngk1149-spec", "OHJOOHEE", "wwemy28-dev"];
 function git(args, cwd) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
   if (result.error || result.status !== 0)
@@ -31,8 +31,9 @@ let root;
 let temporaryRef;
 try {
   const [user, task, ...extra] = process.argv.slice(2);
-  const member = members.find((value) => value.toLowerCase() === user?.toLowerCase());
-  if (!member || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(task ?? "") || task.length > 64 || extra.length)
+  const member = teamMember(user);
+  if (user && !member) throw new Error(memberHelp);
+  if (!member || !validTask(task) || extra.length)
     throw new Error(`Usage: node scripts/team-worktree.mjs <${members.join("|")}> <task-slug, max 64 characters>`);
   root = realpathSync(git(["rev-parse", "--show-toplevel"], process.cwd()));
   const branch = `collab/${member}/${task}`;
