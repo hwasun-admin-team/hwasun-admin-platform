@@ -1,0 +1,67 @@
+.deep-assessment .deep-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.deep-assessment label {
+  display: grid;
+  gap: 5px;
+}
+.deep-assessment textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.deep-assessment nav [aria-pressed="true"] {
+  background: #096854;
+  color: white;
+}
+.deep-assessment fieldset {
+  margin: 12px 0;
+}
+.assessment-diagram {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid #bdd3c9;
+  border-radius: 8px;
+  break-inside: avoid;
+}
+.wait-management .assessment-diagram svg,
+.assessment-diagram svg {
+  display: block;
+  width: 100%;
+  max-width: 740px;
+  height: auto;
+  border: 0;
+}
+.deep-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body:has(.deep-print) > :not(.deep-print) {
+    display: none !important;
+  }
+  .deep-print {
+    display: block;
+    font-size: 10pt;
+    color: #222;
+  }
+}
+.participation-task{border:1px solid #d6e4df;border-radius:8px;padding:10px}
+.participation-task summary{cursor:pointer}
+.participation-task summary span{margin-inline-start:10px;font-size:.88em;color:#376156}
+.outcome-text { white-space:pre-wrap; }
+.deep-print dt { font-weight:650; break-after:avoid; }
+.deep-print dd { margin:0 0 .45em; }
+.counsel-network-example {
+  margin-block: .75rem;
+  padding: 1rem;
+  background: white;
+  border: 1px solid #d7e1eb;
+  border-radius: 10px;
+}
+.counsel-network-example .assessment-diagram { background: #f8fafc; }

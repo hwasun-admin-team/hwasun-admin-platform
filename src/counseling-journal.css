@@ -1,0 +1,115 @@
+.journal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.journal-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 0.85rem;
+}
+.journal-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: start;
+}
+@media (min-width: 1150px) {
+  .journal-editor:has(.journal-reference) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+.journal-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.45rem;
+  margin-block: 0.75rem;
+}
+.journal-pills legend {
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+}
+.journal-pills label,
+.counseling-journal .journal-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.journal-pills label {
+  min-height: 44px;
+  border: 1px solid #d7e1eb;
+  border-radius: 1.1rem;
+  padding-inline: 0.65rem;
+}
+.journal-pills label:has(:checked) {
+  background: #e3f2ee;
+  color: #125e55;
+  border-color: #126960;
+}
+.journal-pills input,
+.journal-check input {
+  min-height: 0;
+}
+.journal-guide,
+.journal-restricted {
+  padding: 0.75rem;
+  margin-block: 0.65rem;
+  border-radius: 0.6rem;
+  background: #eff7f5;
+}
+.journal-guide h5 {
+  margin: 0.35rem 0;
+}
+.journal-notes {
+  display: grid;
+  gap: 0.65rem;
+}
+.counseling-journal textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.journal-reference li {
+  margin-bottom: 0.7rem;
+}
+.journal-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.65rem;
+}
+.journal-facts div {
+  break-inside: avoid;
+}
+.journal-facts dt {
+  font-weight: 650;
+}
+.journal-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.counseling-journal td small {
+  display: block;
+}
+.counseling-journal-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body:has(> .counseling-journal-print) > :not(.counseling-journal-print) {
+    display: none !important;
+  }
+  .counseling-journal-print {
+    display: block;
+    font-size: 10pt;
+  }
+  .counseling-journal-print > section + section {
+    break-before: page;
+  }
+}

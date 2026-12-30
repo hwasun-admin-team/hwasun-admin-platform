@@ -1,0 +1,128 @@
+.waitlist dialog {
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: #f3f7f5;
+  color: #183a36;
+  padding: 0;
+}
+.waitlist .wait-content {
+  max-width: 850px;
+  margin: auto;
+  padding: clamp(18px, 4vw, 48px);
+  font-size: clamp(19px, 2.5vw, 23px);
+  line-height: 1.55;
+}
+.waitlist button,
+.waitlist input,
+.waitlist select {
+  font: inherit;
+}
+.waitlist button,
+.waitlist select,
+.waitlist input:not([type="checkbox"], [type="radio"]) {
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid #769a90;
+  border-radius: 8px;
+  background: #fff;
+  color: #144c42;
+}
+.waitlist button[type="submit"] {
+  background: #076653;
+  color: white;
+}
+.waitlist button:disabled {
+  opacity: 0.6;
+}
+.waitlist fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 20px 0;
+}
+.waitlist progress {
+  width: 100%;
+  accent-color: #076653;
+}
+.wait-field {
+  display: block;
+  margin: 16px 0;
+}
+.wait-field :is(input, select) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.wait-choices,
+.wait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.wait-choices label,
+.wait-check,
+.waitlist td label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px;
+  min-height: 48px;
+  border: 1px solid #769a90;
+  border-radius: 8px;
+  background: white;
+  cursor: pointer;
+}
+.waitlist label:has(:checked) {
+  background: #d9f2e8;
+  border-color: #076653;
+}
+.waitlist :is(input[type="checkbox"], input[type="radio"]) {
+  width: 22px;
+  height: 22px;
+  accent-color: #076653;
+}
+.waitlist small {
+  display: block;
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+.waitlist table {
+  width: 100%;
+  border-spacing: 6px;
+  table-layout: fixed;
+}
+.waitlist th:first-child {
+  width: 20%;
+}
+.waitlist svg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 3;
+  border: 2px dashed #769a90;
+  background: white;
+  touch-action: none;
+  margin: 12px 0;
+}
+.wait-review,
+.wait-notice {
+  padding: 16px;
+  margin: 12px 0;
+  border-radius: 10px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.wait-review dd {
+  margin: 0 0 8px;
+  font-weight: 650;
+}
+.waitlist :focus-visible {
+  outline: 3px solid #1556be;
+  outline-offset: 2px;
+}

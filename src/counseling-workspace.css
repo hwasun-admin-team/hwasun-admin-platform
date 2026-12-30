@@ -1,0 +1,295 @@
+.counsel-workspace {
+  --counsel-ink: #172e41;
+  --counsel-muted: #4c6478;
+  --counsel-edge: #d7e1eb;
+  --counsel-ground: #f2f6f9;
+  --counsel-green: #126960;
+  --counsel-mint: #e3f2ee;
+  color: var(--counsel-ink);
+}
+.counsel-layout {
+  display: grid;
+  grid-template-columns: minmax(9.75rem, 12rem) minmax(0, 1fr);
+  border: 1px solid var(--counsel-edge);
+  border-radius: 14px;
+  background: var(--counsel-ground);
+}
+.counsel-nav {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: .25rem;
+  padding: 1rem 0.65rem;
+  background: white;
+  border-inline-end: 1px solid var(--counsel-edge);
+  border-radius: 14px 0 0 14px;
+}
+.counsel-nav p {
+  margin: 0.25rem 0.55rem 0.75rem;
+  color: var(--counsel-muted);
+  font-size: 0.79rem;
+}
+.counsel-nav button {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 42px;
+  margin-bottom: 0.25rem;
+  padding: 0.65rem 0.55rem;
+  text-align: start;
+  color: var(--counsel-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.counsel-nav .counsel-nav-icon {
+  width: 1rem;
+  text-align: center;
+}
+.counsel-nav button:hover {
+  background: var(--counsel-ground);
+}
+.counsel-nav button[aria-current="page"] {
+  color: var(--counsel-green);
+  background: var(--counsel-mint);
+}
+.counsel-content {
+  min-width: 0;
+  padding: clamp(0.85rem, 2.3vw, 1.65rem);
+}
+.counsel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.counsel-heading h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.25vw, 1.8rem);
+  letter-spacing: -0.035em;
+}
+.counsel-heading p {
+  margin: 0.3rem 0 0;
+  color: var(--counsel-muted);
+  line-height: 1.5;
+}
+.counsel-heading #waitlist-application button:not(dialog button) {
+  color: white;
+  background: var(--counsel-green);
+  border-color: var(--counsel-green);
+  font-weight: 650;
+  min-height: 42px;
+}
+.counsel-content
+  :is(
+    .wait-tables,
+    .learner-scroll,
+    .learner-panel,
+    .consent-statuses > section,
+    .counsel-panel,
+    .counsel-related
+  ) {
+  min-width: 0;
+  border: 1px solid var(--counsel-edge);
+  border-radius: 10px;
+  background: white;
+  padding: 0.85rem;
+}
+.counsel-content :is(.wait-tables, .learner-scroll) {
+  overflow-x: auto;
+}
+.counsel-content :is(.wait-tables, .learner-scroll) th {
+  background: #eef3f8;
+  color: var(--counsel-muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.counsel-content :is(.wait-tables, .learner-scroll) :is(th, td) {
+  border-color: var(--counsel-edge);
+  padding: 0.65rem 0.55rem;
+}
+.counsel-content :is(.wait-tables, .learner-scroll) td {
+  min-width: 0;
+}
+.counsel-content :is(.wait-tables, .learner-scroll) tbody tr:hover {
+  background: #f6f9fc;
+}
+.counsel-content .wait-management .wait-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.counsel-content .wait-management .wait-stats button {
+  text-align: start;
+  min-height: 75px;
+  padding: 0.64rem 0.72rem;
+  border-color: var(--counsel-edge);
+  background: white;
+  color: var(--counsel-ink);
+}
+.counsel-content .wait-management .wait-stats button[aria-pressed="true"] {
+  border-color: var(--counsel-green);
+  background: var(--counsel-mint);
+  color: var(--counsel-ink);
+}
+.counsel-content .wait-management .wait-stats button:nth-child(n + 5) {
+  grid-column: span 2;
+}
+.counsel-content
+  :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--counsel-green);
+  outline-offset: 2px;
+}
+.counsel-content :is(.wait-fields, .learner-grid) :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  border-color: var(--counsel-edge);
+  background: white;
+}
+.counsel-content .wait-management .wait-status {
+  border-radius: 5px;
+  font-size: 0.8rem;
+}
+.counsel-badge {
+  display: inline-block;
+  padding: 0.2em 0.5em;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  background: #eef3f8;
+  color: #435c73;
+}
+.counsel-badge[data-tone="success"] {
+  background: #e3f2ee;
+  color: #126359;
+}
+.counsel-badge[data-tone="progress"] {
+  background: #e8f0ff;
+  color: #24568f;
+}
+.counsel-badge[data-tone="pending"] {
+  background: #fff1d7;
+  color: #805008;
+}
+.counsel-badge[data-tone="restricted"] {
+  background: #fcebec;
+  color: #94343d;
+}
+.counsel-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+  margin-block: 0.85rem;
+}
+.counsel-detail-grid > :is(section, details, nav) {
+  margin: 0;
+}
+.counsel-panel > :is(h3, h4):first-child {
+  margin-top: 0;
+}
+.counsel-assessment {
+  grid-template-columns: minmax(9rem, 0.48fr) minmax(0, 1fr);
+}
+.counsel-assessment nav.wait-tools {
+  display: grid;
+  align-items: stretch;
+  background: white;
+  border: 1px solid var(--counsel-edge);
+  border-radius: 10px;
+  padding: 0.55rem;
+  margin: 0;
+}
+.counsel-assessment nav button {
+  text-align: start;
+}
+.counsel-content button[aria-pressed="true"]:not(.wait-stats button) {
+  border-color: var(--counsel-green);
+  background: var(--counsel-mint);
+  color: var(--counsel-green);
+}
+.counsel-related {
+  margin-top: 1.1rem;
+  color: var(--counsel-muted);
+}
+.counsel-related > summary {
+  cursor: pointer;
+}
+.counsel-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.counsel-profile-mark {
+  display: grid;
+  width: 2.85rem;
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  background: #e8f0ff;
+  color: #24568f;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.counsel-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.counsel-summary p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  .counsel-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .counsel-nav {
+    display: flex;
+    gap: 0.3rem;
+    flex-direction: row;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--counsel-edge);
+    border-radius: 14px 14px 0 0;
+    padding: 0.45rem;
+  }
+  .counsel-nav p {
+    display: none;
+  }
+  .counsel-nav button {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .counsel-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .counsel-assessment nav.wait-tools {
+    display: flex;
+  }
+}
+@media (max-width: 400px) {
+  .counsel-content .wait-management .wait-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .counsel-content .wait-management .wait-stats button:nth-child(n + 5) {
+    grid-column: auto;
+  }
+}
+@media print {
+  .counsel-layout {
+    display: block;
+    border: 0;
+    background: white;
+  }
+  .counsel-nav {
+    display: none;
+  }
+}

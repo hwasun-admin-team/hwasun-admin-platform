@@ -1,0 +1,99 @@
+.am-stack,
+.assessment-materials fieldset {
+  display: grid;
+  gap: 0.8rem;
+}
+.assessment-materials fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.am-grid {
+  display: grid;
+  gap: 0.65rem;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.am-heading,
+.am-file {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.am-file {
+  border-bottom: 1px solid #dce5df;
+  padding: 0.65rem 0;
+}
+.assessment-materials label {
+  display: grid;
+  gap: 0.3rem;
+}
+.assessment-materials .am-check {
+  display: flex;
+  align-items: center;
+}
+.assessment-materials :is(input:not([type="checkbox"]), textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+}
+.assessment-materials button {
+  min-height: 2.5rem;
+}
+.am-table {
+  overflow-x: auto;
+}
+.am-table th,
+.am-table td {
+  border-bottom: 1px solid #dce5df;
+  padding: 0.55rem;
+  text-align: left;
+}
+.am-facts {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.am-facts dt {
+  font-weight: 600;
+}
+.am-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.am-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+}
+.am-pdf {
+  min-height: 420px;
+}
+.am-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 13mm;
+  }
+  body:has(> .am-print) > :not(.am-print) {
+    display: none !important;
+  }
+  .am-print {
+    display: block;
+    color: #111;
+    font-size: 10pt;
+  }
+  .am-print h1 {
+    font-size: 16pt;
+  }
+  .am-print .am-facts div {
+    break-inside: avoid;
+  }
+}

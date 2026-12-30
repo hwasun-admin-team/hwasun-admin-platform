@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {suggestVisit, AttendancePlan} from "../src/attendance-plan";
-import {SupportPlan} from "../src/support-plan";
+import {mountEducationSupportPlan} from "../src/education-support-plan";
 describe("attendance proposal",()=>{
  it("blocks rapid repeat scans and requires review without an arrival at day end",()=>{
  expect(suggestVisit(true,9,10,true)).toBe("blocked");
@@ -16,8 +16,8 @@ describe("attendance proposal",()=>{
  expect(html).toContain("예비 명단");
  });
  it("does not imply saved support histories when disconnected",()=>{
- const html=new SupportPlan(()=>null).view();
- expect(html).toContain("서버 저장 전");
- expect(html).toContain("개인 이력 저장 · 서버 연결 준비");
+ const host = {textContent:""} as HTMLElement;
+ expect(mountEducationSupportPlan(host,()=>null)).toBeUndefined();
+ expect(host.textContent).toBe("담당 직원 계정으로 접속해 주세요.");
  });
 });

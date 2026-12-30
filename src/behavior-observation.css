@@ -1,0 +1,121 @@
+.observation {
+  display: grid;
+  gap: 1rem;
+}
+.observation-editor {
+  display: grid;
+  gap: 0.8rem;
+}
+.observation-edit-wrap {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.observation-fields,
+.observation-options,
+.observation-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.65rem;
+}
+.observation label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+.observation input:not([type="checkbox"]),
+.observation select,
+.observation textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+}
+.observation button {
+  min-height: 2.5rem;
+}
+.observation-options {
+  border: 0;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.observation-options label {
+  display: flex;
+  align-items: center;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #d6e1db;
+  background: #f6f8f7;
+  border-radius: 0.6rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+.observation-options label:has(input:checked),
+.observation-steps [aria-current="step"],
+.observation [aria-pressed="true"] {
+  background: #dcefe6;
+  border-color: #82b6a1;
+  color: #155743;
+}
+.observation-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.observation-steps button {
+  flex: 1 0 7rem;
+}
+.observation-table {
+  overflow-x: auto;
+}
+.observation-table th,
+.observation-table td {
+  padding: 0.6rem;
+  border-block-end: 1px solid #e0e7e3;
+  text-align: left;
+}
+.observation-values div {
+  min-width: 0;
+  break-inside: avoid;
+}
+.observation-values dt {
+  font-weight: 600;
+}
+.observation-values dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.observation-preview {
+  max-width: 210mm;
+  padding: 1.1rem;
+  border: 1px solid #d6e1db;
+  margin-top: 0.7rem;
+}
+.observation-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body:has(> .observation-print) > :not(.observation-print) {
+    display: none !important;
+  }
+  .observation-print {
+    display: block;
+    color: #111;
+  }
+  .observation-print article + article {
+    break-before: page;
+  }
+  .observation-print h1 {
+    font-size: 17pt;
+  }
+  .observation-print dl {
+    display: block;
+  }
+  .observation-print dl div {
+    margin-bottom: 0.45rem;
+  }
+}

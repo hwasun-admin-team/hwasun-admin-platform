@@ -1,0 +1,148 @@
+.learner-card {
+  display: grid;
+  gap: 1rem;
+}
+.learner-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.learner-heading h3,
+.learner-heading h4 {
+  margin: 0.35rem 0;
+}
+.learner-heading small {
+  display: inline-block;
+  border: 1px solid #9dbfb6;
+  border-radius: 2rem;
+  padding: 0.25rem 0.65rem;
+  color: #125d50;
+}
+.learner-panel {
+  border: 1px solid #d2dfdb;
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin: 0.65rem 0;
+}
+.learner-grid,
+.learner-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.8rem;
+  align-items: end;
+}
+.learner-grid label {
+  display: grid;
+  gap: 0.25rem;
+}
+.learner-card input:not([type="checkbox"]),
+.learner-card select,
+.learner-panel select {
+  max-width: 100%;
+  min-height: 2.5rem;
+}
+.learner-card button,
+.learner-panel button {
+  min-height: 2.5rem;
+}
+.learner-card button[aria-pressed="true"] {
+  background: #096e5a;
+  color: white;
+}
+.learner-facts div {
+  align-self: stretch;
+  border-bottom: 1px solid #dbe5e1;
+  padding: 0.35rem 0 0.55rem;
+}
+.learner-facts dt {
+  color: #405f60;
+  font-weight: 600;
+}
+.learner-facts dd {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.learner-facts dd > span {
+  display: block;
+}
+.learner-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.learner-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.learner-scroll th,
+.learner-scroll td {
+  padding: 0.55rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #dbe5e1;
+}
+.learner-scroll td div + div {
+  border-top: 1px solid #dbe5e1;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+.learner-scroll small {
+  display: block;
+  margin-top: 0.3rem;
+}
+.learner-events {
+  padding-left: 1.35rem;
+}
+.learner-events li {
+  margin: 0.6rem 0;
+}
+.learner-events li > * {
+  margin-right: 0.6rem;
+}
+.learner-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.1rem;
+  margin: 0.8rem 0;
+}
+.learner-checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+}
+.learner-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body:has(> .learner-print) > :not(.learner-print) {
+    display: none !important;
+  }
+  body:has(> .learner-print) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  .learner-print {
+    display: block;
+    color: #151515;
+    font-size: 10pt;
+  }
+  .learner-print h2 {
+    break-after: avoid;
+  }
+  .learner-print tr,
+  .learner-print .learner-facts > div {
+    break-inside: avoid;
+  }
+  .learner-print .learner-scroll {
+    overflow: visible;
+  }
+}
