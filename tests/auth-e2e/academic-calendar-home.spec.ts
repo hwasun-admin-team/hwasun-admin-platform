@@ -72,15 +72,15 @@ test("one registration button switches destination without losing the date or te
   await expect(header.getByRole("button")).toHaveCount(1);
   const tools=schedule.locator(".schedule-tools summary");
   await tools.click();
-  await expect(schedule.getByText("초안 백업 내려받기")).toBeVisible();
+  await expect(schedule.getByText("학사일정 백업 내려받기")).toBeVisible();
   for(const pseudo of ["::before","::after"]) expect(await tools.evaluate((e,p)=>getComputedStyle(e,p).content,pseudo)).toBe("none");
   await tools.press("Escape");
   await expect(tools).toBeFocused();
-  await expect(schedule.getByText("초안 백업 내려받기")).toBeHidden();
+  await expect(schedule.getByText("학사일정 백업 내려받기")).toBeHidden();
   const open=header.getByRole("button",{name:"일정 등록", exact:true});
   await open.click();
   const dialog=page.getByRole("dialog",{name:"일정 등록"});
-  const local=dialog.getByRole("button",{name:"초안",exact:true});
+  const local=dialog.getByRole("button",{name:"이 브라우저에 저장",exact:true});
   const share=dialog.getByRole("button",{name:"교육원 일정",exact:true});
   await expect(share).toHaveAttribute("aria-pressed","true");
   await expect(dialog.getByLabel("시작일")).toHaveValue("2026-12-18");

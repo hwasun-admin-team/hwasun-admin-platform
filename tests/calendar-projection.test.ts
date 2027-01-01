@@ -99,7 +99,7 @@ describe("shared calendar display rules", () => {
   });
 
   it("reconciles the 2026 academic seed and never promotes a local holiday draft to an official day off", () => {
-    const seeds = academicPreview({ getItem: () => null }).filter(e => e.kind === "holiday");
+    const seeds = academicPreview({ getItem: () => null }).filter(e => e.kind === "holiday" && e.start.startsWith("2026-"));
     const results = mergeInstitutionEvents([], seeds, { start: "2026-01-01", end: "2026-12-31" });
     expect(results.filter(e => !isDayOff(e))).toMatchObject([
       { source: "draft", start: "2026-01-26", title: "교육원 개원일 휴무" },

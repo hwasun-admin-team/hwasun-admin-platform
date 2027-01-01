@@ -4,7 +4,8 @@ import {
   type IncomeType,
 } from "./instructor-payment-model";
 import type { PeopleSnapshot } from "./people-types";
-import type { OpsSnapshot } from "./operations-types";
+import type { OpsProgram, OpsSnapshot } from "./operations-types";
+import { timetablePeriodLabels } from "./operations-timetable";
 import {
   paymentLines,
   paymentTotals,
@@ -32,6 +33,24 @@ const mask = (v: string) =>
       (v.length > 6 ? v.slice(-3) : "")
     : "미등록";
 const won = (n: number) => n.toLocaleString("ko-KR");
+const scheduleMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const hours = (minutes: number) => `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ""}`;
+const ledgerDate = (date?: string) => date ? date.slice(5).replace("-", ".") : "—";
+const weekdayNames = ["", "월", "화", "수", "목", "금", "토", "일"];
+
+function rosterSchedule(program: OpsProgram, sessions: Session[]) {
+  const planned = program.scheduleMode === "specific_dates" ? [...new Set(program.sessionDates)].sort() : [];
+  const attended = sessions.filter(session => session.confirmed).sort((a, b) => a.date.localeCompare(b.date));
+  const duration = scheduleMinutes(program.endTime) - scheduleMinutes(program.startTime);
+  return {
+    planned: planned.length ? `${planned.length}회` : "—",
+    plannedHours: planned.length && duration > 0 ? hours(planned.length * duration) : "—",
+    actual: attended.length ? `${attended.length}회` : "—",
+    actualHours: attended.length ? hours(attended.reduce((total, session) => total + session.minutes, 0)) : "—",
+    first: ledgerDate(planned[0]), last: ledgerDate(planned.at(-1)),
+    seventh: ledgerDate(attended[6]?.date), fourteenth: ledgerDate(attended[13]?.date),
+  };
+}
 export function instructorLedgerView(
   mode: string,
   people: PeopleSnapshot | null,
@@ -111,7 +130,7 @@ export function instructorLedgerView(
           warning = e instanceof Error ? e.message : "확인 필요";
         }
       }
-      return { program, person, contract, lines, warning };
+      return { program, person, contract, lines, warning, sessions };
     });
   });
   const blank =
@@ -123,7 +142,7 @@ export function instructorLedgerView(
         p.data.engagementType !== "external" &&
         p.data.engagementType !== "internal",
     ).length || 0;
-  const heading = `<p class="il-classification">내부강사 과목은 지급 대상에서 제외합니다.${unknown ? ` 강사 구분 미확인 ${unknown}명도 자동 지급에서 제외합니다. <button type="button" data-go="강사·계약">강사 구분 확인</button>` : ""}</p><div class="il-title"><h2>${year}년 ${semester}학기 ${mode === "ledger" ? "외부강사현황 관리대장" : mode === "payledger" ? "강사비 전체 지급대장" : "과목별 A4 서식"}</h2><span>${programs.length}과목 조회 · 외부 확인 과목만 표시 · 2026년 2학기 기준 15과목</span></div>`;
+  const heading = `<p class="il-classification">내부강사 과목은 지급 대상에서 제외합니다.${unknown ? ` 강사 구분 미확인 ${unknown}명도 자동 지급에서 제외합니다. <button type="button" data-go="강사·계약">강사 구분 확인</button>` : ""}</p><div class="il-title"><h2>${year}년 ${semester}학기 ${mode === "ledger" ? "외부강사현황 관리대장" : mode === "payledger" ? "강사비 전체 지급대장" : "과목별 A4 서식"}</h2><span>${programs.length}과목 조회 · 외부 확인 과목만 표시</span></div>`;
   if (mode === "form") {
     const row = rows.find((r) => r.program.id === selectedProgramId) || rows[0],
       p = row?.person,
@@ -146,7 +165,23 @@ export function instructorLedgerView(
   if (mode === "ledger")
     return (
       heading +
-      `<p>과목별 행에서 강사 기본정보·계약·계좌·서류·지급 상태를 연결합니다. 계좌와 주민등록번호는 기본 마스킹합니다.</p><div class="il-scroll"><table class="il-ledger il-roster"><thead><tr><th>연번</th><th>프로그램명</th><th>강사명</th><th>연락처</th><th>주민등록번호</th><th>주소</th><th>참여기간</th><th>은행명</th><th>계좌번호</th><th>예금주</th><th>1차 지급일</th><th>2차 지급일</th><th>비고·관리</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><th>${esc(educationProgramTitle(r.program.data.title))}</th><td>${esc(r.person?.data.name || "담당 연결 전")}</td><td>${esc(formatInstructorPhone(r.person?.data.phone || "미입력"))}</td><td><span>••••••-•••••••</span><br><small>보호 입력·열람 연결 대기</small></td><td><details class="il-address"><summary>${esc(r.person?.data.address || "미입력")}</summary><p>${esc(r.person?.data.address || "주소 미입력")}</p></details></td><td>${r.contract ? r.contract.start + " ~ " + r.contract.end : "계약 확인 전"}</td><td>${esc(r.contract?.bank || "미등록")}</td><td>${esc(mask(r.contract?.account || ""))}</td><td>${esc(r.contract?.holder || "미등록")}</td><td class="il-pay-date"><span title="지급 원장 연결 전">연결 전</span></td><td>지급 원장 연결 전</td><td>${r.person ? `<button data-il-edit="${r.person.id}">계약·계좌 입력</button>` : "강사 배정 필요"}</td></tr>`).join("") || blank}</tbody></table></div><p>주민등록번호의 실제 값은 참고 이미지에서 가져오지 않습니다. 별도 보호 저장·열람 권한이 적용되기 전에는 번호 원문 입력을 열지 않습니다.</p>`
+      `<p>계획 횟수와 수업시간은 날짜가 등록된 시간표에서, 실제 횟수와 인정시간은 확인된 출강 기록에서 가져옵니다. 계좌번호는 끝 네 자리만 표시합니다.</p>
+      <div class="il-scroll" tabindex="0" aria-label="과목별 외부강사현황과 지급계좌">
+        <table class="il-ledger il-roster"><thead><tr><th>연번</th><th>강의명</th><th>강사·구분</th><th>휴대폰</th><th>강의요일·교시·시간</th><th>계획 횟수·시간</th><th>실제 횟수·인정시간</th><th>기간·진행</th><th>지급은행·계좌번호</th><th>관리</th></tr></thead>
+        <tbody>${rows.map(({ program, person, contract, sessions }, index) => {
+          const data = program.data;
+          const schedule = rosterSchedule(data, sessions.map(record => record.data as Session));
+          const account = contract?.account.replace(/[^0-9]/g, "") ?? "";
+          return `<tr><td>${index + 1}</td><th scope="row">${esc(educationProgramTitle(data.title))}</th>
+            <td>${esc(person?.data.name || "담당 연결 전")}<small>외부</small></td><td>${esc(formatInstructorPhone(person?.data.phone || "미입력"))}</td>
+            <td>${esc(weekdayNames[data.weekday] || "—")} · ${esc(timetablePeriodLabels(data) || "—")}<small>${esc(data.startTime)}–${esc(data.endTime)}</small></td>
+            <td>${schedule.planned}<small>${schedule.plannedHours}</small></td><td>${schedule.actual}<small>${schedule.actualHours}</small></td>
+            <td>${schedule.first}–${schedule.last}<small>7강 ${schedule.seventh} · 14강 ${schedule.fourteenth}</small>
+              <details><summary>일정 상세</summary><p>결강일·보강계획: 대장 연계 전</p>${contract ? `<p>계약 기간: ${esc(contract.start)} ~ ${esc(contract.end)}</p>` : ""}</details></td>
+            <td>${esc(contract?.bank || "미등록")}<small>${account.length > 4 ? `•••• ${esc(account.slice(-4))}` : account ? "등록 · 마스킹" : "계좌 미등록"}</small>${contract?.holder ? `<small>예금주 ${esc(contract.holder)}</small>` : ""}</td>
+            <td>${person ? `<button type="button" data-il-edit="${esc(person.id)}">계약·계좌 입력</button>` : "강사 배정 필요"}
+              ${person ? `<details><summary>추가 정보</summary><p>주민등록번호 ••••••-••••••• · 보호 연결 대기</p><p>주소 ${esc(person.data.address || "미입력")}</p><p>1·2차 지급일: 지급 원장 연결 전</p></details>` : ""}</td></tr>`;
+        }).join("") || '<tr><td colspan="10">이 학기에 강사·수업 원장에서 확인된 외부강사 과목이 없습니다.</td></tr>'}</tbody></table></div>`
     );
   const totals = paymentTotals(rows.flatMap((r) => r.lines));
   return (

@@ -140,7 +140,7 @@ test('edits monthly remarks and rejects inverted date ranges without closing the
   await page.locator('#schedule-year').blur();
   await page.locator('#schedule-month').selectOption('12');
   await page.getByRole('button', { name: '메모 편집', exact: true }).click();
-  const remarks = page.getByLabel('비고 · 다음 달 주요행사', { exact: true });
+  const remarks = page.getByLabel('비고 · 다음 달 행사', { exact: true });
   await expect(remarks).toHaveValue(/1학기 수업일수/);
   await remarks.fill('다음 달 합성 검증 메모');
   await page.getByRole('button', { name: '이 브라우저에 저장', exact: true }).click();

@@ -17,8 +17,7 @@ export function calendarItem(event: InstitutionEvent): CalendarItem {
 
 // No fuzzy matching of event names or of people. Unknown, local-only categories
 // (counsel, recruitment, plan) must not all fall into a single "other" bucket.
-function eventKey(event: InstitutionEvent) {
-  const category = event.kind === "other" ? event.academicCategory ?? "other" : event.kind;
+function eventKey(event: InstitutionEvent, category = event.kind === "other" ? event.academicCategory ?? "other" : event.kind) {
   return JSON.stringify([event.start, event.end, category, event.title.normalize("NFKC").trim().replace(/\s+/gu, " ")]);
 }
 
@@ -91,7 +90,10 @@ export function mergeInstitutionEvents(published: readonly InstitutionEvent[], d
       continue;
     }
     const key = eventKey(event);
-    const found = grouped.get(key);
+    // The shared calendar stores general plans as “other”, without a draft category.
+    const sharedPlan = event.source === "draft" && event.academicCategory === "plan"
+      ? grouped.get(eventKey(event, "other")) : undefined;
+    const found = grouped.get(key) ?? (sharedPlan?.source === "academic" ? sharedPlan : undefined);
     if (found) found.originals.push(event);
     else {
       const item = calendarItem(event);

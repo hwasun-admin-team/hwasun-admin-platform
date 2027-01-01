@@ -12,9 +12,9 @@ export type ScheduleData = {
 export const scheduleCategories: Record<ScheduleCategory, { label: string; fill: string }> = {
   holiday: { label: '공휴일·휴무', fill: '#ffe1e1' },
   counsel: { label: '상담·동아리', fill: '#d5efe0' },
-  event: { label: '주요행사', fill: '#fff3a5' },
+  event: { label: '행사', fill: '#fff3a5' },
   recruitment: { label: '강사모집', fill: '#d5f1ff' },
-  plan: { label: '일반 계획', fill: '#edf0f3' },
+  plan: { label: '일반', fill: '#edf0f3' },
 };
 export const scheduleColors = ['#213b36', '#b91c1c', '#1d4ed8', '#087f5b', '#7e22ce', '#9a3412', '#be185d'];
 export function validDate(value: unknown): value is string {

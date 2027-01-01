@@ -242,55 +242,27 @@
   margin: 0.6rem 0;
 }
 .il-roster {
-  min-width: 980px !important;
+  min-width: 920px !important;
   table-layout: fixed;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
 }
-.il-roster td,
-.il-roster th {
-  padding: 0.32rem !important;
+.il-roster :is(td, th) {
+  padding: 0.4rem !important;
   min-width: 0;
   overflow-wrap: anywhere;
+  vertical-align: top;
 }
-.il-roster th:first-child {
-  width: 28px;
-}
-.il-roster th:nth-child(2) {
-  width: 95px;
-  min-width: 0;
-}
-.il-roster th:nth-child(3) {
-  width: 48px;
-}
-.il-roster th:nth-child(4) {
-  width: 95px;
-}
-.il-roster th:nth-child(5) {
-  width: 86px;
-}
-.il-roster th:nth-child(6) {
-  width: 85px;
-}
-.il-roster th:nth-child(7) {
-  width: 90px;
-}
-.il-roster th:nth-child(8) {
-  width: 48px;
-}
-.il-roster th:nth-child(9) {
-  width: 95px;
-}
-.il-roster th:nth-child(10) {
-  width: 48px;
-}
-.il-roster th:nth-child(11),
-.il-roster th:nth-child(12) {
-  width: 48px;
-  white-space: normal;
-}
-.il-roster td:nth-child(6) {
-  min-width: 0;
-}
+.il-roster th:first-child { width: 4%; }
+.il-roster th:nth-child(2) { width: 13%; }
+.il-roster th:nth-child(3) { width: 8%; }
+.il-roster th:nth-child(4) { width: 10%; }
+.il-roster th:nth-child(5) { width: 13%; }
+.il-roster :is(th:nth-child(6), th:nth-child(7)) { width: 10%; }
+.il-roster th:nth-child(8) { width: 12%; }
+.il-roster th:nth-child(9) { width: 11%; }
+.il-roster th:nth-child(10) { width: 9%; }
+.il-roster :is(small, details) { display: block; margin-top: 0.2em; }
+.il-roster td:nth-child(9) { font-variant-numeric: tabular-nums; }
 .il-roster button {
   font-size: 0.7rem;
   min-height: 28px;

@@ -17,6 +17,20 @@ import './academic-schedule.css';
 import './calendar-sources.css';
 import './academic-schedule-editor.css';
 
+function academicSourceLabel(source: CalendarItem['source']) {
+  if (source === 'national') return '공휴일';
+  if (source === 'draft') return '브라우저 저장';
+  return calendarSourceLabel(source);
+}
+
+function academicActivityLabel(event: CalendarItem) {
+  if (event.source === 'service' || event.source === 'national' || event.kind === 'holiday') return '';
+  if (/종\s*강\s*식|방\s*학\s*식/u.test(event.title)) return '행사';
+  if (event.kind === 'vacation' || /^(?:(?:여름|겨울|봄|가을|하계|동계)\s*)?방\s*학(?:\s*(?:시작|종료|기간))?(?:\s*\(.*\))?$/u.test(event.title.trim())) return '방학';
+  if (event.kind === 'classStart' || event.kind === 'classEnd' || /보\s*강|수\s*업\s*(?:시작|종료)/u.test(event.title)) return '수업';
+  return '';
+}
+
 export type AcademicCalendarSource = {
   key: string;
   read: (start: string, end: string) => Promise<{ events: InstitutionEvent[]; canManage: boolean; holidayData?: HolidayData }>;
@@ -102,7 +116,7 @@ export class AcademicScheduleWorkspace {
       this.data = this.repository.load(academicScheduleSeed);
       this.loadError = '';
     } catch {
-      this.loadError = '학사일정 초안을 열지 못했습니다. 브라우저의 저장 권한을 확인해 주세요. 기존 자료는 그대로 유지됩니다.';
+      this.loadError = '학사일정을 열지 못했습니다. 브라우저의 저장 권한을 확인해 주세요. 기존 자료는 그대로 유지됩니다.';
     }
   }
 
@@ -210,8 +224,8 @@ export class AcademicScheduleWorkspace {
         <details class="schedule-tools"><summary>더보기</summary>
           <div>
             <button type="button" data-action="reload">최신 저장본 불러오기</button>
-            <button type="button" data-action="export" ${this.loadError ? 'disabled' : ''}>초안 백업 내려받기</button>
-            <label class="schedule-import">초안 백업 불러오기<input id="schedule-import" type="file" accept=".json,application/json" ${this.loadError ? 'disabled' : ''}></label>
+            <button type="button" data-action="export" ${this.loadError ? 'disabled' : ''}>학사일정 백업 내려받기</button>
+            <label class="schedule-import">학사일정 백업 불러오기<input id="schedule-import" type="file" accept=".json,application/json" ${this.loadError ? 'disabled' : ''}></label>
           </div>
         </details>
       </div>
@@ -226,9 +240,9 @@ export class AcademicScheduleWorkspace {
       <div data-holiday-admin hidden></div>
       <details class="calendar-sources schedule-rules">
         <summary>일정 표시 기준</summary>
-        <p>월중행사와 연간 학사일정은 같은 원본을 사용합니다. 연간 보기에는 ‘연간 학사일정에도 표시’를 켠 초안만 포함됩니다.</p>
-        <p>전국 공휴일과 교육원 확정 휴일만 업무일 계산에 반영합니다. 같은 날 같은 휴일은 한 번만 표시합니다. 행사·수업은 기간, 분류, 이름이 모두 같을 때만 묶습니다. 복무와 개별 업무는 각각 유지됩니다.</p>
-        <p>묶인 일정은 ‘원본 보기’에서 확인하세요. 초안은 이 브라우저에서, 교육원 확정 일정은 권한이 있는 담당자가 수정합니다. 복무는 복무 원장에서 정정합니다.</p>
+        <p>월중행사와 연간 학사일정은 같은 원본을 사용합니다. 연간 보기에는 ‘연간 학사일정에도 표시’를 켠 일정만 포함됩니다.</p>
+        <p>공휴일과 교육원 확정 휴일만 업무일 계산에 반영합니다. 같은 날 같은 휴일은 한 번만 표시합니다. 행사·수업은 기간, 분류, 이름이 모두 같을 때만 묶습니다. 복무와 개별 업무는 각각 유지됩니다.</p>
+        <p>묶인 일정은 ‘원본 보기’에서 확인하세요. 이 브라우저에 저장된 일정은 여기에서, 교육원 확정 일정은 권한이 있는 담당자가 수정합니다. 복무는 복무 원장에서 정정합니다.</p>
         <p>공휴일 자료를 매주 월요일에 확인합니다. 오류가 있으면 교육원 일정 관리자에게 날짜와 명칭을 알려 주세요. 관리자는 ‘공휴일 관리’에서 직접 정정하고 자동 기준을 복원할 수 있습니다.</p>
       </details>
       <h2 class="schedule-print-title">${year}년 ${annual ? '연간' : month + '월'} 학사일정</h2>
@@ -314,7 +328,7 @@ export class AcademicScheduleWorkspace {
       const editable = mayEdit(original);
       const tag = editable ? 'button' : 'div';
       return `<${tag} class="calendar-original" ${editable ? `type="button" data-event="${esc(original.id)}"` : ''}>
-        <span>${calendarSourceLabel(original.source)} · ${period(original)}${editable ? ' · 수정' : ' · 읽기 전용'}</span>
+        <span>${academicSourceLabel(original.source)} · ${period(original)}${editable ? ' · 수정' : ' · 읽기 전용'}</span>
         ${esc(original.title)}</${tag}>`;
     };
     const list = (items: CalendarItem[]) => items.map(e => {
@@ -325,7 +339,7 @@ export class AcademicScheduleWorkspace {
       const tag = editable ? 'button' : 'div';
       const badge = e.source === 'national' && holidayOverride(e.start, this.holidayData) ? '관리자 정정'
         : e.source === 'service' ? institutionKinds[e.kind]
-        : draft ? '초안 · ' + scheduleCategories[draft.category].label : calendarSourceLabel(e.source);
+        : academicActivityLabel(e) || (draft ? scheduleCategories[draft.category].label : academicSourceLabel(e.source));
       return `<${tag} class="schedule-entry" data-source="${e.source}" ${isDayOff(e) ? 'data-holiday' : ''}
         ${editable ? `type="button" data-event="${esc(e.id)}"` : ''}>
         <span class="schedule-when">${period(e)}<small>${esc(badge)}</small></span>
@@ -356,7 +370,7 @@ export class AcademicScheduleWorkspace {
         const previews = this.annual ? '' : events.slice(0, 2).map(e => {
           const draft = e.source === 'draft' ? local.get(e.id) : undefined;
           const palette = draft ? `style="color:${draft.color};background:${scheduleCategories[draft.category].fill}"` : '';
-          return `<span class="schedule-chip" data-source="${e.source}" ${isDayOff(e) ? 'data-holiday' : ''} data-shape="${e.source === 'service' ? 'service' : e.start === e.end ? 'dot' : 'bar'}" ${palette}>${draft && e.kind === 'holiday' ? '초안 · ' : ''}${esc(e.title)}</span>`;
+          return `<span class="schedule-chip" data-source="${e.source}" ${isDayOff(e) ? 'data-holiday' : ''} data-shape="${e.source === 'service' ? 'service' : e.start === e.end ? 'dot' : 'bar'}" ${palette}>${esc(e.title)}</span>`;
         }).join('');
         return `<button type="button" class="schedule-day schedule-date ${index % 7 === 0 || holiday ? 'sun' : index % 7 === 6 ? 'sat' : ''}"
           data-date="${date}" aria-label="${label}" ${date === today ? 'aria-current="date"' : ''}
@@ -483,7 +497,7 @@ export class AcademicScheduleWorkspace {
           `<button type="button" data-color="${c}" style="background:${c}" aria-label="${['먹색', '빨강', '파랑', '초록', '보라', '갈색', '분홍'][i]} 글자색"></button>`).join('')}</div>
         <p id="schedule-color-preview" style="color:${e.color}">${esc(e.text || '글자색 미리보기')}</p>
         <label class="schedule-checkbox"><input name="academic" type="checkbox" ${e.academic ? 'checked' : ''}>연간 학사일정에도 표시</label>`
-        : `<label><span id="schedule-notes-label">비고 · 다음 달 주요행사</span>
+        : `<label><span id="schedule-notes-label">비고 · 다음 달 행사</span>
             <textarea name="notes" aria-labelledby="schedule-notes-label" maxlength="4000" rows="6">${esc(n!.notes)}</textarea></label>
           <label>수업일수(원문 값·직접 입력)<input name="teachingDays" maxlength="100" value="${esc(n!.teachingDays)}"></label>`}
     `;
@@ -492,7 +506,7 @@ export class AcademicScheduleWorkspace {
     if (!this.root) return;
     const dialog = this.root.querySelector('dialog') || document.createElement('dialog');
     const e = this.draft, n = this.notesDraft, shared = this.sharedDraft;
-    const heading = this.copied ? '일정 복사' : this.registration ? '일정 등록' : shared ? '교육원 일정 수정' : e ? '학사일정 초안 수정' : n!.key + ' 메모 편집';
+    const heading = this.copied ? '일정 복사' : this.registration ? '일정 등록' : shared ? '교육원 일정 수정' : e ? '학사일정 수정' : n!.key + ' 메모 편집';
     const save = shared ? '교육원에 공유' : '이 브라우저에 저장';
     const note = shared ? '학사일정과 업무 캘린더에 공유됩니다.' : '이 브라우저에만 저장됩니다.';
     this.composing = false;
@@ -507,7 +521,7 @@ export class AcademicScheduleWorkspace {
       <div class="schedule-editor-content">
         ${this.registration ? `<div role="group" class="schedule-destination" aria-label="등록 방식">
           <button type="button" data-destination="shared" aria-pressed="${!!shared}">교육원 일정</button>
-          <button type="button" data-destination="local" aria-pressed="${!!e}">초안</button>
+          <button type="button" data-destination="local" aria-pressed="${!!e}">이 브라우저에 저장</button>
         </div>` : ''}
         <p class="schedule-scope-note">${this.copied ? '원본을 유지하고 새 일정을 만듭니다. ' : ''}${note}</p>
         <p class="schedule-dialog-status" role="${shared ? 'alert' : 'status'}" aria-live="polite"></p>
@@ -856,7 +870,7 @@ export class AcademicScheduleWorkspace {
         case 'reload':
           if (!this.hasPendingWork || window.confirm('미저장 편집을 취소하고 최신 저장본을 불러올까요?')) {
             this.readLocal(); this.dirty = false; this.render(); void this.refresh();
-            if (!this.loadError) this.message('최신 초안을 불러왔습니다.');
+            if (!this.loadError) this.message('최신 학사일정을 불러왔습니다.');
           }
           break;
         case 'previous': case 'next': {
